@@ -63,6 +63,37 @@ With the CDN on, each CDN protocol gives:
 Through the CDN, apps check the CDN's certificate as usual; the pinned certificate of the direct config is left out.
 Clash and sing-box profiles get the same configs.
 
+## One port for every CDN protocol (v1.41)
+
+Several CDN protocols can use the same port, for example 443 or 2053: VLESS over WebSocket, HTTPUpgrade, XHTTP and
+gRPC, Trojan and VMess over WebSocket, all at once. Dunvex takes the TLS once with the server's certificate and sends
+each request to the right protocol by its **path** (gRPC by its service name). The protocols listen on loopback without
+TLS behind it, so the links users get do not change: same name, port, TLS and path.
+
+- Every protocol on a shared port needs its own path. A path and the paths under it count as the same
+  (`/ws` and `/ws/x` cannot share), and the panel refuses the second one with the protocol that already has it.
+- On the **panel's port** the panel answers every other path, so a CDN protocol can sit next to the panel on 443.
+  This needs the panel's HTTPS on (Settings), and the protocol's path cannot be the panel's path or the subscription
+  path. Reality, TrustTunnel and the Telegram proxy keep sharing that port by SNI next to them.
+- A path nobody uses gets a plain 404, like any web server.
+- The front passes each user's address on in `CF-Connecting-IP`, which the protocols already read behind Cloudflare.
+  Behind Cloudflare it forwards Cloudflare's own header, but only on connections that come from Cloudflare's
+  addresses; anyone else's header is replaced with the address they connect from.
+- ECH is left out of the configs of a shared-port protocol.
+- A protocol alone on its port keeps its own TLS, as before.
+
+The Protocols page marks these protocols **Shared port**. Tested with real Xray: six CDN protocols on one port, each
+carrying real traffic.
+
+## Which names a protocol uses (v1.41)
+
+Each protocol has **Configs through which names** in its editor on the Protocols page. It lists every way to reach the
+protocol: the server's own address, each CDN name (and through it its clean addresses), the server's other names, and
+each relay by its address and by each of its names, with a badge for the kind. **All** (the default) gives a config for
+each of them; untick the ones this protocol should not use, for example one CDN name out of three for XHTTP and the
+other two for gRPC. The links, the user page and the Clash and sing-box profiles follow the choice. With nothing
+ticked the protocol gives no configs, and the editor says so.
+
 ## Clean addresses
 
 Some CDN addresses are blocked or slow on some networks. A **clean address** is a Cloudflare IP (or a name on

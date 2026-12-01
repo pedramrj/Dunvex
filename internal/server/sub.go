@@ -191,9 +191,9 @@ func (s *Server) items(u *store.User) []profileItem {
 		if in.NodeID != 0 && nodes[in.NodeID] == nil {
 			continue // its server was removed
 		}
-		env := s.envFor(in, local, nodes)
+		env := s.frontEnv(in, s.envFor(in, local, nodes), inbounds)
 		relays := relaysFor(in, p, nodes)
-		if !onlyViaRelay(relays) && cl.direct(in, p) && !namesOnly(in, nodes) {
+		if !onlyViaRelay(relays) && cl.direct(in, p) && !namesOnly(in, nodes) && usesName(in, keyDirect) {
 			name := remarkFor(in, p, u, title, nodes)
 			if seen[name]++; seen[name] > 1 {
 				name = fmt.Sprintf("%s %d", name, seen[name])
@@ -205,6 +205,9 @@ func (s *Server) items(u *store.User) []profileItem {
 			vs = nameVariants(in, p, title, env, nodes) // at the node's other names
 		}
 		for _, v := range append(cl.variants(in, p, title, env), vs...) {
+			if !usesName(in, v.key) {
+				continue // the protocol gives no config through this name
+			}
 			name := v.name
 			if seen[name]++; seen[name] > 1 {
 				name = fmt.Sprintf("%s %d", name, seen[name])

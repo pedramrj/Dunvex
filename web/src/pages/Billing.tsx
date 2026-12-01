@@ -6,6 +6,7 @@ import { useI18n, type Key } from "../lib/i18n";
 import { Badge, Button, Checkbox, ConfirmButton, CopyField, Dialog, Dot, Empty, ErrorState, IconButton, Input, KV, Label, Panel, Segmented, Select, Sheet, Skeleton, StatCard, Tabs, Textarea, Toggle, useToast } from "../components/ui";
 import { type User } from "../lib/api";
 import { PageHead, useSession } from "../App";
+import { shortName } from "../components/NetworkMap";
 
 export const orderColor: Record<OrderStatus, string> = {
   pending: "var(--warn)", review: "var(--color-violet)", paid: "var(--ok)", rejected: "var(--bad)", cancelled: "var(--text3)", expired: "var(--text3)",
@@ -255,13 +256,29 @@ function PlanSheet({ plan, onClose, onSaved }: { plan: Plan; onClose: () => void
         <Toggle checked={p.enabled} onChange={(v) => set("enabled", v)} label={t("forSale")} />
         {inbounds.length > 0 && (
           <div>
-            <Label>{t("planProtocols")}</Label>
-            <div className="flex flex-col gap-1.5 mt-1.5">
-              {inbounds.map((ib) => (
-                <Checkbox key={ib.id} label={ib.remark || ib.name || ib.preset} checked={p.inboundIds.includes(ib.id)}
-                  onChange={(v) => set("inboundIds", v ? [...p.inboundIds, ib.id] : p.inboundIds.filter((x) => x !== ib.id))} />
-              ))}
-            </div>
+            <Toggle checked={p.inboundIds.length === 0} label={t("trAllProtocols")} hint={t("planAllProtocolsHint")}
+              onChange={(v) => set("inboundIds", v ? [] : inbounds.map((ib) => ib.id))} />
+            {p.inboundIds.length > 0 && (
+              <div className="mt-3 grid sm:grid-cols-2 gap-2">
+                {inbounds.map((ib) => {
+                  const on = p.inboundIds.includes(ib.id);
+                  const pick = (v: boolean) => {
+                    const next = v ? [...p.inboundIds, ib.id] : p.inboundIds.filter((x) => x !== ib.id);
+                    set("inboundIds", next.length === inbounds.length ? [] : next);
+                  };
+                  const title = ib.remark || shortName[ib.preset] || ib.name || ib.preset;
+                  return (
+                    <div key={ib.id} className={cx("flex items-center gap-2.5 rounded-xl border px-3 py-2", on ? "border-primary/40 bg-primary/8" : "border-hair", !ib.enabled && "opacity-60")}>
+                      <Checkbox checked={on} onChange={pick} label={title} />
+                      <button type="button" className="min-w-0 flex-1 text-start" onClick={() => pick(!on)}>
+                        <bdi dir="ltr" className="block truncate text-[13px] font-medium">{title}</bdi>
+                        <span dir="ltr" className="block truncate text-[11.5px] text-ink3">{ib.name}{ib.port ? " · :" + ib.port : ""}</span>
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
         )}
         <label><Label>{t("note")}</Label><Textarea value={p.note} maxLength={200} rows={2} onChange={(e) => set("note", e.target.value)} /></label>

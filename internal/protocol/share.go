@@ -9,12 +9,13 @@ import (
 
 // The panel's TCP port (usually 443) is shared through the edge router: a TLS
 // handshake that names a Reality inbound's SNI goes to that inbound, everything
-// else reaches the panel. UDP never clashes with the panel, so UDP protocols
+// else reaches the panel, which sends the CDN protocols' requests on by their
+// paths (front.go). UDP never clashes with the panel, so UDP protocols
 // (Hysteria2, TUIC, WireGuard, mKCP) may use the same port number as well.
 
 // CanSharePanelPort reports whether a preset may use the panel's port.
 func CanSharePanelPort(p *Preset) bool {
-	return p != nil && (p.Network == "udp" || SNIRouted(p))
+	return p != nil && (p.Network == "udp" || SNIRouted(p) || PathRouted(p))
 }
 
 // SNIRouted reports whether the edge router can tell this protocol apart by
@@ -63,11 +64,14 @@ func PortConflict(list []*store.Inbound, panelPort, port int, except int64, p *P
 	}
 	onPanel := port == panelPort
 	if onPanel && !CanSharePanelPort(p) {
-		return fmt.Sprintf("port %d is the panel's port: only Reality, TrustTunnel, the Telegram proxy and UDP protocols can share it", port)
+		return fmt.Sprintf("port %d is the panel's port: only Reality, TrustTunnel, the Telegram proxy, the CDN protocols and UDP protocols can share it", port)
 	}
 	sni = strings.ToLower(strings.TrimSpace(sni))
-	if onPanel && p.Network == "tcp" && sni == "" {
+	if onPanel && SNIRouted(p) && sni == "" {
 		return "a protocol on the panel's port needs an SNI (server name)"
+	}
+	if onPanel && PathRouted(p) && sni == "" {
+		return "a CDN protocol on the panel's port needs its own path (or gRPC service name)"
 	}
 	for _, in := range list {
 		if in.ID == except || in.Port != port {
@@ -96,6 +100,18 @@ func PortConflict(list []*store.Inbound, panelPort, port int, except int64, p *P
 		if onPanel && p != nil && leavesUDP(p, q) {
 			continue // TrustTunnel's TCP is behind the router; the UDP protocol keeps UDP
 		}
+		if PathRouted(p) && PathRouted(q) {
+			// one front takes the TLS and tells them apart by path
+			if o := FrontPath(q, in); o == "" || sni == "" {
+				return fmt.Sprintf("CDN protocols that share port %d each need their own path (or gRPC service name)", port)
+			} else if pathsOverlap(strings.ToLower(o), sni) {
+				return fmt.Sprintf("%s on port %d already uses the path %s; each protocol on a shared port needs its own", q.Name, port, o)
+			}
+			continue
+		}
+		if onPanel && (PathRouted(p) && SNIRouted(q) || SNIRouted(p) && PathRouted(q)) {
+			continue // Reality and the like by SNI, the CDN protocols by path behind the panel
+		}
 		if onPanel && SNIRouted(p) && SNIRouted(q) {
 			if SharedSNI(in) == sni {
 				return fmt.Sprintf("%s on port %d already uses the SNI %s; pick another SNI", q.Name, port, sni)
@@ -113,11 +129,25 @@ func PanelPortConflict(list []*store.Inbound, port int) string {
 		return "port must be between 1 and 65535"
 	}
 	seen := map[string]string{}
+	var paths []string
 	for _, in := range list {
 		if in.Port != port {
 			continue
 		}
 		q := Get(in.Preset)
+		if PathRouted(q) {
+			path := FrontPath(q, in)
+			if path == "" {
+				return fmt.Sprintf("%s on port %d has no path; set one first", q.Name, port)
+			}
+			for _, o := range paths {
+				if pathsOverlap(strings.ToLower(o), strings.ToLower(path)) {
+					return fmt.Sprintf("two CDN protocols on port %d use the path %s; change one first", port, o)
+				}
+			}
+			paths = append(paths, path)
+			continue
+		}
 		if !CanSharePanelPort(q) {
 			name := in.Preset
 			if q != nil {

@@ -451,6 +451,8 @@ export interface Inbound {
   error: string;
   /** 0 = this server, otherwise the node it runs on */
   nodeId: number;
+  /** a CDN protocol sharing its port with others, told apart by path */
+  shared?: boolean;
 }
 
 /** Health a node reports. */

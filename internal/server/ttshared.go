@@ -63,6 +63,19 @@ func (s *Server) sharedPortCheck(ib *store.Inbound, p *protocol.Preset) string {
 		return ""
 	}
 	list := s.inboundsOn(0)
+	if protocol.PathRouted(p) {
+		// the panel's HTTPS server takes the TLS and sends the protocol its requests by path
+		if s.St.GetSetting("panel_tls", "false") != "true" {
+			return fmt.Sprintf("port %d is the panel's port and the panel does not use HTTPS; turn HTTPS on for the panel, or choose another port", ib.Port)
+		}
+		path := protocol.FrontPath(p, ib)
+		for _, own := range []string{strings.TrimSuffix(s.PanelPath(), "/"), strings.TrimSuffix(s.SubPath(), "/")} {
+			if own != "" && (protocol.PathMatch(own, path) || protocol.PathMatch(path, own)) {
+				return fmt.Sprintf("the path %s would catch the panel's own pages; choose another path", path)
+			}
+		}
+		return ""
+	}
 	if protocol.IsTrustTunnel(p) {
 		if n := s.panelTLSName(); n != "" && protocol.SharedSNI(ib) == n {
 			return fmt.Sprintf("the panel answers HTTPS for %s on port %d; give TrustTunnel another hostname", n, ib.Port)
@@ -82,4 +95,17 @@ func (s *Server) sharedPortCheck(ib *store.Inbound, p *protocol.Preset) string {
 		}
 	}
 	return ""
+}
+
+// frontEnv is the link environment of an inbound behind a shared port's front:
+// the front's TLS has no ECH of this server, so links carry none.
+func (s *Server) frontEnv(in *store.Inbound, env protocol.Env, list []*store.Inbound) protocol.Env {
+	pp := 0
+	if in.NodeID == 0 {
+		pp = s.panelPort()
+	}
+	if protocol.Fronted(list, in, pp) {
+		env.ECH = nil
+	}
+	return env
 }

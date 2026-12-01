@@ -96,6 +96,12 @@ still takes a token for one use when none is kept.
 Each node's domain is listed with its DNS check and certificate; the node gets its own certificate. Change a node's
 domain on the **Servers** page.
 
+**Add name** has a **Server** choice: this server, or any node or relay. A name for a node is **Direct** (a copy of
+every protocol of that server at the name) or **CDN** (that server's CDN protocols through Cloudflare); a relay's
+names are direct. The name is kept with that server, the same list as its card's **Domains and names** on the Servers
+page, and **Manage names** beside each server here opens that list. Each protocol can then pick which of these names
+give configs ([CDN.md](CDN.md#which-names-a-protocol-uses-v141)).
+
 ## Moving from older versions
 
 On the first start the panel's domain (Settings) becomes the main domain and the CDN helper's name becomes a CDN name,
@@ -216,6 +222,12 @@ CDN اگر توکنی نگه داشته نشده باشد، توکن را برا
 
 دامنهٔ هر سرور (نود) با بررسی DNS و گواهی‌اش فهرست می‌شود؛ هر سرور گواهی خودش را می‌گیرد. دامنهٔ سرور را در صفحهٔ
 **سرورها** عوض کنید.
+
+در **افزودن نام** گزینهٔ **سرور** هست: همین سرور، یا هر نود و رله. نام یک نود **مستقیم** است (یک نسخه از همهٔ
+پروتکل‌های آن سرور با این نام) یا **CDN** (پروتکل‌های CDN آن سرور از راه کلادفلر)؛ نام‌های رله مستقیم‌اند. نام نزد همان
+سرور نگه داشته می‌شود، همان فهرست **دامنه‌ها و نام‌های** کارتش در صفحهٔ سرورها، و **مدیریت نام‌ها** کنار هر سرور در این
+صفحه آن فهرست را باز می‌کند. بعد هر پروتکل می‌تواند انتخاب کند کانفیگ از راه کدام نام‌ها داده شود (ویرایش پروتکل ›
+**کانفیگ از راه کدام نام‌ها**).
 
 ## انتقال از نسخه‌های قبلی
 

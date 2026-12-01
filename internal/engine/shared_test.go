@@ -38,6 +38,7 @@ func TestSharedPanelPort(t *testing.T) {
 	sb := add("vless-reality-universal", 443, map[string]any{"sni": "www.microsoft.com"})
 	xr := add("vless-reality-xhttp", 443, map[string]any{"sni": "dl.google.com"})
 	ws := add("vless-ws-tls", 443, nil)
+	raw := add("trojan-tls", 443, nil)
 	hy := add("hysteria2", 443, nil)
 	other := add("vless-reality-vision", 2443, map[string]any{"sni": "www.apple.com"})
 
@@ -53,8 +54,12 @@ func TestSharedPanelPort(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if e := b.errs[ws.ID]; !strings.Contains(e, "only Reality") {
-		t.Errorf("TLS inbound on the panel port should be refused, got %q", e)
+	if e := b.errs[raw.ID]; !strings.Contains(e, "only Reality") {
+		t.Errorf("a TLS protocol that cannot share should be refused, got %q", e)
+	}
+	// a CDN protocol shares the panel's port behind the panel, by its path
+	if e := b.errs[ws.ID]; e != "" || len(b.fronts[443]) != 1 || b.fronts[443][0].Path != protocol.FrontPath(protocol.Get("vless-ws-tls"), ws) {
+		t.Errorf("CDN protocol on the panel port: %q %v", e, b.fronts)
 	}
 	for _, in := range []*store.Inbound{sb, xr, hy, other} {
 		if e := b.errs[in.ID]; e != "" {

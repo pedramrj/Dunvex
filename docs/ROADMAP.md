@@ -194,6 +194,9 @@ Dunvex is built and owned by **Pedram**. One binary, one database file, and one 
 - [x] Names for every server and relay from the panel: several domains on one relay's address (a config copy per
       name, or configs only through the names so the address can change), direct and CDN names for nodes (the CDN
       protocols now work on nodes), DNS state per name and one-click Cloudflare records (v1.41)
+- [x] One port for every CDN protocol (443 next to the panel, or any port): TLS taken once and each request sent by its
+      path; each protocol picks the names that give its configs (server address, CDN names, other names, relays);
+      names for nodes and relays from the Domains page. See [CDN.md](CDN.md) (v1.41)
 - [x] Versions on the Servers page: "not up to date" beside every server (this one too) against the newest release,
       a count in the menu, and one button that updates this server and then every other by itself (v1.40.1)
 - [ ] A Dunvex app (Android first): the Bridge carriers down to the phone, plus a whitelisted-WebRTC carrier

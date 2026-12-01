@@ -22,7 +22,9 @@ func TestPortConflict(t *testing.T) {
 	}{
 		{"second Reality, other SNI, on the panel port", 443, xhttp, "dl.google.com", ""},
 		{"second Reality, same SNI", 443, xhttp, "WWW.Microsoft.com", "already uses the SNI"},
-		{"TLS protocol on the panel port", 443, ws, "", "only Reality, TrustTunnel, the Telegram proxy and UDP"},
+		{"TLS protocol on the panel port", 443, Get("trojan-tls"), "", "only Reality, TrustTunnel, the Telegram proxy, the CDN protocols and UDP"},
+		{"CDN protocol on the panel port, by path", 443, ws, "/ws", ""},
+		{"CDN protocol on the panel port without a path", 443, ws, "", "needs its own path"},
 		{"UDP on the panel port", 443, hy, "", ""},
 		{"Reality without SNI on the panel port", 443, xhttp, "", "needs an SNI"},
 		{"UDP next to UDP", 4444, Get("tuic"), "", "already used by Hysteria2"},
@@ -86,8 +88,16 @@ func TestPanelPortConflict(t *testing.T) {
 	if got := PanelPortConflict(list, 443); got != "" {
 		t.Errorf("443: %q", got)
 	}
-	if got := PanelPortConflict(list, 2087); !strings.Contains(got, "cannot share") {
-		t.Errorf("2087: %q", got)
+	if got := PanelPortConflict(list, 2087); !strings.Contains(got, "has no path") {
+		t.Errorf("2087 (a CDN protocol without a path): %q", got)
+	}
+	list[2].Params = map[string]any{"path": "/ws"}
+	if got := PanelPortConflict(list, 2087); got != "" {
+		t.Errorf("2087 (a CDN protocol with its path): %q", got)
+	}
+	list = append(list, &store.Inbound{ID: 6, Preset: "trojan-tls", Port: 4443})
+	if got := PanelPortConflict(list, 4443); !strings.Contains(got, "cannot share") {
+		t.Errorf("4443: %q", got)
 	}
 	if got := PanelPortConflict(list, 8443); !strings.Contains(got, "same SNI") {
 		t.Errorf("8443: %q", got)

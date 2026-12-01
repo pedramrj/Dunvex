@@ -11,6 +11,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/muesli/termenv"
+	"github.com/pedramrj/dunvex/internal/pgtest"
 	"github.com/pedramrj/dunvex/internal/store"
 )
 
@@ -24,6 +25,7 @@ func TestTUIShots(t *testing.T) {
 	}
 	lipgloss.SetColorProfile(termenv.TrueColor)
 	home := t.TempDir()
+	t.Setenv("DUNVEX_DB", pgtest.DSN(t))
 	st, err := openStore(home)
 	if err != nil {
 		t.Fatal(err)
