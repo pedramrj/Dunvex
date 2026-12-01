@@ -26,18 +26,32 @@ func (s *Store) AddISPUsage(rows []ISPRow) error {
 	if err != nil {
 		return err
 	}
-	stmt, err := tx.Prepare(`INSERT INTO isp_usage (day, asn, cc, inbound_id, via, who, bytes) VALUES (?, ?, ?, ?, ?, ?, ?)
-		ON CONFLICT(day, asn, cc, inbound_id, via, who) DO UPDATE SET bytes = bytes + excluded.bytes`)
-	if err != nil {
+	// a key that comes twice adds up: rows are summed before they go
+	type key struct {
+		day     int64
+		asn     uint32
+		cc      string
+		inbound int64
+		via     int64
+		who     string
+	}
+	sum := map[key]int64{}
+	var order []key
+	for _, r := range rows {
+		k := key{r.Day, r.ASN, r.CC, r.Inbound, r.Via, r.Who}
+		if _, ok := sum[k]; !ok {
+			order = append(order, k)
+		}
+		sum[k] += r.Bytes
+	}
+	list := make([][]any, 0, len(order))
+	for _, k := range order {
+		list = append(list, []any{k.day, int64(k.asn), k.cc, k.inbound, k.via, k.who, sum[k]})
+	}
+	if err := upsertRows(tx, `INSERT INTO isp_usage (day, asn, cc, inbound_id, via, who, bytes)`, list,
+		`ON CONFLICT(day, asn, cc, inbound_id, via, who) DO UPDATE SET bytes = isp_usage.bytes + excluded.bytes`); err != nil {
 		tx.Rollback()
 		return err
-	}
-	defer stmt.Close()
-	for _, r := range rows {
-		if _, err := stmt.Exec(r.Day, r.ASN, r.CC, r.Inbound, r.Via, r.Who, r.Bytes); err != nil {
-			tx.Rollback()
-			return err
-		}
 	}
 	return tx.Commit()
 }

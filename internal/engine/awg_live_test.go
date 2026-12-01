@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/pedramrj/dunvex/internal/awg"
+	"github.com/pedramrj/dunvex/internal/pgtest"
 	"github.com/pedramrj/dunvex/internal/protocol"
 	"github.com/pedramrj/dunvex/internal/store"
 	"github.com/pedramrj/dunvex/internal/util"
@@ -122,7 +123,7 @@ func TestAmneziaWGOnRealTunnel(t *testing.T) {
 	fwd, _ := os.ReadFile("/proc/sys/net/ipv4/ip_forward")
 	defer os.WriteFile("/proc/sys/net/ipv4/ip_forward", fwd, 0o644)
 
-	st, err := store.Open(filepath.Join(dir, "t.db"))
+	st, err := store.Open(pgtest.DSN(t))
 	if err != nil {
 		t.Fatal(err)
 	}

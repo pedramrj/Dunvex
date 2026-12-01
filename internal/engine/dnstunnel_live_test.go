@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/pedramrj/dunvex/internal/dnstt/dnsttclient"
+	"github.com/pedramrj/dunvex/internal/pgtest"
 	"github.com/pedramrj/dunvex/internal/protocol"
 	"github.com/pedramrj/dunvex/internal/store"
 	"github.com/pedramrj/dunvex/internal/util"
@@ -68,7 +69,7 @@ func TestDNSTunnelsOnRealXray(t *testing.T) {
 	dir := t.TempDir()
 	bin := filepath.Join(dir, "bin")
 	copyCores(t, cores, bin)
-	st, err := store.Open(filepath.Join(dir, "t.db"))
+	st, err := store.Open(pgtest.DSN(t))
 	if err != nil {
 		t.Fatal(err)
 	}

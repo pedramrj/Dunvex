@@ -22,14 +22,14 @@ type Passkey struct {
 
 var passkeyTables = []string{
 	`CREATE TABLE IF NOT EXISTS passkeys (
-		id INTEGER PRIMARY KEY AUTOINCREMENT,
-		admin_id INTEGER NOT NULL,
+		id BIGSERIAL PRIMARY KEY,
+		admin_id BIGINT NOT NULL,
 		cred_id TEXT NOT NULL UNIQUE,
 		data TEXT NOT NULL,
 		name TEXT NOT NULL DEFAULT '',
 		rp_id TEXT NOT NULL DEFAULT '',
-		created_at INTEGER NOT NULL,
-		last_used_at INTEGER NOT NULL DEFAULT 0
+		created_at BIGINT NOT NULL,
+		last_used_at BIGINT NOT NULL DEFAULT 0
 	)`,
 	`CREATE INDEX IF NOT EXISTS passkeys_admin ON passkeys(admin_id)`,
 }

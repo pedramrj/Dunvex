@@ -1,17 +1,12 @@
 package store
 
 import (
-	"path/filepath"
 	"testing"
 	"time"
 )
 
 func TestSupportStore(t *testing.T) {
-	st, err := Open(filepath.Join(t.TempDir(), "t.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer st.Close()
+	st := openTest(t)
 	ali := &User{Name: "ali", UUID: "u1", Password: "p", SubToken: "tok-ali-0123456789", Enabled: true, TGChat: 77, OwnerID: 5}
 	st.CreateUser(ali)
 	now := time.Now().Unix()

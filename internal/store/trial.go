@@ -16,11 +16,11 @@ type Trial struct {
 
 var trialTables = []string{
 	`CREATE TABLE IF NOT EXISTS trials (
-		chat INTEGER PRIMARY KEY,
-		user_id INTEGER NOT NULL DEFAULT 0,
+		chat BIGINT PRIMARY KEY,
+		user_id BIGINT NOT NULL DEFAULT 0,
 		name TEXT NOT NULL DEFAULT '',
-		at INTEGER NOT NULL,
-		ends INTEGER NOT NULL DEFAULT 0
+		at BIGINT NOT NULL,
+		ends BIGINT NOT NULL DEFAULT 0
 	)`,
 	`CREATE INDEX IF NOT EXISTS trials_at ON trials(at)`,
 }
@@ -29,7 +29,7 @@ var trialTables = []string{
 func (s *Store) ClaimTrial(chat, at int64) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	res, err := s.DB.Exec(`INSERT OR IGNORE INTO trials(chat, at) VALUES(?, ?)`, chat, at)
+	res, err := s.DB.Exec(`INSERT INTO trials(chat, at) VALUES(?, ?) ON CONFLICT DO NOTHING`, chat, at)
 	if err != nil {
 		return false
 	}
@@ -96,7 +96,7 @@ func (s *Store) Trials(limit int) ([]Trial, error) {
 
 // TrialStats: trials given, how many in the last day since dayAgo, and how many bought a plan.
 func (s *Store) TrialStats(dayAgo int64) (total, day, bought int) {
-	s.DB.QueryRow(`SELECT COUNT(*), COALESCE(SUM(at >= ?), 0) FROM trials`, dayAgo).Scan(&total, &day)
+	s.DB.QueryRow(`SELECT COUNT(*), COALESCE(SUM(CASE WHEN at >= ? THEN 1 ELSE 0 END), 0) FROM trials`, dayAgo).Scan(&total, &day)
 	s.DB.QueryRow(`SELECT COUNT(*) FROM trials t WHERE EXISTS(SELECT 1 FROM orders o WHERE o.done_at > 0 AND
 		(o.tg_chat = t.chat OR (t.user_id > 0 AND o.user_id = t.user_id)))`).Scan(&bought)
 	return

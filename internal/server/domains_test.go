@@ -27,6 +27,7 @@ import (
 	"github.com/pedramrj/dunvex/internal/cdn"
 	"github.com/pedramrj/dunvex/internal/domains"
 	"github.com/pedramrj/dunvex/internal/engine"
+	"github.com/pedramrj/dunvex/internal/pgtest"
 	"github.com/pedramrj/dunvex/internal/protocol"
 	"github.com/pedramrj/dunvex/internal/store"
 	"github.com/pedramrj/dunvex/internal/sysinfo"
@@ -60,7 +61,7 @@ func (r tableResolver) LookupNS(_ context.Context, name string) ([]*net.NS, erro
 
 func TestDomainsPageAndLinks(t *testing.T) {
 	dir := t.TempDir()
-	st, err := store.Open(filepath.Join(dir, "t.db"))
+	st, err := store.Open(pgtest.DSN(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -372,7 +373,7 @@ func (ca *testCA) issue(t *testing.T, dir string, names []string, notBefore, not
 
 func TestCertificateChoiceAndPlan(t *testing.T) {
 	dir := t.TempDir()
-	st, err := store.Open(filepath.Join(dir, "t.db"))
+	st, err := store.Open(pgtest.DSN(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -470,7 +471,7 @@ func TestRDAP(t *testing.T) {
 	}))
 	defer rdap.Close()
 	dir := t.TempDir()
-	st, _ := store.Open(filepath.Join(dir, "t.db"))
+	st, _ := store.Open(pgtest.DSN(t))
 	defer st.Close()
 	srv := &Server{Home: dir, St: st, Sys: sysinfo.NewSampler()}
 	srv.dom.rdapBase = rdap.URL
@@ -501,7 +502,7 @@ func TestRDAP(t *testing.T) {
 func TestSubscriptionLinksStayWithoutDomains(t *testing.T) {
 	// a server with no domain at all: the list stays empty and links are unchanged
 	dir := t.TempDir()
-	st, _ := store.Open(filepath.Join(dir, "t.db"))
+	st, _ := store.Open(pgtest.DSN(t))
 	defer st.Close()
 	st.SetSetting("host", "203.0.113.9")
 	p := protocol.Get("trojan-tls")

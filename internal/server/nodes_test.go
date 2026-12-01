@@ -10,6 +10,7 @@ import (
 
 	"github.com/pedramrj/dunvex/internal/engine"
 	"github.com/pedramrj/dunvex/internal/node"
+	"github.com/pedramrj/dunvex/internal/pgtest"
 	"github.com/pedramrj/dunvex/internal/protocol"
 	"github.com/pedramrj/dunvex/internal/store"
 	"github.com/pedramrj/dunvex/internal/sysinfo"
@@ -18,7 +19,7 @@ import (
 func TestPanelWithNode(t *testing.T) {
 	// the node: its own database, engine (no cores here) and agent behind mutual TLS
 	ndir := t.TempDir()
-	nst, err := store.Open(filepath.Join(ndir, "node.db"))
+	nst, err := store.Open(pgtest.DSN(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -39,7 +40,7 @@ func TestPanelWithNode(t *testing.T) {
 
 	// the panel
 	dir := t.TempDir()
-	st, err := store.Open(filepath.Join(dir, "t.db"))
+	st, err := store.Open(pgtest.DSN(t))
 	if err != nil {
 		t.Fatal(err)
 	}

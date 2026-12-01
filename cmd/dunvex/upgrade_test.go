@@ -1,10 +1,10 @@
 package main
 
 import (
-	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/pedramrj/dunvex/internal/pgtest"
 	"github.com/pedramrj/dunvex/internal/protocol"
 	"github.com/pedramrj/dunvex/internal/store"
 )
@@ -12,7 +12,7 @@ import (
 // xICMP and xDNS protocols saved by an older Dunvex get VLESS Encryption keys
 // on start; ones that have them, and every other protocol, stay as they are.
 func TestUpgradeInboundsAddsVLESSKeys(t *testing.T) {
-	st, err := store.Open(filepath.Join(t.TempDir(), "t.db"))
+	st, err := store.Open(pgtest.DSN(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,7 +61,7 @@ func TestUpgradeInboundsAddsVLESSKeys(t *testing.T) {
 // yet, and keeps working as it was when users have one.
 func TestUpgradeInboundsTrustTunnel(t *testing.T) {
 	for _, withUsers := range []bool{false, true} {
-		st, err := store.Open(filepath.Join(t.TempDir(), "t.db"))
+		st, err := store.Open(pgtest.DSN(t))
 		if err != nil {
 			t.Fatal(err)
 		}

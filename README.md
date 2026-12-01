@@ -43,7 +43,7 @@ login details and a QR code of the panel address. `dunvex menu` is a full-screen
 a gradient Dunvex header, navigation, a live dashboard (big CPU/RAM/disk numbers, download and upload charts,
 24-hour traffic, users, protocols, recent events), users, protocols, live logs, backups, service actions, network and
 a login card with QR code. No arrow keys needed: **1–8** open a section, the letter in **[ ]** runs an action
-(in Service: r restart, u update, c cores, p panel port, a admin login, b backup, x uninstall), **?** lists every key.
+(in Service: r restart, u update, c cores, p panel port, a admin login, b backup, d database, x uninstall), **?** lists every key.
 Ctrl+P opens a command palette; risky actions ask first; mouse works too. Plain output: `DUNVEX_PLAIN=1`. GitHub blocked on the server? Copy the binary over
 and install it offline with `DUNVEX_BINARY=/root/dunvex bash install.sh`.
 
@@ -76,6 +76,9 @@ and install it offline with `DUNVEX_BINARY=/root/dunvex bash install.sh`.
   sent off it to the bot's admins on Telegram and to an S3-compatible bucket (R2, ArvanCloud, B2, MinIO, AWS),
   optionally encrypted with a passphrase; restore from the list or a file in two clicks. A copy that did not leave the
   server is an alert. See [docs/BACKUP.md](docs/BACKUP.md).
+- **PostgreSQL**: the panel, its nodes and relays keep their data in PostgreSQL, set up by the installer (17 on a panel,
+  a light one on nodes and relays), with a generated password kept only on the server. An update from a version on
+  SQLite moves `data.db` in, counts checked, and keeps the file. See [docs/DATABASE.md](docs/DATABASE.md).
 - **Free trial in the bot (v1.28)**: a person new to the bot gets a short subscription in one tap (data, hours,
   devices and protocols you choose), once per Telegram account, with an optional channel to join first and a daily
   cap; when it ends the bot offers a plan, and ended trials nobody bought are removed. The panel counts how many
@@ -226,6 +229,9 @@ bash <(curl -Ls https://raw.githubusercontent.com/pedramrj/Dunvex/main/install.s
   و بیرون از سرور به مدیران ربات در تلگرام و به یک باکت سازگار با S3 (R2، ابر آروان، B2، MinIO، AWS)؛ با رمزگذاری
   اختیاری با عبارت عبور؛ بازگردانی از فهرست یا از فایل با دو کلیک. نسخه‌ای که از سرور بیرون نرسد هشدار می‌دهد.
   راهنما: [docs/BACKUP.md](docs/BACKUP.md).
+- **PostgreSQL**: پنل، نودها و رله‌ها داده‌شان را در PostgreSQL نگه می‌دارند که نصب‌کننده آن را آماده می‌کند (روی پنل
+  نسخهٔ ۱۷، روی نود و رله نسخه‌ای سبک)، با رمزی تصادفی که فقط روی سرور می‌ماند. به‌روزرسانی از نسخهٔ SQLite،
+  `data.db` را با شمارش ردیف‌ها منتقل می‌کند و خود فایل را نگه می‌دارد. راهنما: [docs/DATABASE.md](docs/DATABASE.md).
 - **تست رایگان در ربات (نسخهٔ ۱.۲۸)**: کسی که تازه به ربات می‌آید با یک لمس یک اشتراک کوتاه می‌گیرد (حجم، مدت، دستگاه و
   پروتکل‌ها به انتخاب شما)، هر حساب تلگرام فقط یک‌بار؛ با عضویت اجباری اختیاری در کانال و سقف روزانه. وقتی تمام شود ربات
   خرید را پیشنهاد می‌کند و تست‌های تمام‌شده‌ای که خرید نکرده‌اند پاک می‌شوند. پنل نشان می‌دهد چند نفر خرید کردند.

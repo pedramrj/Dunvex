@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/pedramrj/dunvex/internal/edge"
+	"github.com/pedramrj/dunvex/internal/pgtest"
 	"github.com/pedramrj/dunvex/internal/protocol"
 	"github.com/pedramrj/dunvex/internal/store"
 	"github.com/pedramrj/dunvex/internal/util"
@@ -59,7 +60,7 @@ func TestSharedRealityOnRealXray(t *testing.T) {
 	}
 	os.WriteFile(filepath.Join(bin, exe), raw, 0o755)
 
-	st, err := store.Open(filepath.Join(dir, "t.db"))
+	st, err := store.Open(pgtest.DSN(t))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"strings"
 	"time"
 )
 
@@ -171,18 +170,18 @@ func (n *Node) Paired() bool { return n.Secret == "" }
 
 var nodeTables = []string{
 	`CREATE TABLE IF NOT EXISTS nodes (
-		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		id BIGSERIAL PRIMARY KEY,
 		name TEXT NOT NULL UNIQUE,
 		address TEXT NOT NULL,
-		agent_port INTEGER NOT NULL,
+		agent_port BIGINT NOT NULL,
 		fingerprint TEXT NOT NULL,
 		secret TEXT NOT NULL DEFAULT '',
-		enabled INTEGER NOT NULL DEFAULT 1,
+		enabled BIGINT NOT NULL DEFAULT 1,
 		cert_sha256 TEXT NOT NULL DEFAULT '',
-		stats_seq INTEGER NOT NULL DEFAULT 0,
+		stats_seq BIGINT NOT NULL DEFAULT 0,
 		epoch TEXT NOT NULL DEFAULT '',
-		last_seen INTEGER NOT NULL DEFAULT 0,
-		created_at INTEGER NOT NULL
+		last_seen BIGINT NOT NULL DEFAULT 0,
+		created_at BIGINT NOT NULL
 	)`,
 }
 
@@ -244,7 +243,7 @@ func (s *Store) CreateNode(n *Node) error {
 		n.Name, n.Address, n.AgentPort, n.Fingerprint, n.Secret, b2i(n.Enabled), n.CertSHA256, n.CreatedAt, n.Role, n.RelayTarget, b2i(n.RelayOnly), n.RelayShift,
 		or(n.RelayMode, RelayForward), n.RelayPort, n.RelaySecret, n.Domain, b2i(n.RealCert), n.BridgeJSON, n.BridgePriv, n.BridgeDNSPriv, namesJSON(n.Names), b2i(n.NamesOnly))
 	if err != nil {
-		if strings.Contains(err.Error(), "UNIQUE") {
+		if isDuplicate(err) {
 			return fmt.Errorf("a server named %q already exists", n.Name)
 		}
 		return err
@@ -263,7 +262,7 @@ func (s *Store) UpdateNode(n *Node) error {
 	_, err := s.DB.Exec(`UPDATE nodes SET name=?,address=?,agent_port=?,fingerprint=?,secret=?,enabled=?,cert_sha256=?,last_seen=?,role=?,relay_target=?,relay_only=?,relay_shift=?,relay_mode=?,relay_port=?,relay_secret=?,domain=?,cert_real=?,bridge_json=?,bridge_priv=?,bridge_dns_priv=?,names_json=?,names_only=? WHERE id=?`,
 		n.Name, n.Address, n.AgentPort, n.Fingerprint, n.Secret, b2i(n.Enabled), n.CertSHA256, n.LastSeen, n.Role, n.RelayTarget, b2i(n.RelayOnly), n.RelayShift,
 		or(n.RelayMode, RelayForward), n.RelayPort, n.RelaySecret, n.Domain, b2i(n.RealCert), n.BridgeJSON, n.BridgePriv, n.BridgeDNSPriv, namesJSON(n.Names), b2i(n.NamesOnly), n.ID)
-	if err != nil && strings.Contains(err.Error(), "UNIQUE") {
+	if err != nil && isDuplicate(err) {
 		return fmt.Errorf("a server named %q already exists", n.Name)
 	}
 	return err
@@ -364,6 +363,9 @@ func (s *Store) ReplaceInbounds(list []*Inbound) error {
 		if _, err := tx.Exec(`DELETE FROM inbounds WHERE id=?`, id); err != nil {
 			return err
 		}
+	}
+	if err := fixSequences(context.Background(), tx, "inbounds"); err != nil {
+		return err
 	}
 	return tx.Commit()
 }

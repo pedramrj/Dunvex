@@ -736,7 +736,7 @@ func (b *Bot) createUser(chat int64, text string) {
 }
 
 func (b *Bot) sendBackup(chat int64) {
-	path := filepath.Join(os.TempDir(), fmt.Sprintf("dunvex-%s.db", time.Now().Format("20060102-1504")))
+	path := filepath.Join(os.TempDir(), fmt.Sprintf("dunvex-%s.dump", time.Now().Format("20060102-1504")))
 	defer os.Remove(path)
 	if err := b.d.St.Backup(path); err != nil {
 		b.send(chat, "⚠️ "+esc(err.Error()), nil)

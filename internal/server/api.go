@@ -1664,7 +1664,7 @@ func QRSVG(text string) string {
 
 func (s *Server) backup(w http.ResponseWriter, r *http.Request) {
 	ensureDir(s.BackupDir())
-	name := "dunvex-" + time.Now().Format("20060102-150405") + ".db"
+	name := "dunvex-" + time.Now().Format("20060102-150405") + ".dump"
 	p := filepath.Join(s.BackupDir(), name)
 	if err := s.St.Backup(p); err != nil {
 		fail(w, 500, err.Error())

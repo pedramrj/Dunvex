@@ -1,7 +1,6 @@
 package store
 
 import (
-	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -26,11 +25,7 @@ func TestTags(t *testing.T) {
 	}
 
 	// they are stored, read back and counted
-	st, err := Open(filepath.Join(t.TempDir(), "t.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer st.Close()
+	st := openTest(t)
 	a := &User{Name: "a", UUID: "1", Password: "p", SubToken: "ta-0123456789", Enabled: true, Tags: []string{"vip", " VIP", "iran"}}
 	b := &User{Name: "b", UUID: "2", Password: "p", SubToken: "tb-0123456789", Enabled: true}
 	st.CreateUser(a)

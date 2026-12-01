@@ -10,8 +10,9 @@ only the time to install Dunvex on a new one and restore.
 keeps the newest **14** on the server (1 to 500), in `<home>/backups`. It also takes one **before every panel update**.
 The first scheduled backup waits five minutes after the panel starts.
 
-Each backup is a consistent copy of the database (SQLite `VACUUM INTO`), gzipped:
-`dunvex-<server>-<date>-<time>.db.gz`.
+Each backup is a consistent copy of the database made by `pg_dump` (its custom format, compressed):
+`dunvex-<server>-<date>-<time>.dump`. Backups from before PostgreSQL (`.db`, `.db.gz`) still restore. See
+[DATABASE.md](DATABASE.md).
 
 ## Off the server
 

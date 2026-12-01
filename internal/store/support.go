@@ -50,33 +50,33 @@ type SupportMessage struct {
 
 var supportTables = []string{
 	`CREATE TABLE IF NOT EXISTS support_threads (
-		id INTEGER PRIMARY KEY AUTOINCREMENT,
-		chat INTEGER NOT NULL UNIQUE,
-		user_id INTEGER NOT NULL DEFAULT 0,
-		owner_id INTEGER NOT NULL DEFAULT 0,
+		id BIGSERIAL PRIMARY KEY,
+		chat BIGINT NOT NULL UNIQUE,
+		user_id BIGINT NOT NULL DEFAULT 0,
+		owner_id BIGINT NOT NULL DEFAULT 0,
 		name TEXT NOT NULL DEFAULT '',
 		username TEXT NOT NULL DEFAULT '',
-		open INTEGER NOT NULL DEFAULT 1,
-		unread INTEGER NOT NULL DEFAULT 0,
-		last_at INTEGER NOT NULL DEFAULT 0,
+		open BIGINT NOT NULL DEFAULT 1,
+		unread BIGINT NOT NULL DEFAULT 0,
+		last_at BIGINT NOT NULL DEFAULT 0,
 		last_text TEXT NOT NULL DEFAULT '',
-		last_staff INTEGER NOT NULL DEFAULT 0,
-		created_at INTEGER NOT NULL,
-		closed_at INTEGER NOT NULL DEFAULT 0,
+		last_staff BIGINT NOT NULL DEFAULT 0,
+		created_at BIGINT NOT NULL,
+		closed_at BIGINT NOT NULL DEFAULT 0,
 		closed_by TEXT NOT NULL DEFAULT ''
 	)`,
 	`CREATE INDEX IF NOT EXISTS support_threads_last ON support_threads(last_at)`,
 	`CREATE TABLE IF NOT EXISTS support_messages (
-		id INTEGER PRIMARY KEY AUTOINCREMENT,
-		thread_id INTEGER NOT NULL,
-		at INTEGER NOT NULL,
-		staff INTEGER NOT NULL DEFAULT 0,
+		id BIGSERIAL PRIMARY KEY,
+		thread_id BIGINT NOT NULL,
+		at BIGINT NOT NULL,
+		staff BIGINT NOT NULL DEFAULT 0,
 		by_admin TEXT NOT NULL DEFAULT '',
 		text TEXT NOT NULL DEFAULT '',
 		photo TEXT NOT NULL DEFAULT '',
-		tg_msg INTEGER NOT NULL DEFAULT 0,
-		seen INTEGER NOT NULL DEFAULT 0,
-		answered INTEGER NOT NULL DEFAULT 0
+		tg_msg BIGINT NOT NULL DEFAULT 0,
+		seen BIGINT NOT NULL DEFAULT 0,
+		answered BIGINT NOT NULL DEFAULT 0
 	)`,
 	`CREATE INDEX IF NOT EXISTS support_messages_thread ON support_messages(thread_id, id)`,
 	`CREATE INDEX IF NOT EXISTS support_messages_at ON support_messages(at)`,
@@ -338,8 +338,8 @@ type SupportCounts struct {
 func (s *Store) SupportCount(owner int64) SupportCounts {
 	var c SupportCounts
 	where, args := supportWhere(SupportFilter{Owner: owner})
-	s.DB.QueryRow(`SELECT COALESCE(SUM(t.open=1),0), COALESCE(SUM(t.open=1 AND t.last_staff=0),0), COALESCE(SUM(t.unread>0),0),
-		COALESCE(SUM(t.open=0),0) FROM support_threads t`+where, args...).Scan(&c.Open, &c.Waiting, &c.Unread, &c.Closed)
+	s.DB.QueryRow(`SELECT COUNT(*) FILTER (WHERE t.open=1), COUNT(*) FILTER (WHERE t.open=1 AND t.last_staff=0),
+		COUNT(*) FILTER (WHERE t.unread>0), COUNT(*) FILTER (WHERE t.open=0) FROM support_threads t`+where, args...).Scan(&c.Open, &c.Waiting, &c.Unread, &c.Closed)
 	return c
 }
 
@@ -475,7 +475,7 @@ func (s *Store) PruneSupport(keep int, before int64) ([]string, int, error) {
 	}
 	if keep > 0 {
 		over := `id IN (SELECT id FROM (SELECT id, ROW_NUMBER() OVER (PARTITION BY thread_id ORDER BY id DESC) AS rn
-			FROM support_messages) WHERE rn > ?)`
+			FROM support_messages) AS ranked WHERE rn > ?)`
 		if err := drop(over, keep); err != nil {
 			return nil, 0, err
 		}
