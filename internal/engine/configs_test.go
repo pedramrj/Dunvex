@@ -35,12 +35,15 @@ func TestAllPresetsAcceptedByCores(t *testing.T) {
 	}
 	port := 30000
 	for _, p := range protocol.All() {
+		if p.ID == "mieru-udp" {
+			continue // one Mieru per server serves both; "mieru" covers it
+		}
 		params := map[string]any{}
 		if p.ID == "hysteria2" || p.ID == "hysteria2-sb" {
 			params["obfs"] = true
 		}
-		if p.ID == "vless-xdns" {
-			params["xdnsDomain"] = "t.example.com"
+		if p.ID == "vless-xdns" || protocol.IsDNSTunnel(p) {
+			params["xdnsDomain"] = p.ID + ".t.example.com" // each DNS tunnel needs its own domain
 		}
 		in := &store.Inbound{Preset: p.ID, Port: port, Enabled: true, Params: protocol.Defaults(p, params, "example.com")}
 		port++

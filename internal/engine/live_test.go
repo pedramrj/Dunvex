@@ -76,7 +76,8 @@ func inboundUsers(t *testing.T, addr, tag string) map[string]bool {
 				u = u[k:]
 				if fn == 2 && ft == protowire.BytesType {
 					s, k := protowire.ConsumeString(u)
-					out[s] = true
+					base, _ := protocol.SplitEmail(s) // Xray's names carry the inbound ("alice@<id>")
+					out[base] = true
 					u = u[k:]
 					continue
 				}
@@ -214,7 +215,12 @@ func TestLiveUsersOnRealXray(t *testing.T) {
 		}
 	}
 	m.mu.Lock()
-	_, tracked := m.liveGone["alice"]
+	tracked := false
+	for name := range m.liveGone { // Xray's account names carry the inbound ("alice@<id>")
+		if base, _ := protocol.SplitEmail(name); base == "alice" {
+			tracked = true
+		}
+	}
 	m.mu.Unlock()
 	if !tracked {
 		t.Error("alice should be tracked for lingering connections")
