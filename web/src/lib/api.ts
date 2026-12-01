@@ -295,6 +295,25 @@ export interface BackupInfo {
   telegram: { configured: boolean; admins: number };
 }
 
+/** One pgBackRest backup (point-in-time recovery). */
+export interface PITRBackup { label: string; type: "full" | "diff" | "incr"; start: number; stop: number; size: number; repo: number; error: boolean }
+
+/** Point-in-time recovery: the window a restore can reach, WAL archiving and the backups. */
+export interface PITRInfo {
+  enabled: boolean;
+  reason?: string;
+  cluster?: string;
+  from: number;
+  to: number;
+  status?: string;
+  archived: number;
+  failed: number;
+  every: number;
+  backups: PITRBackup[];
+  pending: number;
+  last?: { at: number; target: number; error?: string };
+}
+
 export type BroadcastAudience = "all" | "active" | "ending" | "ended" | "selected" | "tag";
 
 /** One message sent (or sending) to many users through the Telegram bot. */

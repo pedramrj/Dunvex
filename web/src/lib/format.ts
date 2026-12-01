@@ -59,6 +59,11 @@ export function ago(unix: number, lang: Lang): string {
   return rtf.format(-Math.floor(s / 86400), "day");
 }
 
+export function dateTime(unix: number, lang: Lang): string {
+  if (!unix) return "—";
+  return new Intl.DateTimeFormat(lang === "fa" ? "fa-IR-u-ca-persian" : "en-GB", { year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit" }).format(new Date(unix * 1000));
+}
+
 export function date(unix: number, lang: Lang): string {
   if (!unix) return "—";
   return new Intl.DateTimeFormat(lang === "fa" ? "fa-IR-u-ca-persian" : "en-GB", { year: "numeric", month: "short", day: "numeric" }).format(new Date(unix * 1000));

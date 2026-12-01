@@ -1,0 +1,408 @@
+package pglocal
+
+// Point-in-time recovery with pgBackRest: every WAL segment is archived (at
+// least every 5 minutes), a full backup is taken weekly and a differential
+// daily, and the database can be put back to any second between the oldest
+// backup and now. The repository is on this server; two full backups (and the
+// WAL after the older one) are kept.
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// Stanza is pgBackRest's name for the database.
+const Stanza = "dunvex"
+
+// ArchiveTimeout is the longest a change waits before its WAL is archived.
+const ArchiveTimeout = 5 * time.Minute
+
+// ConfPath is pgBackRest's config for the cluster (one per cluster, so two
+// clusters on one server do not share a repository).
+func ConfPath(c Cluster) string {
+	if c.Name == "main" {
+		return "/etc/pgbackrest/pgbackrest.conf"
+	}
+	return "/etc/pgbackrest/pgbackrest-" + c.Name + ".conf"
+}
+
+// RepoPath is where the cluster's backups and archived WAL are kept.
+func RepoPath(c Cluster) string {
+	if c.Name == "main" {
+		return "/var/lib/pgbackrest"
+	}
+	return "/var/lib/pgbackrest-" + c.Name
+}
+
+func (c Cluster) suffix() string {
+	if c.Name == "main" {
+		return ""
+	}
+	return "-" + c.Name
+}
+
+// archiveCommand is what PostgreSQL runs for each finished WAL segment.
+func (c Cluster) archiveCommand() string {
+	return fmt.Sprintf("pgbackrest --config=%s --stanza=%s archive-push %%p", ConfPath(c), Stanza)
+}
+
+// PITREnabled says whether pgBackRest is set up for the cluster.
+func (c Cluster) PITREnabled() bool {
+	return Command("pgbackrest") != "" && exists(ConfPath(c))
+}
+
+func (c Cluster) conf() string {
+	return fmt.Sprintf(`# Dunvex: point-in-time recovery for PostgreSQL %s (dunvex db pitr)
+[global]
+repo1-path=%s
+repo1-retention-full=2
+start-fast=y
+compress-type=zst
+compress-level=3
+process-max=2
+log-level-console=warn
+log-level-file=info
+log-path=/var/log/pgbackrest%s
+lock-path=/tmp/pgbackrest%s
+
+[%s]
+pg1-path=%s
+pg1-port=%d
+pg1-socket-path=/var/run/postgresql
+`, c, RepoPath(c), c.suffix(), c.suffix(), Stanza, c.Data, c.Port)
+}
+
+// pgbackrest runs a pgBackRest command for the cluster as postgres.
+func (c Cluster) pgbackrest(args ...string) ([]byte, error) {
+	cmd := AsPostgres("pgbackrest", append([]string{"--config=" + ConfPath(c), "--stanza=" + Stanza}, args...)...)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		return out, fmt.Errorf("pgbackrest %s: %v: %s", args[len(args)-1], err, LastLine(out))
+	}
+	return out, nil
+}
+
+// AddPgBackRest installs pgBackRest.
+func AddPgBackRest() error {
+	if Command("pgbackrest") != "" {
+		return nil
+	}
+	switch {
+	case Command("apt-get") != "":
+		if err := Apt("install", "pgbackrest"); err != nil {
+			Apt("update")
+			return Apt("install", "pgbackrest")
+		}
+		return nil
+	case Command("dnf", "yum") != "":
+		if o, err := exec.Command(Command("dnf", "yum"), "install", "-y", "-q", "pgbackrest").CombinedOutput(); err != nil {
+			return fmt.Errorf("installing pgbackrest: %v %s", err, LastLine(o))
+		}
+		return nil
+	}
+	return errors.New("no apt-get, dnf or yum to install pgbackrest with")
+}
+
+// WritePITRConf writes pgBackRest's config and makes its folders.
+func (c Cluster) WritePITRConf() error {
+	if err := os.MkdirAll("/etc/pgbackrest", 0o755); err != nil {
+		return err
+	}
+	if err := os.WriteFile(ConfPath(c), []byte(c.conf()), 0o644); err != nil {
+		return err
+	}
+	for _, d := range []string{RepoPath(c), "/var/log/pgbackrest" + c.suffix()} {
+		if err := os.MkdirAll(d, 0o750); err != nil {
+			return err
+		}
+		if err := chown(d); err != nil {
+			return fmt.Errorf("chown %s: %w", d, err)
+		}
+	}
+	return nil
+}
+
+// archiving turns WAL archiving on; restart says when it needs a restart.
+func (c Cluster) archiving() (restart bool, err error) {
+	set := []string{"archive_command", c.archiveCommand(), "archive_timeout", strconv.Itoa(int(ArchiveTimeout.Seconds()))}
+	if c.Setting("archive_mode") != "on" {
+		set = append(set, "archive_mode", "on")
+		restart = true
+	}
+	if c.Setting("wal_level") == "minimal" {
+		set = append(set, "wal_level", "replica")
+		restart = true
+	}
+	if n, _ := strconv.Atoi(c.Setting("max_wal_senders")); n < 4 {
+		set = append(set, "max_wal_senders", "10")
+		restart = true
+	}
+	if err := c.PSQL("postgres", alterSystem(set...)+"SELECT pg_reload_conf();\n"); err != nil {
+		return false, err
+	}
+	return restart, nil
+}
+
+// EnablePITR sets point-in-time recovery up for the cluster: pgBackRest and
+// its config, WAL archiving (PostgreSQL restarts when it was off), the
+// stanza, a check that WAL arrives, and the first full backup.
+func (c *Cluster) EnablePITR(out io.Writer) error {
+	if err := AddPgBackRest(); err != nil {
+		return err
+	}
+	if err := c.Ensure(); err != nil {
+		return err
+	}
+	if err := c.WritePITRConf(); err != nil {
+		return err
+	}
+	restart, err := c.archiving()
+	if err != nil {
+		return fmt.Errorf("WAL archiving: %w", err)
+	}
+	if restart {
+		fmt.Fprintf(out, "  restarting PostgreSQL %s for WAL archiving ...\n", c)
+		if err := c.Ctl("restart"); err != nil {
+			return err
+		}
+		if err := c.WaitReady(false, time.Minute); err != nil {
+			return err
+		}
+	}
+	if out, err := c.pgbackrest("stanza-create"); err != nil && !strings.Contains(string(out), "already exists") {
+		return err
+	}
+	if _, err := c.pgbackrest("check"); err != nil {
+		return err
+	}
+	if info, err := c.PITRInfo(); err == nil && len(info.Backups) > 0 {
+		return nil
+	}
+	fmt.Fprintln(out, "  the first full backup ...")
+	return c.Backup("full")
+}
+
+// Backup takes a backup: full, diff (what changed since the last full) or
+// incr (since the last backup). Backups past the retention go after it.
+func (c Cluster) Backup(kind string) error {
+	switch kind {
+	case "full", "diff", "incr":
+	default:
+		return fmt.Errorf("a backup is full, diff or incr, not %q", kind)
+	}
+	_, err := c.pgbackrest("--type="+kind, "backup")
+	return err
+}
+
+// PITRBackup is one backup in the repository.
+type PITRBackup struct {
+	Label string `json:"label"`
+	Type  string `json:"type"` // full, diff, incr
+	Start int64  `json:"start"`
+	Stop  int64  `json:"stop"`
+	Size  int64  `json:"size"`  // the database
+	Repo  int64  `json:"repo"`  // in the repository (compressed)
+	Error bool   `json:"error"` // pgBackRest found a problem in it
+}
+
+// PITRInfo is what point-in-time recovery can do now.
+type PITRInfo struct {
+	Backups []PITRBackup `json:"backups"`
+	From    int64        `json:"from"` // the earliest moment a restore can reach (the oldest backup's end)
+	Status  string       `json:"status"`
+	WALMin  string       `json:"walMin"`
+	WALMax  string       `json:"walMax"`
+}
+
+// PITRInfo reads the repository (pgbackrest info).
+func (c Cluster) PITRInfo() (PITRInfo, error) {
+	cmd := AsPostgres("pgbackrest", "--config="+ConfPath(c), "--stanza="+Stanza, "--output=json", "info")
+	out, err := cmd.Output()
+	if err != nil {
+		return PITRInfo{}, fmt.Errorf("pgbackrest info: %v", err)
+	}
+	var raw []struct {
+		Archive []struct{ Min, Max string } `json:"archive"`
+		Backup  []struct {
+			Label     string `json:"label"`
+			Type      string `json:"type"`
+			Error     bool   `json:"error"`
+			Timestamp struct{ Start, Stop int64 }
+			Info      struct {
+				Size       int64 `json:"size"`
+				Repository struct {
+					Delta int64 `json:"delta"`
+				} `json:"repository"`
+			} `json:"info"`
+		} `json:"backup"`
+		Status struct {
+			Code    int    `json:"code"`
+			Message string `json:"message"`
+		} `json:"status"`
+	}
+	if err := json.Unmarshal(out, &raw); err != nil || len(raw) == 0 {
+		return PITRInfo{}, fmt.Errorf("pgbackrest info: %v", err)
+	}
+	r := raw[0]
+	info := PITRInfo{Status: r.Status.Message, Backups: []PITRBackup{}}
+	for _, a := range r.Archive {
+		info.WALMin, info.WALMax = a.Min, a.Max
+	}
+	for _, b := range r.Backup {
+		info.Backups = append(info.Backups, PITRBackup{Label: b.Label, Type: b.Type, Start: b.Timestamp.Start, Stop: b.Timestamp.Stop,
+			Size: b.Info.Size, Repo: b.Info.Repository.Delta, Error: b.Error})
+		if !b.Error && (info.From == 0 || b.Timestamp.Stop < info.From) {
+			info.From = b.Timestamp.Stop
+		}
+	}
+	sort.Slice(info.Backups, func(i, j int) bool { return info.Backups[i].Stop < info.Backups[j].Stop })
+	return info, nil
+}
+
+// BackupTick takes the scheduled backup when one is due: a full one when the
+// last is a week old (or there is none), else a differential one a day after
+// the last backup. It says which it took ("" for none).
+func (c Cluster) BackupTick(now time.Time) (string, error) {
+	if !c.PITREnabled() {
+		return "", nil
+	}
+	info, err := c.PITRInfo()
+	if err != nil {
+		return "", err
+	}
+	var lastFull, last int64
+	for _, b := range info.Backups {
+		if b.Error {
+			continue
+		}
+		if b.Type == "full" && b.Stop > lastFull {
+			lastFull = b.Stop
+		}
+		if b.Stop > last {
+			last = b.Stop
+		}
+	}
+	kind := ""
+	switch {
+	case lastFull == 0 || now.Sub(time.Unix(lastFull, 0)) >= 7*24*time.Hour-time.Hour:
+		kind = "full"
+	case now.Sub(time.Unix(last, 0)) >= 24*time.Hour-time.Hour:
+		kind = "diff"
+	default:
+		return "", nil
+	}
+	return kind, c.Backup(kind)
+}
+
+// CheckArchive switches to a new WAL segment and waits until it is archived:
+// after it, a restore can reach the present.
+func (c Cluster) CheckArchive() error {
+	_, err := c.pgbackrest("check")
+	return err
+}
+
+// ParseTarget reads a moment to restore to: a Unix time, RFC 3339, or
+// "2006-01-02 15:04[:05]" in this server's time zone.
+func ParseTarget(s string) (time.Time, error) {
+	s = strings.TrimSpace(s)
+	if n, err := strconv.ParseInt(s, 10, 64); err == nil && n > 1e9 {
+		return time.Unix(n, 0), nil
+	}
+	for _, f := range []string{time.RFC3339, "2006-01-02T15:04:05", "2006-01-02 15:04:05", "2006-01-02T15:04", "2006-01-02 15:04"} {
+		if t, err := time.ParseInLocation(f, s, time.Local); err == nil {
+			return t, nil
+		}
+	}
+	return time.Time{}, fmt.Errorf("a moment like 2026-12-02 14:30 (this server's time), 2026-12-02T14:30:00Z or Unix seconds, not %q", s)
+}
+
+// RestorePITR puts the cluster back to the moment given. The WAL up to now is
+// archived first (a moment of the last few minutes may be in WAL not yet
+// archived); then the cluster stops, its files come back from the last backup
+// before the moment (only those that differ), it starts and replays the
+// archived WAL up to the moment, and becomes a primary on a new timeline. A
+// later restore follows this history: the moment chosen, then what came after
+// the restore. A differential backup after it is the new starting point.
+func (c *Cluster) RestorePITR(target time.Time, out io.Writer) error {
+	if !c.PITREnabled() {
+		return errors.New("point-in-time recovery is not set up here (dunvex db pitr enable)")
+	}
+	if target.After(time.Now()) {
+		return errors.New("that moment is in the future")
+	}
+	if err := c.Ensure(); err != nil {
+		return err
+	}
+	fmt.Fprintln(out, "• Archiving the WAL up to now ...")
+	if err := c.CheckArchive(); err != nil {
+		return fmt.Errorf("WAL archiving does not work, so no restore: %w", err)
+	}
+	info, err := c.PITRInfo()
+	if err != nil {
+		return err
+	}
+	set := ""
+	for _, b := range info.Backups { // the newest backup that ended before the moment
+		if !b.Error && b.Stop <= target.Unix() {
+			set = b.Label
+		}
+	}
+	if set == "" {
+		if info.From == 0 {
+			return errors.New("there is no backup to restore from yet")
+		}
+		return fmt.Errorf("the earliest moment a restore can reach is %s", time.Unix(info.From, 0).Format("2006-01-02 15:04:05 MST"))
+	}
+	fmt.Fprintf(out, "• Stopping PostgreSQL %s ...\n", c)
+	if err := c.Ctl("stop"); err != nil {
+		return err
+	}
+	c.Online = false
+	when := target.UTC().Format("2006-01-02 15:04:05-07")
+	fmt.Fprintf(out, "• Restoring backup %s and replaying the WAL to %s ...\n", set, when)
+	if _, err := c.pgbackrest("--delta", "--set="+set, "--type=time", "--target="+when, "--target-action=promote", "restore"); err != nil {
+		c.Ctl("start")
+		return err
+	}
+	if err := c.Ctl("start"); err != nil {
+		return err
+	}
+	c.Online = true
+	if err := c.WaitReady(true, 30*time.Minute); err != nil {
+		return err
+	}
+	// the recovery settings pgBackRest wrote must not reach a later standby
+	c.PSQL("postgres", "ALTER SYSTEM RESET restore_command;\nALTER SYSTEM RESET recovery_target_time;\n"+
+		"ALTER SYSTEM RESET recovery_target_action;\nALTER SYSTEM RESET recovery_target_timeline;\nSELECT pg_reload_conf();\n")
+	fmt.Fprintln(out, "• A differential backup: the starting point after the restore ...")
+	if err := c.Backup("diff"); err != nil {
+		fmt.Fprintln(out, "  ! that backup failed (the scheduled one tries again):", err)
+	}
+	return nil
+}
+
+// LastArchived is when PostgreSQL last archived a WAL segment, and the last
+// failure (zero times when there was none).
+func (c Cluster) LastArchived() (ok, failed time.Time) {
+	v, _ := c.Query("postgres", "SELECT coalesce(extract(epoch FROM last_archived_time)::bigint, 0) || '|' || coalesce(extract(epoch FROM last_failed_time)::bigint, 0) FROM pg_stat_archiver")
+	a, b, _ := strings.Cut(v, "|")
+	if n, _ := strconv.ParseInt(a, 10, 64); n > 0 {
+		ok = time.Unix(n, 0)
+	}
+	if n, _ := strconv.ParseInt(b, 10, 64); n > 0 {
+		failed = time.Unix(n, 0)
+	}
+	return ok, failed
+}
+
+// PendingFile holds a restore the panel asked for, applied at the next start.
+func PendingFile(home string) string { return filepath.Join(home, "pitr.pending") }

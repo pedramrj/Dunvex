@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { CircleAlert, CircleCheck, Cloud, Download, HardDriveDownload, KeyRound, Lock, RotateCcw, Send, ShieldCheck, Timer, Trash2, Upload } from "lucide-react";
-import { api, BASE, type BackupFile, type BackupInfo, type BackupRun } from "../lib/api";
-import { ago, bytes, cx, until } from "../lib/format";
+import { CircleAlert, CircleCheck, Cloud, Download, HardDriveDownload, History, KeyRound, Lock, RotateCcw, Send, ShieldCheck, Timer, Trash2, Upload } from "lucide-react";
+import { api, BASE, type BackupFile, type BackupInfo, type BackupRun, type PITRInfo } from "../lib/api";
+import { ago, bytes, cx, dateTime, until } from "../lib/format";
 import { useI18n, type Key } from "../lib/i18n";
 import { Badge, Button, ConfirmButton, Dialog, Input, Label, Panel, Select, Skeleton, Toggle, useConfirm, useToast } from "./ui";
 
@@ -20,6 +20,7 @@ export function BackupsTab() {
       <Schedule info={info} onSaved={setInfo} />
       <BucketPanel info={info} onSaved={setInfo} />
       <Stored info={info} reload={load} />
+      <PointInTime />
       {info.runs.length > 0 && <Runs runs={info.runs} />}
       <p className="text-[12px] text-ink3 leading-relaxed px-1">{t("bkWhat")}</p>
     </div>
@@ -207,6 +208,83 @@ function PassDialog({ open, onClose, onSubmit }: { open: boolean; onClose: () =>
         <Input type="password" dir="ltr" autoFocus className="ps-9" value={pass} onChange={(e) => setPass(e.target.value)} onKeyDown={(e) => e.key === "Enter" && pass && go()} /></div>
       {err && <p className="mt-2 text-[12.5px] text-bad">{err}</p>}
     </Dialog>
+  );
+}
+
+const pitrKind: Record<string, Key> = { full: "pitrFull", diff: "pitrDiff", incr: "pitrIncr" };
+
+/** a moment as the value of a datetime-local input (the browser's time zone) */
+const localInput = (unix: number) => {
+  const d = new Date(unix * 1000);
+  const p = (x: number) => String(x).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+};
+
+/** Point-in-time recovery (pgBackRest): the window, WAL archiving, the backups, and a restore to a moment. */
+function PointInTime() {
+  const { t, lang } = useI18n();
+  const toast = useToast();
+  const confirm = useConfirm();
+  const [p, setP] = useState<PITRInfo | null>(null);
+  const [at, setAt] = useState("");
+  const [busy, setBusy] = useState("");
+  const load = useCallback(() => api<PITRInfo>("backups/pitr").then((r) => { setP(r); setAt((v) => v || localInput(Math.max(r.from, r.to - 3600))); }).catch(() => {}), []);
+  useEffect(() => { load(); }, [load]);
+  if (!p) return null;
+  const last = p.last && p.last.target ? (p.last.error
+    ? <p className="mt-3 text-[12.5px] text-bad [overflow-wrap:anywhere]">{t("pitrLastFailed").replace("{when}", dateTime(p.last.target, lang)).replace("{err}", p.last.error)}</p>
+    : <p className="mt-3 text-[12.5px] text-ink2">{t("pitrLastOK").replace("{when}", dateTime(p.last.target, lang)).replace("{ago}", ago(p.last.at, lang))}</p>) : null;
+  if (!p.enabled) {
+    return (
+      <Panel icon={<History className="size-4" />} title={t("pitrTitle")} action={<Badge color="var(--color-ink3)">{t("off")}</Badge>}>
+        <p className="text-[12.5px] text-ink2 leading-relaxed max-w-[72ch]">{t("pitrOffHelp")}</p>
+        {p.reason && <p dir="ltr" className="mt-2 text-[11.5px] text-ink3 [overflow-wrap:anywhere]">{p.reason}</p>}
+        {last}
+      </Panel>
+    );
+  }
+  const failing = p.failed > 0 && p.failed >= p.archived;
+  const target = at ? Math.floor(new Date(at).getTime() / 1000) : 0;
+  const restore = async () => {
+    if (!target || target < p.from || target > Date.now() / 1000) { toast(t("pitrOutOfRange").replace("{from}", dateTime(p.from, lang)), "error"); return; }
+    if (!(await confirm({ title: t("pitrRestoreTitle"), body: t("pitrRestoreBody").replace("{when}", dateTime(target, lang)), danger: true, confirmLabel: t("pitrRestore") }))) return;
+    setBusy("restore");
+    api("backups/pitr/restore", { body: { to: target } }).then(() => toast(t("restartPanel"))).catch((e) => toast(e.message, "error")).finally(() => setBusy(""));
+  };
+  const backupNow = () => {
+    setBusy("backup");
+    api("backups/pitr/backup", { body: { type: "incr" } }).then(() => { toast(t("pitrBackupStarted")); setTimeout(load, 60_000); }).catch((e) => toast(e.message, "error")).finally(() => setBusy(""));
+  };
+  return (
+    <Panel icon={<History className="size-4" />} title={t("pitrTitle")} sub={t("pitrSub").replace("{from}", dateTime(p.from, lang))}
+      action={failing
+        ? <Badge color="var(--bad)" icon={<CircleAlert className="size-3.5" />}>{t("pitrArchiveFailing")}</Badge>
+        : <Badge color="var(--ok)" icon={<CircleCheck className="size-3.5" />}>{p.archived ? t("pitrArchived").replace("{ago}", ago(p.archived, lang)) : t("on")}</Badge>}>
+      <p className="text-[12.5px] text-ink2 leading-relaxed max-w-[72ch]">{t("pitrHelp").replace("{min}", String(Math.round(p.every / 60)))}</p>
+      {p.pending > 0 && <p className="mt-3 text-[12.5px] text-warn">{t("pitrPending").replace("{when}", dateTime(p.pending, lang))}</p>}
+      {last}
+      <div className="mt-4 flex flex-wrap items-end gap-3">
+        <label className="flex-1 min-w-[240px] max-w-sm">
+          <Label>{t("pitrMoment")}</Label>
+          <Input type="datetime-local" step={1} dir="ltr" className="num" value={at} min={localInput(p.from)} max={localInput(p.to)} onChange={(e) => setAt(e.target.value)} />
+        </label>
+        <Button variant="danger" icon={<RotateCcw className="size-4" />} loading={busy === "restore"} disabled={!!busy || !at || p.pending > 0} onClick={restore}>{t("pitrRestore")}</Button>
+        <Button icon={<HardDriveDownload className="size-4" />} loading={busy === "backup"} disabled={!!busy} onClick={backupNow}>{t("pitrBackupNow")}</Button>
+      </div>
+      {p.backups.length > 0 && (
+        <ul className="mt-5 flex flex-col divide-y divide-hair border-t border-hair">
+          {[...p.backups].reverse().map((b) => (
+            <li key={b.label} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2.5 text-[12.5px]">
+              <Badge className="h-5 text-[10.5px] px-2" color={b.type === "full" ? "var(--primary2)" : b.type === "diff" ? "var(--color-violet)" : "var(--color-ink2)"}>{t(pitrKind[b.type] ?? "pitrIncr")}</Badge>
+              <span className="text-ink2">{dateTime(b.stop, lang)}</span>
+              <bdi dir="ltr" className="mono text-[11.5px] text-ink3">{b.label}</bdi>
+              {b.error && <span className="text-bad">{t("pitrDamaged")}</span>}
+              <span className="ms-auto num text-ink3">{bytes(b.repo, lang)}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Panel>
   );
 }
 

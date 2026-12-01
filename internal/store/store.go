@@ -26,11 +26,17 @@ type Store struct {
 	dsn     string // the address, password included
 	version string // the server's version
 
+	timescale bool      // the series run on TimescaleDB (series.go)
+	series    seriesBuf // the minute's traffic, until the minute ends
+
 	OnLog func(kind, msg string) // called for every logged event
 }
 
 // Close closes the database.
-func (s *Store) Close() error { return s.DB.Close() }
+func (s *Store) Close() error {
+	s.FlushSeries(true) // the minute's traffic so far
+	return s.DB.Close()
+}
 
 var migrations = []string{
 	`CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)`,
@@ -171,7 +177,7 @@ func (s *Store) migrate() error {
 			return fmt.Errorf("migrate %s.%s: %w", c.table, c.column, err)
 		}
 	}
-	return nil
+	return s.migrateSeries(ctx, conn)
 }
 
 // ---------------------------------------------------------------- settings
@@ -631,7 +637,11 @@ func (s *Store) AddTraffic(now time.Time, users map[int64]Traffic, inbounds map[
 	if err := addTraffic(tx, now, users, inbounds); err != nil {
 		return err
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	s.series.add(now, 0, users, inbounds)
+	return s.FlushSeries(false) // the minutes that ended
 }
 
 // batchRows is how many rows one batched statement carries: each statement

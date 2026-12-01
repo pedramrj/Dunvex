@@ -7,7 +7,7 @@ backup.
 
 | Role | PostgreSQL | Tuning |
 | --- | --- | --- |
-| Panel | 17, from the PostgreSQL project's own packages (apt.postgresql.org); the system's own when that repository cannot be reached | a quarter of the memory as cache (`shared_buffers`, 128 MB to 8 GB), `effective_cache_size` ¾ of it, 60 connections, SSD costs |
+| Panel | 17, from the PostgreSQL project's own packages (apt.postgresql.org); the system's own when that repository cannot be reached. With TimescaleDB and pgBackRest (below) | a quarter of the memory as cache (`shared_buffers`, 128 MB to 8 GB), `effective_cache_size` ¾ of it, 60 connections, SSD costs, 16 worker processes |
 | Node, relay | the system's own (Ubuntu 24.04: 16, 22.04: 14, Debian 12: 15), from the usual mirrors | light: 16 MB cache, 20 connections, no parallel workers, one autovacuum worker |
 
 A node or relay holds only a synced copy (its panel's protocols and users), so its PostgreSQL stays small. Measured on
@@ -32,7 +32,8 @@ bash <(curl -Ls https://raw.githubusercontent.com/pedramrj/Dunvex/main/install.s
 ```
 
 The installer sets PostgreSQL up before anything uses it: installed if missing, tuned for the role, database and user
-made, address written to `db.dsn`. With `DUNVEX_DB=postgres://user:password@host:5432/dunvex`, a panel uses that
+made, address written to `db.dsn`. On a panel it also adds TimescaleDB and point-in-time recovery (below); each one that
+cannot be set up (its repository unreachable, say) is reported, and the panel works without it. With `DUNVEX_DB=postgres://user:password@host:5432/dunvex`, a panel uses that
 (empty) database on another server instead. PostgreSQL that is already on the server is used as it is: Dunvex makes
 its own role and database there and leaves the server's settings alone.
 
@@ -71,7 +72,9 @@ Everything in [BACKUP.md](BACKUP.md) is unchanged for the owner: scheduled backu
 Telegram and S3 copies, encryption, restore from the list or from a file. What a backup is now:
 
 - **`pg_dump` in its custom format** (compressed): `dunvex-<server>-<time>.dump`, `.dump.enc` when encrypted. pg_dump
-  reads one consistent snapshot while the panel keeps writing. pg_dump and pg_restore come with PostgreSQL's client
+  reads one consistent snapshot while the panel keeps writing. It holds the panel's own tables; the analytics series
+  (they can grow large), the job queue and the live events' table are left out: point-in-time recovery (below) keeps
+  the series, and a restore leaves them as they are. pg_dump and pg_restore come with PostgreSQL's client
   (`postgresql-client-17`); `dunvex db` says when they are missing.
 - **A restore** (from the panel, or `dunvex db restore <file>`) runs `pg_restore --clean --single-transaction`: the
   tables are replaced at once, or not at all. A safety copy `before-restore-<time>.dump` is made first. A backup from an
@@ -79,8 +82,8 @@ Telegram and S3 copies, encryption, restore from the list or from a file. What a
 - **Backups from before PostgreSQL** (`.db`, `.db.gz`, also encrypted) still restore: they go through the importer.
 - `dunvex db backup <file.dump>` makes one by hand; uninstalling keeps one in `/root`.
 
-PostgreSQL's own tools work alongside: `pg_dump`, `psql`, a replica, and (planned, below) WAL archiving for
-point-in-time recovery.
+Next to them, a panel's own PostgreSQL has **point-in-time recovery** (pgBackRest, below): back to any second of the last
+one to two weeks.
 
 ## What PostgreSQL changes for a big panel, and what it does not
 
@@ -90,8 +93,8 @@ point-in-time recovery.
 - **Tables of any size**: hourly usage is kept 400 days, which reaches hundreds of millions of rows with tens of
   thousands of active users. PostgreSQL handles that, and can partition such tables by time.
 - **Backups that never pause writes**, and the standard tools: replicas, point-in-time recovery, monitoring.
-- **The ground for what comes next** (below): TimescaleDB for traffic series, a job queue, live events, a standby
-  panel.
+- **What this version builds on it** (below): TimescaleDB for the analytics series, a job queue, live events between
+  processes, point-in-time recovery, and a standby server.
 
 **What it costs**
 
@@ -120,7 +123,7 @@ inside its 5 seconds). What it buys is concurrency, size and the tools around it
   changes reach Xray live (VLESS, VMess, Trojan, Shadowsocks, Hysteria); other changes, and sing-box, restart the core.
 - **Nodes get the whole user list**: every 10 seconds the panel rebuilds each node's state from all users (it pushes it
   only when it changed, or every 5 minutes).
-- **One panel process**: it is the single point of failure until a standby exists (below).
+- **One panel process serves**: a standby server (below) can take over, by hand, when it is lost.
 - **Lists load everything**: the users page, the overview and several reports read all users.
 - **The real ceiling for users online is the servers' bandwidth**, which only more servers (nodes) raise.
 
@@ -131,24 +134,133 @@ inside its 5 seconds). What it buys is concurrency, size and the tools around it
 3. **An incremental collector**: users in memory, refreshed on change, instead of the whole table every 5 seconds.
 4. **Users changed without rebuilding**: live changes for sing-box too, and users in shards so a restart touches one.
 5. **Pages and filters in the database** for the users list and reports.
-6. **Traffic series in TimescaleDB** with hourly and daily aggregates (planned, below).
-7. **A standby panel** on a streaming replica (planned, below).
+6. **Charts from the series** ([ANALYTICS.md](ANALYTICS.md)) instead of reading the usage tables: done in this version
+   for the new analytics pages.
+7. **Two panels at once** (with Valkey for shared sessions): the job queue and the live events already work across
+   processes.
 
-## Planned on this base (not in this version yet)
+## TimescaleDB: the analytics series
 
-The owner's target architecture builds on PostgreSQL; each part is its own piece of work:
+On a panel, the installer adds **TimescaleDB** to PostgreSQL, from Timescale's own repository
+(`packagecloud.io/timescale/timescaledb`, Debian and Ubuntu). That is the full build, under the Timescale License
+(free to use, also commercially; it may not be sold as a hosted database service): compression, continuous aggregates
+and their policies are in it. The builds some distributions ship are Apache-only and have none of those, so they are
+treated like no TimescaleDB at all. It is loaded at start (`shared_preload_libraries`), its telemetry is off, and the
+extension is created in the `dunvex` database by the installer (the `dunvex` user cannot).
 
-- **TimescaleDB** on the panel (same database): per-minute usage and traffic per user, server, protocol, relay path and
-  operator, health checks and filter hits as hypertables, with hourly and daily continuous aggregates, compression and
-  retention. The series and the store functions are agreed in [ANALYTICS.md](ANALYTICS.md); without the extension the
-  same functions run on plain tables.
-- **A job queue** (River, on PostgreSQL) for the periodic and background work, with transactional enqueueing and
-  retries.
-- **Live events** through `LISTEN/NOTIFY`, served at `GET /api/live` (server-sent events): names and payloads in
-  [ANALYTICS.md](ANALYTICS.md).
-- **pgBackRest with WAL archiving** for point-in-time recovery, next to the `pg_dump` backups.
-- **A standby panel**: a CLI helper that makes a streaming replica on a second server. Valkey (the free Redis fork)
-  comes only when two or more panels run.
+The series (traffic per user, server, protocol, relay path and operator; users online; config health; filter hits)
+are described in [ANALYTICS.md](ANALYTICS.md). With TimescaleDB the per-minute tables are hypertables, compressed after
+two days, and the hourly and daily rollups are continuous aggregates; retention policies drop old data (minutes 7
+days, hours 90, days 730 by default, changed in the panel or with `PUT /api/analytics/retention`). Without
+TimescaleDB, or when its repository cannot be reached, the same series run on plain tables, with the same answers.
+
+The choice is made **once**, at the panel's first start on this version, and kept (`dunvex db` shows it): its tables
+are created in one transaction, and if anything fails there, plain tables are used. A panel that started on plain
+tables stays on them; TimescaleDB is not added under existing series. The rollups on TimescaleDB can lag up to five
+minutes for a minute written late (each is refreshed every 5 minutes, hourly for days).
+
+## The job queue (River)
+
+The panel's periodic and background work runs on **River** (`github.com/riverqueue/river`), a job queue kept in the
+same database (its tables start with `river_`; River creates and upgrades them at start).
+
+| Job | Every | |
+| --- | --- | --- |
+| `backup.scheduled` | minute | takes the scheduled pg_dump backup when it is due |
+| `pitr.schedule` | hour | the pgBackRest backup when one is due (a full weekly, a differential daily) |
+| `health.check` | minute | the config health check when its schedule says so |
+| `isp.file` | minute | the minute's traffic by operator |
+| `series.minute` | minute | the analytics series' minute: traffic, users online, filter hits |
+| `series.prune` | 6 hours | trims plain-table series (TimescaleDB does it itself) |
+| `guard.lists` | hour | refreshes the threat lists |
+| `bot.tick` | minute | the Telegram bot's warnings, old trials and daily report |
+
+Periodic jobs are scheduled by the leader only, so two panel processes on one database never run them twice; each is
+unique while it waits. Work that should not be lost is a job too: a node that did not update from the panel is tried
+again (up to 4 times, waiting longer each time), and a point-in-time backup asked for in the panel runs as one. A job
+can be added in the same transaction as the change it belongs to (`Runner.EnqueueTx`): both happen, or neither. When
+River cannot start, the panel logs why and runs the same work in its own loops, as before.
+
+## Live events between processes (LISTEN/NOTIFY)
+
+The live stream (`GET /api/live`, [ANALYTICS.md](ANALYTICS.md)) is published in the process that sees an event, and
+PostgreSQL's `LISTEN/NOTIFY` (channel `dunvex_events`) carries it to every other panel process on the database. A
+process delivers its own events at once and skips them when they come back. An event larger than a notification
+(over 7,800 bytes) goes through the unlogged table `live_events`, kept one minute. The listener has its own
+connection (`application_name=dunvex-live`) and reconnects on its own; without it a process still serves its own
+events.
+
+## Point-in-time recovery (pgBackRest)
+
+Next to the `pg_dump` backups, a panel's own PostgreSQL gets **pgBackRest** with WAL archiving: the database can go
+back to **any second** between its oldest kept backup and now, for example to just before a mistake.
+
+- Every finished WAL segment is archived, and at least every **5 minutes** while there are changes
+  (`archive_timeout`; a segment switched early is mostly zeros and compresses to almost nothing).
+- A **full backup weekly** and a **differential one daily** (the `pitr.schedule` job), compressed (zstd).
+- **Two full backups** are kept, with the WAL after the older one: the window is one to two weeks.
+- The repository is on the same server (`/var/lib/pgbackrest`): it undoes mistakes and damage, not the loss of the
+  server. The `pg_dump` copies sent to Telegram or a bucket cover that ([BACKUP.md](BACKUP.md)).
+
+The installer sets it up on a panel (a panel set up by an earlier version gets it once at its first start on this
+one). By hand:
+
+```bash
+dunvex db pitr                          # the window, WAL archiving, the backups
+dunvex db pitr enable                   # set it up: pgBackRest, archiving (a PostgreSQL restart), a full backup
+dunvex db pitr backup [full|diff|incr]  # a backup now
+dunvex db pitr restore --to "2026-12-02 14:30" [--yes]   # this server's time; or 2026-12-02T11:00:00Z, or Unix seconds
+```
+
+**From the panel**: Settings › Backup › **Point-in-time recovery** shows the window, when WAL was last archived and
+the backups; pick a moment and **Restore to this moment**. The panel restarts and restores before it opens the
+database.
+
+A restore, from the panel or the command line:
+
+1. makes a `pg_dump` copy of the database as it is (`backups/before-restore-pitr-<time>.dump`, in the backups list:
+   restoring it undoes the restore);
+2. archives the WAL up to now (`pgbackrest check`: a moment of the last few minutes may still be in WAL not archived);
+3. stops PostgreSQL, puts back the files of the last backup before the moment (only those that differ), starts it,
+   replays the archived WAL up to the moment, and promotes it (a new timeline);
+4. takes a differential backup as the new starting point, and writes the outcome to the panel's log.
+
+After a restore, the history is the moment chosen and what came after the restore: a later restore reaches those.
+
+When WAL archiving fails, the panel shows it and refuses a restore (the changes since the failure could not be
+reached). pgBackRest's own logs are in `/var/log/pgbackrest`.
+
+## A standby server
+
+A second server can follow the panel's PostgreSQL by streaming replication and take its place when the first is
+lost. It needs the same PostgreSQL major version and TimescaleDB version (the helper installs them).
+
+1. **On the standby**: install Dunvex with the installer (it sets up its own PostgreSQL; it is replaced below).
+2. **On the primary** (the panel): `dunvex db standby-setup --standby <the standby's IP>`. It makes a replication user
+   with a new password, a replication slot (the WAL the standby still needs is kept, at most 8 GB, so a standby that
+   is gone cannot fill the disk), lets that address replicate in `pg_hba.conf`, and has PostgreSQL listen on the
+   network (one restart). It prints a **join address**: keep it to yourself. Open the PostgreSQL port to the standby
+   only.
+3. **On the standby**: `dunvex db standby '<join address>'`. It stops Dunvex there, sets the cluster's files aside
+   (`<data>.before-standby-<time>`), copies the primary (`pg_basebackup`) and follows it. It takes no writes.
+4. **Watch it**: `dunvex db replication` on either server (the standbys and how far behind they are, or what the
+   standby receives).
+
+**Switching** (the primary is lost, or for maintenance):
+
+1. make sure the old primary takes no more writes (stop Dunvex and PostgreSQL there);
+2. on the standby: `dunvex db promote`: PostgreSQL becomes the primary, gets point-in-time recovery of its own, and
+   the `dunvex` user a new password in `db.dsn`;
+3. start Dunvex there (`systemctl enable --now dunvex`) and point the panel's domain at it; the nodes follow the domain.
+
+What the database does not hold stays on each server: certificates (obtained again), and the receipts and support
+photos in `<home>` (copy those with `rsync -a /usr/local/dunvex/receipts /usr/local/dunvex/support <standby>:/usr/local/dunvex/`
+if they matter). The old primary can come back later as the new one's standby (`standby-setup` on the new primary,
+`standby` on the old). `dunvex db standby-drop` on a primary forgets a standby that is gone for good (its slot, user and `pg_hba.conf` lines;
+PostgreSQL listens on the server only again).
+
+**Valkey** (the free Redis fork) is not needed for one panel and its standby: it comes when two or more panels serve
+at the same time (shared sessions and limits).
 
 ## For developers
 
@@ -167,6 +279,11 @@ The owner's target architecture builds on PostgreSQL; each part is its own piece
   trips run only there. A package's tests start it with `func TestMain(m *testing.M) { os.Exit(pgtest.Main(m)) }`.
 - **The dev demo** (`go run -tags devseed ./cmd/dunvex`) starts an embedded PostgreSQL 17 too, keeping its data in
   `<home>/pgdata` between runs.
+- **TimescaleDB in tests**: the embedded server has no TimescaleDB, so the series run on plain tables there. With
+  `DUNVEX_TEST_POSTGRES` pointing at a server that has it (in `shared_preload_libraries`) and a superuser (each test
+  database creates the extension), they run on hypertables and continuous aggregates; `TestSeries` logs which.
+- `internal/pglocal` is PostgreSQL on the server (clusters, packages, TimescaleDB, pgBackRest, the standby),
+  `internal/jobs` the River runner, `internal/pgbus` the LISTEN/NOTIFY bus.
 
 ## خلاصه به فارسی
 
@@ -184,5 +301,15 @@ The owner's target architecture builds on PostgreSQL; each part is its own piece
 - PostgreSQL نوشتن هم‌زمان واقعی و جدول‌های بزرگ را ممکن می‌کند، ولی هر نوشتن یک رفت‌وبرگشت به سرور است. محدودیت‌های
   اصلی مقیاس (جمع‌آوری آمار هر ۵ ثانیه، کانفیگ‌هایی که همهٔ کاربران را دارند، یک پروسهٔ پنل و پهنای باند سرورها)
   سر جایشان می‌مانند.
-- این بخش‌ها هنوز ساخته نشده‌اند و هر کدام کار جداگانه‌ای است: TimescaleDB، صف کارها (River)، رویدادهای زنده،
-  pgBackRest و سرور پشتیبان آماده‌به‌کار.
+- روی پنل، TimescaleDB از مخزن خود Timescale نصب می‌شود و آمار تحلیلی (ترافیک، کاربران آنلاین، سلامت کانفیگ‌ها
+  و فیلترها) در جدول‌های دقیقه‌ای با جمع‌بندی ساعتی و روزانه، فشرده‌سازی و حذف خودکار داده‌های قدیمی نگه داشته
+  می‌شود. اگر نصب نشود، همان آمار با جدول‌های معمولی و همان پاسخ‌ها کار می‌کند.
+- کارهای دوره‌ای پنل (پشتیبان، بررسی سلامت، آمار اپراتورها، ربات تلگرام و …) با صف کار River در همان پایگاه داده
+  اجرا می‌شوند؛ به‌روزرسانی ناموفق نودها چند بار با فاصله دوباره امتحان می‌شود.
+- رویدادهای زنده با LISTEN/NOTIFY پستگرس بین پروسه‌های پنل جابه‌جا می‌شوند.
+- بازگردانی به هر لحظه (pgBackRest): هر تغییر حداکثر ۵ دقیقه بعد بایگانی می‌شود، هر هفته پشتیبان کامل و هر روز
+  پشتیبان تفاضلی گرفته می‌شود، و پایگاه داده را می‌توان از پنل (تنظیمات › پشتیبان) یا با
+  `dunvex db pitr restore --to "<زمان>"` به هر ثانیه‌ای در یک تا دو هفتهٔ اخیر برگرداند. پیش از آن یک نسخه از وضع
+  کنونی نگه داشته می‌شود.
+- سرور آماده‌به‌کار: `dunvex db standby-setup` روی سرور اصلی، `dunvex db standby` روی سرور دوم، و
+  `dunvex db promote` برای جابه‌جایی. Valkey فقط وقتی لازم است که دو پنل یا بیشتر هم‌زمان کار کنند.

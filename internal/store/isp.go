@@ -1,5 +1,7 @@
 package store
 
+import "time"
+
 // Operator stats: what each operator's (ASN's) traffic rode on, by day,
 // protocol (inbound) and path (straight, or through a relay). "who" is a user
 // name for traffic the protocol servers saw. Kept for two weeks.
@@ -50,6 +52,10 @@ func (s *Store) AddISPUsage(rows []ISPRow) error {
 	}
 	if err := upsertRows(tx, `INSERT INTO isp_usage (day, asn, cc, inbound_id, via, who, bytes)`, list,
 		`ON CONFLICT(day, asn, cc, inbound_id, via, who) DO UPDATE SET bytes = isp_usage.bytes + excluded.bytes`); err != nil {
+		tx.Rollback()
+		return err
+	}
+	if err := s.recordISP(tx, time.Now(), rows); err != nil { // the minute series
 		tx.Rollback()
 		return err
 	}

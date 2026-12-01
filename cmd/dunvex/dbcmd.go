@@ -7,18 +7,20 @@ package main
 
 import (
 	"bufio"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"log"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"strconv"
 	"strings"
 	"time"
 
+	"github.com/pedramrj/dunvex/internal/pglocal"
 	"github.com/pedramrj/dunvex/internal/store"
 	"github.com/pedramrj/dunvex/internal/util"
 )
@@ -37,6 +39,24 @@ const dbUsage = `usage: dunvex db [command]
                               (--force replaces what the database holds)
   backup <file.dump>          a backup now (pg_dump)
   restore <file>              replace the database with a backup (.dump, or an old .db)
+
+  point-in-time recovery (pgBackRest; a panel's own PostgreSQL):
+  pitr                        the recovery window and the backups
+  pitr enable                 set it up (WAL archiving, a full backup weekly, a differential daily)
+  pitr backup [full|diff|incr]
+                              a backup now
+  pitr restore --to <moment> [--yes]
+                              put the database back to a moment: "2026-12-02 14:30" (this
+                              server's time), 2026-12-02T14:30:00Z or Unix seconds
+
+  a standby (a second server that follows this one and can take its place):
+  standby-setup --standby <ip> [--host <this server's address>]
+                              on the primary: a replication user and the join address
+  standby <join address> [--cluster 17/main] [--yes]
+                              on the new server: copy the primary and follow it
+  replication                 the replication state (on either server)
+  promote [--cluster 17/main] on the standby: become the primary (and the panel's database)
+  standby-drop                on the primary: forget a standby that is gone for good
 
   address: postgres://user:password@host:5432/database   (DUNVEX_DB overrides db.dsn)
 `
@@ -83,10 +103,21 @@ func openStore(home string) (*store.Store, error) {
 		if err != nil {
 			return nil, err
 		}
+	} else if pglocal.Root() && dbRole == "panel" && !util.FileExists(extrasMark(home)) {
+		upgradeLocal(home, dsn, os.Stderr)
+	}
+	pitrNote := ""
+	if b, err := os.ReadFile(pglocal.PendingFile(home)); err == nil {
+		os.Remove(pglocal.PendingFile(home)) // once: a restore that fails must not run at every start
+		pitrNote = applyPending(home, dsn, strings.TrimSpace(string(b)))
 	}
 	st, err := openWait(dsn)
 	if err != nil {
 		return nil, err
+	}
+	if pitrNote != "" {
+		st.SetSetting(keyPITRLast, pitrNote)
+		logPITR(st, pitrNote)
 	}
 	if err := importLegacy(home, st, false, os.Stderr); err != nil {
 		st.Close()
@@ -273,6 +304,36 @@ func dbCmd(home string, args []string) error {
 			return errors.New("usage: dunvex db restore <file>")
 		}
 		return dbRestore(home, args[0])
+	case "pitr":
+		return pitrCmd(home, args, flag, value)
+	case "standby-setup":
+		return standbySetup(home, value("--standby"), value("--host"))
+	case "standby":
+		cluster, yes := value("--cluster"), flag("--yes")
+		if len(args) != 1 {
+			return errors.New("usage: dunvex db standby <join address> [--cluster 17/main] [--yes] (dunvex db standby-setup prints the address on the primary)")
+		}
+		return standbyJoin(home, args[0], cluster, yes)
+	case "promote":
+		return promote(home, value("--cluster"))
+	case "replication":
+		c, err := pglocal.Find(value("--cluster"))
+		if err != nil {
+			return err
+		}
+		s, err := c.Replication()
+		fmt.Print(s)
+		return err
+	case "standby-drop":
+		c, err := localCluster(home)
+		if err != nil {
+			return err
+		}
+		if err := c.DropStandby(os.Stdout); err != nil {
+			return err
+		}
+		fmt.Println("✓ the standby's slot, user and pg_hba.conf lines are gone: this server keeps no WAL for it and listens on itself only")
+		return nil
 	case "help", "-h", "--help":
 		fmt.Print(dbUsage)
 		return nil
@@ -303,6 +364,16 @@ func dbStatus(home string) error {
 	fmt.Printf("  %-18s %d rows\n", "total", totalRows(counts))
 	if err := st.CheckTools(); err != nil {
 		fmt.Println("  ! backups need pg_dump and pg_restore:", err)
+	}
+	if st.Timescale() {
+		fmt.Println("• Analytics series: TimescaleDB (compressed, rolled up by hour and day)")
+	} else {
+		fmt.Println("• Analytics series: plain tables")
+	}
+	if c, ok := pglocal.ForDSN(st.DSN()); ok && c.PITREnabled() {
+		fmt.Println("• Point-in-time recovery: on (dunvex db pitr)")
+	} else if ok {
+		fmt.Println("• Point-in-time recovery: off (dunvex db pitr enable)")
 	}
 	if old, _ := filepath.Glob(filepath.Join(home, "data.db.imported-*")); len(old) > 0 {
 		fmt.Println("• The SQLite file from before PostgreSQL is kept:", old[len(old)-1])
@@ -476,8 +547,11 @@ func dbRestore(home, file string) error {
 // PostgreSQL project's own packages for a panel, the system's packages for a
 // node or relay), tunes a fresh install for the role, makes the role and
 // database "dunvex" with a new password, and writes the address to db.dsn.
+// A panel also gets TimescaleDB for its analytics series and point-in-time
+// recovery (pgBackRest); either one that cannot be set up is reported, and
+// the panel works without it.
 func setupLocalPostgres(home, role string, out io.Writer) (string, error) {
-	if runtime.GOOS != "linux" || os.Geteuid() != 0 {
+	if !pglocal.Root() {
 		return "", errors.New("PostgreSQL is set up by root on a Linux server")
 	}
 	unlock, err := lockFile(filepath.Join(home, "db-setup.lock"))
@@ -489,43 +563,58 @@ func setupLocalPostgres(home, role string, out io.Writer) (string, error) {
 		return dsn, nil
 	}
 	fresh := false
-	if !pgInstalled() {
+	if !pglocal.Installed() {
 		fmt.Fprintln(out, "• Installing PostgreSQL ...")
-		if err := installPGPackages(role, out); err != nil {
+		if err := pglocal.InstallPackages(role, out); err != nil {
 			return "", err
 		}
 		fresh = true
 	} else {
 		fmt.Fprintln(out, "• PostgreSQL is already installed: using it")
 	}
-	ver, port, err := pgCluster()
+	c, err := pglocal.Newest()
 	if err != nil {
 		return "", err
 	}
+	restart := false
 	if fresh {
-		fmt.Fprintf(out, "• Tuning PostgreSQL %s for a %s (%s) ...\n", ver, role, memLine())
-		if err := psql(port, tuningSQL(role)); err != nil {
+		fmt.Fprintf(out, "• Tuning PostgreSQL %s for a %s (%d MB of memory) ...\n", c.Version, role, pglocal.MemMB())
+		if err := c.PSQL("postgres", pglocal.Tuning(role)); err != nil {
 			return "", fmt.Errorf("tuning: %w", err)
 		}
-		if err := pgRestart(ver); err != nil {
+		restart = true
+	}
+	if role == "panel" {
+		restart = addTimescale(&c, out) || restart
+	}
+	if restart {
+		if err := c.Ctl("restart"); err != nil {
+			return "", err
+		}
+		if err := c.WaitReady(false, time.Minute); err != nil {
 			return "", err
 		}
 	}
 	pass := util.RandomString(32) // letters and digits: nothing to escape in SQL or the address
-	if err := psql(port, roleSQL(pass)); err != nil {
+	if err := c.PSQL("postgres", roleSQL(pass)); err != nil {
 		return "", fmt.Errorf("making the database: %s", strings.ReplaceAll(err.Error(), pass, "xxxxx"))
 	}
-	if err := psql(port, "SELECT 'CREATE DATABASE dunvex OWNER dunvex ENCODING ''UTF8'' LC_COLLATE ''C'' LC_CTYPE ''C'' TEMPLATE template0' "+
+	if err := c.PSQL("postgres", "SELECT 'CREATE DATABASE dunvex OWNER dunvex ENCODING ''UTF8'' LC_COLLATE ''C'' LC_CTYPE ''C'' TEMPLATE template0' "+
 		"WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'dunvex')\\gexec\n"+
 		"ALTER DATABASE dunvex OWNER TO dunvex;\nALTER DATABASE dunvex SET synchronous_commit = off;\nREVOKE ALL ON DATABASE dunvex FROM PUBLIC;\n"+
 		"GRANT CONNECT, TEMPORARY ON DATABASE dunvex TO dunvex;\n"); err != nil {
 		return "", fmt.Errorf("making the database: %w", err)
 	}
-	dsn := fmt.Sprintf("postgres://dunvex:%s@127.0.0.1:%d/dunvex?sslmode=disable", pass, port)
+	if role == "panel" {
+		createTimescale(c, out)
+		enablePITR(&c, out)
+		os.WriteFile(extrasMark(home), []byte("1\n"), 0o600)
+	}
+	dsn := fmt.Sprintf("postgres://dunvex:%s@127.0.0.1:%d/dunvex?sslmode=disable", pass, c.Port)
 	if err := writeDSN(home, dsn); err != nil {
 		return "", err
 	}
-	fmt.Fprintf(out, "  ✓ PostgreSQL %s on 127.0.0.1:%d, database and user dunvex, a new password in %s (root only)\n", ver, port, dsnFile(home))
+	fmt.Fprintf(out, "  ✓ PostgreSQL %s on 127.0.0.1:%d, database and user dunvex, a new password in %s (root only)\n", c.Version, c.Port, dsnFile(home))
 	return dsn, nil
 }
 
@@ -540,188 +629,402 @@ END$$;
 `, pass)
 }
 
-// tuningSQL sets a fresh PostgreSQL for its role. A node or relay holds a
-// small synced copy: a few MB of cache and few connections keep it light on
-// a small VPS. A panel gets a quarter of the memory for its cache.
-func tuningSQL(role string) string {
-	set := func(kv ...string) string {
-		var b strings.Builder
-		for i := 0; i+1 < len(kv); i += 2 {
-			fmt.Fprintf(&b, "ALTER SYSTEM SET %s = '%s';\n", kv[i], kv[i+1])
-		}
-		return b.String()
-	}
-	common := set("listen_addresses", "localhost", "jit", "off", "huge_pages", "off")
-	if role != "panel" {
-		return common + set(
-			"shared_buffers", "16MB", "max_connections", "20", "work_mem", "1MB", "maintenance_work_mem", "16MB",
-			"effective_cache_size", "64MB", "max_wal_size", "256MB", "min_wal_size", "32MB",
-			"max_worker_processes", "4", "max_parallel_workers", "0", "max_parallel_workers_per_gather", "0",
-			"max_parallel_maintenance_workers", "0", "autovacuum_max_workers", "1", "wal_buffers", "1MB")
-	}
-	mb := memMB()
-	clamp := func(v, lo, hi int) int { return max(lo, min(v, hi)) }
-	return common + set(
-		"shared_buffers", strconv.Itoa(clamp(mb/4, 128, 8192))+"MB",
-		"effective_cache_size", strconv.Itoa(clamp(mb*3/4, 256, 49152))+"MB",
-		"maintenance_work_mem", strconv.Itoa(clamp(mb/16, 64, 1024))+"MB",
-		"work_mem", "8MB", "max_connections", "60", "max_wal_size", "2GB", "min_wal_size", "256MB",
-		"checkpoint_completion_target", "0.9", "random_page_cost", "1.1", "effective_io_concurrency", "200")
-}
-
-// memMB is the machine's memory in MB (1024 when unknown).
-func memMB() int {
-	f, err := os.Open("/proc/meminfo")
+// addTimescale installs TimescaleDB and loads it at start; it says when
+// PostgreSQL needs a restart for it. Without it the series use plain tables.
+func addTimescale(c *pglocal.Cluster, out io.Writer) bool {
+	fmt.Fprintln(out, "• TimescaleDB for the analytics series ...")
+	restart, err := c.AddTimescale("", out)
 	if err != nil {
-		return 1024
+		fmt.Fprintln(out, "  ! TimescaleDB is not installed (", err, "): the analytics series use plain tables")
 	}
-	defer f.Close()
-	sc := bufio.NewScanner(f)
-	for sc.Scan() {
-		if fields := strings.Fields(sc.Text()); len(fields) >= 2 && fields[0] == "MemTotal:" {
-			kb, _ := strconv.Atoi(fields[1])
-			return max(kb/1024, 256)
+	return restart
+}
+
+// createTimescale puts the extension in the database (as a superuser: the
+// dunvex user cannot); the series choose it at the panel's first start.
+func createTimescale(c pglocal.Cluster, out io.Writer) {
+	if !c.TimescaleAvailable() || !strings.Contains(c.Setting("shared_preload_libraries"), "timescaledb") {
+		return
+	}
+	if err := c.PSQL("dunvex", "CREATE EXTENSION IF NOT EXISTS timescaledb;\n"); err != nil {
+		fmt.Fprintln(out, "  ! TimescaleDB is installed but not in the database (", err, "): the analytics series use plain tables")
+		return
+	}
+	fmt.Fprintf(out, "  ✓ TimescaleDB %s\n", c.TimescaleVersion("dunvex"))
+}
+
+func enablePITR(c *pglocal.Cluster, out io.Writer) {
+	fmt.Fprintln(out, "• Point-in-time recovery (pgBackRest, WAL archiving) ...")
+	if err := c.EnablePITR(out); err != nil {
+		fmt.Fprintln(out, "  ! not set up (", err, "): backups are pg_dump files only; later: dunvex db pitr enable")
+		return
+	}
+	fmt.Fprintf(out, "  ✓ every change archived (at most %s later), a full backup weekly and a differential daily, in %s\n",
+		pglocal.ArchiveTimeout, pglocal.RepoPath(*c))
+}
+
+// extrasMark says the one-time upgrade below ran (or a fresh setup did it).
+func extrasMark(home string) string { return filepath.Join(home, "pg-extras.done") }
+
+// upgradeLocal gives a panel whose PostgreSQL an earlier version set up here
+// what this version adds, once: TimescaleDB (while the analytics series have
+// not chosen their tables) and point-in-time recovery. A failure is reported
+// and the panel starts without it.
+func upgradeLocal(home, dsn string, out io.Writer) {
+	defer os.WriteFile(extrasMark(home), []byte("1\n"), 0o600)
+	c, ok := pglocal.ForDSN(dsn)
+	if !ok {
+		return
+	}
+	if err := c.Ensure(); err != nil {
+		return
+	}
+	if made, _ := c.Query("dunvex", "SELECT to_regclass('traffic_user_1m') IS NOT NULL"); made != "t" && c.TimescaleVersion("dunvex") == "" {
+		if addTimescale(&c, out) {
+			if err := c.Ctl("restart"); err == nil {
+				c.WaitReady(false, time.Minute)
+			}
 		}
+		createTimescale(c, out)
 	}
-	return 1024
+	if !c.PITREnabled() {
+		enablePITR(&c, out)
+	}
 }
 
-func memLine() string { return fmt.Sprintf("%d MB of memory", memMB()) }
-
-func pgInstalled() bool {
-	if firstCommand("pg_lsclusters") != "" {
-		out, _ := exec.Command("pg_lsclusters", "--no-header").Output()
-		return strings.TrimSpace(string(out)) != ""
+// localCluster is the PostgreSQL here that holds the panel's database.
+func localCluster(home string) (pglocal.Cluster, error) {
+	if !pglocal.Root() {
+		return pglocal.Cluster{}, errors.New("run this as root on the server")
 	}
-	return firstCommand("postgres", "postmaster") != "" || util.FileExists("/usr/bin/postgresql-setup")
+	dsn := dbTarget(home)
+	if dsn == "" {
+		return pglocal.Cluster{}, errors.New("no database yet (dunvex db install-postgres)")
+	}
+	c, ok := pglocal.ForDSN(dsn)
+	if !ok {
+		return c, fmt.Errorf("the database is not on this server (%s): its own server keeps its backups", store.Redact(dsn))
+	}
+	return c, nil
 }
 
-// pgCluster finds the newest PostgreSQL cluster here, starting it when it is
-// down: its major version and port.
-func pgCluster() (string, int, error) {
-	if firstCommand("pg_lsclusters") == "" { // RHEL and the like: one server on 5432
-		exec.Command("systemctl", "enable", "--now", "postgresql").Run()
-		out, err := exec.Command("runuser", "-u", "postgres", "--", "psql", "-XtAc", "SHOW server_version").Output()
+// ---------------------------------------------------------------- point-in-time recovery
+
+const keyPITRLast = "pitr_last" // the last point-in-time restore (JSON)
+
+// PITRResult is how the last point-in-time restore went (shown in the panel).
+type pitrResult struct {
+	At     int64  `json:"at"`
+	Target int64  `json:"target"`
+	Error  string `json:"error,omitempty"`
+}
+
+func pitrCmd(home string, args []string, flag func(string) bool, value func(string) string) error {
+	sub := "status"
+	if len(args) > 0 {
+		sub = args[0]
+	}
+	switch sub {
+	case "status":
+		c, err := localCluster(home)
 		if err != nil {
-			return "", 0, fmt.Errorf("PostgreSQL does not answer: %v", err)
+			return err
 		}
-		return strings.SplitN(strings.TrimSpace(string(out)), ".", 2)[0], 5432, nil
+		return pitrStatus(c)
+	case "enable":
+		c, err := localCluster(home)
+		if err != nil {
+			return err
+		}
+		if err := c.EnablePITR(os.Stdout); err != nil {
+			return err
+		}
+		fmt.Println("✓ point-in-time recovery is on")
+		return pitrStatus(c)
+	case "backup":
+		c, err := localCluster(home)
+		if err != nil {
+			return err
+		}
+		kind := "incr"
+		if len(args) > 1 {
+			kind = args[1]
+		}
+		if !c.PITREnabled() {
+			return errors.New("point-in-time recovery is off (dunvex db pitr enable)")
+		}
+		if err := c.Backup(kind); err != nil {
+			return err
+		}
+		fmt.Println("✓", kind, "backup")
+		return pitrStatus(c)
+	case "restore":
+		to, yes := value("--to"), flag("--yes")
+		if to == "" {
+			return errors.New(`usage: dunvex db pitr restore --to "2026-12-02 14:30" [--yes]`)
+		}
+		return pitrRestore(home, to, yes)
 	}
-	out, err := exec.Command("pg_lsclusters", "--no-header").Output()
+	return fmt.Errorf("unknown pitr command %q (status, enable, backup, restore)", sub)
+}
+
+func pitrStatus(c pglocal.Cluster) error {
+	if !c.PITREnabled() {
+		fmt.Println("• Point-in-time recovery: off (dunvex db pitr enable)")
+		return nil
+	}
+	info, err := c.PITRInfo()
 	if err != nil {
-		return "", 0, err
+		return err
 	}
-	best, bestVer := []string(nil), -1
-	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
-		f := strings.Fields(line)
-		if len(f) < 4 {
-			continue
+	ok, failed := c.LastArchived()
+	fmt.Printf("• Point-in-time recovery for PostgreSQL %s: %s\n", c, info.Status)
+	if info.From > 0 {
+		fmt.Printf("  a restore can reach any moment from %s to now\n", time.Unix(info.From, 0).Format("2006-01-02 15:04:05"))
+	}
+	if !ok.IsZero() {
+		fmt.Printf("  WAL last archived %s ago", time.Since(ok).Round(time.Second))
+		if failed.After(ok) {
+			fmt.Printf(", ! and failed after it (%s): see /var/log/pgbackrest", failed.Format("15:04:05"))
 		}
-		if v, _ := strconv.Atoi(f[0]); v > bestVer {
-			best, bestVer = f, v
+		fmt.Println()
+	}
+	for _, b := range info.Backups {
+		bad := ""
+		if b.Error {
+			bad = " ! damaged"
 		}
+		fmt.Printf("  %-26s %-4s %s · %s in the repository%s\n", b.Label, b.Type, time.Unix(b.Stop, 0).Format("2006-01-02 15:04"), human(uint64(b.Repo)), bad)
 	}
-	if best == nil {
-		return "", 0, errors.New("PostgreSQL is installed but has no cluster (pg_createcluster)")
-	}
-	port, _ := strconv.Atoi(best[2])
-	if best[3] != "online" {
-		if out, err := exec.Command("pg_ctlcluster", best[0], best[1], "start").CombinedOutput(); err != nil {
-			return "", 0, fmt.Errorf("starting PostgreSQL %s: %v %s", best[0], err, strings.TrimSpace(string(out)))
-		}
-	}
-	exec.Command("systemctl", "enable", "postgresql").Run()
-	return best[0], port, nil
+	return nil
 }
 
-func pgRestart(ver string) error {
-	var c *exec.Cmd
-	if firstCommand("pg_ctlcluster") != "" {
-		c = exec.Command("pg_ctlcluster", ver, "main", "restart")
+func pitrRestore(home, to string, yes bool) error {
+	target, err := pglocal.ParseTarget(to)
+	if err != nil {
+		return err
+	}
+	c, err := localCluster(home)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("The database goes back to %s: what changed after it is undone (a pg_dump copy of it as it is now is kept first, in the backups: restoring it undoes this).\n",
+		target.Format("2006-01-02 15:04:05 MST"))
+	if !yes && !confirm() {
+		return errors.New("not restored")
+	}
+	was := serviceActive(home)
+	if was {
+		fmt.Println("• Stopping the service ...")
+		serviceDo("stop")
+	}
+	note := applyPITR(home, dbTarget(home), &c, target, os.Stdout)
+	st, oerr := openWait(dbTarget(home))
+	if oerr == nil {
+		st.SetSetting(keyPITRLast, note)
+		logPITR(st, note)
+		st.Close()
+	}
+	if was {
+		fmt.Println("• Starting the service ...")
+		serviceDo("start")
+	}
+	var res pitrResult
+	json.Unmarshal([]byte(note), &res)
+	if res.Error != "" {
+		return errors.New(res.Error)
+	}
+	fmt.Println("✓ the database is back to", target.Format("2006-01-02 15:04:05 MST"))
+	return oerr
+}
+
+// applyPending applies a restore the panel staged (pitr.pending holds the
+// moment), at the start before the database opens. It returns how it went.
+func applyPending(home, dsn, to string) string {
+	target, err := pglocal.ParseTarget(to)
+	if err != nil {
+		return pitrNote(time.Time{}, err)
+	}
+	c, ok := pglocal.ForDSN(dsn)
+	if !ok {
+		return pitrNote(target, errors.New("the database is not on this server"))
+	}
+	log.Printf("point-in-time recovery: the database goes back to %s", target.Format(time.RFC3339))
+	return applyPITR(home, dsn, &c, target, log.Writer())
+}
+
+// applyPITR keeps a pg_dump copy of the database as it is, then restores it
+// to the moment. It returns how it went (JSON for the panel).
+func applyPITR(home, dsn string, c *pglocal.Cluster, target time.Time, out io.Writer) string {
+	if err := c.Ensure(); err != nil {
+		return pitrNote(target, err)
+	}
+	if st, err := openWait(dsn); err == nil {
+		// a safety copy the backups list shows: restoring it undoes the restore
+		safety := filepath.Join(home, "backups", "before-restore-pitr-"+time.Now().Format("20060102-150405")+".dump")
+		os.MkdirAll(filepath.Dir(safety), 0o700)
+		err := st.Backup(safety)
+		st.Close()
+		if err != nil {
+			return pitrNote(target, fmt.Errorf("no restore: the copy of the database as it is failed: %w", err))
+		}
+		fmt.Fprintln(out, "• A copy of the database as it is now:", safety)
 	} else {
-		c = exec.Command("systemctl", "restart", "postgresql")
+		// the archive still holds it; the restore is what can repair such a database
+		fmt.Fprintln(out, "  ! no pg_dump copy of the database as it is: it does not open:", err)
 	}
-	if out, err := c.CombinedOutput(); err != nil {
-		return fmt.Errorf("restarting PostgreSQL: %v %s", err, strings.TrimSpace(string(out)))
+	err := c.RestorePITR(target, out)
+	if err != nil {
+		log.Printf("point-in-time recovery failed: %v", err)
+	} else {
+		keepPassword(c, dsn)
 	}
+	return pitrNote(target, err)
+}
+
+// keepPassword sets the dunvex user's password to the one in the address
+// again: a moment from before it was changed brings the older one back.
+func keepPassword(c *pglocal.Cluster, dsn string) {
+	u, err := url.Parse(dsn)
+	if err != nil || u.User == nil || u.User.Username() != "dunvex" {
+		return
+	}
+	if pass, ok := u.User.Password(); ok && pass != "" && !strings.ContainsAny(pass, `'\`) {
+		c.PSQL("postgres", roleSQL(pass))
+	}
+}
+
+// logPITR puts the restore in the panel's log (after it: the restored
+// database's log does not hold what came later).
+func logPITR(st *store.Store, note string) {
+	var r pitrResult
+	json.Unmarshal([]byte(note), &r)
+	when := time.Unix(r.Target, 0).UTC().Format("2006-01-02 15:04:05 UTC")
+	if r.Error != "" {
+		st.Log("settings", "point-in-time recovery to %s failed: %s", when, r.Error)
+		return
+	}
+	st.Log("settings", "the database was put back to %s (point-in-time recovery)", when)
+}
+
+func pitrNote(target time.Time, err error) string {
+	r := pitrResult{At: time.Now().Unix()}
+	if !target.IsZero() {
+		r.Target = target.Unix()
+	}
+	if err != nil {
+		r.Error = err.Error()
+	}
+	b, _ := json.Marshal(r)
+	return string(b)
+}
+
+func confirm() bool {
+	fmt.Print("Type yes to go on: ")
+	line, _ := bufio.NewReader(os.Stdin).ReadString('\n')
+	return strings.TrimSpace(line) == "yes"
+}
+
+// ---------------------------------------------------------------- a standby
+
+func standbySetup(home, standbyIP, host string) error {
+	if standbyIP == "" {
+		return errors.New("usage: dunvex db standby-setup --standby <the standby's IP address> [--host <this server's address>]")
+	}
+	c, err := localCluster(home)
+	if err != nil {
+		return err
+	}
+	if host == "" {
+		host = pglocal.HostAddress()
+	}
+	if host == "" {
+		return errors.New("this server's address is not clear: add --host <address>")
+	}
+	j, err := c.StandbySetup(standbyIP, host, "dunvex", os.Stdout)
+	if err != nil {
+		return err
+	}
+	fmt.Printf(`✓ PostgreSQL %s is ready for a standby at %s.
+
+On the standby server (Dunvex installed there with "install.sh", its service stopped), run as root:
+
+  dunvex db standby '%s'
+
+The address holds a new password for replication only: keep it to yourself. Port %d must be
+open from %s to this server, and closed to everyone else.
+`, c, standbyIP, j, j.Port, standbyIP)
 	return nil
 }
 
-// psql runs SQL as the postgres user through the local socket; the SQL (and
-// any password in it) goes through stdin, never the command line.
-func psql(port int, sql string) error {
-	c := exec.Command("runuser", "-u", "postgres", "--", "psql", "-X", "-q", "-v", "ON_ERROR_STOP=1", "-p", strconv.Itoa(port), "-d", "postgres")
-	c.Dir = "/"
-	c.Stdin = strings.NewReader(sql)
-	if out, err := c.CombinedOutput(); err != nil {
-		return fmt.Errorf("%v: %s", err, strings.TrimSpace(string(out)))
+func standbyJoin(home, join, cluster string, yes bool) error {
+	if !pglocal.Root() {
+		return errors.New("run this as root on the standby server")
 	}
+	j, err := pglocal.ParseJoin(join)
+	if err != nil {
+		return err
+	}
+	if !pglocal.Installed() {
+		fmt.Println("• Installing PostgreSQL ...")
+		if err := pglocal.InstallPackages("panel", os.Stdout); err != nil {
+			return err
+		}
+	}
+	c, err := pglocal.Find(cluster)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("PostgreSQL %s on this server becomes a copy of %s:%d and follows it: what it holds now is set aside (kept in %s.before-standby-<time>).\n", c, j.Host, j.Port, c.Data)
+	if !yes && !confirm() {
+		return errors.New("not changed")
+	}
+	if serviceActive(home) {
+		fmt.Println("• Stopping Dunvex here: a standby takes no writes until it is promoted")
+		serviceDo("stop")
+		exec.Command("systemctl", "disable", "dunvex").Run()
+	}
+	if err := c.StandbyJoin(j, os.Stdout); err != nil {
+		return err
+	}
+	s, _ := c.Replication()
+	fmt.Print("✓ ", s)
+	fmt.Println("To switch to this server: dunvex db promote (then start Dunvex here and point the panel's address at it)")
 	return nil
 }
 
-func installPGPackages(role string, out io.Writer) error {
-	switch {
-	case firstCommand("apt-get") != "":
-		env := append(os.Environ(), "DEBIAN_FRONTEND=noninteractive")
-		apt := func(args ...string) error {
-			c := exec.Command("apt-get", append([]string{"-y", "-qq", "-o", "Dpkg::Options::=--force-confold"}, args...)...)
-			c.Env = env
-			o, err := c.CombinedOutput()
-			if err != nil {
-				lines := strings.Split(strings.TrimSpace(string(o)), "\n")
-				return fmt.Errorf("apt-get %s: %v: %s", args[0], err, lines[len(lines)-1])
-			}
-			return nil
-		}
-		if role == "panel" { // PostgreSQL 17 from the PostgreSQL project (apt.postgresql.org)
-			err := apt("install", "postgresql-common", "ca-certificates", "curl")
-			if err == nil {
-				c := exec.Command("/usr/share/postgresql-common/pgdg/apt.postgresql.org.sh", "-y")
-				c.Env = env
-				if o, e := c.CombinedOutput(); e != nil {
-					err = fmt.Errorf("adding apt.postgresql.org: %v %s", e, lastLine(o))
-				}
-			}
-			if err == nil {
-				if err = apt("install", "postgresql-17", "postgresql-client-17"); err == nil {
-					return nil
-				}
-			}
-			fmt.Fprintln(out, "  ! PostgreSQL 17 from apt.postgresql.org did not install (", err, "): using this system's PostgreSQL")
-		}
-		apt("update")
-		return apt("install", "postgresql", "postgresql-client")
-	case firstCommand("dnf", "yum") != "":
-		pm := firstCommand("dnf", "yum")
-		if o, err := exec.Command(pm, "install", "-y", "-q", "postgresql-server", "postgresql").CombinedOutput(); err != nil {
-			return fmt.Errorf("%s install postgresql-server: %v %s", filepath.Base(pm), err, lastLine(o))
-		}
-		exec.Command("postgresql-setup", "--initdb").Run()
-		// passwords for local TCP connections (the default is ident)
-		if hba, _ := filepath.Glob("/var/lib/pgsql/data/pg_hba.conf"); len(hba) > 0 {
-			b, _ := os.ReadFile(hba[0])
-			lines := "host dunvex dunvex 127.0.0.1/32 md5\nhost dunvex dunvex ::1/128 md5\n"
-			if !strings.Contains(string(b), "host dunvex dunvex 127.0.0.1/32") {
-				os.WriteFile(hba[0], append([]byte(lines), b...), 0o600)
-			}
-		}
-		return exec.Command("systemctl", "enable", "--now", "postgresql").Run()
+// promote makes the standby the primary and this server's panel database:
+// the dunvex user gets a new password, written to db.dsn here.
+func promote(home, cluster string) error {
+	if !pglocal.Root() {
+		return errors.New("run this as root on the standby server")
 	}
-	return errors.New("no apt-get, dnf or yum here: install PostgreSQL 12+ yourself, then: dunvex db migrate-to-postgres postgres://user:password@127.0.0.1:5432/dunvex")
-}
-
-func firstCommand(names ...string) string {
-	for _, n := range names {
-		if p, err := exec.LookPath(n); err == nil {
-			return p
-		}
+	c, err := pglocal.Find(cluster)
+	if err != nil {
+		return err
 	}
-	return ""
-}
+	if err := c.Promote(os.Stdout); err != nil {
+		return err
+	}
+	pass := util.RandomString(32)
+	if err := c.PSQL("postgres", roleSQL(pass)); err != nil {
+		return fmt.Errorf("the dunvex user: %s", strings.ReplaceAll(err.Error(), pass, "xxxxx"))
+	}
+	os.MkdirAll(home, 0o700)
+	if err := writeDSN(home, fmt.Sprintf("postgres://dunvex:%s@127.0.0.1:%d/dunvex?sslmode=disable", pass, c.Port)); err != nil {
+		return err
+	}
+	os.WriteFile(extrasMark(home), []byte("1\n"), 0o600)
+	fmt.Printf(`✓ PostgreSQL %s is the primary now; the panel's database address is in %s.
 
-func lastLine(b []byte) string {
-	lines := strings.Split(strings.TrimSpace(string(b)), "\n")
-	return lines[len(lines)-1]
+Next:
+  1. Make sure the old primary does not take writes again: stop Dunvex and PostgreSQL there
+     (later it can become this server's standby: dunvex db standby-setup here, then
+     dunvex db standby there).
+  2. Start Dunvex here: systemctl enable --now dunvex
+  3. Point the panel's domain (and the nodes' panel address) at this server.
+`, c, dsnFile(home))
+	return nil
 }
 
 // lockFile keeps two processes (the service and a command) from setting the

@@ -317,7 +317,11 @@ func (s *Store) AddNodeTraffic(nodeID, seq int64, now time.Time, users map[int64
 	if err := addTraffic(tx, now, users, inbounds); err != nil {
 		return false, err
 	}
-	return true, tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return false, err
+	}
+	s.series.add(now, nodeID, users, inbounds)
+	return true, nil
 }
 
 // ---------------------------------------------------------------- node side
