@@ -1,117 +1,192 @@
-# Analytics and the live stream: the contract
+# Analytics and live events: the contract
 
-The panel's Analytics page, the Overview's "This week" widget and the SSH menu's Analytics section read
-their numbers through one Go interface, and every live chart reads one event stream. Both are written so
-the storage behind them can change (today: the store; later: PostgreSQL 17 with TimescaleDB hypertables,
-continuous aggregates and LISTEN/NOTIFY) without the handlers or the panel changing. Keep this file and
-the code in step; both branches build against it.
+The panel's charts and live views read two things: **time-bucketed series** (and top-N lists) for the analytics pages,
+and a **stream of live events** for the dashboard. This page fixes their shapes, so the UI and the backend can be
+built side by side. It is the agreement between the database work (branch `pedram/postgres`) and the panel redesign
+(branch `pedram/redesign`).
 
-## 1. Where the numbers come from: `analytics.Source`
+**Status:**
+- `/api/analytics/series` and `/api/analytics/top` (below): agreed shapes, **not implemented yet** (the database
+  branch builds them with TimescaleDB). Until then the redesign's page-level answers (section "What the redesign
+  reads today") and the older endpoints (`/stats`, `/users/{id}/usage`, the ISP pages) keep working.
+- `/api/live`: **implemented** on `pedram/redesign` with an in-process publisher (`internal/live`, `Server.RunLive`);
+  the database branch moves its transport to `LISTEN/NOTIFY` without changing the events.
+- A shape changes only by editing this page in the same change.
 
-`internal/analytics/source.go` defines the interface; `*store.Store` implements it today
-(`internal/store/analytics.go`, read-only queries on tables the store already keeps). A server reads it
-through `s.an()`, which is `Server.Analytics` when set, else the store. To plug another source in:
+General rules:
+
+- Times are Unix seconds, UTC. A point's `t` is the start of its bucket. Buckets with no data are left out: the
+  client draws them as zero.
+- Bytes are whole numbers. `up` is client → server, `down` server → client.
+- Access follows the session: an owner and an admin see everything; a reseller sees only their own users (series by
+  user, server and protocol are limited to their users' traffic; operator and country series are left out for them).
+- Errors: `{"error": "…"}` with status 400 (a bad query) or 403.
+
+## Series
+
+`GET /api/analytics/series`
+
+| Parameter | Values | |
+| --- | --- | --- |
+| `metric` | `traffic`, `online`, `health`, `filter` | what is counted |
+| `by` | `total`, `user`, `node`, `inbound`, `path`, `operator`, `country` | the dimension; `total` = everything |
+| `id` | the user, node or inbound id; the path key; the operator's ASN; the country code | required unless `by=total` |
+| `bucket` | `minute`, `hour`, `day` | default: chosen from the range (below) |
+| `from`, `to` | Unix seconds | default: the last 24 hours |
+
+`path` is how traffic went: `direct`, or `relay:<relay node id>`. `node` 0 is the panel's own server.
+
+Buckets and ranges: `minute` for ranges up to 48 hours (raw rows, kept 7 days by default), `hour` up to 90 days
+(hourly aggregate), `day` for anything longer (daily aggregate). A range too long for the bucket asked for is a 400.
+
+```json
+{
+  "metric": "traffic", "by": "user", "id": "42", "bucket": "hour", "from": 1796054400, "to": 1796140800,
+  "points": [ { "t": 1796054400, "up": 123456, "down": 9876543 } ]
+}
+```
+
+The point carries what its metric counts:
+
+| Metric | Point fields |
+| --- | --- |
+| `traffic` | `up`, `down` (bytes in the bucket) |
+| `online` | `users` (most users online at once in the bucket), `devices` (distinct addresses) |
+| `health` | `ok`, `fail` (checks), `latencyMs` (median of the successful ones) |
+| `filter` | `hits` (blocked requests), `users` (distinct users who hit a filter) |
+
+## Top lists
+
+`GET /api/analytics/top?metric=traffic&by=user&from=…&to=…&limit=10`
+
+`by` is any dimension but `total`; `limit` 1–100 (default 10). Sorted by the total, largest first.
+
+```json
+{
+  "metric": "traffic", "by": "user", "from": 1796054400, "to": 1796140800,
+  "rows": [ { "key": "42", "label": "ali", "up": 123456, "down": 9876543, "total": 9999999 } ]
+}
+```
+
+`label` is the user's name, the server's or protocol's name, the operator's name (`MTN Irancell`), the country's code,
+or `direct` / the relay's name for a path. For `filter`, a row is `{key, label, hits}`; for `health`,
+`{key, label, ok, fail, latencyMs}`.
+
+## The store functions behind them
 
 ```go
-srv.Analytics = timescale.New(pool) // anything that implements analytics.Source
+// in internal/store
+type SeriesQuery struct {
+	Metric string // traffic, online, health, filter
+	By     string // total, user, node, inbound, path, operator, country
+	ID     string
+	Bucket string // minute, hour, day
+	From   int64
+	To     int64
+	Owner  int64 // a reseller: only their users (0 = everyone)
+}
+type SeriesPoint struct {
+	T         int64 `json:"t"`
+	Up        int64 `json:"up,omitempty"`
+	Down      int64 `json:"down,omitempty"`
+	Users     int64 `json:"users,omitempty"`
+	Devices   int64 `json:"devices,omitempty"`
+	OK        int64 `json:"ok,omitempty"`
+	Fail      int64 `json:"fail,omitempty"`
+	LatencyMs int64 `json:"latencyMs,omitempty"`
+	Hits      int64 `json:"hits,omitempty"`
+}
+type TopRow struct {
+	Key, Label string
+	Up, Down, Total, Hits, OK, Fail, LatencyMs int64
+}
+
+func (s *Store) Series(ctx context.Context, q SeriesQuery) ([]SeriesPoint, error)
+func (s *Store) Top(ctx context.Context, q SeriesQuery, limit int) ([]TopRow, error)
 ```
 
-All times are unix seconds. `off` is the viewer's clock in seconds east of UTC (the panel sends `?tz=`
-in minutes), so a day bucket starts at the viewer's midnight and an hour bucket on the viewer's hour.
-A source may leave out buckets with no data; the handlers fill the holes with zeros.
+With TimescaleDB they read the continuous aggregates (`minute` the hypertables); without it, the same functions read
+plain tables with `date_trunc`, so tests and small installs give the same answers.
 
-| Method | Returns | Today (store) | Suggested TimescaleDB source |
-|---|---|---|---|
-| `TrafficBuckets(userID, since, step, off)` | `[]Bucket{T, Up, Down}`; step 3600 or 86400; userID 0 = everyone | `usage` (hourly per user) | hourly / daily continuous aggregate of the per-minute traffic hypertable; `time_bucket(step, ts, origin => off)` |
-| `ActiveUsers(since, step, off)` | `[]Count{T, N}`: users with traffic in each bucket | `COUNT(DISTINCT user_id)` on `usage` | same aggregates, `count(DISTINCT user_id)` |
-| `TrafficByHourOfWeek(since, off)` | `[]HourWeek{Dow 0=Sun, Hour, Bytes}` | folded from `usage` | hourly aggregate, `extract(dow/hour)` on the viewer's clock |
-| `EventCounts(since, off, match)` | `[]EventCount{T (day), Kind, N}` | `events` | events table (or a hypertable) |
-| `DistinctUsers(since, until)` | users with traffic in `[since, until)` | `usage` | hourly aggregate |
-| `UserTotals(since, limit)` | `[]UserTotal{ID, Name, Up, Down, Hours}`, biggest first | `usage` ⋈ `users` | hourly aggregate ⋈ users |
-| `ISPBreakdown(sinceDay, filter, by, limit)` | `[]ISPPart{Key, CC, Bytes, Users}`; `by` ∈ inbound, asn, cc, via, who, day; `sinceDay` = unix / 86400 | `isp_usage` (daily, kept 92 days) | daily aggregate of a per-minute operator hypertable (asn, cc, inbound, via, who) |
-| `EventsSince(since, kind, match, limit)` | `[]Event`, newest first | `events` | events table |
-| `OrdersSince(since)` | orders created or paid since | `orders` | orders table |
+## Live events
 
-`ISPFilter` narrows operator stats: `ASN`, `CC`, `Inbound`, `Inbounds` (a server's protocols), `Via`
-(a relay; -1 = straight only), `Who` (`"u:<user name>"`).
-
-Entities (users, protocols, nodes, plans, operator names, health) are read from the store directly;
-they are not time series.
-
-## 2. The HTTP answers (under the panel's API: `<panel path>api/…`, admin or owner)
-
-### `GET /analytics?range=24h|7d|30d|90d&tz=<minutes east of UTC>`
-One answer per range. 24h and 7d use hourly buckets, 30d and 90d daily ones; `prev*` fields are the
-same span just before. Top-level keys:
-
-- `range, from, to, step, offset, version, ispKeepDays`
-- `traffic`: `series []Bucket` (no holes), `total {up,down}`, `prev {up,down}`, `peak Bucket`,
-  `week []HourWeek` (last 28 days), `live []Sample` (the engine's recent samples)
-- `users`: `total, statuses{status:n}, online, devices, multiDevice, active []Count (no holes),
-  activeCount, prevActive, created []Count, createdCount, prevCreated, expiring{d1,d3,d7,d30},
-  nearLimit, top []UserTotal`
-- `protocols []`: `id, preset, name, group, remark, port, node, nodeName, enabled, bytes, users,
-  lifetime, rateUp, rateDown` (biggest first)
-- `servers []`: `id (0 = this server), name, kind (local|server|relay|bridge), online, enabled, bytes,
-  users, rateUp, rateDown, inbounds, target, targetName, cpu?, mem?, carriers?`
-- `operators []{asn, org, cc, bytes, users}`, `countries []ISPPart`, `ispDays []ISPPart` (by day)
-- `devicesNow {total, countries[], operators[], protocols[], servers[]}` (the last five minutes)
-- `sales {currency, series []{t, amount, count}, total, count, prevTotal, prevCount, open, buyers,
-  byPlan[], byMethod[], byKind[], statuses{}}` (paid orders, by the day they were paid)
-- `security {events[], failed[], failedCount, prevFailed, recentFails[], hits[]{day, kind, n},
-  hitTotals{blocked, warning, ended, proceed}, hosts[]{host, kind, n}, filter{…}}`
-- `health` (the last config check), `system {now, history[], cores[]}`
-
-### `GET /analytics/drill?dim=protocol|server|operator|country|user|plan&key=<id|asn|cc>&range=&tz=`
-One thing in the range: `title`, `days []ISPPart` (by day) or `traffic []Bucket` (a user), and
-`parts {protocols, operators, countries, users, relays}` (each `[]{key, label, bytes, users, …}`),
-which the panel drills into further. `dim=plan` answers `money []{t, amount, count}`, `total`,
-`count`, `methods[]`, `orders[]`.
-
-### `GET /analytics/live`
-The rates right now, for a client that cannot keep a stream open: `t, live []Sample, inbounds{id:{up,down}},
-nodes{id:{up,down}}, online, devices, system`.
-
-### `POST /billing/orders`
-Records a sale taken outside the panel: `{kind: "new"|"renew", planId, userId?, amount?, contact?, note?}`;
-the order is paid and applied at once and comes back as an order.
-
-## 3. The live stream: `GET /api/live` (server-sent events)
-
-Mux route `GET /live` behind the panel's API prefix, admin or owner, cookie session (EventSource
-sends no custom headers; GET needs none). Content type `text/event-stream`, no write timeout.
-
-Every message:
+`GET /api/live`: server-sent events (`text/event-stream`), the panel's session cookie. Each message is one event:
 
 ```
-id: <n>
-event: <type>
-data: {"type":"<type>","at":<unix s>,"data":{…}}
+event: traffic.tick
+data: {"t":1796140805,"up":1048576,"down":8388608,"online":312,"nodes":[{"id":0,"up":524288,"down":4194304}]}
 ```
 
-`retry: 3000` is sent first; `: ping` comments every 15 seconds keep proxies from closing a quiet
-stream. The browser reconnects by itself; the panel falls back to polling `/analytics/live` every
-3 seconds after three failures in a row and tries the stream again a minute later.
+- A comment line (`: ping`) every 15 seconds keeps proxies open; `retry: 3000` asks the browser to reconnect after
+  3 seconds. Events are live only: nothing is replayed after a reconnect (load the series for the past).
+- The first event is `hello`: `{"version":"v1.41.0","now":1796140800}`.
+- Inside the panel the events travel through PostgreSQL `LISTEN/NOTIFY` (channel `dunvex_events`), so a second panel
+  process sees them too. (Today, on `pedram/redesign`: through the in-process bus `internal/live`; a
+  LISTEN/NOTIFY listener publishes to `Server.LiveHub()`.)
+- Messages also carry an `id:` line (a counter per stream). `data` is the payload itself.
 
-| Event | When | `data` |
-|---|---|---|
-| `hello` | first, on every stream | `{version, events: [the types below]}` |
-| `traffic` | right after `hello`, then on every new engine sample (about every 5 s) | `{t, up, down, online, devices, inbounds: {id: {up, down}}, nodes: {id: {up, down, online}}, system: SystemInfo}` (rates in bytes/s) |
-| `user.online` | a user starts moving traffic | `{id, name}` |
-| `user.offline` | a user stops (no traffic for 60 s) | `{id, name}` |
-| `node.state` | a server or relay comes online, goes offline or its error changes | `{id, name, role, online, error}` |
-| `sale` | an order is created or changes status | `{id, code, kind, plan, amount, method, status, createdAt, paidAt}` |
-| `alert` | a new panel event (sign-ins, cores, limits, certificates, health, …) | `{id, kind, message, at}` (message in English; the panel translates it) |
+| Event | Data | Who gets it |
+| --- | --- | --- |
+| `traffic.tick` | `t`, `up`, `down` (bytes since the last tick, every 5 s), `online`, `nodes: [{id, up, down}]` | owner, admin; a reseller gets `{t, up, down, online}` for their users |
+| `user.online` | `id`, `name`, `node` | owner, admin; a reseller for their users |
+| `user.offline` | `id`, `name` | as above |
+| `node.state` | `id`, `name`, `online`, `lastSeen`, `version` | owner, admin |
+| `sale` | `orderId`, `code`, `kind`, `plan`, `amount`, `method` | owner, admin; a reseller for their own top-ups |
+| `alert` | `kind`, `level` (`info`, `warn`, `error`), `message` | owner, admin |
+| `health` | `id` (the check), `name`, `ok`, `latencyMs` | owner, admin |
+| `filter.hit` | `userId`, `user`, `category` | owner, admin |
 
-The bus is `internal/live` (`Hub.Publish`, `Hub.Subscribe`); the latest `traffic` event is replayed to a
-new subscriber. Today `Server.RunLive` (internal/server/live.go) is the publisher: once a second, while
-a stream is open, it compares the engine and the database with the last pass and publishes the changes
-(no burst of old news on the first pass). A LISTEN/NOTIFY listener can publish the same events to
-`Server.LiveHub()` instead; keep the names and payloads above.
+No event carries a user's IP address, keys or links.
 
-## 4. Notice-page views
+### Extra fields the redesign uses (optional; owner and admin only)
 
-The blocked, plan-ended and security-warning pages count their views by day and kind (`blocked`,
-`ended`, `warning:<list>`, `proceed`) and by site (`internal/notice/hits.go`); the server keeps them in
-the setting `notice_hits` (`RunAnalytics`, every two minutes). A database backend may move them to a
-table; the `security.hits`, `hitTotals` and `hosts` fields above stay as they are.
+These ride along with the agreed fields above; a client must not need them, a publisher may add them.
+
+| Event | Extra fields |
+| --- | --- |
+| `traffic.tick` | `secs` (the tick's length, for rates), `devices` (connected in the last 5 minutes), `inbounds: [{id, up, down}]` (bytes per protocol), `system` (the panel server's CPU, memory, disk, network: `SystemInfo`), and `online` on each `nodes` entry |
+| `node.state` | `role` (`server`, `relay`), `error` (the last error, if any) |
+| `sale` | `status` (`pending`, `review`, `paid`, `rejected`, `cancelled`, `expired`) |
+| `alert` | `id` (the panel event's id) |
+| `health` | `server` (the node a config runs on, `""` = this one), `via` (`cdn`, `relay`, `""`); `id` is the protocol's inbound id |
+| `filter.hit` | `site` (the site's host name, never an address). `category` is `blocked`, `ended`, `warning:<list>` (`threats`, `fake`, `custom`) or `proceed` (the user went on after a warning). Today the notice pages cannot tell who the user is, so `userId` is 0 and `user` is `""`; a core-side counter can fill them in. |
+
+In the in-process publisher, `traffic.tick` follows the engine's samples (about every 5 s), the others are
+checked once a second while at least one stream is open; on its first pass it only takes stock (no burst of old
+news).
+
+## What the redesign reads today (page-level answers)
+
+Until `series` and `top` exist, the redesign's Analytics page reads a few page-level answers, all through one Go
+interface so the storage behind them can change:
+
+- `internal/analytics/source.go`: `analytics.Source` — `TrafficBuckets`, `ActiveUsers`, `TrafficByHourOfWeek`,
+  `EventCounts` (series); `DistinctUsers`, `UserTotals` (counts, top-N); `ISPBreakdown` (breakdowns by inbound, asn,
+  cc, via, who or day); `EventsSince`, `OrdersSince` (records). `*store.Store` implements it
+  (`internal/store/analytics.go`, read-only, portable SQL, no schema change); `Server.Analytics` takes another
+  source, e.g. one built on `store.Series` / `store.Top` once they exist. Series take `off`, the viewer's clock in
+  seconds east of UTC, so day buckets start at the viewer's midnight; the answers fill empty buckets with zeros.
+- `GET /api/analytics?range=24h|7d|30d|90d&tz=<minutes east of UTC>` (owner, admin): one answer per range with
+  `traffic` (series, totals, previous period, peak, hour-of-week, recent samples), `users` (statuses, online,
+  devices, active and new per bucket, expiring, near the limit, top), `protocols`, `servers` (with Bridge carriers),
+  `operators`, `countries`, `ispDays`, `devicesNow`, `sales` (revenue per day, by plan, method and kind),
+  `security` (event counts, failed sign-ins, notice-page views by day and site, what filtering has on), `health`
+  and `system`.
+- `GET /api/analytics/drill?dim=protocol|server|operator|country|user|plan&key=…&range=&tz=`: one thing in the range
+  with its days and its breakdowns (protocols, operators, countries, users, relays); `plan` answers revenue per day,
+  methods and recent orders.
+- `GET /api/analytics/live` (owner, admin): the rates now (`t, live[], inbounds{id:{up,down}}, nodes{id:{up,down}},
+  online, devices, system`), for a client that cannot keep `/api/live` open and to seed the live charts.
+- `POST /api/billing/orders` (owner, admin): records a sale taken outside the panel
+  (`{kind: "new"|"renew", planId, userId?, amount?, contact?, note?}`), paid and applied at once.
+
+When `series` and `top` land, these answers can be rebuilt on them (or the page can call them directly); the page
+needs, per range: traffic per bucket and in total, the previous period's total, active users per bucket, top users,
+protocols, servers, operators and countries, revenue per day, and filter hits per day.
+
+## Notice-page views
+
+The blocked, plan-ended and security-warning pages count their views by day and kind (`blocked`, `ended`,
+`warning:<list>`, `proceed`) and by site (`internal/notice/hits.go`); the server keeps them in the setting
+`notice_hits` (`RunAnalytics`, every two minutes) and publishes each view as `filter.hit`. The database branch may
+move them into the `filter` metric's table; the Analytics page's `security.hits`, `hitTotals` and `hosts` stay.

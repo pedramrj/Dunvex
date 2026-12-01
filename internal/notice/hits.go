@@ -5,6 +5,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -62,8 +63,17 @@ func counted(r *http.Request) bool {
 	return a == "" || strings.Contains(a, "text/html")
 }
 
+// onHit hears every counted view (the server publishes them as live events).
+var onHit atomic.Pointer[func(kind, host string)]
+
+// SetOnHit sets the function told about every counted view (kind, site).
+func SetOnHit(fn func(kind, host string)) { onHit.Store(&fn) }
+
 func countHit(kind, host string) {
 	host = strings.ToLower(strings.TrimSpace(host))
+	if fn := onHit.Load(); fn != nil && *fn != nil {
+		defer (*fn)(kind, host)
+	}
 	hits.Lock()
 	defer hits.Unlock()
 	hits.days[hitKey{time.Now().Unix() / 86400, kind}]++

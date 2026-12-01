@@ -2,20 +2,22 @@ package live
 
 import "testing"
 
-// A new subscriber gets the latest traffic tick first; a subscriber that does
-// not read loses events instead of holding the others up; a finished
-// subscription gets nothing more.
+// Events reach every subscriber; a subscriber that does not read loses events
+// instead of holding the others up; nothing published before a stream opened
+// reaches it; a finished subscription gets nothing more.
 func TestHub(t *testing.T) {
 	var h Hub
 	h.Publish(Event{Type: Traffic, Data: 1})
-	h.Publish(Event{Type: Traffic, Data: 2})
-	h.Publish(Event{Type: Alert, Data: "before"})
 	a, endA := h.Subscribe(8)
-	if e := <-a; e.Type != Traffic || e.Data != 2 || e.At == 0 {
-		t.Fatalf("replay = %+v", e)
+	if len(a) != 0 {
+		t.Fatal("an event from before the stream opened was replayed")
 	}
 	slow, endSlow := h.Subscribe(8)
-	<-slow // the replayed tick
+	h.Publish(Event{Type: Alert, Data: "x"})
+	if e := <-a; e.Type != Alert || e.At == 0 {
+		t.Fatalf("got %+v", e)
+	}
+	<-slow
 	for i := 0; i < 50; i++ {
 		h.Publish(Event{Type: Alert, Data: i})
 	}

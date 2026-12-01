@@ -3,40 +3,49 @@ import { api, BASE, type AnalyticsLive, type SystemInfo } from "./api";
 
 /* The live stream: one server-sent-events connection (GET api/live) shared by
    every part of the panel that shows something live. When the stream cannot be
-   opened (a proxy that buffers, an old browser) the same events are made by
-   polling api/analytics/live every three seconds. Event names and payloads:
-   docs/ANALYTICS.md. */
+   opened (a proxy that buffers, an old browser) traffic ticks are made by
+   polling api/analytics/live every five seconds. Event names and payloads are
+   the contract in docs/ANALYTICS.md. */
 
-export type LiveType = "hello" | "traffic" | "user.online" | "user.offline" | "node.state" | "sale" | "alert";
+export type LiveType = "hello" | "traffic.tick" | "user.online" | "user.offline" | "node.state" | "sale" | "alert" | "health" | "filter.hit";
+
+/** A "traffic.tick": bytes moved in the tick (about 5 s); the extra fields are there for owners and admins. */
 export interface TrafficTick {
   t: number;
   up: number;
   down: number;
   online: number;
-  devices: number;
-  inbounds: Record<string, { up: number; down: number }>;
-  nodes: Record<string, { up: number; down: number; online?: boolean }>;
-  system: SystemInfo;
+  nodes?: { id: number; up: number; down: number; online?: boolean }[];
+  secs?: number;
+  devices?: number;
+  inbounds?: { id: number; up: number; down: number }[];
+  system?: SystemInfo;
 }
-type Listener = (type: LiveType, data: any, at: number) => void;
+type Listener = (type: LiveType, data: any) => void;
 
-const TYPES: LiveType[] = ["hello", "traffic", "user.online", "user.offline", "node.state", "sale", "alert"];
+const TYPES: LiveType[] = ["hello", "traffic.tick", "user.online", "user.offline", "node.state", "sale", "alert", "health", "filter.hit"];
 const listeners = new Set<Listener>();
 let es: EventSource | null = null;
 let poll: number | null = null;
 let fails = 0;
 let streaming = false;
-const emit: Listener = (type, data, at) => listeners.forEach((l) => l(type, data, at));
+const emit: Listener = (type, data) => listeners.forEach((l) => l(type, data));
 
 function startPolling() {
   if (poll !== null) return;
   const tick = () =>
     api<AnalyticsLive>("analytics/live").then((r) => {
       const last = r.live[r.live.length - 1] ?? { t: r.t, up: 0, down: 0 };
-      emit("traffic", { t: last.t, up: last.up, down: last.down, online: r.online, devices: r.devices, inbounds: r.inbounds, nodes: r.nodes, system: r.system }, r.t);
+      const secs = 5;
+      const tick: TrafficTick = {
+        t: last.t, up: last.up * secs, down: last.down * secs, online: r.online, secs, devices: r.devices, system: r.system,
+        nodes: [{ id: 0, up: last.up * secs, down: last.down * secs, online: true }, ...Object.entries(r.nodes).map(([id, n]) => ({ id: Number(id), up: n.up * secs, down: n.down * secs }))],
+        inbounds: Object.entries(r.inbounds).map(([id, n]) => ({ id: Number(id), up: n.up * secs, down: n.down * secs })),
+      };
+      emit("traffic.tick", tick);
     }).catch(() => {});
   tick();
-  poll = window.setInterval(tick, 3000);
+  poll = window.setInterval(tick, 5000);
 }
 
 function stopPolling() {
@@ -53,8 +62,7 @@ function connect() {
   for (const type of TYPES) {
     es.addEventListener(type, (ev) => {
       try {
-        const e = JSON.parse((ev as MessageEvent).data);
-        emit(type, e.data, e.at);
+        emit(type, JSON.parse((ev as MessageEvent).data));
       } catch {}
     });
   }
@@ -83,7 +91,7 @@ export function useLiveEvents(fn: Listener) {
   const ref = useRef(fn);
   ref.current = fn;
   useEffect(() => {
-    const l: Listener = (t, d, at) => ref.current(t, d, at);
+    const l: Listener = (t, d) => ref.current(t, d);
     listeners.add(l);
     connect();
     return () => {
@@ -97,9 +105,10 @@ export function useLiveEvents(fn: Listener) {
 export const liveStreaming = () => streaming;
 
 /**
- * The live picture for charts, shaped like api/analytics/live: the recent
- * throughput samples (seeded from the server's history, then one per tick),
- * the rates of each protocol and server, online users, devices and the machine.
+ * The live picture for charts, shaped like api/analytics/live (rates in bytes
+ * a second): the recent throughput samples (seeded from the server's history,
+ * then one per tick), each protocol's and server's rate, online users, devices
+ * and the machine.
  */
 export function useLive(): AnalyticsLive | null {
   const [snap, setSnap] = useState<AnalyticsLive | null>(null);
@@ -109,12 +118,16 @@ export function useLive(): AnalyticsLive | null {
     return () => { alive = false; };
   }, []);
   useLiveEvents((type, d: TrafficTick) => {
-    if (type !== "traffic" || !d) return;
+    if (type !== "traffic.tick" || !d) return;
+    const secs = d.secs && d.secs > 0 ? d.secs : 5;
+    const rate = (b: number) => Math.round(b / secs);
     setSnap((s) => {
       const live = s?.live ?? [];
       const last = live[live.length - 1];
-      const next = !last || d.t > last.t ? [...live, { t: d.t, up: d.up, down: d.down }].slice(-360) : live;
-      return { t: d.t, live: next, inbounds: d.inbounds ?? {}, nodes: d.nodes ?? {}, online: d.online, devices: d.devices, system: d.system ?? s?.system };
+      const next = !last || d.t > last.t ? [...live, { t: d.t, up: rate(d.up), down: rate(d.down) }].slice(-360) : live;
+      const inbounds = d.inbounds ? Object.fromEntries(d.inbounds.map((x) => [String(x.id), { up: rate(x.up), down: rate(x.down) }])) : s?.inbounds ?? {};
+      const nodes = d.nodes ? Object.fromEntries(d.nodes.filter((x) => x.id !== 0).map((x) => [String(x.id), { up: rate(x.up), down: rate(x.down) }])) : s?.nodes ?? {};
+      return { t: d.t, live: next, inbounds, nodes, online: d.online, devices: d.devices ?? s?.devices ?? 0, system: d.system ?? s?.system! };
     });
   });
   return snap;

@@ -792,7 +792,7 @@ function LiveFeed({ fmt }: { fmt: Fmt }) {
   const { t, lang } = useI18n();
   const [items, setItems] = useState<FeedItem[]>([]);
   const seq = useRef(0);
-  useLiveEvents((type, d, at) => {
+  useLiveEvents((type, d) => {
     if (!d) return;
     let tone = "var(--text3)";
     let text: ReactNode = null;
@@ -801,10 +801,12 @@ function LiveFeed({ fmt }: { fmt: Fmt }) {
       case "user.offline": text = t("anFeedOffline").replace("{name}", d.name); break;
       case "node.state": tone = d.online ? "var(--ok)" : "var(--bad)"; text = t(d.online ? "anFeedNodeUp" : "anFeedNodeDown").replace("{name}", d.name); break;
       case "sale": tone = d.status === "paid" ? "var(--viz-4)" : "var(--text3)"; text = t("anFeedSale").replace("{plan}", d.plan || "—").replace("{amount}", fmt.money(d.amount)).replace("{status}", t(("orderStatus_" + d.status) as Key)); break;
-      case "alert": tone = d.kind === "core" || /fail/i.test(d.message) ? "var(--bad)" : "var(--primary2)"; text = eventText(d.message, lang).text; break;
+      case "alert": tone = d.level === "error" ? "var(--bad)" : d.level === "warn" ? "var(--warn)" : "var(--primary2)"; text = eventText(d.message, lang).text; break;
+      case "health": if (d.ok) return; tone = "var(--bad)"; text = t("anFeedHealthFail").replace("{name}", d.name); break;
+      case "filter.hit": tone = String(d.category).startsWith("warning") ? "var(--warn)" : "var(--viz-2)"; text = t(String(d.category).startsWith("warning") ? "anFeedWarned" : d.category === "ended" ? "anFeedEnded" : "anFeedBlocked").replace("{site}", d.site || "—"); break;
       default: return;
     }
-    const item = { id: ++seq.current, at: at || Math.floor(Date.now() / 1000), tone, text };
+    const item = { id: ++seq.current, at: Math.floor(Date.now() / 1000), tone, text };
     setItems((l) => [item, ...l].slice(0, 14));
   });
   return (
