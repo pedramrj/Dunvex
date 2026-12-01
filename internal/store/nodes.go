@@ -342,12 +342,22 @@ func (s *Store) SyncUsers(list []*User) error {
 	for _, u := range list {
 		keep[u.Name] = true
 		ids, _ := json.Marshal(nonNil(u.InboundIDs))
-		if _, err := tx.Exec(`INSERT INTO users(name,uuid,password,sub_token,enabled,inbound_ids,wg_private,wg_public,wg_index,created_at)
-			VALUES(?,?,?,?,1,?,?,?,?,?)
+		tags, _ := json.Marshal(nonNilS(u.Tags))
+		// a user the panel keeps on the recharge notice can no longer connect
+		// here either: an expiry long past says so
+		var expire int64
+		for _, t := range u.Tags {
+			if t == "~notice" {
+				expire = 1
+			}
+		}
+		if _, err := tx.Exec(`INSERT INTO users(name,uuid,password,sub_token,enabled,inbound_ids,wg_private,wg_public,wg_index,tags,created_at,expire_at)
+			VALUES(?,?,?,?,1,?,?,?,?,?,?,?)
 			ON CONFLICT(name) DO UPDATE SET uuid=excluded.uuid, password=excluded.password, enabled=1,
-			data_limit=0, expire_at=0, duration_days=0, paused_until=0, ip_limit=0, reset_period='none',
-			inbound_ids=excluded.inbound_ids, wg_private=excluded.wg_private, wg_public=excluded.wg_public, wg_index=excluded.wg_index`,
-			u.Name, u.UUID, u.Password, "node-"+u.Name, string(ids), u.WGPrivate, u.WGPublic, u.WGIndex, now); err != nil {
+			data_limit=0, expire_at=excluded.expire_at, duration_days=0, paused_until=0, ip_limit=0, reset_period='none',
+			inbound_ids=excluded.inbound_ids, wg_private=excluded.wg_private, wg_public=excluded.wg_public, wg_index=excluded.wg_index,
+			tags=excluded.tags`,
+			u.Name, u.UUID, u.Password, "node-"+u.Name, string(ids), u.WGPrivate, u.WGPublic, u.WGIndex, string(tags), now, expire); err != nil {
 			return err
 		}
 	}
@@ -378,4 +388,12 @@ func or(v, def string) string {
 		return v
 	}
 	return def
+}
+
+// nonNilS is an empty list for nil, so it is stored as [] rather than null.
+func nonNilS(v []string) []string {
+	if v == nil {
+		return []string{}
+	}
+	return v
 }

@@ -16,6 +16,8 @@ import (
 	"github.com/pedramrj/dunvex/internal/awg"
 	"github.com/pedramrj/dunvex/internal/dnsmux"
 	"github.com/pedramrj/dunvex/internal/edge"
+	"github.com/pedramrj/dunvex/internal/guard"
+	"github.com/pedramrj/dunvex/internal/notice"
 	"github.com/pedramrj/dunvex/internal/protocol"
 	"github.com/pedramrj/dunvex/internal/routing"
 	"github.com/pedramrj/dunvex/internal/sshproxy"
@@ -58,6 +60,12 @@ type Manager struct {
 	OnUDP func(map[int]string)
 	// ClientOf maps a loopback address the router dialed from to the real client IP.
 	ClientOf func(string) string
+	// NoticeBrand signs the notice pages (the panel's name, shop and support);
+	// nil on a node, which reads what the panel sent it
+	NoticeBrand func() notice.Brand
+	// Guard keeps the security warning's threat lists (made on first use, in
+	// Xray's directory)
+	Guard *guard.DB
 	// Alias maps the loopback address a relayed user reached the protocols
 	// from back to the user's own address and relay (relay.Tunnels.ResolveAlias)
 	Alias func(ip string) (real string, relay int64, ok bool)
@@ -86,6 +94,10 @@ type Manager struct {
 	dev       *devices
 	liveGone  map[string]int64 // users removed live from Xray → when
 	hitBook   hitBook          // what each address's traffic rode on, for the operator stats
+	notice    notice.Server    // the blocked and recharge pages (filter.go)
+	guardMu   sync.Mutex       // one download of the threat lists at a time
+	guardBusy bool
+	onNotice  map[string]bool // users kept on the recharge notice in the last build
 	lastKick  int64
 	overSince map[int64]int64 // user id → first moment over the device limit
 
@@ -277,6 +289,7 @@ type built struct {
 	ssh           *sshPlan // the built-in SSH server (one per server)
 	errs          map[int64]string
 	active        map[string]bool
+	notice        map[string]bool // users kept on the recharge notice
 	routes        map[string]edge.Target
 }
 
@@ -333,6 +346,9 @@ func (m *Manager) build() (b built, err error) {
 	}
 	b.errs, b.active, b.routes = map[int64]string{}, map[string]bool{}, map[string]edge.Target{}
 	used := map[int]bool{m.Xray.APIPort: true, m.SingBox.APIPort: true, shared: true, m.RouterPort: true, m.WarpTestPort: true, m.Usque.APIPort: true}
+	m.noticePorts(rp, used)
+	kidsTag := rp.set.KidsTag()
+	b.notice = map[string]bool{}
 	m.mu.Lock()
 	for _, in := range inbounds {
 		used[in.Port] = true
@@ -396,9 +412,22 @@ func (m *Manager) build() (b built, err error) {
 		}
 		var us []*store.User
 		for _, u := range users {
-			if u.CanConnect(now) && u.AllowsInbound(in.ID) {
+			if !u.AllowsInbound(in.ID) {
+				continue
+			}
+			kid := isKid(u, kidsTag)
+			switch {
+			case u.CanConnect(now):
+				if kid && !userRules(p) {
+					continue // the children's rules would not reach it
+				}
 				us = append(us, u)
 				b.active[u.Name] = true
+				rp.noteUser(u, in, p, kid, false)
+			case userRules(p) && OnNotice(u, rp.set.Ended, now):
+				us = append(us, u) // still connects, sees only the recharge notice
+				b.notice[u.Name] = true
+				rp.noteUser(u, in, p, false, true)
 			}
 		}
 		if health != nil && HealthServed(p) {
@@ -659,7 +688,7 @@ func (m *Manager) Apply() error {
 		return err
 	}
 	xcfg, scfg, tcfg := b.xray, b.singbox, b.mtg
-	ierrs, active := b.errs, b.active
+	ierrs, active, notices := b.errs, b.active, b.notice
 	m.collect() // save counters before a restart wipes them
 	if m.OnUDP != nil {
 		m.OnUDP(b.udp) // first: a UDP port given back to a core must be free when it starts
@@ -705,7 +734,7 @@ func (m *Manager) Apply() error {
 			return err
 		}
 		xcfg, scfg, tcfg = b.xray, b.singbox, b.mtg
-		ierrs, active = b.errs, b.active
+		ierrs, active, notices = b.errs, b.active, b.notice
 	}
 	m.mu.Lock()
 	m.mitaNow = nil
@@ -759,7 +788,7 @@ func (m *Manager) Apply() error {
 	}
 	m.mu.Lock()
 	prev := m.activeNames
-	m.inboundErrs, m.coreErrs, m.activeNames = ierrs, cerrs, active
+	m.inboundErrs, m.coreErrs, m.activeNames, m.onNotice = ierrs, cerrs, active, notices
 	m.mu.Unlock()
 	if prev != nil {
 		now := time.Now().Unix()
@@ -923,7 +952,7 @@ func (m *Manager) collect() bool {
 		m.online[uid] = now.Unix()
 		m.userRate[uid] = Sample{T: now.Unix(), Up: t.Up / interval, Down: t.Down / interval}
 	}
-	active := m.activeNames
+	active, notices := m.activeNames, m.onNotice
 	// a user removed live keeps open connections until they close; if one is
 	// still moving traffic, restart Xray once to cut it off
 	kick := ""
@@ -963,8 +992,13 @@ func (m *Manager) collect() bool {
 	if m.enforceDevices(fresh, now.Unix()) {
 		changed = true
 	}
+	ended := m.endedRules()
 	for _, u := range fresh {
 		if u.CanConnect(now.Unix()) != active[u.Name] {
+			changed = true
+		}
+		// the recharge notice ends a few days after the plan did
+		if notices[u.Name] && !u.CanConnect(now.Unix()) && !OnNotice(u, ended, now.Unix()) {
 			changed = true
 		}
 	}
@@ -1074,6 +1108,7 @@ func (m *Manager) maintenance() bool {
 			changed = true
 		}
 	}
+	m.guardRefresh(false)
 	m.dev.prune(now.Unix() - 3600)
 	if now.Minute() == 0 {
 		m.Store.PruneUsage(now.AddDate(0, 0, -400).Unix())

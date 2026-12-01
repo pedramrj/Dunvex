@@ -135,13 +135,14 @@ func LoadOrCreateCert(dir, name, cn string) (tls.Certificate, string, error) {
 
 // User is a user as a node needs it: who may connect, never their limits.
 type User struct {
-	Name       string  `json:"name"`
-	UUID       string  `json:"uuid"`
-	Password   string  `json:"password"`
-	InboundIDs []int64 `json:"inboundIds"`
-	WGPrivate  string  `json:"wgPrivate,omitempty"`
-	WGPublic   string  `json:"wgPublic,omitempty"`
-	WGIndex    int     `json:"wgIndex,omitempty"`
+	Name       string   `json:"name"`
+	UUID       string   `json:"uuid"`
+	Password   string   `json:"password"`
+	InboundIDs []int64  `json:"inboundIds"`
+	WGPrivate  string   `json:"wgPrivate,omitempty"`
+	WGPublic   string   `json:"wgPublic,omitempty"`
+	WGIndex    int      `json:"wgIndex,omitempty"`
+	Tags       []string `json:"tags,omitempty"` // the owner's labels (a child's tag brings the children's rules)
 }
 
 // State is everything the node should serve. A relay serves no protocols:

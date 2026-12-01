@@ -29,3 +29,12 @@ func SplitEmail(email string) (name string, inbound int64) {
 	}
 	return email[:i], id
 }
+
+// UserEmail is the name Xray knows a user by on an inbound of preset p: SOCKS
+// and HTTP proxies name a user by the name they sign in with.
+func (p *Preset) UserEmail(name string, inbound int64) string {
+	if p.proto == "socks" || p.proto == "http" {
+		return name
+	}
+	return XrayEmail(name, inbound)
+}

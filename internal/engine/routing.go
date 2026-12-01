@@ -38,6 +38,20 @@ type routePlan struct {
 	warpTest int           // port of the WARP check inbound
 	usque    int           // port of the MASQUE SOCKS proxy (usque)
 	serves   bool          // this server runs protocols the routing applies to
+
+	// filtering per user (filter.go): the notice server's ports, what users on
+	// the notice may still open, and children's and notice users' names in
+	// Xray (per inbound) and sing-box
+	noticeBlocked, noticeEnded int
+	endedAllow, endedIPs       []string
+	kidsX, endedX              []string
+	kidsS, endedS              []string
+
+	// the security warning (guard.go): its port, the threat lists on disk and
+	// what they were read from
+	guardPort  int
+	guardLists []string
+	guardStamp string
 }
 
 func (m *Manager) routePlan() *routePlan {
@@ -50,6 +64,10 @@ func (m *Manager) routePlan() *routePlan {
 	// relay, or one still empty) never registers WARP or installs usque.
 	rp.serves = m.servesProtocols()
 	rp.acct = routing.Account(m.Store)
+	if rp.set.GuardOn() {
+		db := m.guardDB()
+		rp.guardLists, rp.guardStamp = db.Have(rp.set.Guard.Lists), db.Stamp()
+	}
 	switch {
 	case !rp.serves:
 	case rp.acct == nil && rp.set.UsesWarp():
@@ -79,7 +97,7 @@ func (rp *routePlan) warp() bool { return rp.acct != nil && rp.set.UsesWarp() }
 
 // useRouter reports whether the other protocols should send their traffic through Xray.
 func (rp *routePlan) useRouter() bool {
-	return rp.set.Active() && (rp.dat != "" || rp.warp() || len(rp.set.BlockDomains) > 0)
+	return rp.set.Active() && (rp.dat != "" || rp.warp() || len(rp.set.BlockDomains) > 0 || len(rp.set.BlockIPs) > 0)
 }
 
 // iranOut is where Iranian sites go ("" = no rule needed).
@@ -134,7 +152,7 @@ func (rp *routePlan) xrayRouting(blockTorrent bool, mitaOrTT bool) (rules []obj,
 	direct := obj{"protocol": "freedom", "tag": "direct",
 		"settings": obj{"finalRules": []obj{{"action": "block", "ip": private}}}}
 	block := obj{"protocol": "blackhole", "tag": "block"}
-	outbounds = []obj{direct, block}
+	outbounds = append([]obj{direct, block}, rp.xrayNoticeOutbounds()...)
 	if rp.acct != nil {
 		w := rp.acct.XrayOutbound(warpTag)
 		if rp.acct.Masque() {
@@ -142,7 +160,7 @@ func (rp *routePlan) xrayRouting(blockTorrent bool, mitaOrTT bool) (rules []obj,
 			w = obj{"protocol": "socks", "tag": warpTag, "settings": obj{"servers": []obj{{"address": "127.0.0.1", "port": rp.usque}}}}
 		}
 		if rp.warp() && rp.set.Warp == routing.WarpAll {
-			outbounds = []obj{w, direct, block} // the first outbound takes what no rule matched
+			outbounds = append([]obj{w, direct, block}, rp.xrayNoticeOutbounds()...) // the first outbound takes what no rule matched
 		} else {
 			outbounds = append(outbounds, w)
 		}
@@ -157,19 +175,28 @@ func (rp *routePlan) xrayRouting(blockTorrent bool, mitaOrTT bool) (rules []obj,
 	}
 	geo := rp.dat != ""
 	rules = append(rules, obj{"ip": private, "outboundTag": "block"}) // an address, whichever way it would leave
+	rules = append(rules, rp.xrayUserRules()...)                      // children and ended plans, before anything else
 	if blockTorrent {
 		rules = append(rules, obj{"protocol": []string{"bittorrent"}, "outboundTag": "block"})
 	}
 	s := rp.set
-	if geo && s.BlockAds {
-		rules = append(rules, obj{"domain": []string{"geosite:" + routing.SiteAds}, "outboundTag": "block"})
+	var blocked []string // site lists and domains blocked for everyone
+	if geo {
+		for _, c := range s.BlockSites() {
+			blocked = append(blocked, "geosite:"+c)
+		}
 	}
-	if geo && s.BlockAdult {
-		rules = append(rules, obj{"domain": []string{"geosite:" + routing.SiteAdult}, "outboundTag": "block"})
+	blocked = append(blocked, domainList("domain:", s.BlockDomains)...)
+	if len(blocked) > 0 {
+		if s.Notice && rp.noticeBlocked > 0 { // web pages show the notice, the rest fails at once
+			rules = append(rules, obj{"domain": blocked, "port": "80", "outboundTag": noticeBlockedTag})
+		}
+		rules = append(rules, obj{"domain": blocked, "outboundTag": "block"})
 	}
-	if len(s.BlockDomains) > 0 {
-		rules = append(rules, obj{"domain": domainList("domain:", s.BlockDomains), "outboundTag": "block"})
+	if len(s.BlockIPs) > 0 {
+		rules = append(rules, obj{"ip": s.BlockIPs, "outboundTag": "block"})
 	}
+	rules = append(rules, rp.xrayGuardRules()...) // sites on threat lists go to the warning
 	if len(s.DirectDomains) > 0 && rp.warp() {
 		rules = append(rules, obj{"domain": domainList("domain:", s.DirectDomains), "outboundTag": "direct"})
 	}
@@ -199,9 +226,6 @@ func (rp *routePlan) xrayRouting(blockTorrent bool, mitaOrTT bool) (rules []obj,
 // singboxRouting returns the route rules, rule-sets and endpoints for sing-box.
 func (m *Manager) singboxRouting(rp *routePlan, blockTorrent bool) (rules, ruleSets, endpoints, outbounds []obj, final string, resolver bool, err error) {
 	rules = []obj{{"action": "sniff"}}
-	if blockTorrent {
-		rules = append(rules, obj{"protocol": []string{"bittorrent"}, "action": "reject"})
-	}
 	final = "direct"
 	seen := map[string]bool{}
 	site := func(code string, extra ...string) string {
@@ -217,14 +241,62 @@ func (m *Manager) singboxRouting(rp *routePlan, blockTorrent bool) (rules, ruleS
 	}
 	s := rp.set
 	geo := rp.dat != ""
-	if geo && s.BlockAds {
-		rules = append(rules, obj{"rule_set": []string{site(routing.SiteAds)}, "action": "reject"})
+	rules = append(rules, rp.singboxUserRules(site)...) // children and ended plans, before anything else
+	if blockTorrent {
+		rules = append(rules, obj{"protocol": []string{"bittorrent"}, "action": "reject"})
 	}
-	if geo && s.BlockAdult {
-		rules = append(rules, obj{"rule_set": []string{site(routing.SiteAdult)}, "action": "reject"})
+	var sets []string
+	if geo {
+		for _, c := range s.BlockSites() {
+			sets = append(sets, site(c))
+		}
 	}
-	if len(s.BlockDomains) > 0 {
-		rules = append(rules, obj{"domain_suffix": s.BlockDomains, "action": "reject"})
+	blockedRules := func(extra obj) {
+		if len(sets) > 0 {
+			r := obj{"rule_set": sets}
+			for k, v := range extra {
+				r[k] = v
+			}
+			rules = append(rules, r)
+		}
+		if len(s.BlockDomains) > 0 {
+			r := obj{"domain_suffix": s.BlockDomains}
+			for k, v := range extra {
+				r[k] = v
+			}
+			rules = append(rules, r)
+		}
+	}
+	if s.Notice && rp.noticeBlocked > 0 {
+		r := singboxToNotice(rp.noticeBlocked)
+		r["port"] = []int{80}
+		blockedRules(r)
+	}
+	blockedRules(obj{"action": "reject"})
+	if len(s.BlockIPs) > 0 {
+		rules = append(rules, obj{"ip_cidr": s.BlockIPs, "action": "reject"})
+	}
+	if rp.guardPort > 0 { // sites on threat lists go to the warning
+		var sets []string
+		for _, id := range rp.guardLists {
+			tag := "guard-" + id
+			path, e := m.guardRuleSet(id, tag)
+			if e != nil {
+				continue
+			}
+			ruleSets = append(ruleSets, obj{"type": "local", "tag": tag, "format": "source", "path": path})
+			sets = append(sets, tag)
+		}
+		if len(sets) > 0 {
+			r := singboxToNotice(rp.guardPort)
+			r["rule_set"] = sets
+			rules = append(rules, r)
+		}
+		if len(s.Guard.Domains) > 0 {
+			r := singboxToNotice(rp.guardPort)
+			r["domain_suffix"] = s.Guard.Domains
+			rules = append(rules, r)
+		}
 	}
 	// a name is looked up before anything is routed, so one that resolves to
 	// this server (localtest.me is 127.0.0.1) meets the private-address rule;

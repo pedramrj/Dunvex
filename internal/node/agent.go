@@ -288,7 +288,7 @@ func (a *Agent) Apply(s State) error {
 	users := make([]*store.User, 0, len(s.Users))
 	for _, u := range s.Users {
 		users = append(users, &store.User{Name: u.Name, UUID: u.UUID, Password: u.Password, InboundIDs: u.InboundIDs,
-			WGPrivate: u.WGPrivate, WGPublic: u.WGPublic, WGIndex: u.WGIndex})
+			WGPrivate: u.WGPrivate, WGPublic: u.WGPublic, WGIndex: u.WGIndex, Tags: u.Tags})
 	}
 	if err := a.St.ReplaceInbounds(s.Inbounds); err != nil {
 		return err
@@ -296,7 +296,7 @@ func (a *Agent) Apply(s State) error {
 	if err := a.St.SyncUsers(users); err != nil {
 		return err
 	}
-	for _, k := range []string{"block_torrent", "routing", engine.HealthKeySetting} {
+	for _, k := range []string{"block_torrent", "routing", engine.HealthKeySetting, engine.NoticeBrandSetting} {
 		if v, ok := s.Settings[k]; ok {
 			a.St.SetSetting(k, v)
 		}

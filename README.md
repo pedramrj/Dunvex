@@ -125,6 +125,11 @@ and install it offline with `DUNVEX_BINARY=/root/dunvex bash install.sh`.
   or through WARP on the server, and straight from the phone in sing-box and Clash subscriptions; one click registers a
   free Cloudflare WARP device for chosen sites (AI, Google, Netflix…) or for everything. The rules cover Mieru and
   TrustTunnel too. See [docs/ROUTING.md](docs/ROUTING.md).
+- **Filtering & safety (v1.40)**: site lists, domains and IPs blocked for everyone with a branded "not available"
+  page; a kids' VPN for users with the children's tag; a "your plan has ended, renew" page while users stay
+  connected for a few days; and a security engine that warns before phishing, malware and scam sites, with the reason,
+  and opens them only when the user chooses to (in a calm or an alarming "fear" look). See
+  [docs/FILTERING.md](docs/FILTERING.md).
 - **Sales (v1.13)**: plans sold in a web shop, through a Renew button on every user page and in the Telegram bot.
   Payment by card to card (receipt photo, approved with one tap), ZarinPal (verified online, with a test mode) or
   USDT on TRON (found on the chain automatically). Resellers top up a wallet and pay for each user from it, with
@@ -269,6 +274,10 @@ bash <(curl -Ls https://raw.githubusercontent.com/pedramrj/Dunvex/main/install.s
   روی سرور مستقیم، مسدود یا از WARP، و روی گوشی کاربر بیرون از VPN (اشتراک sing-box و Clash)؛ ثبت WARP رایگان کلادفلر
   با یک کلیک برای سایت‌های انتخابی (هوش مصنوعی، گوگل، نتفلیکس…) یا همهٔ ترافیک. Mieru و TrustTunnel هم از همین قانون‌ها
   پیروی می‌کنند. راهنما: [docs/ROUTING.md](docs/ROUTING.md).
+- **فیلترینگ و امنیت (نسخهٔ ۱.۴۰)**: مسدود کردن دسته‌ای سایت‌ها، دامنه‌ها و IPها برای همه با صفحهٔ «دسترسی ممکن نیست»
+  با نام و لوگوی سرویس؛ VPN کودک برای کاربرانی که برچسب کودک دارند؛ صفحهٔ «اشتراک شما تمام شده، تمدید کنید» در حالی که
+  کاربر چند روز وصل می‌ماند؛ و موتور امنیتی که پیش از سایت‌های فیشینگ، بدافزار و کلاهبرداری با دلیل هشدار می‌دهد و فقط
+  با قبول خود کاربر باز می‌کند (با ظاهر آرام یا حالت «ترس»). راهنما: [docs/FILTERING.md](docs/FILTERING.md).
 - **فروش (نسخهٔ ۱.۱۳)**: فروش پلن در فروشگاه وب، با دکمهٔ «تمدید» روی صفحهٔ هر کاربر و داخل ربات تلگرام. پرداخت با
   کارت‌به‌کارت (عکس رسید و تأیید با یک دکمه)، درگاه زرین‌پال (تأیید آنلاین، با حالت آزمایشی) یا تتر روی شبکهٔ ترون (پیدا شدن
   خودکار روی بلاکچین). نماینده‌ها کیف پولشان را شارژ می‌کنند و هزینهٔ هر کاربر با تخفیف خودشان از آن کم می‌شود.

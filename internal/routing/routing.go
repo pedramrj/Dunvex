@@ -44,6 +44,14 @@ type Settings struct {
 	WarpDomains   []string `json:"warpDomains"`
 	BlockDomains  []string `json:"blockDomains"`
 	DirectDomains []string `json:"directDomains"` // never through WARP
+
+	// filtering (filter.go)
+	Block    []string `json:"block"`    // site lists (filter ids) blocked for everyone
+	BlockIPs []string `json:"blockIPs"` // addresses and networks blocked for everyone
+	Notice   bool     `json:"notice"`   // a blocked web page shows the notice page instead of failing
+	Kids     Kids     `json:"kids"`
+	Ended    Ended    `json:"ended"`
+	Guard    Guard    `json:"guard"`
 }
 
 // Group is a list of sites that can go through WARP together.
@@ -84,7 +92,7 @@ func GroupSite(id string) string {
 
 // Defaults: everything direct, Iranian sites direct on the devices too.
 func Defaults() Settings {
-	return Settings{Iran: IranDirect, ClientIran: true, Warp: WarpOff}
+	return Settings{Iran: IranDirect, ClientIran: true, Warp: WarpOff, Kids: DefaultKids(), Ended: DefaultEnded(), Guard: DefaultGuard()}
 }
 
 // Load reads the settings (defaults when none were saved).
@@ -130,7 +138,8 @@ func (s Settings) UsesWarp() bool { return s.Warp != WarpOff || s.Iran == IranWa
 // Active reports whether the server applies rules beyond the basic ones
 // (private addresses and BitTorrent), so every protocol should follow them.
 func (s Settings) Active() bool {
-	return s.BlockAds || s.BlockAdult || s.Iran != IranDirect || s.UsesWarp() || len(s.BlockDomains) > 0
+	return s.BlockAds || s.BlockAdult || s.Iran != IranDirect || s.UsesWarp() || len(s.BlockDomains) > 0 ||
+		len(s.Block) > 0 || len(s.BlockIPs) > 0 || s.Kids.On || s.Ended.On || s.Guard.On
 }
 
 // WarpSiteCodes are the geosite codes sent through WARP.
@@ -214,6 +223,9 @@ func (s *Settings) Clean() error {
 		return err
 	}
 	if s.DirectDomains, err = CleanDomains(s.DirectDomains); err != nil {
+		return err
+	}
+	if err := s.cleanFilters(); err != nil {
 		return err
 	}
 	if s.Warp == WarpSites && len(s.WarpGroups) == 0 && len(s.WarpDomains) == 0 {

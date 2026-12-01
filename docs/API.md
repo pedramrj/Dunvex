@@ -88,7 +88,9 @@ Role: **R** any admin (resellers see only their own users), **A** admin or owner
 | GET | `/backup` | O | Download the database |
 | GET / POST | `/update` | O | Check for, or install, a new Dunvex version |
 | POST | `/users/{id}/renew` | R | Renew a user with a plan: `{"planId":1}` |
-| GET / PUT | `/routing` | O | Blocking, Iranian sites and WARP; the rest is in [ROUTING.md](ROUTING.md) |
+| GET / PUT | `/routing` | O | Blocking, Iranian sites and WARP; the rest is in [ROUTING.md](ROUTING.md) and the filtering in [FILTERING.md](FILTERING.md) |
+| POST | `/routing/guard/update` | O | Download the security engine's threat lists now |
+| GET | `/notice/preview` | R | A notice page as users see it: `?kind=blocked\|ended\|warning&lang=fa\|en&mode=fear\|calm` |
 | GET | `/metrics` | A | Prometheus metrics (a read-only API key is enough); see [INTEGRATIONS.md](INTEGRATIONS.md) |
 | GET | `/health` | A | The last config health report; see [CONFIG-HEALTH.md](CONFIG-HEALTH.md) |
 | POST | `/health/check` | A | Start a config health check now (it runs in the background) |

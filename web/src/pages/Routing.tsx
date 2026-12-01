@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Activity, Ban, Cloud, Globe, KeyRound, Trash2, TriangleAlert, Waypoints } from "lucide-react";
+import { Activity, Ban, Cloud, Globe, KeyRound, ShieldBan, Trash2, TriangleAlert, Waypoints } from "lucide-react";
 import { api } from "../lib/api";
 import { date } from "../lib/format";
 import { useI18n, type Key } from "../lib/i18n";
@@ -32,7 +32,7 @@ export function RoutingPage() {
   const [err, setErr] = useState("");
   const [s, setS] = useState<RoutingSettings | null>(null);
   const [torrent, setTorrent] = useState(true);
-  const [text, setText] = useState({ warp: "", block: "", direct: "" });
+  const [text, setText] = useState({ warp: "", direct: "" });
   const [busy, setBusy] = useState("");
   const [trace, setTrace] = useState<{ warp: Trace; direct: Trace | null } | null>(null);
   const [license, setLicense] = useState<string | null>(null);
@@ -41,7 +41,7 @@ export function RoutingPage() {
     setSt(x);
     setS(x.settings);
     setTorrent(x.blockTorrent);
-    setText({ warp: lines(x.settings.warpDomains), block: lines(x.settings.blockDomains), direct: lines(x.settings.directDomains) });
+    setText({ warp: lines(x.settings.warpDomains), direct: lines(x.settings.directDomains) });
   }, []);
   const load = useCallback(() => { api<RoutingState>("routing").then(take).catch((e) => setErr(e.message)); }, [take]);
   useEffect(load, [load]);
@@ -55,7 +55,7 @@ export function RoutingPage() {
   const save = () =>
     run("save", api<RoutingState>("routing", { method: "PUT", body: {
       blockTorrent: torrent,
-      settings: { ...s, warpDomains: list(text.warp), blockDomains: list(text.block), directDomains: list(text.direct) },
+      settings: { ...s, warpDomains: list(text.warp), directDomains: list(text.direct) },
     } }), t("saved"));
   const check = () => {
     setBusy("check");
@@ -159,10 +159,10 @@ export function RoutingPage() {
           <Panel icon={<Ban className="size-4" />} title={t("blocking")}>
             <div className="flex flex-col gap-4">
               <Toggle checked={torrent} onChange={setTorrent} label={t("blockTorrent")} />
-              <Toggle checked={s.blockAds} onChange={(v) => set("blockAds", v)} label={t("blockAds")} />
-              <Toggle checked={s.blockAdult} onChange={(v) => set("blockAdult", v)} label={t("blockAdult")} />
-              <label><Label>{t("blockDomainsField")}</Label>
-                <Textarea dir="ltr" rows={3} className="mono text-[12.5px]" placeholder="example.com" value={text.block} onChange={(e) => setText({ ...text, block: e.target.value })} /></label>
+              <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-hair bg-fg/[.025] px-4 py-3 text-[13px]">
+                <ShieldBan className="size-5 text-ink3 shrink-0" /><span className="flex-1 min-w-0 text-ink2">{t("routingMoved")}</span>
+                <Button size="sm" variant="soft" onClick={() => { location.hash = "/filtering"; }}>{t("filtering")}</Button>
+              </div>
             </div>
           </Panel>
         </div>

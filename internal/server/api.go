@@ -143,6 +143,8 @@ func (s *Server) apiMux() http.Handler {
 	h("GET /support/photos/{name}", R, s.supportPhoto)
 
 	h("GET /routing", O, s.getRouting)
+	h("POST /routing/guard/update", O, s.updateGuard)
+	h("GET /notice/preview", R, s.noticePreview)
 	h("PUT /routing", O, s.putRouting)
 	h("POST /routing/warp", O, s.registerWarp)
 	h("DELETE /routing/warp", O, s.removeWarp)
@@ -847,12 +849,13 @@ func (s *Server) configsFor(u *store.User) []ConfigEntry {
 	title := s.St.GetSetting("sub_title", "Dunvex")
 	cl := s.cdnLinks(local)
 	out := []ConfigEntry{}
+	restricted := s.restricted(u)
 	for _, in := range inbounds {
 		if !in.Enabled || !u.AllowsInbound(in.ID) {
 			continue
 		}
 		p := protocol.Get(in.Preset)
-		if p == nil {
+		if p == nil || skipFor(restricted, p) {
 			continue
 		}
 		if in.NodeID != 0 && nodes[in.NodeID] == nil {

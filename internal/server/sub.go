@@ -145,6 +145,9 @@ func dummyLink(name string) string {
 
 func (s *Server) subLinks(r *http.Request, u *store.User, now int64) []string {
 	if reason := blockedReason(u, now); reason != "" {
+		if s.onNoticeNow(u, now) {
+			return s.noticeLinks(r, u, reason) // the apps still connect, to show the recharge page
+		}
 		return []string{dummyLink(reason)}
 	}
 	var out []string
@@ -171,6 +174,7 @@ type profileItem struct {
 
 func (s *Server) items(u *store.User) []profileItem {
 	inbounds, _ := s.St.Inbounds()
+	restricted := s.restricted(u)
 	title := s.St.GetSetting("sub_title", "Dunvex")
 	local, nodes := s.Env(), s.nodeMap()
 	cl := s.cdnLinks(local)
@@ -181,7 +185,7 @@ func (s *Server) items(u *store.User) []profileItem {
 			continue
 		}
 		p := protocol.Get(in.Preset)
-		if p == nil {
+		if p == nil || skipFor(restricted, p) {
 			continue
 		}
 		if in.NodeID != 0 && nodes[in.NodeID] == nil {
@@ -217,7 +221,7 @@ func (s *Server) items(u *store.User) []profileItem {
 func (s *Server) clashProfile(r *http.Request, u *store.User, now int64) []byte {
 	var proxies []obj
 	var names []string
-	if blockedReason(u, now) == "" {
+	if s.cutReason(u, now) == "" {
 		for _, it := range s.orderedItems(r, u) {
 			if c := protocol.Clash(it.p, it.in, u, it.env, it.name); c != nil {
 				proxies = append(proxies, c)
@@ -274,7 +278,7 @@ func (s *Server) xrayProfile(r *http.Request, u *store.User, now int64) []byte {
 		o, _ := protocol.XrayOutbound(dummyLink(name), "proxy")
 		out = append(out, protocol.XrayClientConfig(name, o, nil, nil))
 	}
-	if reason := blockedReason(u, now); reason != "" {
+	if reason := s.cutReason(u, now); reason != "" {
 		placeholder(reason)
 	} else {
 		if s.St.GetSetting("sub_info_entry", "true") == "true" {
@@ -296,7 +300,7 @@ func (s *Server) xrayProfile(r *http.Request, u *store.User, now int64) []byte {
 func (s *Server) singboxProfile(r *http.Request, u *store.User, now int64) []byte {
 	var outbounds, endpoints []obj
 	var tags []string
-	if blockedReason(u, now) == "" {
+	if s.cutReason(u, now) == "" {
 		for _, it := range s.orderedItems(r, u) {
 			kind, items := protocol.SingboxOutbound(it.p, it.in, u, it.env, it.name)
 			if len(items) == 0 {
@@ -433,7 +437,7 @@ func (s *Server) subPage(w http.ResponseWriter, r *http.Request, u *store.User) 
 		Hint, Note string // how to add it, and what to type in by hand (DNS tunnels)
 	}
 	var cfgs []cfg
-	if blockedReason(u, now) == "" {
+	if s.cutReason(u, now) == "" {
 		for _, c := range s.orderedConfigs(r, u) {
 			if c.File != "" {
 				dl := sub + "/conf?i=" + fmt.Sprint(c.InboundID)

@@ -79,8 +79,7 @@ func TestRoutingRules(t *testing.T) {
 	for _, want := range []string{
 		`{"inboundTag":["warp-test"],"outboundTag":"warp"}`,
 		`{"ip":["geoip:private"],"outboundTag":"block"}`,
-		`{"domain":["geosite:category-ads-all"],"outboundTag":"block"}`,
-		`{"domain":["domain:example.org"],"outboundTag":"block"}`,
+		`{"domain":["geosite:category-ads-all","domain:example.org"],"outboundTag":"block"}`,
 		`{"domain":["domain:bank.com"],"outboundTag":"direct"}`,
 		`{"domain":["geosite:category-ir","domain:ir"],"outboundTag":"block"}`,
 		`{"ip":["geoip:ir"],"outboundTag":"block"}`,

@@ -185,4 +185,10 @@ Dunvex is built and owned by **Pedram**. One binary, one database file, and one 
 - [x] Users' own addresses through reverse and Bridge relays (a loopback alias per user on the target), real places
       for CDN users (Cloudflare's header trusted), devices with their protocols, relay and online state; the live map
       draws each relay's trunk to its server (v1.39)
+- [x] Filtering & safety: site lists, domains and addresses blocked for everyone with a "not available" page; a
+      kids' VPN (users with the children's tag get stricter lists and only protocols with rules per user); a page
+      for users whose plan ended (still connected for a few days, everything shows "renew", the shop and support
+      open); a security engine that warns before phishing, malware and scam sites with the reason and lets the user
+      go on (HaGeZi threat lists, downloaded daily on each server; a Fear and a Calm look). See
+      [FILTERING.md](FILTERING.md) (v1.40)
 - [ ] A Dunvex app (Android first): the Bridge carriers down to the phone, plus a whitelisted-WebRTC carrier

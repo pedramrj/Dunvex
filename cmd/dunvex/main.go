@@ -348,7 +348,8 @@ func serve(home string) error {
 		quic.Apply(list)
 	}
 	mgr.ClientOf = router.ClientOf
-	mgr.OnApplied = srv.KickNodes // other servers follow every change
+	mgr.OnApplied = srv.KickNodes     // other servers follow every change
+	mgr.NoticeBrand = srv.NoticeBrand // the notice pages are signed with the panel's name, shop and support
 	go router.Serve()
 
 	engine.EnsureHealthKey(st) // the config check's user, on this server and (synced) on the nodes

@@ -20,6 +20,7 @@ import (
 	"github.com/pedramrj/dunvex/internal/node"
 	"github.com/pedramrj/dunvex/internal/protocol"
 	"github.com/pedramrj/dunvex/internal/relay"
+	"github.com/pedramrj/dunvex/internal/routing"
 	"github.com/pedramrj/dunvex/internal/store"
 	"github.com/pedramrj/dunvex/internal/util"
 )
@@ -164,9 +165,10 @@ func (h *nodeHub) round() {
 // may connect and may use at least one of them.
 func (s *Server) desired(n *store.Node) node.State {
 	st := node.State{Inbounds: []*store.Inbound{}, Users: []node.User{}, Settings: map[string]string{
-		"block_torrent":         s.St.GetSetting("block_torrent", "true"),
-		"routing":               s.St.GetSetting("routing", ""),
-		engine.HealthKeySetting: s.St.GetSetting(engine.HealthKeySetting, ""), // the config check's user
+		"block_torrent":           s.St.GetSetting("block_torrent", "true"),
+		"routing":                 s.St.GetSetting("routing", ""),
+		engine.HealthKeySetting:   s.St.GetSetting(engine.HealthKeySetting, ""), // the config check's user
+		engine.NoticeBrandSetting: s.noticeBrandJSON(),                          // what the notice pages are signed with
 	}}
 	if n.IsRelay() {
 		// a relay forwards ports; it needs no protocols, users, routing or domain
@@ -193,9 +195,14 @@ func (s *Server) desired(n *store.Node) node.State {
 	}
 	users, _ := s.St.Users()
 	now := time.Now().Unix()
+	ended := routing.Load(s.St).Ended
 	for _, u := range users {
+		tags := u.Tags
 		if !u.CanConnect(now) {
-			continue
+			if !engine.OnNotice(u, ended, now) {
+				continue
+			}
+			tags = append(append([]string{}, u.Tags...), engine.NoticeTag) // still served, only the recharge notice
 		}
 		uses := false
 		for _, in := range st.Inbounds {
@@ -206,7 +213,7 @@ func (s *Server) desired(n *store.Node) node.State {
 		}
 		if uses {
 			st.Users = append(st.Users, node.User{Name: u.Name, UUID: u.UUID, Password: u.Password, InboundIDs: u.InboundIDs,
-				WGPrivate: u.WGPrivate, WGPublic: u.WGPublic, WGIndex: u.WGIndex})
+				WGPrivate: u.WGPrivate, WGPublic: u.WGPublic, WGIndex: u.WGIndex, Tags: tags})
 		}
 	}
 	return st

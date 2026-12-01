@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/pedramrj/dunvex/internal/guard"
 	"github.com/pedramrj/dunvex/internal/routing"
 	"github.com/pedramrj/dunvex/internal/warp"
 )
@@ -28,8 +29,12 @@ type routingView struct {
 	BlockTorrent bool             `json:"blockTorrent"`
 	Warp         *warpView        `json:"warp"`
 	Groups       []string         `json:"groups"`
-	Geo          bool             `json:"geo"`   // the site and country lists are on the server
-	Nodes        int              `json:"nodes"` // other servers (each registers its own WARP device)
+	Geo          bool             `json:"geo"`        // the site and country lists are on the server
+	Nodes        int              `json:"nodes"`      // other servers (each registers its own WARP device)
+	Filters      []string         `json:"filters"`    // the site lists that can be blocked
+	GuardLists   []string         `json:"guardLists"` // the threat lists of the security warning
+	Guard        *guard.Status    `json:"guard"`      // their age and size on this server
+	Kids         int              `json:"kids"`       // users with the children's tag
 }
 
 func (s *Server) warpClient() *warp.Client { return &warp.Client{Base: s.WarpAPI} }
@@ -50,7 +55,33 @@ func (s *Server) routingState() routingView {
 	if nodes, err := s.St.Nodes(); err == nil {
 		v.Nodes = len(nodes)
 	}
+	for _, f := range routing.Filters {
+		v.Filters = append(v.Filters, f.ID)
+	}
+	v.GuardLists = routing.GuardLists
+	if s.Mgr != nil {
+		st := s.Mgr.GuardStatus()
+		v.Guard = &st
+	}
+	if tag := strings.ToLower(strings.TrimSpace(v.Settings.Kids.Tag)); tag != "" {
+		if users, err := s.St.Users(); err == nil {
+			for _, u := range users {
+				for _, t := range u.Tags {
+					if strings.EqualFold(t, tag) {
+						v.Kids++
+						break
+					}
+				}
+			}
+		}
+	}
 	return v
+}
+
+// updateGuard downloads the threat lists now.
+func (s *Server) updateGuard(w http.ResponseWriter, r *http.Request) {
+	s.Mgr.GuardUpdate()
+	writeJSON(w, 200, s.routingState())
 }
 
 func (s *Server) getRouting(w http.ResponseWriter, r *http.Request) {
@@ -83,6 +114,7 @@ func (s *Server) putRouting(w http.ResponseWriter, r *http.Request) {
 	}
 	s.St.Log("settings", "%s changed the routing", adminOf(r).Username)
 	s.Mgr.RequestApply()
+	s.Mgr.GuardCheck() // the threat lists, when the warning was just turned on
 	writeJSON(w, 200, s.routingState())
 }
 

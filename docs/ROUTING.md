@@ -10,9 +10,8 @@ Other servers (nodes) get the same rules from the panel.
 ## Blocking
 
 - **BitTorrent**: on by default.
-- **Ads and trackers**: the `category-ads-all` list.
-- **Adult sites**: the `category-porn` list.
-- **Your own domains**: one per line. A domain also blocks its subdomains; URLs and `*.` are cleaned up.
+- Site lists, domains and addresses blocked for everyone, the kids' VPN, the plan-ended page and the security
+  warning are on the **Filtering & safety** page: see [FILTERING.md](FILTERING.md).
 
 Private and local addresses are always blocked, so nobody can reach the server's own services (Xray's API, WARP's
 local proxy, the panel) through the VPN. That holds for a name that leads to one too (`localtest.me` is 127.0.0.1):
