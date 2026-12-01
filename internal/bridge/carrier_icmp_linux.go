@@ -13,7 +13,11 @@ package bridge
 //
 // By default the target abroad sends the requests and the Iran relay answers,
 // the direction #676 found works around one-way echo blocks. ServerRequests
-// flips it for routes where the other way is better.
+// flips it for routes where the other way is better — for example an Iranian
+// datacenter that drops echo requests from abroad but lets its own requests
+// out and their replies back in. The relay then needs the target's address: the
+// panel passes it, and failing that the relay takes it from the first session
+// that authenticates on another carrier (HintPeer).
 //
 // Raw sockets need root (CAP_NET_RAW). On the answering side the kernel would
 // also auto-reply to the requests; we set icmp_echo_ignore_all so only our own
@@ -39,6 +43,7 @@ type icmpCarrier struct {
 	serverRequests bool   // the Iran relay sends the requests instead of the target
 	id             int    // echo ID, derived from the PSK, so no two installs share it
 	targetIP       net.IP // requester: where to send (fixed)
+	fixed          bool   // the requester's target came from the config; hints do not move it
 
 	conn   *icmp.PacketConn
 	peer   atomic.Pointer[net.IPAddr] // answerer: the client, bound only after a frame authenticates
@@ -62,9 +67,36 @@ func NewICMPClient(targetIP string, serverRequests bool, id uint16) (Carrier, er
 	return c, nil
 }
 
-// NewICMPServer makes the Iran relay side.
-func NewICMPServer(serverRequests bool, id uint16) Carrier {
-	return &icmpCarrier{serverRequests: serverRequests, id: int(id), sendq: make(chan []byte, 1024), closed: make(chan struct{})}
+// NewICMPServer makes the Iran relay side. target is the abroad server's
+// address (IP or host name); it matters only when the relay sends the requests
+// (serverRequests), and may be empty, in which case the relay learns it from the
+// first session that authenticates on another carrier.
+func NewICMPServer(serverRequests bool, id uint16, target string) Carrier {
+	c := &icmpCarrier{serverRequests: serverRequests, id: int(id), sendq: make(chan []byte, 1024), closed: make(chan struct{})}
+	if serverRequests && target != "" {
+		if ip := resolveIPv4(target); ip != nil {
+			c.targetIP, c.fixed = ip, true
+			c.peer.Store(&net.IPAddr{IP: ip})
+		}
+	}
+	return c
+}
+
+// resolveIPv4 returns target's IPv4 address, looking a host name up if needed.
+func resolveIPv4(target string) net.IP {
+	if ip := net.ParseIP(target); ip != nil {
+		return ip.To4()
+	}
+	addrs, err := net.LookupIP(target)
+	if err != nil {
+		return nil
+	}
+	for _, a := range addrs {
+		if v4 := a.To4(); v4 != nil {
+			return v4
+		}
+	}
+	return nil
 }
 
 func (c *icmpCarrier) Name() string { return "icmp" }
@@ -174,6 +206,20 @@ func (c *icmpCarrier) SetPeer(src any) {
 	}
 	if ip, ok := src.(*net.IPAddr); ok && ip != nil {
 		c.peer.Store(ip)
+	}
+}
+
+// HintPeer gives the relay-side requester its target when the config did not:
+// the Transport calls it with the source IP of a session that authenticated on
+// another carrier, so ICMP joins as soon as any carrier gets through. It never
+// moves a configured target, and the answering side ignores it (it binds only
+// from frames on ICMP itself).
+func (c *icmpCarrier) HintPeer(ip net.IP) {
+	if c.client || !c.requester() || c.fixed {
+		return
+	}
+	if v4 := ip.To4(); v4 != nil {
+		c.peer.Store(&net.IPAddr{IP: v4})
 	}
 }
 

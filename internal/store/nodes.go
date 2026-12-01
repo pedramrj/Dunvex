@@ -87,11 +87,15 @@ type BridgeSettings struct {
 
 // DefaultBridgeSettings turns on the carriers that need no extra setup, with
 // sensible priorities and the ICMP cap kept under the reported volume trigger.
+// The ports are ones Iranian datacenters let in from abroad: measured on a
+// Tehran datacenter (Dec 2026), inbound from abroad passed only on Cloudflare's
+// web ports (TCP 80, 443, 2052-2096, 8080, 8443, 8880) and UDP 443, 2053, 3478
+// and 8443. 2083 is also a port Cloudflare proxies, for a CDN in front.
 func DefaultBridgeSettings() BridgeSettings {
 	return BridgeSettings{Carriers: []BridgeCarrierPref{
 		{Kind: "faketcp", On: true, Priority: 30, Port: 8443},
-		{Kind: "udp", On: true, Priority: 25, Port: 8444},
-		{Kind: "tls-cdn", On: false, Priority: 20, Port: 8445},
+		{Kind: "udp", On: true, Priority: 25, Port: 3478},
+		{Kind: "tls-cdn", On: false, Priority: 20, Port: 2083},
 		{Kind: "icmp", On: true, Priority: 15, CapMBps: 22},
 		{Kind: "dns", On: false, Priority: 5, CapMBps: 1, Port: 5300},
 	}}

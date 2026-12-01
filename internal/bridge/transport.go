@@ -220,6 +220,37 @@ func (tr *Transport) handleInner(i int, pt []byte) {
 
 // ---------------------------------------------------------------- handshake
 
+// peerHinter is a carrier that can take its send target from a session that
+// authenticated on another carrier: the relay-side ICMP requester, which has no
+// inbound frame of its own to bind from until it starts sending.
+type peerHinter interface{ HintPeer(ip net.IP) }
+
+// hintPeers passes the IP of an authenticated Init to the other carriers that
+// want it. Only direct sources count (UDP, fake-TCP, ICMP); a CDN or DNS
+// carrier's source is the CDN or the resolver, never the peer itself.
+func (tr *Transport) hintPeers(from int, src any) {
+	var ip net.IP
+	switch v := src.(type) {
+	case *net.UDPAddr:
+		ip = v.IP
+	case *net.IPAddr:
+		ip = v.IP
+	case interface{ PeerIP() net.IP }:
+		ip = v.PeerIP()
+	}
+	if ip == nil {
+		return
+	}
+	for j, cs := range tr.carriers {
+		if j == from {
+			continue
+		}
+		if h, ok := cs.c.(peerHinter); ok {
+			h.HintPeer(ip)
+		}
+	}
+}
+
 func (tr *Transport) tryInit(i int, frame []byte, src any) {
 	sid, key, eph, err := parseInit(tr.psk, tr.static, frame)
 	if err != nil {
@@ -253,6 +284,7 @@ func (tr *Transport) tryInit(i int, frame []byte, src any) {
 	// First time we see this ephemeral: a valid Init with a fresh ephemeral can
 	// only come from someone holding the PSK, so bind the peer to it.
 	tr.carriers[i].c.SetPeer(src)
+	tr.hintPeers(i, src)
 	s, err := newSession(sid, key, false)
 	if err != nil {
 		return

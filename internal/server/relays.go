@@ -137,7 +137,28 @@ func (s *Server) bridgeServer(n *store.Node) *relay.BridgeServerConfig {
 	}
 	cfg := &relay.BridgeServerConfig{PSK: n.RelaySecret, StaticPriv: n.BridgePriv, DNSPriv: n.BridgeDNSPriv,
 		Carriers: bridgeSpecs(n, false)}
+	for _, c := range cfg.Carriers {
+		if c.Kind == "icmp" && c.ServerRequests { // the relay pings first: it needs the target's address
+			cfg.TargetIP = s.bridgeTargetAddr(n)
+			break
+		}
+	}
 	return cfg
+}
+
+// bridgeTargetAddr is the address of the server abroad a bridge relay carries
+// to: this server's public IP, or the target node's address.
+func (s *Server) bridgeTargetAddr(n *store.Node) string {
+	if n.RelayTarget == 0 {
+		if s.Sys == nil {
+			return "" // the relay learns it from the first session instead
+		}
+		return s.Sys.PublicIP()
+	}
+	if t, err := s.St.NodeByID(n.RelayTarget); err == nil {
+		return t.Address
+	}
+	return ""
 }
 
 // bridgeLinks are the Bridge sessions server `target` (0 = this one) keeps to

@@ -29,7 +29,7 @@ func main() {
 	priv := flag.String("priv", "", "server: static X25519 private key (base64)")
 	pub := flag.String("pub", "", "client: the relay's static public key (base64)")
 	relay := flag.String("relay", "10.10.0.2", "client: the relay's IP")
-	carriers := flag.String("carriers", "faketcp:8443,udp:8444,icmp", "comma list: udp:port,icmp,faketcp:port,tls-cdn:port")
+	carriers := flag.String("carriers", "faketcp:8443,udp:3478,icmp", "comma list: udp:port,icmp,faketcp:port,tls-cdn:port")
 	tlsCert := flag.String("tls-cert", "", "server: tls-cdn certificate (PEM)")
 	tlsKey := flag.String("tls-key", "", "server: tls-cdn key (PEM)")
 	tlsPin := flag.String("tls-pin", "", "client: tls-cdn certificate SHA-256 (hex) to pin")

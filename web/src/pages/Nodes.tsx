@@ -11,6 +11,8 @@ import { ErrText } from "../components/ErrText";
 import { Cells } from "../components/Rack";
 
 const INSTALL_NODE = "bash <(curl -Ls https://raw.githubusercontent.com/pedramrj/Dunvex/main/install.sh) node";
+/** The node installer with the agent on a port Iranian datacenters let in from abroad. */
+const INSTALL_NODE_IRAN = "DUNVEX_NODE_PORT=2096 " + INSTALL_NODE;
 
 /** This server and every node it runs protocols on, with their real state. */
 export function NodesPage() {
@@ -418,8 +420,8 @@ interface RelayForm { target: string; shift: string; only: boolean; mode: "forwa
 const defaultBridge = (): BridgeSettings => ({
   carriers: [
     { kind: "faketcp", on: true, priority: 30, port: 8443 },
-    { kind: "udp", on: true, priority: 25, port: 8444 },
-    { kind: "tls-cdn", on: false, priority: 20, port: 8445 },
+    { kind: "udp", on: true, priority: 25, port: 3478 },
+    { kind: "tls-cdn", on: false, priority: 20, port: 2083 },
     { kind: "icmp", on: true, priority: 15, capMBps: 22 },
     { kind: "dns", on: false, priority: 5, capMBps: 1, port: 5300 },
   ],
@@ -573,6 +575,10 @@ function AddServerDialog({ open, servers, onClose, onDone }: { open: boolean; se
         <div>
           <Label>1 · {t("addServerStep1")}</Label>
           <CopyField value={INSTALL_NODE} sensitive={false} />
+          {role === "relay" && <>
+            <p className="text-[12.5px] text-ink3 leading-6 mt-2 mb-1.5">{t("addServerIranRelay")}</p>
+            <CopyField value={INSTALL_NODE_IRAN} sensitive={false} />
+          </>}
         </div>
         <div>
           <Label>2 · {t("addServerStep2")}</Label>

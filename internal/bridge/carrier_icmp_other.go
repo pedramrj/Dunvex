@@ -12,4 +12,4 @@ func NewICMPClient(_ string, _ bool, _ uint16) (Carrier, error) {
 }
 
 // NewICMPServer is unsupported off Linux.
-func NewICMPServer(_ bool, _ uint16) Carrier { return unsupportedCarrier{name: "icmp"} }
+func NewICMPServer(_ bool, _ uint16, _ string) Carrier { return unsupportedCarrier{name: "icmp"} }

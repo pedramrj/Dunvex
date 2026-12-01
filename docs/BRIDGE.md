@@ -130,6 +130,8 @@ and the settings let you turn carriers on or off and set their ports and caps.
 ## Setting one up
 
 1. Install the node on both servers (`bash <(curl … ) node`), as for any relay.
+   On the Iranian relay put the agent on a port its datacenter lets in from abroad
+   (`DUNVEX_NODE_PORT=2096 bash <(curl … ) node`; see the border test below).
 2. In the panel, **Servers → Add server**, paste the Iranian server's token,
    choose **Relay**, set the mode to **Bridge**, and pick the target (this
    server, or another node abroad). Turn on the carriers you want and set their
@@ -193,6 +195,45 @@ the ICMP cap holds the carrier under its reroute trigger.
 The Go tests also prove the handshake, probe resistance (a wrong key gets
 silence), replay rejection, header protection, a full smux-over-kcp-over-UDP
 transfer, and failover when a carrier dies mid-transfer: `go test ./internal/bridge/`.
+
+## Across the real border (December 2026)
+
+The Bridge was then run between a relay in an Iranian datacenter and a target in
+Germany, with users on an ordinary home connection in Iran. First, what the border
+let through, measured before installing anything:
+
+- **Iran → abroad** (connections the Iranian server opens) was wide open: TCP at
+  27–33 MB/s, TLS with any SNI at about 19 MB/s, UDP without loss.
+- **Abroad → Iran** was an allowlist. TCP came in only on Cloudflare's web ports
+  (80, 443, 2052, 2053, 2082, 2083, 2086, 2087, 2095, 2096, 8080, 8443, 8880) plus
+  53 and 8000; UDP only on 443, 2053, 3478 and 8443. Echo requests from the server
+  abroad, SSH and every other port were dropped silently.
+
+So the default agent port (62050) and the old default carrier ports (UDP 8444,
+TLS 8445) could not be reached from abroad. With the agent on 2096 and the
+carriers on **fake-TCP 8443, UDP 3478 and ICMP with the relay sending the echo
+requests**, all three carriers came up at 76–81 ms with no loss, and the defaults
+now use these ports (TLS-CDN moved to 2083, a port Cloudflare also proxies).
+
+The test also found a bug, fixed in v1.38.1: with the relay sending the echo
+requests, the relay never learned where to send them, so ICMP stayed down. The
+panel now passes the target's address, and failing that the relay takes it from
+the first session that authenticates on another carrier.
+
+| Path (home connection in Iran → relay → Bridge → Germany) | Carried by | 20 MB download |
+| --- | --- | --- |
+| Reality, all carriers | fake-TCP / UDP | 3.5 MB/s |
+| Reality XHTTP, all carriers | fake-TCP / UDP | 4.2 MB/s |
+| Hysteria2, all carriers | fake-TCP / UDP | 2.6 MB/s |
+| Reality, **fake-TCP and UDP cut at the target** | ICMP alone | 2.5 MB/s |
+| Reality XHTTP, **fake-TCP and UDP cut** | ICMP alone | 2.2 MB/s |
+| *For comparison: Reality straight to Germany* | — | 4.5 MB/s |
+
+On that day the home line itself (about 4.5 MB/s) was the limit, not the Bridge.
+With only ICMP crossing, a download still ran at 2.2–2.5 MB/s with about 6% echo
+loss under load. When the cut was lifted, fake-TCP and UDP were back up within seconds
+and rejoined on their own. After the relay restarts, the target notices the dead session
+and redials within the smux keep-alive (about 25–40 seconds).
 
 ## Limits
 
@@ -282,7 +323,7 @@ Dunvex از قبل رله و تونل معکوس دارد (`internal/relay`، ن
 
 ## راه‌اندازی
 
-۱. نود را روی هر دو سرور نصب کن (مثل هر رله). ۲. در پنل، **سرورها ← افزودن سرور**،
+۱. نود را روی هر دو سرور نصب کن (مثل هر رله). روی رلهٔ ایران ایجنت را روی پورتی بگذار که دیتاسنترش از خارج راه می‌دهد (`DUNVEX_NODE_PORT=2096 bash <(curl … ) node`). ۲. در پنل، **سرورها ← افزودن سرور**،
 توکن سرور ایران را بچسبان، **رله** را انتخاب کن، حالت را روی **پل** بگذار و مقصد را
 انتخاب کن (همین سرور یا نودی در خارج). حامل‌ها را روشن کن و پورت و سقف بده؛ پنل
 کلیدهای پل و کلید مشترک را می‌سازد و به هر دو سر می‌فرستد. ۳. رله روی حامل‌هایش گوش
@@ -294,6 +335,42 @@ Dunvex از قبل رله و تونل معکوس دارد (`internal/relay`، ن
 veth به هم وصل‌اند آزمایش شد؛ سمت iran نقش مرز را بازی می‌کند و پروتکل‌ها را می‌اندازد
 یا محدود می‌کند تا فیلترینگ گزارش‌شده را بازسازی کند، در حالی که یک دانلود بلند از
 خارج به ایران جریان دارد. جدول نتیجه‌ها بالا در بخش انگلیسی است.
+
+## روی مرز واقعی (آذر ۱۴۰۵)
+
+بعد پل بین یک رله در دیتاسنتری در ایران و مقصدی در آلمان راه افتاد و کاربر از یک
+اینترنت خانگی معمولی در ایران وصل شد. اول، چیزی که مرز پیش از نصب رد می‌کرد:
+
+- **ایران ← خارج** (اتصال‌هایی که سرور ایران باز می‌کند) کاملاً باز بود: TCP با
+  ۲۷ تا ۳۳ مگابایت بر ثانیه، TLS با هر SNI حدود ۱۹ مگابایت و UDP بدون افت.
+- **خارج ← ایران** فهرست سفید بود: TCP فقط روی پورت‌های وب Cloudflare (۸۰، ۴۴۳،
+  ۲۰۵۲ تا ۲۰۹۶، ۸۰۸۰، ۸۴۴۳، ۸۸۸۰) به‌علاوهٔ ۵۳ و ۸۰۰۰، و UDP فقط روی ۴۴۳، ۲۰۵۳،
+  ۳۴۷۸ و ۸۴۴۳. پینگ از سرور خارج، SSH و بقیهٔ پورت‌ها بی‌صدا دور ریخته می‌شد.
+
+پس پورت پیش‌فرض ایجنت (۶۲۰۵۰) و پورت‌های قبلی حامل‌ها (UDP ۸۴۴۴ و TLS ۸۴۴۵) از
+خارج در دسترس نبودند. با ایجنت روی ۲۰۹۶ و حامل‌های **fake-TCP روی ۸۴۴۳، UDP روی
+۳۴۷۸ و ICMP با درخواست از سمت رله**، هر سه حامل با ۷۶ تا ۸۱ میلی‌ثانیه و بدون افت
+بالا آمدند و پیش‌فرض‌ها حالا همین پورت‌ها هستند (TLS-CDN رفت روی ۲۰۸۳ که Cloudflare
+هم آن را پروکسی می‌کند).
+
+این آزمایش یک باگ هم پیدا کرد که در v1.38.1 درست شد: وقتی رله درخواست پینگ را
+می‌فرستاد، نمی‌دانست به کجا بفرستد و ICMP بالا نمی‌آمد. حالا پنل نشانی مقصد را
+می‌دهد و اگر نداد، رله آن را از اولین جلسهٔ معتبر روی حامل دیگر برمی‌دارد.
+
+| مسیر (اینترنت خانگی ایران ← رله ← پل ← آلمان) | حامل | دانلود ۲۰ مگابایت |
+| --- | --- | --- |
+| Reality، همهٔ حامل‌ها | fake-TCP / UDP | ۳٫۵ مگابایت بر ثانیه |
+| Reality XHTTP، همهٔ حامل‌ها | fake-TCP / UDP | ۴٫۲ |
+| Hysteria2، همهٔ حامل‌ها | fake-TCP / UDP | ۲٫۶ |
+| Reality، **fake-TCP و UDP در مقصد قطع** | فقط ICMP | ۲٫۵ |
+| Reality XHTTP، **fake-TCP و UDP قطع** | فقط ICMP | ۲٫۲ |
+| *برای مقایسه: Reality مستقیم به آلمان* | — | ۴٫۵ |
+
+آن روز سقف، خود اینترنت خانگی بود (حدود ۴٫۵ مگابایت)، نه پل. وقتی فقط پینگ از
+مرز رد می‌شد، دانلود باز هم با ۲٫۲ تا ۲٫۵ مگابایت و حدود ۶٪ افت پینگ زیر بار ادامه
+داشت. وقتی قطعی برداشته شد، fake-TCP و UDP ظرف چند ثانیه برگشتند و خودشان دوباره
+وارد شدند. بعد از ری‌استارت رله، مقصد جلسهٔ مرده را می‌فهمد و در مهلت keep-alive
+(حدود ۲۵ تا ۴۰ ثانیه) دوباره وصل می‌شود.
 
 ## محدودیت‌ها
 

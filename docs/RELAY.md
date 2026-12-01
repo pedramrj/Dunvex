@@ -11,6 +11,11 @@ target server. Usage, limits and expiry are still counted on the target, exactly
 
 1. On the relay server run the node installer: `bash <(curl -Ls https://raw.githubusercontent.com/pedramrj/Dunvex/main/install.sh) node`
    (on a server that cannot reach GitHub, copy the `dunvex` binary and use `DUNVEX_BINARY`).
+   Inside an Iranian datacenter, put the agent on a port that datacenter lets in from abroad:
+   `DUNVEX_NODE_PORT=2096 bash <(curl -Ls https://raw.githubusercontent.com/pedramrj/Dunvex/main/install.sh) node`.
+   Measured on a Tehran datacenter (Dec 2026), only Cloudflare's web ports came in from abroad (TCP 80, 443,
+   2052–2096, 8080, 8443, 8880, plus 53 and 8000; UDP 443, 2053, 3478, 8443), so the default agent port 62050 was
+   unreachable from the panel.
 2. In the panel: **Servers › Add server**, paste the token, choose **Relay**, and pick the **target server**: this
    panel's server or one of your nodes.
 

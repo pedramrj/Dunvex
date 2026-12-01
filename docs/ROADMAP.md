@@ -169,5 +169,10 @@ Dunvex is built and owned by **Pedram**. One binary, one database file, and one 
       Servers page shows every carrier live in the Signal Console style. Tested in hostile-network namespaces
       (only-ICMP, UDP blocked, RST after TLS, loss + rate cap, carriers dying and returning) (v1.38, beta). See
       [BRIDGE.md](BRIDGE.md)
+- [x] The Bridge across the real border: an Iranian datacenter relay to Germany, users on a home line in Iran. Found
+      the datacenter's inbound allowlist (Cloudflare's web ports only), moved the default carrier ports onto it (UDP
+      3478, TLS-CDN 2083) and added the Iran install command (agent on 2096) to Add server; fixed the ICMP carrier
+      when the relay sends the echo requests (it never learned the target). 3.5–4.2 MB/s with every carrier, 2.2–2.5
+      MB/s on ICMP alone (v1.38.1)
 - [ ] ISP-aware subscriptions: Dunvex knows a user's operator from their IP and tunes the configs for it
 - [ ] A Dunvex app (Android first): the Bridge carriers down to the phone, plus a whitelisted-WebRTC carrier

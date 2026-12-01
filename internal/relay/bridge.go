@@ -49,6 +49,10 @@ type BridgeServerConfig struct {
 	StaticPriv string              `json:"staticPriv"` // base64 32-byte X25519 private key
 	DNSPriv    string              `json:"dnsPriv"`    // dnstt private key (hex), for the DNS carrier
 	Carriers   []BridgeCarrierSpec `json:"carriers"`
+	// TargetIP is the abroad server's address. Only the ICMP carrier in
+	// relay-sends-requests mode uses it: it must know where to send before any
+	// frame arrives. Empty means learn it from the first authenticated session.
+	TargetIP string `json:"targetIp,omitempty"`
 }
 
 // BridgeClientConfig is what the target abroad dials a relay with.
@@ -369,7 +373,7 @@ func serverCarriers(cfg *BridgeServerConfig, cert *tls.Certificate) ([]bridge.Ca
 		case "udp":
 			c = bridge.NewUDPServer(":" + strconv.Itoa(s.Port))
 		case "icmp":
-			c = bridge.NewICMPServer(s.ServerRequests, icmpID)
+			c = bridge.NewICMPServer(s.ServerRequests, icmpID, cfg.TargetIP)
 		case "faketcp":
 			c = bridge.NewFakeTCPServer(s.Port)
 		case "tls-cdn":

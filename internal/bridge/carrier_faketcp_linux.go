@@ -57,6 +57,9 @@ type faketcpSrc struct {
 	port int
 }
 
+// PeerIP lets the Transport hand this source's IP to the carriers that need it.
+func (s faketcpSrc) PeerIP() net.IP { return s.ip }
+
 // NewFakeTCPClient makes the target side; targetIP is the relay's IP.
 func NewFakeTCPClient(targetIP string, port int) (Carrier, error) {
 	ip := net.ParseIP(targetIP)
