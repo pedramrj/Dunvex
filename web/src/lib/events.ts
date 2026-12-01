@@ -9,12 +9,20 @@ const fd = (s: string) => s.replace(/\d/g, (d) => "۰۱۲۳۴۵۶۷۸۹"[+d]);
 
 const roles: Record<string, string> = { owner: "مالک", admin: "مدیر", reseller: "نماینده فروش" };
 const states: Record<string, string> = { active: "فعال", disabled: "غیرفعال", expired: "منقضی", limited: "حجم‌تمام", paused: "متوقف" };
+const pay: Record<string, string> = { card: "کارت به کارت", zarinpal: "زرین‌پال", usdt: "تتر", wallet: "کیف پول", manual: "ثبت دستی" };
 const reasons: Record<string, string> = { "wrong password": "رمز اشتباه", "wrong two-step code": "کد دومرحله‌ای اشتباه" };
 const bulk: Record<string, string> = { enable: "فعال‌سازی", disable: "غیرفعال‌سازی", delete: "حذف", reset: "صفر کردن مصرف", extend: "تمدید", "add-data": "افزودن حجم" };
 
 type Rule = [RegExp, (m: string[]) => string];
 
 const rules: Rule[] = [
+  [/^order (\S+) paid \((\w+), (\d+)\) and applied$/, (m) => `سفارش ${iso(m[1])} پرداخت (${pay[m[2]] ?? iso(m[2])}، ${fd(m[3])}) و اعمال شد`],
+  [/^order (\S+) \((.*), (\d+)\) sent a receipt; it waits for approval$/, (m) => `سفارش ${iso(m[1])} (${iso(m[2])}، ${fd(m[3])}) رسید فرستاد و منتظر تأیید است`],
+  [/^order (\S+) rejected by (.+)$/, (m) => `سفارش ${iso(m[1])} را ${iso(m[2])} رد کرد`],
+  [/^(.+) recorded a sale: (.*) \((\d+)\)$/, (m) => `${iso(m[1])} یک فروش ثبت کرد: ${iso(m[2])} (${fd(m[3])})`],
+  [/^user (.+) added from the SSH menu$/, (m) => `کاربر ${iso(m[1])} از منوی SSH افزوده شد`],
+  [/^user (.+) deleted from the SSH menu$/, (m) => `کاربر ${iso(m[1])} از منوی SSH حذف شد`],
+  [/^user (.+) changed from the SSH menu \((.+)\)$/, (m) => `کاربر ${iso(m[1])} از منوی SSH تغییر کرد (${iso(m[2])})`],
   [/^admin (.+) signed in from (.+)$/, (m) => `${iso(m[1])} از ${iso(m[2])} وارد شد`],
   [/^owner account (.+) created from (.+)$/, (m) => `حساب مالک ${iso(m[1])} از ${iso(m[2])} ساخته شد`],
   [/^(.+) signed out a session of (.+) \((.+), (.+)\)$/, (m) => `${iso(m[1])} نشست ${iso(m[2])} (${iso(m[3])}، ${iso(m[4])}) را بست`],

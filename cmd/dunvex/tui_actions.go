@@ -14,6 +14,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 
+	"github.com/pedramrj/dunvex/internal/analytics"
 	"github.com/pedramrj/dunvex/internal/domains"
 	"github.com/pedramrj/dunvex/internal/protocol"
 	"github.com/pedramrj/dunvex/internal/store"
@@ -239,11 +240,12 @@ var rankColours = []lipgloss.Color{"#3987E5", "#D95926", "#199E70", "#C98500", "
 
 func readAnalytics(st *store.Store, users []*store.User) analyticsSnap {
 	var a analyticsSnap
+	var src analytics.Source = st // the same numbers the panel's Analytics reads
 	now := time.Now()
 	_, off := now.Zone()
 	day := int64(86400)
 	start := (now.Unix()+int64(off))/day*day - int64(off)
-	got, _ := st.TrafficBuckets(0, start-13*day, day, int64(off))
+	got, _ := src.TrafficBuckets(0, start-13*day, day, int64(off))
 	by := map[int64]store.Bucket{}
 	for _, b := range got {
 		by[b.T] = b
@@ -260,9 +262,9 @@ func readAnalytics(st *store.Store, users []*store.User) analyticsSnap {
 			a.weekPrev += b.Up + b.Down
 		}
 	}
-	a.active = st.DistinctUsers(start-6*day, now.Unix()+1)
+	a.active = src.DistinctUsers(start-6*day, now.Unix()+1)
 	since := (now.Unix() - 7*day) / day
-	if parts, err := st.ISPBreakdown(since, store.ISPFilter{}, "inbound", 6); err == nil {
+	if parts, err := src.ISPBreakdown(since, store.ISPFilter{}, "inbound", 6); err == nil {
 		ins, _ := st.Inbounds()
 		for _, p := range parts {
 			name, colour := "#"+p.Key, colDim
@@ -280,7 +282,7 @@ func readAnalytics(st *store.Store, users []*store.User) analyticsSnap {
 			a.protocols = append(a.protocols, rankRow{name, p.Bytes, colour})
 		}
 	}
-	if parts, err := st.ISPBreakdown(since, store.ISPFilter{}, "asn", 6); err == nil {
+	if parts, err := src.ISPBreakdown(since, store.ISPFilter{}, "asn", 6); err == nil {
 		orgs, _ := st.ISPOrgs()
 		for i, p := range parts {
 			asn, _ := strconv.ParseUint(p.Key, 10, 32)
@@ -295,7 +297,7 @@ func readAnalytics(st *store.Store, users []*store.User) analyticsSnap {
 		}
 	}
 	month := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, now.Location()).Unix()
-	if orders, err := st.OrdersSince(month); err == nil {
+	if orders, err := src.OrdersSince(month); err == nil {
 		for _, o := range orders {
 			switch {
 			case o.Status == store.OrderPaid && o.PaidAt >= month:
@@ -307,7 +309,7 @@ func readAnalytics(st *store.Store, users []*store.User) analyticsSnap {
 		}
 	}
 	a.currency = strings.TrimSpace(st.GetSetting("bill_currency", "Toman"))
-	if ev, err := st.EventCounts(now.Unix()-7*day, int64(off), "failed sign-in"); err == nil {
+	if ev, err := src.EventCounts(now.Unix()-7*day, int64(off), "failed sign-in"); err == nil {
 		for _, e := range ev {
 			a.failed += e.N
 		}

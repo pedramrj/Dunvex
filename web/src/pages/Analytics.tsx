@@ -10,6 +10,8 @@ import { operatorName } from "../lib/operators";
 import { Badge, Button, ErrorState, Panel, Segmented, Sheet, Skeleton } from "../components/ui";
 import { BarList, Columns, Delta, Dial, Figure, HeatWeek, Kpi, LiveChart, MiniMeter, SegBar, TimeChart, VIZ, type BarItem } from "../components/viz";
 import { navigate, PageHead } from "../App";
+import { liveStreaming, useLive, useLiveEvents } from "../lib/live";
+import { eventText } from "../lib/events";
 
 type Tab = "overview" | "traffic" | "users" | "protocols" | "servers" | "operators" | "sales" | "security" | "health";
 const TABS: { id: Tab; icon: typeof Activity }[] = [
@@ -47,7 +49,7 @@ export function AnalyticsPage({ arg }: { arg?: string }) {
   const [d, setD] = useState<AnalyticsData | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
-  const [live, setLive] = useState<AnalyticsLive | null>(null);
+  const live = useLive();
   const [drills, setDrills] = useState<Drill[]>([]);
   const seq = useRef(0);
 
@@ -65,13 +67,6 @@ export function AnalyticsPage({ arg }: { arg?: string }) {
     const id = setInterval(() => load(true), 30000);
     return () => clearInterval(id);
   }, [load, range]);
-  useEffect(() => {
-    let alive = true;
-    const tick = () => api<AnalyticsLive>("analytics/live").then((r) => alive && setLive(r)).catch(() => {});
-    tick();
-    const id = setInterval(tick, 3000);
-    return () => { alive = false; clearInterval(id); };
-  }, []);
 
   const open = useCallback((x: Drill) => setDrills((s) => [...s, x]), []);
   const fmt = useFmt(d?.sales.currency);
@@ -228,7 +223,7 @@ function OverviewTab({ d, live, fmt, open }: SecProps) {
           <TimeChart data={trafficData(d)} step={d.step} height={280} format={fmt.b} axisFormat={fmt.b0} series={TRAFFIC_SERIES(t)} />
         </Panel>
         <Panel className="xl:col-span-4" icon={<Activity className="size-4" />} title={t("anLiveNow")} sub={t("anLiveNowSub")}>
-          <LiveChart samples={liveSamples(d, live)} height={262} format={fmt.rate} series={TRAFFIC_SERIES(t)} />
+          <LiveChart interval={5000} samples={liveSamples(d, live)} height={262} format={fmt.rate} series={TRAFFIC_SERIES(t)} />
         </Panel>
         <Panel className="xl:col-span-4" icon={<RouteIcon className="size-4" />} title={t("anTopProtocols")} action={<Link to="protocols" />}>
           <FamilyBar d={d} fmt={fmt} />
@@ -247,6 +242,7 @@ function OverviewTab({ d, live, fmt, open }: SecProps) {
         <Panel className="xl:col-span-5" icon={<UsersIcon className="size-4" />} title={t("anTopUsers")} action={<Link to="users" />}>
           <BarList items={userItems(d, open)} format={fmt.b} limit={6} />
         </Panel>
+        <LiveFeed fmt={fmt} />
       </div>
     </>
   );
@@ -274,7 +270,7 @@ function TrafficTab({ d, live, fmt, open }: SecProps) {
           <TimeChart data={trafficData(d)} step={d.step} height={340} format={fmt.b} axisFormat={fmt.b0} stacked series={TRAFFIC_SERIES(t)} />
         </Panel>
         <Panel className="xl:col-span-5" icon={<Activity className="size-4" />} title={t("anLiveNow")} sub={t("anLiveNowSub")}>
-          <LiveChart samples={liveSamples(d, live)} height={230} format={fmt.rate} series={TRAFFIC_SERIES(t)} />
+          <LiveChart interval={5000} samples={liveSamples(d, live)} height={230} format={fmt.rate} series={TRAFFIC_SERIES(t)} />
         </Panel>
         <Panel className="xl:col-span-7" icon={<CalendarClock className="size-4" />} title={t("anWeekRhythm")} sub={t("anWeekRhythmSub")}>
           <HeatWeek cells={d.traffic.week} format={fmt.b} />
@@ -784,5 +780,47 @@ function DrillSheet({ stack, range, onClose, onBack, open }: { stack: Drill[]; r
         </>
       )}
     </Sheet>
+  );
+}
+
+/* ------------------------------------------------------------------ live activity */
+
+type FeedItem = { id: number; at: number; tone: string; text: ReactNode };
+
+/** What happens right now, from the live stream: users coming and going, servers, sales, alerts. */
+function LiveFeed({ fmt }: { fmt: Fmt }) {
+  const { t, lang } = useI18n();
+  const [items, setItems] = useState<FeedItem[]>([]);
+  const seq = useRef(0);
+  useLiveEvents((type, d, at) => {
+    if (!d) return;
+    let tone = "var(--text3)";
+    let text: ReactNode = null;
+    switch (type) {
+      case "user.online": tone = "var(--ok)"; text = t("anFeedOnline").replace("{name}", d.name); break;
+      case "user.offline": text = t("anFeedOffline").replace("{name}", d.name); break;
+      case "node.state": tone = d.online ? "var(--ok)" : "var(--bad)"; text = t(d.online ? "anFeedNodeUp" : "anFeedNodeDown").replace("{name}", d.name); break;
+      case "sale": tone = d.status === "paid" ? "var(--viz-4)" : "var(--text3)"; text = t("anFeedSale").replace("{plan}", d.plan || "—").replace("{amount}", fmt.money(d.amount)).replace("{status}", t(("orderStatus_" + d.status) as Key)); break;
+      case "alert": tone = d.kind === "core" || /fail/i.test(d.message) ? "var(--bad)" : "var(--primary2)"; text = eventText(d.message, lang).text; break;
+      default: return;
+    }
+    const item = { id: ++seq.current, at: at || Math.floor(Date.now() / 1000), tone, text };
+    setItems((l) => [item, ...l].slice(0, 14));
+  });
+  return (
+    <Panel className="xl:col-span-12" icon={<RadioTower className="size-4" />} title={t("anFeed")} sub={t("anFeedSub")}
+      action={<span className="stat-chip"><span className={cx("led", liveStreaming() ? "on live" : "am")} />{liveStreaming() ? t("anLive") : t("anFeedPolling")}</span>}>
+      {items.length === 0 ? <div className="py-6 text-center text-[13px] text-ink3">{t("anFeedEmpty")}</div> : (
+        <ul className="grid gap-x-8 gap-y-2 md:grid-cols-2">
+          {items.map((it) => (
+            <li key={it.id} className="rise flex items-center gap-2.5 text-[13px] min-w-0">
+              <span className="led" style={{ background: it.tone, boxShadow: `0 0 8px ${it.tone}` }} />
+              <span className="truncate flex-1 min-w-0" dir="auto">{it.text}</span>
+              <span className="text-[11.5px] text-ink3 shrink-0">{ago(it.at, lang)}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Panel>
   );
 }

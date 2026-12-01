@@ -365,6 +365,7 @@ func serve(home string) error {
 	go srv.RunHealthChecks(stopMgr) // config health: every config tested from here
 	go srv.RunISP(stopMgr)          // what each operator's traffic rides on, for the subscriptions' order
 	go srv.RunAnalytics(stopMgr)    // the notice pages' view counts, kept across restarts
+	go srv.RunLive(stopMgr)         // the live stream's publisher (GET /api/live)
 	go srv.RunBackups(stopMgr)      // automatic backups, kept here and sent off the server
 
 	hs := &http.Server{Addr: addr, Handler: srv.Handler(), ReadHeaderTimeout: 15 * time.Second, IdleTimeout: 120 * time.Second}

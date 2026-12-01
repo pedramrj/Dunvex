@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/pedramrj/dunvex/internal/analytics"
 	"github.com/pedramrj/dunvex/internal/billing"
 	"github.com/pedramrj/dunvex/internal/notice"
 	"github.com/pedramrj/dunvex/internal/protocol"
@@ -75,7 +76,7 @@ func (s *Server) analytics(w http.ResponseWriter, r *http.Request) {
 		"version": s.Version, "ispKeepDays": ispKeepDays}
 
 	// ------------------------------------------------ traffic
-	series, _ := s.St.TrafficBuckets(0, sp.from, sp.step, sp.off)
+	series, _ := s.an().TrafficBuckets(0, sp.from, sp.step, sp.off)
 	series = fillBuckets(series, sp.from, sp.to, sp.step)
 	var tu, td int64
 	peak := store.Bucket{}
@@ -85,14 +86,14 @@ func (s *Server) analytics(w http.ResponseWriter, r *http.Request) {
 			peak = b
 		}
 	}
-	prev, _ := s.St.TrafficBuckets(0, sp.prevFrom, sp.step, sp.off)
+	prev, _ := s.an().TrafficBuckets(0, sp.prevFrom, sp.step, sp.off)
 	var pu, pd int64
 	for _, b := range prev {
 		if b.T < sp.prevTo {
 			pu, pd = pu+b.Up, pd+b.Down
 		}
 	}
-	week, _ := s.St.TrafficByHourOfWeek(now.Unix()-28*86400, sp.off)
+	week, _ := s.an().TrafficByHourOfWeek(now.Unix()-28*86400, sp.off)
 	out["traffic"] = map[string]any{
 		"series": series, "total": map[string]int64{"up": tu, "down": td}, "prev": map[string]int64{"up": pu, "down": pd},
 		"peak": peak, "week": week, "live": s.Mgr.Live(),
@@ -133,11 +134,11 @@ func (s *Server) analytics(w http.ResponseWriter, r *http.Request) {
 		createdList = append(createdList, store.Count{T: t, N: n})
 	}
 	sort.Slice(createdList, func(i, j int) bool { return createdList[i].T < createdList[j].T })
-	active, _ := s.St.ActiveUsers(sp.from, sp.step, sp.off)
+	active, _ := s.an().ActiveUsers(sp.from, sp.step, sp.off)
 	active = fillCounts(active, sp.from, sp.to, sp.step)
-	activeN := s.St.DistinctUsers(sp.from, sp.to+1)
-	prevActiveN := s.St.DistinctUsers(sp.prevFrom, sp.prevTo)
-	top, _ := s.St.UserTotals(sp.from, 12)
+	activeN := s.an().DistinctUsers(sp.from, sp.to+1)
+	prevActiveN := s.an().DistinctUsers(sp.prevFrom, sp.prevTo)
+	top, _ := s.an().UserTotals(sp.from, 12)
 	online := s.Mgr.OnlineUsers(60)
 	devCounts := s.Mgr.DeviceCounts()
 	devices, multi := 0, 0
@@ -162,7 +163,7 @@ func (s *Server) analytics(w http.ResponseWriter, r *http.Request) {
 		nodeName[n.ID] = n.Name
 	}
 	byInbound := map[string]store.ISPPart{}
-	if parts, err := s.St.ISPBreakdown(sp.ispSince, store.ISPFilter{}, "inbound", 0); err == nil {
+	if parts, err := s.an().ISPBreakdown(sp.ispSince, store.ISPFilter{}, "inbound", 0); err == nil {
 		for _, p := range parts {
 			byInbound[p.Key] = p
 		}
@@ -185,7 +186,7 @@ func (s *Server) analytics(w http.ResponseWriter, r *http.Request) {
 
 	// ------------------------------------------------ servers and relays
 	viaParts := map[string]store.ISPPart{}
-	if parts, err := s.St.ISPBreakdown(sp.ispSince, store.ISPFilter{}, "via", 0); err == nil {
+	if parts, err := s.an().ISPBreakdown(sp.ispSince, store.ISPFilter{}, "via", 0); err == nil {
 		for _, p := range parts {
 			viaParts[p.Key] = p
 		}
@@ -234,7 +235,7 @@ func (s *Server) analytics(w http.ResponseWriter, r *http.Request) {
 	// ------------------------------------------------ operators and countries
 	orgs, _ := s.St.ISPOrgs()
 	ops := []map[string]any{}
-	if parts, err := s.St.ISPBreakdown(sp.ispSince, store.ISPFilter{}, "asn", 40); err == nil {
+	if parts, err := s.an().ISPBreakdown(sp.ispSince, store.ISPFilter{}, "asn", 40); err == nil {
 		for _, p := range parts {
 			asn, _ := strconv.ParseUint(p.Key, 10, 32)
 			o := orgs[uint32(asn)]
@@ -242,9 +243,9 @@ func (s *Server) analytics(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	out["operators"] = ops
-	countries, _ := s.St.ISPBreakdown(sp.ispSince, store.ISPFilter{}, "cc", 40)
+	countries, _ := s.an().ISPBreakdown(sp.ispSince, store.ISPFilter{}, "cc", 40)
 	out["countries"] = countries
-	ispDays, _ := s.St.ISPBreakdown(sp.ispSince, store.ISPFilter{}, "day", 0)
+	ispDays, _ := s.an().ISPBreakdown(sp.ispSince, store.ISPFilter{}, "day", 0)
 	out["ispDays"] = ispDays
 	out["devicesNow"] = s.devicesNow()
 
@@ -252,9 +253,9 @@ func (s *Server) analytics(w http.ResponseWriter, r *http.Request) {
 	out["sales"] = s.salesStats(sp)
 
 	// ------------------------------------------------ security and filtering
-	events, _ := s.St.EventCounts(sp.from, sp.off, "")
-	failed, _ := s.St.EventCounts(sp.from, sp.off, "failed sign-in")
-	prevFailed, _ := s.St.EventCounts(sp.prevFrom, sp.off, "failed sign-in")
+	events, _ := s.an().EventCounts(sp.from, sp.off, "")
+	failed, _ := s.an().EventCounts(sp.from, sp.off, "failed sign-in")
+	prevFailed, _ := s.an().EventCounts(sp.prevFrom, sp.off, "failed sign-in")
 	failedN, prevFailedN := int64(0), int64(0)
 	for _, e := range failed {
 		failedN += e.N
@@ -280,7 +281,7 @@ func (s *Server) analytics(w http.ResponseWriter, r *http.Request) {
 	if len(hits.Hosts) > 20 {
 		hits.Hosts = hits.Hosts[:20]
 	}
-	recentFails, _ := s.St.EventsSince(sp.from, "auth", "failed sign-in", 30)
+	recentFails, _ := s.an().EventsSince(sp.from, "auth", "failed sign-in", 30)
 	out["security"] = map[string]any{
 		"events": events, "failed": failed, "failedCount": failedN, "prevFailed": prevFailedN, "recentFails": recentFails,
 		"hits": hitDays, "hitTotals": hitTotals, "hosts": hits.Hosts, "filter": s.filterSummary(),
@@ -405,7 +406,7 @@ type moneyPart struct {
 
 func (s *Server) salesStats(sp analyticsSpan) map[string]any {
 	set := billing.LoadSettings(s.St)
-	orders, _ := s.St.OrdersSince(sp.prevFrom)
+	orders, _ := s.an().OrdersSince(sp.prevFrom)
 	series := map[int64]*moneyBucket{}
 	plans, methods, kinds := map[string]*moneyPart{}, map[string]*moneyPart{}, map[string]*moneyPart{}
 	statuses := map[string]int{}
@@ -548,7 +549,7 @@ func (s *Server) analyticsDrill(w http.ResponseWriter, r *http.Request) {
 		}
 		f.Who = "u:" + u.Name
 		out["title"] = u.Name
-		series, _ := s.St.TrafficBuckets(u.ID, sp.from, sp.step, sp.off)
+		series, _ := s.an().TrafficBuckets(u.ID, sp.from, sp.step, sp.off)
 		out["traffic"] = fillBuckets(series, sp.from, sp.to, sp.step)
 		out["user"] = s.view(r, u, s.Mgr.OnlineUsers(60))
 	case "plan":
@@ -558,7 +559,7 @@ func (s *Server) analyticsDrill(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "unknown dimension")
 		return
 	}
-	days, _ := s.St.ISPBreakdown(sp.ispSince, f, "day", 0)
+	days, _ := s.an().ISPBreakdown(sp.ispSince, f, "day", 0)
 	out["days"] = days
 	label := func(parts []store.ISPPart, kind string) []map[string]any {
 		res := []map[string]any{}
@@ -595,11 +596,11 @@ func (s *Server) analyticsDrill(w http.ResponseWriter, r *http.Request) {
 	}
 	parts := map[string]any{}
 	if dim != "protocol" {
-		l, _ := s.St.ISPBreakdown(sp.ispSince, f, "inbound", 12)
+		l, _ := s.an().ISPBreakdown(sp.ispSince, f, "inbound", 12)
 		parts["protocols"] = label(l, "inbound")
 	}
 	if dim != "operator" {
-		l, _ := s.St.ISPBreakdown(sp.ispSince, f, "asn", 12)
+		l, _ := s.an().ISPBreakdown(sp.ispSince, f, "asn", 12)
 		orgs, _ := s.St.ISPOrgs()
 		rows := label(l, "asn")
 		for _, row := range rows {
@@ -609,15 +610,15 @@ func (s *Server) analyticsDrill(w http.ResponseWriter, r *http.Request) {
 		parts["operators"] = rows
 	}
 	if dim != "country" {
-		l, _ := s.St.ISPBreakdown(sp.ispSince, f, "cc", 12)
+		l, _ := s.an().ISPBreakdown(sp.ispSince, f, "cc", 12)
 		parts["countries"] = label(l, "cc")
 	}
 	if dim != "user" {
-		l, _ := s.St.ISPBreakdown(sp.ispSince, f, "who", 12)
+		l, _ := s.an().ISPBreakdown(sp.ispSince, f, "who", 12)
 		parts["users"] = label(l, "who")
 	}
 	if dim != "server" || out["relay"] == nil {
-		l, _ := s.St.ISPBreakdown(sp.ispSince, f, "via", 8)
+		l, _ := s.an().ISPBreakdown(sp.ispSince, f, "via", 8)
 		parts["relays"] = label(l, "via")
 	}
 	out["parts"] = parts
@@ -626,7 +627,7 @@ func (s *Server) analyticsDrill(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) drillPlan(w http.ResponseWriter, sp analyticsSpan, key string, out map[string]any) {
 	id, _ := strconv.ParseInt(key, 10, 64)
-	orders, _ := s.St.OrdersSince(sp.from)
+	orders, _ := s.an().OrdersSince(sp.from)
 	series := map[int64]*moneyBucket{}
 	methods := map[string]*moneyPart{}
 	var total, count int64
@@ -774,4 +775,13 @@ func fillCounts(in []store.Count, from, to, step int64) []store.Count {
 		out = append(out, store.Count{T: t, N: have[t]})
 	}
 	return out
+}
+
+// an is where the Analytics answers read their numbers: the source set on the
+// server, else the store.
+func (s *Server) an() analytics.Source {
+	if s.Analytics != nil {
+		return s.Analytics
+	}
+	return s.St
 }
