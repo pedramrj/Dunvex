@@ -103,6 +103,7 @@
 /* readouts: the figure large and light, its unit small beside it */
 .lux-kpi {
   position: relative;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
   padding: 16px 18px;
@@ -138,7 +139,7 @@
   height: 14px;
 }
 .lux-figure {
-  font-size: 28px;
+  font-size: clamp(21px, 1.2vw + 13px, 28px);
   line-height: 1.05;
   font-weight: 560;
   letter-spacing: -0.025em;
@@ -155,7 +156,7 @@
   white-space: nowrap;
 }
 .lux-unit {
-  font-size: 0.46em;
+  font-size: max(10.5px, 0.46em);
   font-weight: 500;
   color: var(--text3);
   letter-spacing: 0;

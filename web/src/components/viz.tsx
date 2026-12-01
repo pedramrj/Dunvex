@@ -649,9 +649,11 @@ export function Kpi({ label, value, sub, delta, spark, sparkColor, icon, onClick
       <div className="flex items-center gap-2 min-w-0">
         {icon && <span className="lux-kpi-icon" aria-hidden>{icon}</span>}
         <span className="text-[12.5px] text-ink2 truncate">{label}</span>
-        {delta && <span className="ms-auto shrink-0">{delta}</span>}
       </div>
-      <div className="lux-figure mt-2.5">{value}</div>
+      <div className="flex flex-wrap items-end justify-between gap-x-2 gap-y-1 mt-2.5 min-w-0">
+        <div className="lux-figure min-w-0">{value}</div>
+        {delta && <span className="shrink-0 mb-0.5">{delta}</span>}
+      </div>
       {sub && <div className="text-[12px] text-ink3 mt-1.5 truncate">{sub}</div>}
       {spark && spark.length > 1 && <Spark values={spark} color={sparkColor} className="mt-auto pt-3" height={38} />}
       {foot && <div className="mt-auto pt-3">{foot}</div>}

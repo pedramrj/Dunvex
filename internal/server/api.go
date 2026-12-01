@@ -95,6 +95,7 @@ func (s *Server) apiMux() http.Handler {
 	h("PUT /billing/plans/{id}", A, s.savePlan)
 	h("DELETE /billing/plans/{id}", A, s.deletePlan)
 	h("GET /billing/orders", R, s.listOrders)
+	h("POST /billing/orders", A, s.recordSale)
 	h("POST /billing/orders/{id}/approve", A, s.approveOrder)
 	h("POST /billing/orders/{id}/reject", A, s.rejectOrder)
 	h("POST /billing/orders/{id}/cancel", A, s.cancelOrder)

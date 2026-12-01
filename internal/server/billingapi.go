@@ -377,3 +377,34 @@ func (s *Server) renewUser(w http.ResponseWriter, r *http.Request) {
 	s.Mgr.RequestApply()
 	writeJSON(w, 200, s.view(r, u, s.Mgr.OnlineUsers(60)))
 }
+
+// recordSale books a sale taken outside the panel (cash, a transfer checked by
+// hand) and applies it at once.
+func (s *Server) recordSale(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Kind    string `json:"kind"`
+		PlanID  int64  `json:"planId"`
+		UserID  int64  `json:"userId"`
+		Amount  int64  `json:"amount"`
+		Contact string `json:"contact"`
+		Note    string `json:"note"`
+	}
+	if err := readJSON(r, &in); err != nil {
+		fail(w, 400, "bad request")
+		return
+	}
+	a := adminOf(r)
+	if in.Kind == store.OrderRenew && a.Role == store.RoleReseller {
+		if u, err := s.St.UserByID(in.UserID); err != nil || u.OwnerID != a.ID {
+			fail(w, 404, "no such subscription")
+			return
+		}
+	}
+	o, err := s.bill().Record(billing.Request{Kind: in.Kind, PlanID: in.PlanID, UserID: in.UserID, Contact: in.Contact}, in.Amount, in.Note, a.Username)
+	if err != nil {
+		fail(w, 400, err.Error())
+		return
+	}
+	s.St.Log("billing", "%s recorded a sale: %s (%d)", a.Username, o.PlanName, o.Amount)
+	writeJSON(w, 200, s.orderView(r, o))
+}

@@ -418,7 +418,7 @@ function Topbar({ page, arg, me, status, events, unread, markRead, onPalette, on
   const ThemeIcon = resolvedTheme === "light" ? Sun : resolvedTheme === "oled" ? Moon : Monitor;
   const themes: { id: Theme; key: Key }[] = [{ id: "navy", key: "themeNavy" }, { id: "oled", key: "themeOled" }, { id: "light", key: "themeLight" }, { id: "system", key: "themeSystem" }];
 
-  const crumb: Key | undefined = arg === "new" ? "newUser" : page === "settings" ? settingsTabKey(arg) : undefined;
+  const crumb: Key | undefined = arg === "new" ? "newUser" : page === "settings" ? settingsTabKey(arg) : page === "analytics" && arg ? (("anTab_" + arg) as Key) : undefined;
   return (
     <header className="sticky top-0 z-30 px-4 sm:px-6 lg:px-8 pt-3">
       <div className="glass-strong rounded-2xl h-14 flex items-center gap-2 px-2.5 sm:px-3">

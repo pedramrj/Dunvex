@@ -439,7 +439,7 @@ function ServersTab({ d, live, fmt, open }: SecProps) {
           const r = s.id === 0 ? { up: last?.up ?? s.rateUp, down: last?.down ?? s.rateDown } : live?.nodes[String(s.id)] ?? { up: s.rateUp, down: s.rateDown };
           return (
             <Panel key={s.id} icon={<span className={cx("led", s.online ? "on live" : "rd")} />} title={<bdi>{nameOf(s)}</bdi>}
-              sub={t(("anKind_" + s.kind) as Key) + (s.targetName ? " → " + s.targetName : "")}
+              sub={(s.kind === "local" ? t("anThisServer") : t(("anKind_" + s.kind) as Key)) + (s.targetName ? " → " + s.targetName : "")}
               action={<Button size="sm" onClick={() => open({ dim: "server", key: String(s.id), label: nameOf(s) })}>{t("anDrillOpen")}</Button>}>
               <div className="grid grid-cols-3 gap-3">
                 <Stat label={t("anTraffic")} value={<Figure text={fmt.b(s.bytes)} />} sub={total ? fmt.pc((s.bytes / total) * 100) : ""} />
