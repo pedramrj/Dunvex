@@ -71,6 +71,7 @@ type Server struct {
 
 	cityOnce sync.Once
 	city     *geoip.CityLoader // optional city and network data (see cityData)
+	isp      ispState          // operator names already filed (isp.go)
 	srvMu    sync.Mutex
 	srvCache []mapServer // servers with their places, for a short while
 	srvAt    time.Time

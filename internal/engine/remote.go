@@ -10,10 +10,13 @@ import (
 // inbound id, plus the addresses users connected from there. A batch is applied
 // once (seq); one seen before only refreshes the devices. Users who start their
 // plan, go online or cross a limit are handled as for local traffic.
-func (m *Manager) AddRemote(nodeID, seq int64, users map[string]store.Traffic, inbounds map[int64]store.Traffic, devices []Seen) (bool, error) {
+func (m *Manager) AddRemote(nodeID, seq int64, users map[string]store.Traffic, inbounds map[int64]store.Traffic, devices []Seen, hits []Hit) (bool, error) {
 	now := time.Now()
 	for _, d := range devices {
-		m.dev.seeVia(d.User, d.IP, d.LastSeen, nodeID)
+		m.dev.record(d.User, d.IP, d.LastSeen, nodeID, 0, d.Relay)
+		for _, in := range d.Inbounds {
+			m.dev.record(d.User, d.IP, d.LastSeen, nodeID, in, d.Relay)
+		}
 	}
 	list, err := m.Store.Users()
 	if err != nil {
@@ -33,6 +36,7 @@ func (m *Manager) AddRemote(nodeID, seq int64, users map[string]store.Traffic, i
 	if err != nil || !fresh {
 		return false, err
 	}
+	m.putHits(hits) // counted once, with the batch
 	m.mu.Lock()
 	for uid := range ud {
 		m.online[uid] = now.Unix()

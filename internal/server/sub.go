@@ -64,20 +64,20 @@ func (s *Server) serveSub(w http.ResponseWriter, r *http.Request, rest string) {
 	case "clash":
 		w.Header().Set("Content-Type", "text/yaml; charset=utf-8")
 		w.Header().Set("Content-Disposition", "attachment; filename*=UTF-8''"+url.PathEscape(title))
-		w.Write(s.clashProfile(u, now))
+		w.Write(s.clashProfile(r, u, now))
 	case "singbox", "sing-box", "json":
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		w.Write(s.singboxProfile(u, now))
+		w.Write(s.singboxProfile(r, u, now))
 	case "xray", "xray-json", "v2ray":
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		w.Write(s.xrayProfile(u, now))
+		w.Write(s.xrayProfile(r, u, now))
 	case "info":
 		writeJSON(w, 200, s.view(r, u, s.Mgr.OnlineUsers(60)))
 	case "conf":
 		s.confFile(w, r, u, now)
 	default:
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-		w.Write([]byte(base64.StdEncoding.EncodeToString([]byte(strings.Join(s.subLinks(u, now), "\n")))))
+		w.Write([]byte(base64.StdEncoding.EncodeToString([]byte(strings.Join(s.subLinks(r, u, now), "\n")))))
 	}
 }
 
@@ -143,7 +143,7 @@ func dummyLink(name string) string {
 	return "vless://00000000-0000-0000-0000-000000000000@127.0.0.1:1?type=tcp&security=none#" + url.PathEscape(name)
 }
 
-func (s *Server) subLinks(u *store.User, now int64) []string {
+func (s *Server) subLinks(r *http.Request, u *store.User, now int64) []string {
 	if reason := blockedReason(u, now); reason != "" {
 		return []string{dummyLink(reason)}
 	}
@@ -151,7 +151,7 @@ func (s *Server) subLinks(u *store.User, now int64) []string {
 	if s.St.GetSetting("sub_info_entry", "true") == "true" {
 		out = append(out, dummyLink(statusLine(u, now)))
 	}
-	for _, c := range s.configsFor(u) {
+	for _, c := range s.orderedConfigs(r, u) {
 		if strings.HasPrefix(c.Link, "tg://") || strings.HasPrefix(c.Link, "slipnet://") || c.File != "" {
 			continue // Telegram proxies, SlipNet profiles and .conf files are not for these VPN apps (all are on the user page)
 		}
@@ -161,11 +161,12 @@ func (s *Server) subLinks(u *store.User, now int64) []string {
 }
 
 type profileItem struct {
-	p    *protocol.Preset
-	in   *store.Inbound
-	name string
-	env  protocol.Env // the address of the server the inbound runs on
-	via  string       // "cdn" or "relay" for those copies of a config, "" for the config itself
+	p     *protocol.Preset
+	in    *store.Inbound
+	name  string
+	env   protocol.Env // the address of the server the inbound runs on
+	via   string       // "cdn" or "relay" for those copies of a config, "" for the config itself
+	relay int64        // the relay's node id, for a copy through one
 }
 
 func (s *Server) items(u *store.User) []profileItem {
@@ -193,31 +194,31 @@ func (s *Server) items(u *store.User) []profileItem {
 			if seen[name]++; seen[name] > 1 {
 				name = fmt.Sprintf("%s %d", name, seen[name])
 			}
-			out = append(out, profileItem{p, in, name, directEnv(in, env), ""})
+			out = append(out, profileItem{p, in, name, directEnv(in, env), "", 0})
 		}
 		for _, v := range cl.variants(in, p, title, env) {
 			name := v.name
 			if seen[name]++; seen[name] > 1 {
 				name = fmt.Sprintf("%s %d", name, seen[name])
 			}
-			out = append(out, profileItem{p, v.in, name, v.env, "cdn"})
+			out = append(out, profileItem{p, v.in, name, v.env, "cdn", 0})
 		}
 		for _, r := range relays {
 			name := relayRemark(in, p, title, r)
 			if seen[name]++; seen[name] > 1 {
 				name = fmt.Sprintf("%s %d", name, seen[name])
 			}
-			out = append(out, profileItem{p, viaRelay(in, r), name, env, "relay"})
+			out = append(out, profileItem{p, viaRelay(in, r), name, env, "relay", r.ID})
 		}
 	}
 	return out
 }
 
-func (s *Server) clashProfile(u *store.User, now int64) []byte {
+func (s *Server) clashProfile(r *http.Request, u *store.User, now int64) []byte {
 	var proxies []obj
 	var names []string
 	if blockedReason(u, now) == "" {
-		for _, it := range s.items(u) {
+		for _, it := range s.orderedItems(r, u) {
 			if c := protocol.Clash(it.p, it.in, u, it.env, it.name); c != nil {
 				proxies = append(proxies, c)
 				names = append(names, it.name)
@@ -263,7 +264,7 @@ func (s *Server) clashProfile(u *store.User, now int64) []byte {
 // the TLS fragment for every TCP config with TLS or Reality, VMess included,
 // and Mux.Cool when multiplexing is on.
 // Configs Xray cannot open (TUIC, AnyTLS, Mieru, AmneziaWG…) are left out.
-func (s *Server) xrayProfile(u *store.User, now int64) []byte {
+func (s *Server) xrayProfile(r *http.Request, u *store.User, now int64) []byte {
 	var domains, ips []string
 	if ir := s.iranDirect(); ir != nil {
 		domains, ips = ir.xrayDomains(), ir.cidr4
@@ -279,7 +280,7 @@ func (s *Server) xrayProfile(u *store.User, now int64) []byte {
 		if s.St.GetSetting("sub_info_entry", "true") == "true" {
 			placeholder(statusLine(u, now))
 		}
-		for _, it := range s.items(u) {
+		for _, it := range s.orderedItems(r, u) {
 			o, err := protocol.XrayOutbound(protocol.Link(it.p, it.in, u, it.env, it.name), "proxy")
 			if err != nil {
 				continue
@@ -292,11 +293,11 @@ func (s *Server) xrayProfile(u *store.User, now int64) []byte {
 	return b
 }
 
-func (s *Server) singboxProfile(u *store.User, now int64) []byte {
+func (s *Server) singboxProfile(r *http.Request, u *store.User, now int64) []byte {
 	var outbounds, endpoints []obj
 	var tags []string
 	if blockedReason(u, now) == "" {
-		for _, it := range s.items(u) {
+		for _, it := range s.orderedItems(r, u) {
 			kind, items := protocol.SingboxOutbound(it.p, it.in, u, it.env, it.name)
 			if len(items) == 0 {
 				continue
@@ -433,7 +434,7 @@ func (s *Server) subPage(w http.ResponseWriter, r *http.Request, u *store.User) 
 	}
 	var cfgs []cfg
 	if blockedReason(u, now) == "" {
-		for _, c := range s.configsFor(u) {
+		for _, c := range s.orderedConfigs(r, u) {
 			if c.File != "" {
 				dl := sub + "/conf?i=" + fmt.Sprint(c.InboundID)
 				if c.RelayID != 0 {

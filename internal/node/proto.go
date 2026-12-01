@@ -203,4 +203,5 @@ type Batch struct {
 	Users    map[string]store.Traffic `json:"users"`
 	Inbounds map[int64]store.Traffic  `json:"inbounds"`
 	Devices  []engine.Seen            `json:"devices"`
+	Hits     []engine.Hit             `json:"hits,omitempty"` // what each address's traffic rode on (operator stats)
 }

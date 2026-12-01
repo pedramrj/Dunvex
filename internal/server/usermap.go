@@ -17,8 +17,10 @@ import (
 	"time"
 
 	"github.com/pedramrj/dunvex/internal/coremgr"
+	"github.com/pedramrj/dunvex/internal/domains"
 	"github.com/pedramrj/dunvex/internal/engine"
 	"github.com/pedramrj/dunvex/internal/geoip"
+	"github.com/pedramrj/dunvex/internal/protocol"
 	"github.com/pedramrj/dunvex/internal/store"
 )
 
@@ -82,7 +84,10 @@ func (s *Server) mapServers() []mapServer {
 	if time.Since(s.srvAt) < 2*time.Minute && s.srvCache != nil {
 		return s.srvCache
 	}
-	name := s.Sys.Get().Hostname
+	name := domains.Load(s.St).MainName() // a provider's host name (vm-x7f3…) means nothing on a map
+	if name == "" {
+		name = s.Sys.Get().Hostname
+	}
 	if name == "" {
 		name = "Dunvex"
 	}
@@ -138,6 +143,7 @@ type mapDevice struct {
 	User   string  `json:"user"`
 	UserID int64   `json:"uid"`
 	Via    []int64 `json:"via"`
+	Relay  int64   `json:"relay,omitempty"` // the relay it came through (its place is the user's own)
 	Last   int64   `json:"last"`
 	ASN    uint32  `json:"asn,omitempty"`
 	Org    string  `json:"org,omitempty"`
@@ -189,7 +195,7 @@ func (s *Server) usersMap(w http.ResponseWriter, r *http.Request) {
 		}
 		out.Devices++
 		seenUsers[d.User] = true
-		dev := mapDevice{User: d.User, UserID: uid, Via: d.Via, Last: d.LastSeen}
+		dev := mapDevice{User: d.User, UserID: uid, Via: d.Via, Relay: d.Relay, Last: d.LastSeen}
 		if dev.Via == nil {
 			dev.Via = []int64{}
 		}
@@ -232,8 +238,10 @@ func (s *Server) usersMap(w http.ResponseWriter, r *http.Request) {
 type deviceView struct {
 	engine.Device
 	where
-	Relay   int64    `json:"relay,omitempty"`
-	Servers []string `json:"servers"`
+	Relay     int64    `json:"relay,omitempty"`
+	Servers   []string `json:"servers"`
+	Protocols []string `json:"protocols,omitempty"` // what it used, by the inbounds' names
+	Online    bool     `json:"online"`              // seen in the last 90 seconds
 }
 
 // deviceViews enriches a user's addresses for the user detail.
@@ -248,8 +256,24 @@ func (s *Server) deviceViews(u *store.User) []deviceView {
 	for _, m := range servers {
 		names[m.ID] = m.Name
 	}
+	inName := map[int64]string{}
+	if ins, err := s.St.Inbounds(); err == nil {
+		for _, in := range ins {
+			name := in.Remark
+			if p := protocol.Get(in.Preset); name == "" && p != nil {
+				name = p.Name
+			}
+			inName[in.ID] = name
+		}
+	}
+	now := time.Now().Unix()
 	for _, d := range list {
-		v := deviceView{Device: d, Servers: []string{}}
+		v := deviceView{Device: d, Servers: []string{}, Online: now-d.LastSeen <= 90}
+		for _, id := range d.Inbounds {
+			if n := inName[id]; n != "" {
+				v.Protocols = append(v.Protocols, n)
+			}
+		}
 		if v.Via == nil {
 			v.Via = []int64{}
 		}
@@ -258,10 +282,13 @@ func (s *Server) deviceViews(u *store.User) []deviceView {
 				v.Servers = append(v.Servers, n)
 			}
 		}
-		if rid := relayOf(servers, d.IP); rid != 0 {
+		if rid := relayOf(servers, d.IP); rid != 0 { // a forward relay: the user's own address is not known
 			v.Relay = rid
 			v.Servers = append(v.Servers, names[rid])
 		} else {
+			if d.Relay != 0 { // through a reverse or Bridge relay: the user's own address and the relay
+				v.Servers = append(v.Servers, names[d.Relay])
+			}
 			v.where = s.locate(net.ParseIP(d.IP))
 		}
 		out = append(out, v)

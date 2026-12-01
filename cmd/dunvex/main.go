@@ -350,8 +350,10 @@ func serve(home string) error {
 	go srv.RunCertRenewal(stopMgr)
 	srv.Tunnels = relay.NewTunnels(os.Getenv("DUNVEX_LISTEN")) // links to reverse relays in front of this server
 	defer srv.Tunnels.Close()
+	mgr.Alias = srv.Tunnels.ResolveAlias // users through a relay are seen at their own address
 	go srv.RunNodes(stopMgr)
 	go srv.RunHealthChecks(stopMgr) // config health: every config tested from here
+	go srv.RunISP(stopMgr)          // what each operator's traffic rides on, for the subscriptions' order
 	go srv.RunBackups(stopMgr)      // automatic backups, kept here and sent off the server
 
 	hs := &http.Server{Addr: addr, Handler: srv.Handler(), ReadHeaderTimeout: 15 * time.Second, IdleTimeout: 120 * time.Second}

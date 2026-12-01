@@ -14,7 +14,7 @@ import { useI18n, type Key } from "./lib/i18n";
 import { usePrefs, useHotkey, type Theme } from "./lib/prefs";
 import { Avatar, Button, ConfirmProvider, Dot, EventMsg, Kbd, Menu, RingDefs, Spinner, useEscape, useToast } from "./components/ui";
 import { eventText } from "./lib/events";
-import { Logo } from "./components/Logo";
+import { Logo, Wordmark } from "./components/Logo";
 import { Intro, introDue } from "./components/Intro";
 import { Login } from "./pages/Login";
 import { OverviewPage } from "./pages/Overview";
@@ -314,7 +314,7 @@ function Sidebar({ items, page, me, status, unread, supportUnread, onLogout }: {
           <Logo part="emblem" height={collapsed ? 30 : 36} className="drop-shadow-[0_6px_18px_color-mix(in_oklab,var(--primary)_45%,transparent)]" />
           {!collapsed && (
             <div className="min-w-0">
-              <Logo part="wordmark" width={112} />
+              <Wordmark height={13} />
               <div className="text-[10.5px] text-ink3 mt-1 mono" dir="ltr">{VERSION_LABEL}</div>
             </div>
           )}

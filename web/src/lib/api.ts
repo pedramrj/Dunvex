@@ -759,9 +759,15 @@ export interface DeviceInfo {
   precise?: boolean;
   relay?: number;
   servers: string[];
+  protocols?: string[]; // what it used, by the protocols' names
+  online: boolean; // seen in the last 90 seconds
 }
 /** GET /network/users: servers and the places users connect from, never addresses. */
 export interface MapServer { id: number; name: string; role: string; target?: number; online: boolean; place?: GeoPlace; network?: string }
-export interface MapDevice { user: string; uid: number; via: number[]; last: number; asn?: number; org?: string }
+export interface MapDevice { user: string; uid: number; via: number[]; relay?: number; last: number; asn?: number; org?: string }
 export interface MapPlace extends GeoPlace { precise: boolean; devices: MapDevice[] }
+/** GET /network/operators: how each protocol and path did on each operator this week. */
+export interface OperatorPath { inbound: number; via: number; name: string; users: number; days: number; bytes: number; perDay: number; class: "good" | "weak" | "" }
+export interface OperatorView { asn: number; org: string; cc: string; users: number; paths: OperatorPath[] }
+export interface Operators { operators: OperatorView[]; days: number; ordering: boolean }
 export interface UserMap { servers: MapServer[]; places: MapPlace[]; devices: number; users: number; relayed: number; unplaced: number; city: boolean; source?: string; window: number }

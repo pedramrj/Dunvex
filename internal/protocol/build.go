@@ -68,7 +68,7 @@ func XrayInbound(p *Preset, in *store.Inbound, users []*store.User, env Env) (ob
 	switch p.proto {
 	case "vless":
 		for _, u := range users {
-			c := obj{"id": u.UUID, "email": u.Name, "level": 0}
+			c := obj{"id": u.UUID, "email": XrayEmail(u.Name, in.ID), "level": 0}
 			if p.flow != "" {
 				c["flow"] = p.flow
 			}
@@ -81,12 +81,12 @@ func XrayInbound(p *Preset, in *store.Inbound, users []*store.User, env Env) (ob
 		ib["settings"] = obj{"clients": clients, "decryption": dec}
 	case "vmess":
 		for _, u := range users {
-			clients = append(clients, obj{"id": u.UUID, "email": u.Name, "level": 0})
+			clients = append(clients, obj{"id": u.UUID, "email": XrayEmail(u.Name, in.ID), "level": 0})
 		}
 		ib["settings"] = obj{"clients": clients}
 	case "trojan":
 		for _, u := range users {
-			clients = append(clients, obj{"password": u.Password, "email": u.Name, "level": 0})
+			clients = append(clients, obj{"password": u.Password, "email": XrayEmail(u.Name, in.ID), "level": 0})
 		}
 		ib["settings"] = obj{"clients": clients}
 	case "shadowsocks":
@@ -94,18 +94,18 @@ func XrayInbound(p *Preset, in *store.Inbound, users []*store.User, env Env) (ob
 		if strings.HasPrefix(method, "2022-") {
 			n := ssKeyLen(method)
 			for _, u := range users {
-				clients = append(clients, obj{"password": util.SSKeyFrom(u.UUID, n), "email": u.Name, "level": 0})
+				clients = append(clients, obj{"password": util.SSKeyFrom(u.UUID, n), "email": XrayEmail(u.Name, in.ID), "level": 0})
 			}
 			ib["settings"] = obj{"method": method, "password": in.Str("serverKey"), "clients": clients, "network": "tcp,udp"}
 		} else {
 			for _, u := range users {
-				clients = append(clients, obj{"method": method, "password": u.Password, "email": u.Name, "level": 0})
+				clients = append(clients, obj{"method": method, "password": u.Password, "email": XrayEmail(u.Name, in.ID), "level": 0})
 			}
 			ib["settings"] = obj{"method": method, "clients": clients, "network": "tcp,udp"}
 		}
 	case "hysteria":
 		for _, u := range users {
-			clients = append(clients, obj{"auth": u.Password, "email": u.Name, "level": 0})
+			clients = append(clients, obj{"auth": u.Password, "email": XrayEmail(u.Name, in.ID), "level": 0})
 		}
 		ib["settings"] = obj{"version": 2, "clients": clients}
 	case "wireguard":
@@ -114,7 +114,7 @@ func XrayInbound(p *Preset, in *store.Inbound, users []*store.User, env Env) (ob
 			if u.WGPublic == "" {
 				continue
 			}
-			peers = append(peers, obj{"publicKey": u.WGPublic, "allowedIPs": []string{wgAddress(u) + "/32"}, "email": u.Name, "level": 0})
+			peers = append(peers, obj{"publicKey": u.WGPublic, "allowedIPs": []string{wgAddress(u) + "/32"}, "email": XrayEmail(u.Name, in.ID), "level": 0})
 		}
 		mtu := in.Int("mtu")
 		if mtu == 0 {
@@ -228,6 +228,12 @@ func XrayInbound(p *Preset, in *store.Inbound, users []*store.User, env Env) (ob
 		stream["tlsSettings"] = t
 	default:
 		stream["security"] = "none"
+	}
+	if p.Group == "cdn" {
+		// behind Cloudflare the connection comes from its edge: take the user's
+		// own address from X-Forwarded-For when Cloudflare's header is there,
+		// so devices, the map and operator stats see the real user
+		stream["sockopt"] = obj{"trustedXForwardedFor": []string{"CF-Connecting-IP"}}
 	}
 	ib["streamSettings"] = stream
 	if p.proto != "hysteria" {

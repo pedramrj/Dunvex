@@ -291,7 +291,7 @@ func (h *nodeHub) sync(n *store.Node) {
 		s.St.SetNodeEpoch(n.ID, b.Epoch)
 		n.Epoch = b.Epoch
 	}
-	if _, err := s.Mgr.AddRemote(n.ID, b.Seq, b.Users, b.Inbounds, b.Devices); err != nil {
+	if _, err := s.Mgr.AddRemote(n.ID, b.Seq, b.Users, b.Inbounds, b.Devices, b.Hits); err != nil {
 		fail(err)
 		return
 	}

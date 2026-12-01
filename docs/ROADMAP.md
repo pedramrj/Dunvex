@@ -176,5 +176,13 @@ Dunvex is built and owned by **Pedram**. One binary, one database file, and one 
       3478, TLS-CDN 2083) and added the Iran install command (agent on 2096) to Add server; fixed the ICMP carrier
       when the relay sends the echo requests (it never learned the target). 3.5–4.2 MB/s with every carrier, 2.2–2.5
       MB/s on ICMP alone (v1.38.1)
-- [ ] ISP-aware subscriptions: Dunvex knows a user's operator from their IP and tunes the configs for it
+- [x] ISP-aware subscriptions: every minute the engine notes which protocol and path (straight or through which
+      relay) carried each user's bytes, from which address (Xray's users now go by `name@inbound`, so its own
+      counters say it; sing-box's connection log says it); the panel turns addresses into operators (offline
+      DB-IP ASN data) and keeps two weeks by day. Each user's subscription lists first what carried the most for users
+      on the same operator this week (the whole country when the operator is new), last what barely moved; nothing
+      is hidden (Settings › Subscription). The live map's Operators tab shows it per operator (v1.39)
+- [x] Users' own addresses through reverse and Bridge relays (a loopback alias per user on the target), real places
+      for CDN users (Cloudflare's header trusted), devices with their protocols, relay and online state; the live map
+      draws each relay's trunk to its server (v1.39)
 - [ ] A Dunvex app (Android first): the Bridge carriers down to the phone, plus a whitelisted-WebRTC carrier

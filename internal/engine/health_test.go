@@ -56,7 +56,7 @@ func TestHealthUserInConfigs(t *testing.T) {
 	if err != nil || len(errs) > 0 {
 		t.Fatal(err, errs)
 	}
-	if !strings.Contains(string(x), `"email": "~health"`) || !strings.Contains(string(x), `"email": "alice"`) || !strings.Contains(string(x), h1.UUID) {
+	if !strings.Contains(string(x), `"email": "~health@`) || !strings.Contains(string(x), `"email": "alice@`) || !strings.Contains(string(x), h1.UUID) {
 		t.Fatalf("Xray inbound without the check's user:\n%s", x)
 	}
 	if !strings.Contains(string(s), `"name": "~health"`) {

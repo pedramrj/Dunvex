@@ -27,7 +27,8 @@ shape:
 - the relay inside Iran opens [smux](https://github.com/xtaci/smux) streams for
   the forwarded ports (every protocol of the target, same ports, TCP and UDP),
 - the target abroad accepts those streams and connects them to its own protocols,
-- the real client IP is preserved for device limits, exactly as relays already do.
+- each user's own address rides in the stream header (v1.39), and the target reaches its protocols from a
+  loopback alias of that user's own, so devices, device limits, the map and the operator stats see the real user.
 
 The only thing that changes under smux is the transport. Instead of one
 pinned-TLS link, the Bridge gives smux a `net.Conn` built as

@@ -151,7 +151,8 @@ func (s *Server) relayForwards(n *store.Node) []relay.Forward {
 		network := protocol.Networks(p)
 		f := byPort[in.Port]
 		if f == nil {
-			f = &relay.Forward{Listen: listen, Network: network, Target: net.JoinHostPort(host, strconv.Itoa(in.Port)), Reverse: n.Tunneled()}
+			f = &relay.Forward{Listen: listen, Network: network, Target: net.JoinHostPort(host, strconv.Itoa(in.Port)), Reverse: n.Tunneled(),
+				Addr: n.Tunneled() && s.targetKnowsAddr(n.RelayTarget)}
 			byPort[in.Port] = f
 		} else if f.Network != network {
 			f.Network = "tcp+udp" // e.g. Reality on TCP 443 and Hysteria2 on UDP 443
@@ -183,7 +184,7 @@ func (s *Server) tunnelLinks(target int64) []relay.TunnelClient {
 		if !n.Reverse() || !n.Enabled || !n.Paired() || n.RelayTarget != target || n.RelayPort == 0 || n.RelaySecret == "" {
 			continue
 		}
-		c := relay.TunnelClient{Name: n.Name, Addr: net.JoinHostPort(n.Address, strconv.Itoa(n.RelayPort)), Fingerprint: n.Fingerprint, Secret: n.RelaySecret}
+		c := relay.TunnelClient{ID: n.ID, Name: n.Name, Addr: net.JoinHostPort(n.Address, strconv.Itoa(n.RelayPort)), Fingerprint: n.Fingerprint, Secret: n.RelaySecret}
 		for _, f := range s.relayForwards(n) {
 			_, p, _ := net.SplitHostPort(f.Target)
 			port, _ := strconv.Atoi(p)
@@ -250,7 +251,7 @@ func (s *Server) bridgeLinks(target int64) []relay.BridgeClientConfig {
 		if !ok {
 			continue
 		}
-		c := relay.BridgeClientConfig{Name: n.Name, RelayHost: n.Address, PSK: n.RelaySecret, StaticPub: pub, DNSPub: dnsPub,
+		c := relay.BridgeClientConfig{ID: n.ID, Name: n.Name, RelayHost: n.Address, PSK: n.RelaySecret, StaticPub: pub, DNSPub: dnsPub,
 			Carriers: bridgeSpecs(n, true)}
 		for _, f := range s.relayForwards(n) {
 			_, p, _ := net.SplitHostPort(f.Target)
@@ -439,4 +440,15 @@ func (s *Server) checkRelayTarget(self, target int64) string {
 		return fmt.Sprintf("%s is a relay itself; choose a server that runs protocols", t.Name)
 	}
 	return ""
+}
+
+// targetKnowsAddr reports whether a relay's target reads users' own addresses
+// in the tunnel header (v1.39.0 and newer): this server always does, a node
+// once it reports such a version. An older target would drop the stream.
+func (s *Server) targetKnowsAddr(target int64) bool {
+	if target == 0 {
+		return true
+	}
+	l := s.hub().snapshot(target)
+	return l.Status != nil && compareVersions(l.Status.Version, "v1.39.0") >= 0
 }

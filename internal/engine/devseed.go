@@ -31,14 +31,42 @@ func init() {
 			{"reza", "24.48.0.1", 2}, {"shirin", "2.144.10.9", 0}, {"omid", "185.112.33.10", 0},
 		}
 		nodes, _ := m.Store.Nodes()
-		ids := []int64{0}
+		// server 0 is this one; 1 comes through the first relay (to this
+		// server), 2 reaches the first node that runs protocols
+		var relay, server int64
 		for _, n := range nodes {
-			ids = append(ids, n.ID)
+			switch {
+			case n.IsRelay() && relay == 0:
+				relay = n.ID
+			case !n.IsRelay() && server == 0:
+				server = n.ID
+			}
+		}
+		var ins []int64
+		if list, err := m.Store.Inbounds(); err == nil {
+			for _, in := range list {
+				if in.Enabled && in.NodeID == 0 {
+					ins = append(ins, in.ID)
+				}
+			}
 		}
 		for {
 			now := time.Now().Unix()
-			for _, s := range sample {
-				m.dev.seeVia(s.user, s.ip, now-int64(len(s.ip)%7)*20, ids[s.server%len(ids)])
+			for i, s := range sample {
+				at, in := now-int64(len(s.ip)%7)*20, int64(0)
+				if len(ins) > 0 {
+					in = ins[i%len(ins)]
+				}
+				switch {
+				case s.server == 1 && relay != 0:
+					m.dev.record(s.user, s.ip, at, 0, in, relay)
+					m.hitBook.add(hitKey{s.user, s.ip, in, relay}, int64(4<<20+i*300<<10))
+				case s.server == 2 && server != 0:
+					m.dev.record(s.user, s.ip, at, server, 0, 0)
+				default:
+					m.dev.record(s.user, s.ip, at, 0, in, 0)
+					m.hitBook.add(hitKey{s.user, s.ip, in, 0}, int64((i%4)*1<<20+64<<10))
+				}
 			}
 			time.Sleep(30 * time.Second)
 		}

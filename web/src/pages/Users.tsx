@@ -695,13 +695,14 @@ function Connections({ u, det }: { u: User; det: Detail | null }) {
   }, []);
   const list = det?.deviceList ?? [];
   const places = new Set(list.map((d) => (d.place ? d.place.cc + "|" + (d.place.city ?? "") : "?"))).size;
+  const online = list.filter((d) => d.online).length;
   return (
     <div className="flex flex-col gap-3">
       <div className="mach rounded-2xl overflow-hidden">
         <div className="flex items-center gap-2 px-4 pt-3 pb-2">
           <h4 className="font-semibold text-[15px]">{t("connNow")}</h4>
           <span className="ss">LIVE</span>{list.length > 0 && <span className="led on live" />}
-          <span className="ms-auto text-[12.5px] text-ink2">{n(list.length)} {t("mapStatDevices")}{sep}{t("connPlaces").replace("{n}", n(places))}{u.ipLimit > 0 ? `${sep}${t("deviceLimit")}: ${n(u.ipLimit)}` : ""}</span>
+          <span className="ms-auto text-[12.5px] text-ink2"><b className={cx("num", online > 0 ? "text-online" : "text-ink3")}>{n(online)}</b> {t("connOnlineNow")}{sep}{n(list.length)} {t("mapStatDevices")}{sep}{t("connPlaces").replace("{n}", n(places))}{u.ipLimit > 0 ? `${sep}${t("deviceLimit")}: ${n(u.ipLimit)}` : ""}</span>
         </div>
         <Suspense fallback={<Skeleton className="h-[240px] rounded-none" />}>
           <EarthLazy data={map} focusUser={u.id} height={240} compact />
@@ -713,13 +714,18 @@ function Connections({ u, det }: { u: User; det: Detail | null }) {
         <ul className="mach rounded-2xl divide-y divide-[var(--border)]">
           {list.map((d) => (
             <li key={d.ip} className="grid grid-cols-[10px_minmax(0,1fr)_auto] items-center gap-3 px-4 py-3">
-              <span className="led on" />
+              <span className={cx("led", d.online && "on live")} title={d.online ? t("connOnlineNow") : undefined} />
               <div className="min-w-0">
                 <div className="font-semibold truncate"><bdi>{d.place?.city || (d.relay ? t("mapRelay") : t("connUnknown"))}</bdi>{d.place && <span className="text-ink3 font-normal"> · {regionName(d.place.cc, lang)}</span>}</div>
                 <div className="text-[12.5px] text-ink3 truncate">
                   {d.net && <span>{operatorName(d.net.asn, d.net.org, lang)} <span className="mono" dir="ltr">AS{d.net.asn}</span></span>}
                   {d.servers.length > 0 && <span>{d.net ? " · " : ""}{d.relay ? t("connRelay").replace("{name}", d.servers[d.servers.length - 1]) : `${t("connServer")}: `}<bdi dir="ltr">{(d.relay ? d.servers.slice(0, -1) : d.servers).join(" · ")}</bdi></span>}
                 </div>
+                {!!d.protocols?.length && (
+                  <div className="mt-1 flex flex-wrap gap-1">
+                    {d.protocols.map((p) => <span key={p} className="text-[11px] px-1.5 py-px rounded-md bg-primary/[.12] text-primary2" dir="ltr">{p}</span>)}
+                  </div>
+                )}
               </div>
               <div className="text-end">
                 <div className="text-[12px] text-ink2">{ago(d.lastSeen, lang)}</div>

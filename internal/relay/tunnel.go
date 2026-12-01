@@ -46,6 +46,7 @@ type TunnelServer struct {
 
 // TunnelClient is one relay a protocol server keeps links to.
 type TunnelClient struct {
+	ID          int64  `json:"id,omitempty"` // the relay's node id, for the devices behind it
 	Name        string `json:"name"`
 	Addr        string `json:"addr"`        // relay host:tunnel port
 	Fingerprint string `json:"fingerprint"` // SHA-256 of the relay's certificate (hex)
@@ -203,7 +204,7 @@ func (t *tunnelServer) greet(c net.Conn) {
 }
 
 // open starts a stream to the server's port, over the least busy link.
-func (t *tunnelServer) open(kind byte, port int) (net.Conn, error) {
+func (t *tunnelServer) open(kind byte, port int, src net.IP) (net.Conn, error) {
 	t.mu.Lock()
 	var best *smux.Session
 	n := len(t.links)
@@ -225,9 +226,7 @@ func (t *tunnelServer) open(kind byte, port int) (net.Conn, error) {
 	if err != nil {
 		return nil, err
 	}
-	hdr := []byte{kind, 0, 0}
-	binary.BigEndian.PutUint16(hdr[1:], uint16(port))
-	if _, err := st.Write(hdr); err != nil {
+	if _, err := st.Write(streamHeader(kind, port, src)); err != nil {
 		st.Close()
 		return nil, err
 	}
@@ -254,15 +253,15 @@ func (r *Relay) TunnelStat() *TunnelStat {
 
 // tunnelOpen opens a stream through the tunnel (for reverse and bridge
 // forwards): the Bridge when one is up, otherwise the reverse tunnel's port.
-func (r *Relay) tunnelOpen(kind byte, port int) (net.Conn, error) {
+func (r *Relay) tunnelOpen(kind byte, port int, src net.IP) (net.Conn, error) {
 	if b := r.br.Load(); b != nil && b.hasLinks() {
-		return b.open(kind, port)
+		return b.open(kind, port, src)
 	}
 	t := r.tun.Load()
 	if t == nil || t.ln == nil {
 		return nil, errors.New("the relay has no tunnel")
 	}
-	return t.open(kind, port)
+	return t.open(kind, port, src)
 }
 
 var (
@@ -297,6 +296,7 @@ type Tunnels struct {
 	clients map[string]*tclient
 	bmu     sync.Mutex          // guards bridges
 	bridges map[string]*bclient // Bridge relays this server keeps sessions to
+	alias   *aliases            // the loopback address of each user through a relay
 }
 
 type tclient struct {
@@ -316,7 +316,13 @@ func NewTunnels(local string) *Tunnels {
 	if local == "" || local == "0.0.0.0" || local == "::" {
 		local = "127.0.0.1"
 	}
-	return &Tunnels{local: local, clients: map[string]*tclient{}}
+	t := &Tunnels{local: local, clients: map[string]*tclient{}, alias: newAliases()}
+	go func() {
+		for range time.Tick(time.Hour) {
+			t.alias.prune()
+		}
+	}()
+	return t
 }
 
 func (c TunnelClient) key() string {
@@ -462,18 +468,31 @@ func dialTunnel(ctx context.Context, c TunnelClient) (*smux.Session, error) {
 
 // serve connects one carried connection to the server's own protocol.
 func (t *Tunnels) serve(st *smux.Stream, c *tclient) {
-	t.serveStream(st, c.allowed, c.Name)
+	t.serveStream(st, c.allowed, c.Name, c.ID)
 }
 
 // serveStream is the shared body for a carried connection, used by both the
 // TLS tunnel and the Bridge: it reads the one-byte kind and port, checks the
 // port is one the relay is allowed to reach, and splices it to the protocol.
-func (t *Tunnels) serveStream(st net.Conn, allowed map[int]bool, name string) {
+func (t *Tunnels) serveStream(st net.Conn, allowed map[int]bool, name string, relayID int64) {
 	defer st.Close()
 	hdr := make([]byte, 3)
 	st.SetReadDeadline(time.Now().Add(15 * time.Second))
 	if _, err := io.ReadFull(st, hdr); err != nil {
 		return
+	}
+	kind := hdr[0]
+	var from net.IP // the user's own address, when the relay sends it
+	if kind == 'T' || kind == 'U' {
+		n := make([]byte, 1)
+		if _, err := io.ReadFull(st, n); err != nil || (n[0] != 4 && n[0] != 16) {
+			return
+		}
+		b := make([]byte, n[0])
+		if _, err := io.ReadFull(st, b); err != nil {
+			return
+		}
+		from, kind = net.IP(b), kind-'A'+'a'
 	}
 	st.SetReadDeadline(time.Time{})
 	port := int(binary.BigEndian.Uint16(hdr[1:]))
@@ -482,9 +501,10 @@ func (t *Tunnels) serveStream(st net.Conn, allowed map[int]bool, name string) {
 		return
 	}
 	addr := net.JoinHostPort(t.local, strconv.Itoa(port))
-	switch hdr[0] {
+	alias := t.alias.get(from, relayID) // nil when the relay sent no address
+	switch kind {
 	case 't':
-		out, err := net.DialTimeout("tcp", addr, 5*time.Second)
+		out, err := dialFrom("tcp", alias, addr)
 		if err != nil {
 			return
 		}
@@ -499,7 +519,14 @@ func (t *Tunnels) serveStream(st net.Conn, allowed map[int]bool, name string) {
 		if err != nil {
 			return
 		}
-		out, err := net.DialUDP("udp", nil, ua)
+		var local *net.UDPAddr
+		if alias != nil {
+			local = &net.UDPAddr{IP: alias}
+		}
+		out, err := net.DialUDP("udp", local, ua)
+		if err != nil && local != nil {
+			out, err = net.DialUDP("udp", nil, ua) // the alias would not bind: as before
+		}
 		if err != nil {
 			return
 		}
@@ -551,4 +578,16 @@ func readFrame(r io.Reader, buf []byte) (int, error) {
 		return 0, errors.New("datagram too large")
 	}
 	return io.ReadFull(r, buf[:n])
+}
+
+// dialFrom connects to addr from the loopback alias of a relayed user (or from
+// anywhere when there is none, or the alias cannot be bound).
+func dialFrom(network string, alias net.IP, addr string) (net.Conn, error) {
+	if alias != nil {
+		d := net.Dialer{Timeout: 5 * time.Second, LocalAddr: &net.TCPAddr{IP: alias}}
+		if c, err := d.Dial(network, addr); err == nil {
+			return c, nil
+		}
+	}
+	return net.DialTimeout(network, addr, 5*time.Second)
 }

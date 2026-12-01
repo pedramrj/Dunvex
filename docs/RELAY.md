@@ -75,8 +75,14 @@ bytes in each direction and the delay from the relay to the target (or that the 
 
 ## Good to know
 
-- The target sees users' connections coming from the relay's address (in reverse mode, from itself). Device limits
-  count all of a user's devices that come through one relay as one device.
+- **Reverse and Bridge relays carry each user's own address (v1.39).** The relay puts the user's address in the
+  tunnel's stream header, and the target reaches its protocols from a loopback address of that user's own
+  (127.77.x.y); every core then tells devices apart by itself, and Dunvex maps the alias back. So devices, device
+  limits, the live map (the user's own city, with a line to the relay and the relay's trunk to its server) and the
+  operator stats see the real user. A target older than v1.39 gets the old header until it is updated.
+- In **forward** mode the target still sees users' connections coming from the relay's address: device limits count
+  all of a user's devices through one relay as one device, and the map shows them at the relay. Use reverse or
+  Bridge mode for full user details.
 - The relay needs its ports open in its own firewall. In forward mode it must be able to reach the target; in reverse
   mode the target must be able to reach the relay's tunnel port.
 - A relay runs no routing rules and never registers WARP: those belong to the server that runs the protocols.

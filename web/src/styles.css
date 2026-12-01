@@ -1012,3 +1012,6 @@ svg:has(.topo-node:hover) .topo-node:not(:hover) {
 .adv-sec > summary::-webkit-details-marker { display: none; }
 .adv-sec[open] .adv-chev { transform: rotate(180deg); }
 .adv-chev { transition: transform 0.2s var(--ease-out); }
+
+/* a relay's trunk: its packets run faster than one place's arc */
+.earth-trunk { animation-duration: 1.6s !important; }

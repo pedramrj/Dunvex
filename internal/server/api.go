@@ -60,6 +60,7 @@ func (s *Server) apiMux() http.Handler {
 	h("GET /network/geo", A, s.geo)
 	h("GET /network/clients", A, s.clients)
 	h("GET /network/users", R, s.usersMap)
+	h("GET /network/operators", R, s.operatorsView)
 
 	h("GET /nodes", A, s.listNodes)
 	h("POST /nodes", O, s.createNode)
@@ -909,7 +910,7 @@ func (s *Server) userConfigs(w http.ResponseWriter, r *http.Request) {
 	if u == nil {
 		return
 	}
-	writeJSON(w, 200, map[string]any{"subUrl": s.SubURL(r, u), "configs": s.configsFor(u)})
+	writeJSON(w, 200, map[string]any{"subUrl": s.SubURL(r, u), "configs": s.orderedConfigs(nil, u)})
 }
 
 // ---------------------------------------------------------------- inbounds
@@ -1296,7 +1297,7 @@ func (s *Server) deleteInbound(w http.ResponseWriter, r *http.Request) {
 var editableSettings = []string{"host", "domain", "sub_title", "sub_update_hours", "support_url", "sub_base_url",
 	"block_torrent", "panel_port", "panel_path", "sub_path", "cert_mode", "cert_file", "key_file", "acme_email",
 	"sub_info_entry", "announce", "panel_tls", "ip_pause_minutes", "sub_accent", healthHoursSetting,
-	"tg_token", "tg_admins", "tg_lang", "tg_daily_hour", "tg_backup", "tg_user_bot", "tg_api"}
+	"tg_token", "tg_admins", "tg_lang", "tg_daily_hour", "tg_backup", "tg_user_bot", "tg_api", ispOrderSetting}
 
 func init() { editableSettings = append(editableSettings, trickSettings...) } // the anti-censorship ones (tricks.go)
 

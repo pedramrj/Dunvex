@@ -53,7 +53,7 @@ func TestPebbleDomainsCertificate(t *testing.T) {
 		t.Fatalf("save: %d %v", code, out)
 	}
 	u, _ := st.UserByToken("sara-token-0123456789")
-	if l := strings.Join(srv.subLinks(u, time.Now().Unix()), "\n"); !strings.Contains(l, "pcs=") {
+	if l := strings.Join(srv.subLinks(nil, u, time.Now().Unix()), "\n"); !strings.Contains(l, "pcs=") {
 		t.Fatalf("before: %s", l)
 	}
 	wait := func() map[string]any {
@@ -84,7 +84,7 @@ func TestPebbleDomainsCertificate(t *testing.T) {
 	if env.SelfSigned || info == nil || !info.Covers("vpn.dunvex.test") || !info.Covers("vpn2.dunvex.test") {
 		t.Fatalf("certificate in use: %+v %+v", env, info)
 	}
-	links := strings.Join(srv.subLinks(u, time.Now().Unix()), "\n")
+	links := strings.Join(srv.subLinks(nil, u, time.Now().Unix()), "\n")
 	if strings.Contains(links, "pcs=") || !strings.Contains(links, "@vpn2.dunvex.test:") || !strings.Contains(links, "sni=vpn2.dunvex.test") {
 		t.Fatalf("links with the real certificate: %s", links)
 	}

@@ -120,7 +120,7 @@ func TestDomainsPageAndLinks(t *testing.T) {
 	u, _ := st.UserByToken("sara-token-0123456789")
 	links := func() []string {
 		out := []string{}
-		for _, l := range srv.subLinks(u, time.Now().Unix()) {
+		for _, l := range srv.subLinks(nil, u, time.Now().Unix()) {
 			if !strings.Contains(l, "00000000-0000-0000-0000-000000000000") {
 				out = append(out, l)
 			}
@@ -509,9 +509,9 @@ func TestSubscriptionLinksStayWithoutDomains(t *testing.T) {
 	st.CreateUser(&store.User{Name: "ali", UUID: util.UUID(), Password: "ali-pass-0123456789", SubToken: "ali-token-0123456789", Enabled: true, ResetPeriod: "none"})
 	srv := &Server{Home: dir, St: st, Sys: sysinfo.NewSampler()}
 	u, _ := st.UserByToken("ali-token-0123456789")
-	before := strings.Join(srv.subLinks(u, time.Now().Unix()), "\n")
+	before := strings.Join(srv.subLinks(nil, u, time.Now().Unix()), "\n")
 	srv.InitDomains()
-	after := strings.Join(srv.subLinks(u, time.Now().Unix()), "\n")
+	after := strings.Join(srv.subLinks(nil, u, time.Now().Unix()), "\n")
 	if before != after || !strings.Contains(after, "@203.0.113.9:") {
 		t.Fatalf("links:\n%s\n%s", before, after)
 	}

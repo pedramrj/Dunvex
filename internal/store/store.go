@@ -95,6 +95,18 @@ var migrations = []string{
 		PRIMARY KEY (user_id, hour)
 	)`,
 	`CREATE INDEX IF NOT EXISTS usage_hour ON usage(hour)`,
+	`CREATE TABLE IF NOT EXISTS isp_usage (
+		day INTEGER NOT NULL,
+		asn INTEGER NOT NULL,
+		cc TEXT NOT NULL DEFAULT '',
+		inbound_id INTEGER NOT NULL,
+		via INTEGER NOT NULL DEFAULT 0,
+		who TEXT NOT NULL,
+		bytes INTEGER NOT NULL DEFAULT 0,
+		PRIMARY KEY (day, asn, cc, inbound_id, via, who)
+	)`,
+	`CREATE INDEX IF NOT EXISTS isp_usage_asn ON isp_usage(asn, day)`,
+	`CREATE TABLE IF NOT EXISTS isp_orgs (asn INTEGER PRIMARY KEY, org TEXT NOT NULL DEFAULT '', cc TEXT NOT NULL DEFAULT '')`,
 	`CREATE TABLE IF NOT EXISTS events (
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
 		at INTEGER NOT NULL,

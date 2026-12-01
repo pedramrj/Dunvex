@@ -57,6 +57,7 @@ type BridgeServerConfig struct {
 
 // BridgeClientConfig is what the target abroad dials a relay with.
 type BridgeClientConfig struct {
+	ID        int64               `json:"id,omitempty"` // the relay's node id, for the devices behind it
 	Name      string              `json:"name"`
 	RelayHost string              `json:"relayHost"` // the relay's address (host or IP)
 	PSK       string              `json:"psk"`
@@ -188,7 +189,7 @@ func (bt *bridgeTunnel) hasLinks() bool {
 	return false
 }
 
-func (bt *bridgeTunnel) open(kind byte, port int) (net.Conn, error) {
+func (bt *bridgeTunnel) open(kind byte, port int, src net.IP) (net.Conn, error) {
 	bt.mu.Lock()
 	var best *smux.Session
 	n := len(bt.links)
@@ -211,8 +212,7 @@ func (bt *bridgeTunnel) open(kind byte, port int) (net.Conn, error) {
 	if err != nil {
 		return nil, err
 	}
-	hdr := []byte{kind, byte(port >> 8), byte(port)}
-	if _, err := st.Write(hdr); err != nil {
+	if _, err := st.Write(streamHeader(kind, port, src)); err != nil {
 		st.Close()
 		return nil, err
 	}
@@ -332,7 +332,7 @@ func (bc *bclient) run(t *Tunnels) {
 			bc.mu.Lock()
 			bc.streams++
 			bc.mu.Unlock()
-			go t.serveStream(st, bc.allowed, bc.cfg.Name)
+			go t.serveStream(st, bc.allowed, bc.cfg.Name, bc.cfg.ID)
 		}
 		sess.Close()
 		conn.Close()

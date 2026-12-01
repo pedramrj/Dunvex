@@ -24,3 +24,27 @@ export function Logo({ part = "emblem", height, width, className, tone = true, s
   if (width) style.width = width;
   return <div role="img" aria-label="Dunvex" className={[tone && part !== "emblem" ? "logo-tone" : "", className].filter(Boolean).join(" ")} style={style} />;
 }
+
+// The wordmark's six letters (x ranges in the 512px image, one band of rows).
+// The approved letters are shown as they are, only set closer together than in
+// the image, where they are spaced very wide.
+const WORD_LETTERS: [number, number][] = [[18, 71], [100, 157], [184, 241], [263, 334], [357, 406], [433, 495]];
+const WORD_TOP = 368;
+const WORD_ROWS = 50; // 368..417, with a pixel to spare around the letters
+
+/** DUNVEX in the logo's own letters, tracked tighter; height is the letters' height in px. */
+export function Wordmark({ height = 13, gap = 0.24, className, tone = true, src = LOGO_SRC }: { height?: number; gap?: number; className?: string; tone?: boolean; src?: string }) {
+  const k = height / WORD_ROWS;
+  return (
+    <div role="img" aria-label="Dunvex" dir="ltr" className={["flex items-center", tone ? "logo-tone" : "", className].filter(Boolean).join(" ")} style={{ gap: height * gap }}>
+      {WORD_LETTERS.map(([x0, x1]) => (
+        <span key={x0} aria-hidden style={{
+          width: (x1 - x0 + 3) * k, height, flex: "none",
+          backgroundImage: `url(${src})`, backgroundRepeat: "no-repeat",
+          backgroundSize: `${512 * k}px ${512 * k}px`,
+          backgroundPosition: `${-(x0 - 1) * k}px ${-WORD_TOP * k}px`,
+        }} />
+      ))}
+    </div>
+  );
+}

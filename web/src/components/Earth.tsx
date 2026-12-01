@@ -4,7 +4,7 @@
 // data; the map never receives an address. Zoom with the wheel, drag to move.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Minus, Plus, RotateCcw, Search, Server as ServerIcon, Signal, Globe2 } from "lucide-react";
-import { api, type MapPlace, type MapServer, type UserMap } from "../lib/api";
+import { api, type MapPlace, type MapServer, type Operators, type OperatorView, type UserMap } from "../lib/api";
 import { useI18n } from "../lib/i18n";
 import { cx, regionName } from "../lib/format";
 import { operatorName } from "../lib/operators";
@@ -74,17 +74,36 @@ export function Earth({ data, focusUser, hl, setHl, height = 520, compact }: Pro
     return list.map((p) => ({ ...p, devices: p.devices.filter((d) => d.uid === focusUser) })).filter((p) => p.devices.length);
   }, [data, focusUser]);
 
-  // arcs: one per place and server, counted by devices
+  // arcs: one per place and the server (or relay) its devices reach, counted
+  // by devices; then each relay's trunk to its server, which every device
+  // behind it rides (drawn faint and still when nobody is on it)
   const arcs = useMemo(() => {
-    const out: { key: string; d: string; color: string; place: string; server: number; w: number }[] = [];
+    const out: { key: string; d: string; color: string; place: string; server: number; w: number; trunk?: boolean; idle?: boolean }[] = [];
+    const trunks = new Map<string, { from: number; to: number; count: number }>();
+    const ride = (from: number, to: number, count: number) => {
+      const k = from + ">" + to, tr = trunks.get(k);
+      trunks.set(k, { from, to, count: (tr?.count ?? 0) + count });
+    };
     for (const p of places) {
       const at = toXY(p.lon, p.lat), per = new Map<number, number>();
-      for (const d of p.devices) for (const s of d.via) per.set(s, (per.get(s) ?? 0) + 1);
+      for (const d of p.devices) {
+        if (d.relay) {
+          per.set(d.relay, (per.get(d.relay) ?? 0) + 1);
+          for (const s of d.via) ride(d.relay, s, 1);
+        } else for (const s of d.via) per.set(s, (per.get(s) ?? 0) + 1);
+      }
       for (const [sid, count] of per) {
         const pin = pinOf.get(sid);
         if (!pin || Math.hypot(pin[0] - at[0], pin[1] - at[1]) < 2) continue;
         out.push({ key: placeKey(p) + ">" + sid, d: arc(at, pin), color: serverColor(servers, sid), place: placeKey(p), server: sid, w: Math.min(3, 0.8 + Math.log2(1 + count) * 0.6) });
       }
+    }
+    for (const sv of servers) if (sv.role === "relay") ride(sv.id, sv.target ?? 0, 0);
+    for (const [k, tr] of trunks) {
+      const a = pinOf.get(tr.from), b = pinOf.get(tr.to);
+      if (!a || !b || Math.hypot(a[0] - b[0], a[1] - b[1]) < 2) continue;
+      out.push({ key: "t:" + k, d: arc(a, b), color: serverColor(servers, tr.to), place: "", server: tr.to, trunk: true, idle: tr.count === 0,
+        w: tr.count ? Math.min(3.6, 1.1 + Math.log2(1 + tr.count) * 0.7) : 1 });
     }
     return out;
   }, [places, pinOf, servers]);
@@ -147,8 +166,9 @@ export function Earth({ data, focusUser, hl, setHl, height = 520, compact }: Pro
             const on = isHl(a.place, [], [a.server]) || (hl?.startsWith("u:") && places.find((p) => placeKey(p) === a.place)?.devices.some((d) => d.uid === +hl.slice(2) && d.via.includes(a.server)));
             return (
               <g key={a.key} opacity={on ? 1 : 0.12} style={{ transition: "opacity .3s" }}>
-                <path d={a.d} stroke={a.color} strokeWidth={a.w} strokeOpacity={0.45} vectorEffect="non-scaling-stroke" className="earth-arc" />
-                <path d={a.d} stroke="#fff" strokeWidth={a.w * 0.9} strokeOpacity={0.85} vectorEffect="non-scaling-stroke" strokeLinecap="round" className="earth-packet" pathLength={100} />
+                <path d={a.d} stroke={a.color} strokeWidth={a.w} strokeOpacity={a.idle ? 0.3 : 0.45} vectorEffect="non-scaling-stroke" className="earth-arc"
+                  strokeDasharray={a.trunk ? "4 3" : undefined} />
+                {!a.idle && <path d={a.d} stroke="#fff" strokeWidth={a.w * 0.9} strokeOpacity={0.85} vectorEffect="non-scaling-stroke" strokeLinecap="round" className={a.trunk ? "earth-packet earth-trunk" : "earth-packet"} pathLength={100} />}
               </g>
             );
           })}
@@ -246,14 +266,25 @@ export function EarthView({ height = "auto" }: { height?: number | string }) {
     return { s, devices, users: users.size };
   }), [data]);
   const byNet = useMemo(() => {
-    const m = new Map<string, { name: string; devices: number; users: Set<number> }>();
+    const m = new Map<string, { name: string; asn?: number; devices: number; users: Set<number> }>();
     for (const p of data?.places ?? []) for (const d of p.devices) {
       const name = operatorName(d.asn, d.org, lang) || t("mapUnknownNet");
-      const e = m.get(name) ?? { name, devices: 0, users: new Set<number>() };
+      const e = m.get(name) ?? { name, asn: d.asn, devices: 0, users: new Set<number>() };
       e.devices++; e.users.add(d.uid); m.set(name, e);
     }
     return [...m.values()].sort((a, b) => b.devices - a.devices);
   }, [data, lang, t]);
+  // what worked for each operator this week (the subscriptions' order)
+  const [ops, setOps] = useState<Operators | null>(null);
+  useEffect(() => {
+    let alive = true;
+    const load = () => api<Operators>("network/operators").then((r) => alive && setOps(r)).catch(() => {});
+    load();
+    const id = setInterval(load, 60000);
+    return () => { alive = false; clearInterval(id); };
+  }, []);
+  const opOf = useMemo(() => new Map((ops?.operators ?? []).map((o) => [o.asn, o])), [ops]);
+  const idleOps = useMemo(() => (ops?.operators ?? []).filter((o) => !byNet.some((x) => x.asn === o.asn)), [ops, byNet]);
   const found = useMemo(() => {
     const s = q.trim().toLowerCase();
     if (!s || !data) return [];
@@ -312,10 +343,23 @@ export function EarthView({ height = "auto" }: { height?: number | string }) {
           ))}
           {tab === "network" && byNet.map((x) => (
             <div key={x.name} className="py-2 border-b border-hair last:border-0">
-              <div className="flex items-center gap-2"><bdi className="font-semibold truncate">{x.name}</bdi><span className="ms-auto text-[12.5px] text-ink2 num whitespace-nowrap">{n(x.users.size)} {t("mapStatUsers")} · {n(x.devices)}</span></div>
+              <div className="flex items-center gap-2"><span className="led on live" /><bdi className="font-semibold truncate">{x.name}</bdi><span className="ms-auto text-[12.5px] text-ink2 num whitespace-nowrap">{n(x.users.size)} {t("mapStatUsers")} · {n(x.devices)}</span></div>
               <div className="segbar mt-1.5"><i style={{ width: (x.devices * 100) / max(byNet.map((y) => y.devices)) + "%" }} /></div>
+              {x.asn != null && opOf.get(x.asn) && <OpPaths o={opOf.get(x.asn)!} />}
             </div>
           ))}
+          {tab === "network" && idleOps.length > 0 && (
+            <div className="mt-3">
+              <div className="text-[12px] text-ink3 mb-1">{t("mapOpWeek").replace("{n}", n(ops?.days ?? 7))}</div>
+              {idleOps.map((o) => (
+                <div key={o.asn} className="py-2 border-b border-hair last:border-0">
+                  <div className="flex items-center gap-2"><span className="led" /><bdi className="font-semibold truncate">{operatorName(o.asn, o.org, lang) || "AS" + o.asn}</bdi><span className="ms-auto text-[12.5px] text-ink3 num whitespace-nowrap">{n(o.users)} {t("mapStatUsers")}</span></div>
+                  <OpPaths o={o} />
+                </div>
+              ))}
+            </div>
+          )}
+          {tab === "network" && ops && ops.operators.length > 0 && <p className="mt-3 text-[11.5px] text-ink3 leading-6">{ops.ordering ? t("mapOpOrderOn") : t("mapOpOrderOff")}</p>}
         </div>
         <div className="px-3 py-2.5 border-t border-hair text-[11.5px] text-ink3 leading-6">
           {data && (data.relayed > 0 || data.unplaced > 0) && <div>{data.relayed > 0 && t("mapRelayed").replace("{n}", n(data.relayed))}{data.relayed > 0 && data.unplaced > 0 && sep}{data.unplaced > 0 && t("mapUnplaced").replace("{n}", n(data.unplaced))}</div>}
@@ -349,4 +393,28 @@ export function EarthCard() {
       <Earth data={data} height={300} compact />
     </div>
   );
+}
+
+/** One operator's protocols and paths this week: the ones that carried traffic first. */
+function OpPaths({ o }: { o: OperatorView }) {
+  const { t, lang } = useI18n();
+  const shown = o.paths.filter((p) => p.class !== "").slice(0, 5);
+  if (shown.length === 0) return <div className="mt-1 text-[11.5px] text-ink3">{t("mapOpLittle")}</div>;
+  return (
+    <div className="mt-1.5 flex flex-wrap gap-1">
+      {shown.map((p) => (
+        <span key={p.inbound + ":" + p.via} title={`${speedPerDay(p.perDay, lang)} · ${t("mapOpPerUser")}`}
+          className={cx("text-[11px] px-1.5 py-px rounded-md", p.class === "good" ? "bg-online/[.14] text-online" : "bg-bad/[.12] text-bad")} dir="ltr">
+          {p.class === "good" ? "▲ " : "▼ "}{p.name}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+/** Bytes per day, short. */
+function speedPerDay(b: number, lang: string) {
+  const u = ["B", "KB", "MB", "GB"]; let i = 0, v = b;
+  while (v >= 1024 && i < u.length - 1) { v /= 1024; i++; }
+  return new Intl.NumberFormat(lang === "fa" ? "fa-IR" : "en", { maximumFractionDigits: v < 10 ? 1 : 0 }).format(v) + " " + u[i] + (lang === "fa" ? " در روز" : "/day");
 }

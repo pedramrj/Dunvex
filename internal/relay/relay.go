@@ -26,10 +26,13 @@ type Forward struct {
 	Network string `json:"network"`           // tcp, udp or tcp+udp
 	Target  string `json:"target"`            // host:port of the server
 	Reverse bool   `json:"reverse,omitempty"` // carried over the tunnel the server keeps to the relay
+	// Addr: tell the server each user's own address in the tunnel (the panel
+	// sets it when the server understands it), so it sees users, not the relay
+	Addr bool `json:"addr,omitempty"`
 }
 
 func (f Forward) key() string {
-	return fmt.Sprintf("%d/%s/%s/%v", f.Listen, f.Network, f.Target, f.Reverse)
+	return fmt.Sprintf("%d/%s/%s/%v/%v", f.Listen, f.Network, f.Target, f.Reverse, f.Addr)
 }
 
 // port is the server's port the forward goes to.
@@ -299,6 +302,21 @@ func (f *fwd) track(c net.Conn, on bool) bool {
 	return true
 }
 
+// src is the user's address to send in the tunnel header, or nil when the
+// server would not understand it.
+func (f *fwd) src(a net.Addr) net.IP {
+	if !f.Addr {
+		return nil
+	}
+	switch v := a.(type) {
+	case *net.TCPAddr:
+		return v.IP
+	case *net.UDPAddr:
+		return v.IP
+	}
+	return nil
+}
+
 func (f *fwd) serveTCP(in net.Conn) {
 	if !f.track(in, true) {
 		in.Close()
@@ -309,7 +327,7 @@ func (f *fwd) serveTCP(in net.Conn) {
 	var out net.Conn
 	var err error
 	if f.Reverse {
-		out, err = f.rel.tunnelOpen('t', f.port())
+		out, err = f.rel.tunnelOpen('t', f.port(), f.src(in.RemoteAddr()))
 	} else {
 		out, err = net.DialTimeout("tcp", f.Target, DialTimeout)
 	}
@@ -393,7 +411,7 @@ func (f *fwd) flowFor(from *net.UDPAddr) *flow {
 	}
 	f.mu.Unlock()
 	if f.Reverse {
-		st, err := f.rel.tunnelOpen('u', f.port())
+		st, err := f.rel.tunnelOpen('u', f.port(), f.src(from))
 		if err != nil {
 			return nil
 		}

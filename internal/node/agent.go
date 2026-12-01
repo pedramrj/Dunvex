@@ -69,8 +69,9 @@ type counters struct {
 }
 
 type pending struct {
-	Seq  int64    `json:"seq"`
-	Snap counters `json:"snap"`
+	Seq  int64        `json:"seq"`
+	Snap counters     `json:"snap"`
+	Hits []engine.Hit `json:"hits,omitempty"` // sent with the batch until it is acknowledged
 }
 
 // Init prepares a node's settings and returns its pairing token. A node that
@@ -421,10 +422,10 @@ func (a *Agent) Stats(ack int64) Batch {
 		seq, _ := strconv.ParseInt(a.St.GetSetting(keySeq, "0"), 10, 64)
 		seq++
 		a.St.SetSetting(keySeq, strconv.FormatInt(seq, 10))
-		pend = &pending{Seq: seq, Snap: a.totals()}
+		pend = &pending{Seq: seq, Snap: a.totals(), Hits: a.Mgr.TakeHits()}
 		a.saveJSON(keyPending, pend)
 	}
-	b := Batch{Epoch: a.St.GetSetting(keyEpoch, ""), Seq: pend.Seq, Users: map[string]store.Traffic{}, Inbounds: map[int64]store.Traffic{}, Devices: a.Mgr.AllDevices()}
+	b := Batch{Epoch: a.St.GetSetting(keyEpoch, ""), Seq: pend.Seq, Users: map[string]store.Traffic{}, Inbounds: map[int64]store.Traffic{}, Devices: a.Mgr.AllDevices(), Hits: pend.Hits}
 	for name, t := range pend.Snap.Users {
 		if d := delta(t, rep.Users[name]); d.Up > 0 || d.Down > 0 {
 			b.Users[name] = d

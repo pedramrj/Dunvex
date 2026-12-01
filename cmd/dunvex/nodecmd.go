@@ -204,6 +204,7 @@ func nodeServe(home string) error {
 	rl.SetCert(cert) // a reverse tunnel serves the agent's certificate, which the panel pins
 	tunnels := relay.NewTunnels(os.Getenv("DUNVEX_LISTEN"))
 	defer tunnels.Close()
+	mgr.Alias = tunnels.ResolveAlias // users through a relay are seen at their own address
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	restart := false

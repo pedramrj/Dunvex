@@ -58,6 +58,9 @@ type Manager struct {
 	OnUDP func(map[int]string)
 	// ClientOf maps a loopback address the router dialed from to the real client IP.
 	ClientOf func(string) string
+	// Alias maps the loopback address a relayed user reached the protocols
+	// from back to the user's own address and relay (relay.Tunnels.ResolveAlias)
+	Alias func(ip string) (real string, relay int64, ok bool)
 	// OnApplied runs after every apply, so other servers can be brought in line.
 	OnApplied func()
 	// RouterPort and WarpTestPort are the loopback SOCKS inbounds of the routing.
@@ -82,6 +85,7 @@ type Manager struct {
 
 	dev       *devices
 	liveGone  map[string]int64 // users removed live from Xray → when
+	hitBook   hitBook          // what each address's traffic rode on, for the operator stats
 	lastKick  int64
 	overSince map[int64]int64 // user id → first moment over the device limit
 
@@ -139,6 +143,12 @@ func NewManager(st *store.Store, binDir, runDir string, env func() protocol.Env)
 	m.Xray.Live = m.xrayLive
 	m.Mita.Live = m.mitaLive
 	m.SingBox.OnLine = m.dev.singboxLine
+	m.dev.alias = func(ip string) (string, int64, bool) {
+		if m.Alias != nil {
+			return m.Alias(ip)
+		}
+		return "", 0, false
+	}
 	m.dev.resolve = func(addr string) string {
 		if m.ClientOf != nil {
 			return m.ClientOf(addr)
@@ -799,6 +809,8 @@ func (m *Manager) Errors() (map[int64]string, map[string]string) {
 func (m *Manager) collect() bool {
 	raw := map[string]int64{}
 	xr := map[string]int64{}
+	xrUI := map[userInbound]int64{} // Xray: bytes per user and inbound (its names carry the inbound)
+	sbU := map[string]int64{}       // sing-box: bytes per user
 	if m.Xray.Running() {
 		if s, err := QueryStats(m.xrayAPI(), "xray.app.stats.command.StatsService", true); err == nil {
 			for k, v := range s {
@@ -808,8 +820,9 @@ func (m *Manager) collect() bool {
 		}
 		if ips, err := xrayOnlineIPs(m.xrayAPI()); err == nil {
 			for name, list := range ips {
+				base, in := protocol.SplitEmail(name)
 				for _, e := range list {
-					m.dev.see(name, e.IP, e.LastSeen)
+					m.dev.record(base, e.IP, e.LastSeen, 0, in, 0)
 				}
 			}
 		}
@@ -818,6 +831,9 @@ func (m *Manager) collect() bool {
 		if s, err := QueryStats("127.0.0.1:"+strconv.Itoa(m.SingBox.APIPort), "v2ray.core.app.stats.command.StatsService", true); err == nil {
 			for k, v := range s {
 				raw[k] += v
+				if c, ok := ParseCounter(k); ok && c.Kind == "user" && v > 0 {
+					sbU[c.Name] += v
+				}
 			}
 		}
 	}
@@ -843,9 +859,13 @@ func (m *Manager) collect() bool {
 		}
 		switch c.Kind {
 		case "user":
-			u := byName[c.Name]
+			name, in := protocol.SplitEmail(c.Name) // Xray's: "alice@3"
+			u := byName[name]
 			if u == nil {
 				continue
+			}
+			if in > 0 {
+				xrUI[userInbound{name, in}] += v
 			}
 			t := ud[u.ID]
 			if c.Dir == "uplink" {
@@ -881,6 +901,7 @@ func (m *Manager) collect() bool {
 	if err := m.Store.AddTraffic(now, ud, id); err != nil {
 		log.Printf("store traffic: %v", err)
 	}
+	m.addHits(now.Unix(), xrUI, sbU)
 
 	m.mu.Lock()
 	interval := int64(5)

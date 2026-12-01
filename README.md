@@ -137,6 +137,11 @@ and install it offline with `DUNVEX_BINARY=/root/dunvex bash install.sh`.
   node can have its own domain and Let's Encrypt certificate (renewed by itself), so NaiveProxy and the CDN protocols
   run on it too, and nodes update to the panel's version in one click, even without GitHub access. See
   [docs/NODES.md](docs/NODES.md).
+- **Operator-aware subscriptions and real users through relays (v1.39)**: Dunvex learns which protocol and path
+  (straight or through which relay) carries traffic for users on each operator, and lists each user's configs in that
+  order for their own operator. Reverse and Bridge relays carry each user's own address, so devices, limits and the
+  live map (with each relay's trunk to its server) see the real user; each device shows its protocols, relay and
+  whether it is online now.
 - **Where users connect from (v1.7)**: the world map draws arcs from each country to the server, looked up offline
   on the server itself (DB-IP country data, CC BY 4.0); addresses are never sent anywhere.
 - **Control-room panel (v1.2)**: KPI cards with live sparklines, a neon network topology and world map, CPU gauge,
@@ -275,6 +280,10 @@ bash <(curl -Ls https://raw.githubusercontent.com/pedramrj/Dunvex/main/install.s
   محدودیت‌هایش یکجا شمرده می‌شود. ارتباط پنل و سرورها با TLS دوطرفه و گواهی‌های سنجاق‌شده است. از نسخهٔ ۱.۱۸ هر سرور
   دامنه و گواهی Let's Encrypt خودش را دارد (و خودش تمدید می‌کند)، پس NaiveProxy و پروتکل‌های CDN هم رویش اجرا می‌شوند؛
   و سرورها با یک کلیک به نسخهٔ پنل به‌روز می‌شوند، حتی بدون دسترسی به گیت‌هاب. راهنما: [docs/NODES.md](docs/NODES.md).
+- **اشتراک بر اساس اپراتور و کاربر واقعی پشت رله (نسخهٔ ۱.۳۹)**: Dunvex یاد می‌گیرد کدام پروتکل و مسیر (مستقیم یا از کدام
+  رله) برای کاربرانِ هر اپراتور ترافیک می‌رساند و کانفیگ‌های هر کاربر را برای اپراتور خودش به همان ترتیب می‌چیند. رله‌های معکوس
+  و پل نشانی خود کاربر را می‌رسانند، پس دستگاه‌ها، محدودیت‌ها و نقشهٔ زنده (با خط اصلی هر رله تا سرورش) کاربر واقعی را
+  می‌بینند؛ هر دستگاه پروتکل‌ها، رله و آنلاین بودنش را نشان می‌دهد.
 - **کاربران از کجا وصل‌اند (نسخهٔ ۱.۷)**: نقشهٔ جهان از هر کشور تا سرور کمان می‌کشد؛ جستجوی کشور روی خود سرور و آفلاین
   انجام می‌شود (دادهٔ کشورهای DB-IP) و هیچ آدرسی به جایی فرستاده نمی‌شود.
 - **پنل اتاق کنترل (نسخهٔ ۱.۲)**: کارت‌های آماری با نمودار زنده، توپولوژی نئونی شبکه و نقشهٔ جهان، گیج پردازنده،
