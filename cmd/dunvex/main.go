@@ -14,6 +14,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"runtime"
@@ -107,6 +108,14 @@ func main() {
 		var tag string
 		tag, err = coremgr.UpdateSelf()
 		if err == nil {
+			// the running service still has the old binary: restart it, as the
+			// menu's update does (a new file alone changes nothing until then)
+			if out, rerr := exec.Command("systemctl", "is-active", "dunvex").Output(); rerr == nil && strings.TrimSpace(string(out)) == "active" {
+				if rerr := exec.Command("systemctl", "restart", "dunvex").Run(); rerr == nil {
+					fmt.Println("Dunvex updated to", tag, "and the service restarted")
+					break
+				}
+			}
 			fmt.Println("Dunvex updated to", tag, "- restart the service: systemctl restart dunvex")
 		}
 	case "version", "-v", "--version":

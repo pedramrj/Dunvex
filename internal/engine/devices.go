@@ -27,6 +27,7 @@ type devices struct {
 	via   map[string]map[string]map[int64]int64 // user → ip → server (0 = this one) → last seen
 	relay map[string]map[string]int64           // user → ip → the relay it came through last (0: direct)
 	inb   map[string]map[string]map[int64]int64 // user → ip → inbound → last seen
+	inbR  map[string]map[string]map[int64]int64 // user → ip → inbound → the relay it came through
 	sbIn  map[int64]bool                        // inbounds sing-box serves (seen in its log)
 	conn  map[string]string                     // sing-box connection id → client ip
 	order []string
@@ -42,7 +43,8 @@ type devices struct {
 
 func newDevices() *devices {
 	return &devices{seen: map[string]map[string]int64{}, via: map[string]map[string]map[int64]int64{},
-		relay: map[string]map[string]int64{}, inb: map[string]map[string]map[int64]int64{}, sbIn: map[int64]bool{}, conn: map[string]string{}}
+		relay: map[string]map[string]int64{}, inb: map[string]map[string]map[int64]int64{}, inbR: map[string]map[string]map[int64]int64{},
+		sbIn: map[int64]bool{}, conn: map[string]string{}}
 }
 
 func (d *devices) see(user, ip string, at int64) { d.seeVia(user, ip, at, 0) }
@@ -81,8 +83,17 @@ func (d *devices) record(user, ip string, at, server, inbound, relay int64) {
 		if iu[ip] == nil {
 			iu[ip] = map[int64]int64{}
 		}
-		if at > iu[ip][inbound] {
+		if at >= iu[ip][inbound] {
 			iu[ip][inbound] = at
+			ru := d.inbR[user]
+			if ru == nil {
+				ru = map[string]map[int64]int64{}
+				d.inbR[user] = ru
+			}
+			if ru[ip] == nil {
+				ru[ip] = map[int64]int64{}
+			}
+			ru[ip][inbound] = relay
 		}
 	}
 	m := d.seen[user]
@@ -178,6 +189,7 @@ func (d *devices) prune(before int64) {
 				delete(d.via[u], ip)
 				delete(d.relay[u], ip)
 				delete(d.inb[u], ip)
+				delete(d.inbR[u], ip)
 			}
 		}
 		for ip, vs := range d.via[u] {
@@ -195,6 +207,7 @@ func (d *devices) prune(before int64) {
 			delete(d.via, u)
 			delete(d.relay, u)
 			delete(d.inb, u)
+			delete(d.inbR, u)
 		}
 	}
 }
@@ -312,7 +325,11 @@ func (d *devices) recent(user string, since int64, keep func(int64) bool) []ipIn
 	for ip, ins := range d.inb[user] {
 		for in, t := range ins {
 			if t >= since && (keep == nil || keep(in)) {
-				out = append(out, ipIn{ip: ip, inbound: in, relay: d.relay[user][ip]})
+				r, ok := d.inbR[user][ip][in]
+				if !ok {
+					r = d.relay[user][ip]
+				}
+				out = append(out, ipIn{ip: ip, inbound: in, relay: r})
 			}
 		}
 	}

@@ -46,7 +46,9 @@ export function OverviewPage() {
   const live = d.live.slice(-60);
   const last = live[live.length - 1] ?? { up: 0, down: 0 };
   const hist = d.history.slice(-90);
-  const server = sys.hostname || sys.publicIp || "Dunvex";
+  // the panel's own name reads better than a provider's host name (vm-x7f3…)
+  const host = typeof location !== "undefined" ? location.hostname : "";
+  const server = (host && host !== "localhost" && !/^[\d.:\[\]]+$/.test(host) ? host : "") || sys.hostname || sys.publicIp || "Dunvex";
   const coreErr = Object.entries(d.coreErrors ?? {});
   const problems = coreErr.length + (d.inboundErrs ?? 0);
   const pct = (a: number, b: number) => (b > 0 ? (a / b) * 100 : 0);
