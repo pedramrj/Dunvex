@@ -48,6 +48,17 @@ and restarts (a few seconds). A node newer than the panel is never downgraded.
 Nodes older than v1.18 cannot take updates from the panel yet: update them once on the server itself
 (`dunvex update`, then `systemctl restart dunvex`).
 
+### Not up to date, and everything at once (v1.40.1)
+
+The panel looks up the newest Dunvex release every few hours (**Check for updates** looks now). The Servers page
+says above the cards how many servers are behind, every server (this one included) carries **Not up to date** or
+**Up to date** beside its version, and the Servers item in the menu shows the count.
+
+**Update all servers** brings everything to the newest release: when this server is behind it updates first (a
+backup, the new binary, a restart), and once it is back and the other servers answer again it brings each of them to
+its new version by itself (the Logs page says how it went). When this server is already current it updates the others
+at once. A node that runs the panel's version while a newer release exists waits for the panel, and its card says so.
+
 ## API
 
 `POST /nodes` and `PUT /nodes/{id}` take `"domain"` (`""` removes it). `POST /nodes/{id}/update` updates one node,

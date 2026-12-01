@@ -41,10 +41,12 @@ func (s *Server) status(w http.ResponseWriter, r *http.Request) {
 	}
 	ierr, cerr := s.Mgr.Errors()
 	problems := 0
+	outdated := 0
 	if a.Role != store.RoleReseller {
 		problems = len(ierr) + len(cerr)
+		outdated = s.versionsState(false).Behind
 	}
-	writeJSON(w, 200, map[string]any{"online": on, "devices": devices, "users": len(users), "cores": cores, "problems": problems, "version": s.Version})
+	writeJSON(w, 200, map[string]any{"online": on, "devices": devices, "users": len(users), "cores": cores, "problems": problems, "version": s.Version, "outdated": outdated})
 }
 
 // events lists recent events (?limit=1..1000).

@@ -284,7 +284,7 @@ function Sidebar({ items, page, me, status, unread, supportUnread, onLogout }: {
   const favs = items.filter((x) => prefs.favorites.includes(x.page));
   const groups: { id: NavItem["group"]; key: Key }[] = [{ id: "daily", key: "navDaily" }, { id: "network", key: "navNetwork" }, { id: "sales", key: "navSales" }, { id: "reports", key: "navReports" }, { id: "admin", key: "navAdmin" }];
   const healthy = status ? status.cores.every((c) => c.running || !c.installed) && status.problems === 0 : null;
-  const counter = (p: Page) => (p === "alerts" ? unread : p === "users" ? status?.online ?? 0 : p === "support" ? supportUnread : 0);
+  const counter = (p: Page) => (p === "alerts" ? unread : p === "users" ? status?.online ?? 0 : p === "support" ? supportUnread : p === "nodes" ? status?.outdated ?? 0 : 0);
 
   const link = (x: NavItem, fav = false) => {
     const on = page === x.page;

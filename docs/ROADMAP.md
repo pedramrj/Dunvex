@@ -191,4 +191,6 @@ Dunvex is built and owned by **Pedram**. One binary, one database file, and one 
       open); a security engine that warns before phishing, malware and scam sites with the reason and lets the user
       go on (HaGeZi threat lists, downloaded daily on each server; a Fear and a Calm look). See
       [FILTERING.md](FILTERING.md) (v1.40)
+- [x] Versions on the Servers page: "not up to date" beside every server (this one too) against the newest release,
+      a count in the menu, and one button that updates this server and then every other by itself (v1.40.1)
 - [ ] A Dunvex app (Android first): the Bridge carriers down to the phone, plus a whitelisted-WebRTC carrier

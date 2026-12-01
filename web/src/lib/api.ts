@@ -156,7 +156,20 @@ export interface StatusInfo {
   cores: { name: string; installed: boolean; running: boolean; version: string; idle?: boolean }[];
   problems: number;
   version: string;
+  outdated?: number; // servers not on the newest release (admins)
 }
+
+/** One server's version against the newest release (GET /versions). */
+export interface ServerVersion {
+  id: number; // 0: this server
+  name: string;
+  version: string;
+  behind: boolean;
+  online: boolean;
+  can: "" | "panel" | "node";
+  reason?: string;
+}
+export interface Versions { latest: string; checked: number; error?: string; servers: ServerVersion[]; behind: number; pending?: string }
 
 export interface Geo {
   ip: string;

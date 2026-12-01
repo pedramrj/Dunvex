@@ -180,6 +180,8 @@ func (s *Server) apiMux() http.Handler {
 	h("DELETE /backups/{name}", O, s.deleteBackup)
 	h("POST /backups/{name}/restore", O, s.restoreStored)
 	h("GET /update", O, s.checkUpdate)
+	h("GET /versions", A, s.getVersions)
+	h("POST /versions/update", O, s.updateEverything)
 	h("POST /update", O, s.selfUpdate)
 	return mux
 }

@@ -76,6 +76,8 @@ type Server struct {
 	srvCache []mapServer // servers with their places, for a short while
 	srvAt    time.Time
 
+	rel releaseCheck // the newest Dunvex release (versions.go)
+
 	nodeOnce sync.Once
 	nodes    *nodeHub // other servers (see hub)
 

@@ -87,6 +87,8 @@ Role: **R** any admin (resellers see only their own users), **A** admin or owner
 | GET / PUT | `/support/settings` | O | Support on/off, guests, alerts, rate and length limits, retention, the note |
 | GET | `/backup` | O | Download the database |
 | GET / POST | `/update` | O | Check for, or install, a new Dunvex version |
+| GET | `/versions` | A | Every server's version against the newest release (`?check=1` looks it up now) |
+| POST | `/versions/update` | O | Update everything: this server first (it restarts, the others follow), else the others now |
 | POST | `/users/{id}/renew` | R | Renew a user with a plan: `{"planId":1}` |
 | GET / PUT | `/routing` | O | Blocking, Iranian sites and WARP; the rest is in [ROUTING.md](ROUTING.md) and the filtering in [FILTERING.md](FILTERING.md) |
 | POST | `/routing/guard/update` | O | Download the security engine's threat lists now |

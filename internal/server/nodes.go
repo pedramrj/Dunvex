@@ -76,6 +76,8 @@ func (s *Server) RunNodes(stop <-chan struct{}) {
 	if seedNodes != nil {
 		seedNodes(s)
 	}
+	go s.finishUpdate(stop) // the other servers, after "update everything" restarted this one
+	s.latestRelease(false)  // look the newest release up early
 	t := time.NewTicker(10 * time.Second)
 	defer t.Stop()
 	for {

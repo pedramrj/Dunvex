@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { ArrowRightLeft, CircleArrowUp, Cpu, Globe, HardDrive, LayoutGrid, List, MemoryStick, Network, Pencil, Plus, Power, RefreshCw, Server, Settings2, ShieldCheck, Trash2, TriangleAlert, Users as UsersIcon } from "lucide-react";
-import { api, type BridgeCarrierPref, type BridgeSettings, type CarrierStat, type Geo, type NodeView, type Overview, type RelayStat } from "../lib/api";
+import { api, type BridgeCarrierPref, type BridgeSettings, type CarrierStat, type Geo, type NodeView, type Overview, type RelayStat, type ServerVersion, type Versions } from "../lib/api";
 import { ago, bytes, cx, date, duration, speed } from "../lib/format";
 import { useI18n } from "../lib/i18n";
 import { Badge, Button, ConfirmButton, CopyField, Dialog, Dot, ErrorState, IconButton, Input, KV, Label, Meter, Panel, Segmented, Select, Skeleton, Textarea, Toggle, useToast } from "../components/ui";
@@ -26,8 +26,11 @@ export function NodesPage() {
   const [mode, setMode] = useState<"grid" | "list">("grid");
   const [adding, setAdding] = useState(false);
   const [updatingAll, setUpdatingAll] = useState(false);
+  const [vers, setVers] = useState<Versions | null>(null);
+  const [selfBusy, setSelfBusy] = useState(false);
   const toast = useToast();
-  const loadNodes = useCallback(() => api<NodeView[]>("nodes").then(setNodes).catch(() => setNodes([])), []);
+  const loadVersions = useCallback((check = false) => api<Versions>("versions" + (check ? "?check=1" : "")).then(setVers).catch(() => {}), []);
+  const loadNodes = useCallback(() => { loadVersions(); return api<NodeView[]>("nodes").then(setNodes).catch(() => setNodes([])); }, [loadVersions]);
   useEffect(() => {
     let alive = true;
     const load = () => {
@@ -46,17 +49,26 @@ export function NodesPage() {
   const hist = d.history.slice(-90);
   const live = d.live[d.live.length - 1] ?? { up: 0, down: 0 };
   const servers = (nodes ?? []).filter((x) => x.role !== "relay"); // where a relay can point
-  const behind = (nodes ?? []).filter((x) => x.online && x.update && !x.update.newer && x.update.via);
+  const verOf = (id: number) => vers?.servers.find((v) => v.id === id);
+  const self = verOf(0);
+  // anything that can be brought up to date from here, the panel first
+  const canUpdate = (vers?.servers ?? []).filter((v) => v.behind && (v.can !== "" || (v.reason === "panel" && self?.can === "panel")));
   const updateAll = () => {
     setUpdatingAll(true);
-    api<{ results: { name: string; version?: string; error?: string }[] }>("nodes/update", { method: "POST" })
+    api<{ restarting?: boolean; version?: string; results?: { name: string; version?: string; error?: string }[] }>("versions/update", { method: "POST" })
       .then((r) => {
-        const bad = r.results.filter((x) => x.error);
+        if (r.restarting) { toast(t("verUpdatingPanel")); return; }
+        const res = r.results ?? [];
+        const bad = res.filter((x) => x.error);
         bad.forEach((x) => toast(`${x.name}: ${x.error}`, "error"));
-        if (r.results.length > bad.length) toast(t("nodeUpdated"));
+        if (res.length > bad.length) toast(t("nodeUpdated"));
         loadNodes();
       })
       .catch((e) => toast(e.message, "error")).finally(() => setUpdatingAll(false));
+  };
+  const updateSelf = () => {
+    setSelfBusy(true);
+    api("update", { method: "POST", body: {} }).then(() => toast(t("restartPanel"))).catch((e) => toast(e.message, "error")).finally(() => setSelfBusy(false));
   };
 
   const local = (
@@ -65,13 +77,20 @@ export function NodesPage() {
         <span className="grid place-items-center size-14 rounded-2xl bg-primary/12 border border-primary/30"><Logo part="emblem" width={42} /></span>
         <div className="min-w-0">
           <div className="text-[18px] font-bold" dir="ltr">{s.hostname || "Dunvex"}</div>
-          <div className="text-[12.5px] text-ink3"><span className="mono sensitive" dir="ltr">{s.publicIp}</span>{geo ? ` · ${geo.city ? geo.city + ", " : ""}${geo.country}` : ""}</div>
+          <div className="text-[12.5px] text-ink3"><span className="mono sensitive" dir="ltr">{s.publicIp}</span>{geo ? ` · ${geo.city ? geo.city + ", " : ""}${geo.country}` : ""}{self ? <> · <span dir="ltr">Dunvex {self.version}</span> <VersionBadge v={self} latest={vers?.latest} /></> : null}</div>
         </div>
         <div className="ms-auto flex flex-wrap gap-2">
           <Badge color={problems ? "var(--bad)" : "var(--ok)"}><Dot color={problems ? "var(--bad)" : "var(--ok)"} size={6} pulse={!problems} />{problems ? t("issues") : t("healthy")}</Badge>
           <Badge color="var(--primary2)">{t("thisServer")}</Badge>
         </div>
       </div>
+      {self?.behind && (
+        <div className="mb-4 flex flex-wrap items-center gap-3 rounded-xl border border-warn/40 bg-warn/[.08] px-3 py-2 text-[12.5px]">
+          <CircleArrowUp className="size-4 text-warn shrink-0" />
+          <span className="flex-1 min-w-0">{self.can === "panel" ? <>{t("verPanelReady")} <bdi dir="ltr" className="font-medium">{vers?.latest}</bdi></> : t("nodeUpdateDev")}</span>
+          {owner && self.can === "panel" && <Button size="sm" variant="primary" loading={selfBusy} onClick={updateSelf}>{t("nodeUpdate")}</Button>}
+        </div>
+      )}
       <Rings cpu={s.cpu} mem={pct(s.memUsed, s.memTotal)} disk={pct(s.diskUsed, s.diskTotal)} />
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mb-5">
         <KV label={t("uptime")}>{duration(s.uptime, lang)}</KV>
@@ -104,23 +123,25 @@ export function NodesPage() {
     <div>
       <PageHead title={t("nodes")} sub={t("nodesSub")} action={
         <div className="flex items-center gap-2">
-          {owner && behind.length > 1 && <Button variant="soft" icon={<CircleArrowUp className="size-4" />} loading={updatingAll} onClick={updateAll}>{t("nodeUpdateAll")}{sep}{n(behind.length)}</Button>}
+          {owner && canUpdate.length > 0 && <Button variant="soft" icon={<CircleArrowUp className="size-4" />} loading={updatingAll} onClick={updateAll}>{t("nodeUpdateAll")}{sep}{n(canUpdate.length)}</Button>}
           {owner && <Button variant="primary" icon={<Plus className="size-4" />} onClick={() => setAdding(true)}>{t("addServer")}</Button>}
           <Segmented value={mode} onChange={setMode} options={[{ value: "grid", label: <LayoutGrid className="size-4" /> }, { value: "list", label: <List className="size-4" /> }]} />
         </div>} />
+      {vers && <VersionStrip vers={vers} onCheck={() => loadVersions(true)} />}
       {mode === "grid" ? (
         <div className="grid gap-[var(--gap)] xl:grid-cols-2">
           {local}
-          {(nodes ?? []).map((x) => <NodeCard key={x.id} node={x} servers={servers} owner={owner} onChange={loadNodes} />)}
+          {(nodes ?? []).map((x) => <NodeCard key={x.id} node={x} ver={verOf(x.id)} latest={vers?.latest} servers={servers} owner={owner} onChange={loadNodes} />)}
         </div>
       ) : (
         <div className="glass rounded-[18px] overflow-x-auto">
           <table className="w-full text-[13px]">
-            <thead className="text-ink3 text-[12px]"><tr className="border-b border-hair">{[t("name"), t("status"), "IP", t("cpu"), t("ram"), t("disk"), t("uptime"), t("protocols")].map((h) => <th key={h} className="text-start font-medium px-4 h-11">{h}</th>)}</tr></thead>
+            <thead className="text-ink3 text-[12px]"><tr className="border-b border-hair">{[t("name"), t("status"), t("version"), "IP", t("cpu"), t("ram"), t("disk"), t("uptime"), t("protocols")].map((h) => <th key={h} className="text-start font-medium px-4 h-11">{h}</th>)}</tr></thead>
             <tbody>
               <tr className="border-b border-hair">
                 <td className="px-4 h-14"><span className="inline-flex items-center gap-2"><Server className="size-4 text-primary2" /><span dir="ltr">{s.hostname}</span><Badge color="var(--primary2)">{t("thisServer")}</Badge></span></td>
                 <td className="px-4"><Badge color={problems ? "var(--bad)" : "var(--ok)"}>{problems ? t("issues") : t("healthy")}</Badge></td>
+                <td className="px-4 whitespace-nowrap"><span dir="ltr" className="mono text-[12px]">{self?.version ?? "—"}</span> {self && <VersionBadge v={self} latest={vers?.latest} />}</td>
                 <td className="px-4 mono sensitive" dir="ltr">{s.publicIp}</td>
                 <td className="px-4 num">{pc(s.cpu, 0)}</td>
                 <td className="px-4 num">{pc(pct(s.memUsed, s.memTotal), 0)}</td>
@@ -134,6 +155,7 @@ export function NodesPage() {
                   <tr key={x.id} className="border-b border-hair last:border-0">
                     <td className="px-4 h-14"><span className="inline-flex items-center gap-2">{x.role === "relay" ? <ArrowRightLeft className="size-4 text-violet" /> : <Server className="size-4 text-cyan" />}<span dir="ltr">{x.name}</span></span></td>
                     <td className="px-4"><Badge color={st.c}>{t(st.k)}</Badge></td>
+                    <td className="px-4 whitespace-nowrap"><span dir="ltr" className="mono text-[12px]">{ns?.version ?? "—"}</span> {verOf(x.id) && <VersionBadge v={verOf(x.id)!} latest={vers?.latest} />}</td>
                     <td className="px-4 mono sensitive" dir="ltr">{x.address}</td>
                     <td className="px-4 num">{ns ? pc(ns.cpu, 0) : "—"}</td>
                     <td className="px-4 num">{ns ? pc(pct(ns.memUsed, ns.memTotal), 0) : "—"}</td>
@@ -174,7 +196,42 @@ function Rings({ cpu, mem, disk }: { cpu: number; mem: number; disk: number }) {
 }
 
 /** One node: its health, what it runs, and what the owner can do with it. */
-function NodeCard({ node: x, servers, owner, onChange }: { node: NodeView; servers: NodeView[]; owner: boolean; onChange: () => void }) {
+/** "Not up to date" (or "up to date") beside a server's version. */
+function VersionBadge({ v, latest }: { v: ServerVersion; latest?: string }) {
+  const { t } = useI18n();
+  if (!v.version) return null;
+  if (v.behind)
+    return <span title={latest ? `${t("verLatestIs")} ${latest}` : undefined}><Badge color="var(--warn)" icon={<CircleArrowUp className="size-3" />}>{t("verBehind")}</Badge></span>;
+  return latest ? <Badge color="var(--ok)">{t("verCurrent")}</Badge> : null;
+}
+
+/** The newest release, when it was looked up, and how many servers are behind. */
+function VersionStrip({ vers, onCheck }: { vers: Versions; onCheck: () => Promise<unknown> }) {
+  const { t, n, lang } = useI18n();
+  const [busy, setBusy] = useState(false);
+  const all = vers.servers.length;
+  return (
+    <div className={cx("mb-[var(--gap)] flex flex-wrap items-center gap-x-4 gap-y-2 rounded-2xl border px-4 py-3 text-[13px]",
+      vers.behind ? "border-warn/40 bg-warn/[.07]" : "border-hair bg-fg/[.025]")}>
+      <CircleArrowUp className={cx("size-5 shrink-0", vers.behind ? "text-warn" : "text-ok")} />
+      <span className="min-w-0">
+        {vers.pending ? <>{t("verPending")} <bdi dir="ltr">{vers.pending}</bdi></>
+          : vers.behind ? t("verSomeBehind").replace("{n}", n(vers.behind)).replace("{all}", n(all))
+          : vers.latest ? t("verAllCurrent") : t("verUnknown")}
+      </span>
+      <span className="text-ink3 text-[12.5px]">
+        {vers.latest ? <>{t("verLatestIs")} <bdi dir="ltr" className="font-medium text-ink2">{vers.latest}</bdi></> : null}
+        {vers.checked ? <>{vers.latest ? " · " : ""}{t("verChecked")} {ago(vers.checked, lang)}</> : null}
+        {vers.error ? <span className="text-bad"> · {t("verCheckFailed")}</span> : null}
+      </span>
+      <span className="ms-auto" />
+      <Button size="sm" variant="quiet" icon={<RefreshCw className={cx("size-4", busy && "animate-spin")} />} disabled={busy}
+        onClick={() => { setBusy(true); onCheck().finally(() => setBusy(false)); }}>{t("verCheck")}</Button>
+    </div>
+  );
+}
+
+function NodeCard({ node: x, ver, latest, servers, owner, onChange }: { node: NodeView; ver?: ServerVersion; latest?: string; servers: NodeView[]; owner: boolean; onChange: () => void }) {
   const { t, lang, n } = useI18n();
   const toast = useToast();
   const [busy, setBusy] = useState("");
@@ -204,7 +261,7 @@ function NodeCard({ node: x, servers, owner, onChange }: { node: NodeView; serve
           : <span className="grid place-items-center size-14 rounded-2xl bg-cyan/10 border border-cyan/30 text-cyan"><Server className="size-6" /></span>}
         <div className="min-w-0">
           <div className="text-[18px] font-bold truncate" dir="ltr">{x.name}</div>
-          <div className="text-[12.5px] text-ink3"><span className="mono sensitive" dir="ltr">{x.address}</span>{x.domain ? <> · <span className="mono" dir="ltr">{x.domain}</span></> : null}{ns ? <> · <span dir="ltr">Dunvex {ns.version}</span></> : null}</div>
+          <div className="text-[12.5px] text-ink3"><span className="mono sensitive" dir="ltr">{x.address}</span>{x.domain ? <> · <span className="mono" dir="ltr">{x.domain}</span></> : null}{ns ? <> · <span dir="ltr">Dunvex {ns.version}</span> {ver && <VersionBadge v={ver} latest={latest} />}</> : null}</div>
         </div>
         <div className="ms-auto flex flex-wrap items-center gap-1.5">
           {isRelay && <Badge color="var(--color-violet)">{t("relayTo")} <bdi dir="ltr">{x.relayTarget ? x.targetName : t("thisServer")}</bdi>{x.relayMode === "reverse" ? ` · ${t("relayModeReverse")}` : x.relayMode === "bridge" ? ` · ${t("relayModeBridge")}` : ""}</Badge>}
@@ -236,6 +293,12 @@ function NodeCard({ node: x, servers, owner, onChange }: { node: NodeView; serve
             <Button size="sm" variant="primary" loading={busy === "update"}
               onClick={() => act("update", api(`nodes/${x.id}/update`, { method: "POST" }), t("nodeUpdated"))}>{t("nodeUpdate")}</Button>
           )}
+        </div>
+      )}
+      {!up && ver?.behind && x.online && (
+        <div className="mb-4 flex flex-wrap items-center gap-3 rounded-xl border border-warn/40 bg-warn/[.07] px-3 py-2 text-[12.5px]">
+          <CircleArrowUp className="size-4 text-warn shrink-0" />
+          <span className="flex-1 min-w-0">{t("verNodeAfterPanel")} <bdi dir="ltr" className="font-medium">{latest}</bdi></span>
         </div>
       )}
       {ns?.certError && x.domain && (

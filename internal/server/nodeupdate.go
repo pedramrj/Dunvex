@@ -11,7 +11,6 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/pedramrj/dunvex/internal/cdn"
@@ -241,34 +240,7 @@ func (s *Server) updateNodeVersion(w http.ResponseWriter, r *http.Request) {
 // updateAllNodes updates every reachable node that is behind the panel, a
 // few at a time.
 func (s *Server) updateAllNodes(w http.ResponseWriter, r *http.Request) {
-	list, err := s.St.Nodes()
-	if err != nil {
-		fail(w, 500, err.Error())
-		return
-	}
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Minute)
 	defer cancel()
-	who := adminOf(r).Username
-	out := []nodeUpdateResult{}
-	var mu sync.Mutex
-	var wg sync.WaitGroup
-	limit := make(chan struct{}, 3)
-	for _, n := range list {
-		v := s.viewNode(n, nil)
-		if !v.Online || v.Update == nil || v.Update.Newer || v.Update.Via == "" {
-			continue
-		}
-		wg.Add(1)
-		go func(n *store.Node) {
-			defer wg.Done()
-			limit <- struct{}{}
-			defer func() { <-limit }()
-			res := s.updateOne(ctx, n, who)
-			mu.Lock()
-			out = append(out, res)
-			mu.Unlock()
-		}(n)
-	}
-	wg.Wait()
-	writeJSON(w, 200, map[string]any{"results": out})
+	writeJSON(w, 200, map[string]any{"results": s.updateBehind(ctx, adminOf(r).Username)})
 }
