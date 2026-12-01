@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/pedramrj/dunvex/internal/protocol"
 	"github.com/pedramrj/dunvex/internal/store"
@@ -20,8 +21,8 @@ func navWidth(w int) int {
 }
 
 func rightWidth(w int) int {
-	if w >= 124 {
-		return 36
+	if w >= 156 {
+		return 38
 	}
 	return 0
 }
@@ -32,19 +33,18 @@ func (m *model) View() string {
 	}
 	if m.w < 64 || m.h < 18 {
 		return lipgloss.Place(m.w, m.h, lipgloss.Center, lipgloss.Center,
-			stBold.Render("DUNVEX")+"\n"+stDim.Render("make the terminal at least 64×18"))
+			strings.Join(wordmarkRows(), "\n")+"\n\n"+stDim.Render("make the terminal at least 64×18"))
 	}
-	bodyH := m.h - 5
+	bodyH := m.h - 4
 	nw, rw := navWidth(m.w), rightWidth(m.w)
 	cw := m.w - nw - rw
-	nav := pane("Navigate", nw, bodyH, m.navFocus, m.viewNav(nw-4))
-	title := sections[m.sec].icon + " " + sections[m.sec].name
-	center := pane(title, cw, bodyH, !m.navFocus, m.viewSection(cw-4, bodyH-2))
+	nav := pane("menu", nw, bodyH, m.navFocus, m.viewNav(nw-4))
+	center := pane(sections[m.sec].name, cw, bodyH, !m.navFocus, m.viewSection(cw-4, bodyH-2))
 	cols := []string{nav, center}
 	if rw > 0 {
-		cols = append(cols, pane("Server", rw, bodyH, false, m.viewServer(rw-4)))
+		cols = append(cols, pane("this server", rw, bodyH, false, m.viewServer(rw-4)))
 	}
-	screen := header(m.w, Version) + "\n" + lipgloss.JoinHorizontal(lipgloss.Top, cols...) + "\n" + m.statusBar()
+	screen := header(m.w, Version, m.headerState()) + "\n" + lipgloss.JoinHorizontal(lipgloss.Top, cols...) + "\n" + m.statusBar()
 
 	if m.toast != "" {
 		screen = m.drawToast(screen)
@@ -55,9 +55,28 @@ func (m *model) View() string {
 	}
 	if m.modal != nil {
 		box := m.viewModal()
-		screen = overlay(screen, box, (m.w-lipgloss.Width(box))/2, max(2, (m.h-lipgloss.Height(box))/2-1))
+		screen = overlay(screen, box, (m.w-lipgloss.Width(box))/2, max(1, (m.h-lipgloss.Height(box))/2-1))
 	}
 	return screen
+}
+
+// headerState is the far end of the header: the service lamp, the cores and the clock.
+func (m *model) headerState() string {
+	s := m.snap
+	svc := pill("service "+orDash(s.service), colOK)
+	if s.service != "active" {
+		svc = pill("service "+orDash(s.service), colBad)
+	}
+	core := func(name string, running, needed bool) string {
+		switch {
+		case running:
+			return led(colOK) + " " + stMuted.Render(name)
+		case !needed:
+			return led(colFaint) + " " + stDim.Render(name)
+		}
+		return led(colBad) + " " + stBad.Render(name)
+	}
+	return svc + "   " + core("xray", s.xray, s.needX) + "  " + core("sing-box", s.sbox, s.needS) + "   " + stPlat.Render(time.Now().Format("15:04:05"))
 }
 
 // ---------------------------------------------------------------- navigation
@@ -73,35 +92,48 @@ func (m *model) viewNav(w int) string {
 			}
 		}
 		counts[secProtocols] = fmt.Sprintf("%d/%d", on, len(m.snap.inbounds))
+		counts[secServers] = strconv.Itoa(len(m.snap.nodes) + 1)
 		counts[secBackups] = strconv.Itoa(len(m.snap.backups))
 		counts[secLogs] = "live"
 	}
 	lines := []string{""}
-	badge := lipgloss.NewStyle().Background(colBar).Foreground(colCyan).Bold(true)
 	for i, s := range sections {
-		key := strconv.Itoa(i + 1)
-		label := s.icon + " " + s.name
+		key := sectionKey(i)
 		c := counts[section(i)]
-		gap := max(1, w-lipgloss.Width(label)-lipgloss.Width(c)-5)
-		row := " " + key + "  " + label + strings.Repeat(" ", gap) + c + " "
+		gap := max(1, w-lipgloss.Width(s.name)-lipgloss.Width(c)-6)
 		switch {
-		case i == m.navSel && m.navFocus:
-			row = lipgloss.NewStyle().Background(colSel).Foreground(colText).Bold(true).Width(w).Render(row)
 		case i == m.navSel:
-			row = lipgloss.NewStyle().Background(colBar).Foreground(colCyan).Bold(true).Width(w).Render(row)
+			bg := colBar
+			if m.navFocus {
+				bg = colSel
+			}
+			on := lipgloss.NewStyle().Background(bg)
+			lamp := on.Foreground(colElec).Render("●")
+			if !m.navFocus {
+				lamp = on.Foreground(colPlat2).Render("●")
+			}
+			lines = append(lines, lamp+on.Foreground(colDim).Render(" "+key+"  ")+on.Foreground(colText).Bold(true).Render(s.name)+
+				on.Render(strings.Repeat(" ", gap))+on.Foreground(colMuted).Render(c)+on.Render(" "))
 		default:
-			row = badge.Render(" "+key+" ") + " " + stCyan.Render(s.icon) + " " + stText.Render(s.name) + strings.Repeat(" ", gap) + stDim.Render(c)
+			lines = append(lines, " "+stFaint.Render(key)+"  "+stMuted.Render(s.name)+strings.Repeat(" ", gap)+stDim.Render(c)+" ")
 		}
-		lines = append(lines, row)
 	}
-	lines = append(lines, "",
-		stVio.Bold(true).Render(" KEYS"),
-		" "+stKey.Render("1-8")+stDim.Render("    open a section"),
-		" "+stKey.Render("↑↓")+stDim.Render("     move · ")+stKey.Render("enter")+stDim.Render(" open"),
-		" "+stKey.Render("tab")+stDim.Render("    switch pane"),
-		" "+stKey.Render("ctrl+p")+stDim.Render(" commands"),
-		" "+stKey.Render("?")+stDim.Render("      all keys · ")+stKey.Render("q")+stDim.Render(" quit"))
+	lines = append(lines, "", " "+ss("keys"), "",
+		" "+keycap("1-0")+stDim.Render(" sections"),
+		" "+keycap("↑↓")+stDim.Render(" move"),
+		" "+keycap("enter")+stDim.Render(" open"),
+		" "+keycap("tab")+stDim.Render(" switch pane"),
+		" "+keycap("^p")+stDim.Render(" commands"),
+		" "+keycap("?")+stDim.Render(" keys  ")+keycap("q")+stDim.Render(" quit"))
 	return strings.Join(lines, "\n")
+}
+
+// sectionKey is the number key of section i (the tenth is 0).
+func sectionKey(i int) string {
+	if i == 9 {
+		return "0"
+	}
+	return strconv.Itoa(i + 1)
 }
 
 // ---------------------------------------------------------------- sections
@@ -112,8 +144,12 @@ func (m *model) viewSection(w, h int) string {
 		return m.viewDash(w)
 	case secUsers:
 		return m.viewUsers(w, h)
+	case secAnalytics:
+		return m.viewAnalytics(w)
 	case secProtocols:
 		return m.viewProtocols(w)
+	case secServers:
+		return m.viewServers(w)
 	case secLogs:
 		return m.viewLogs(w, h)
 	case secBackups:
@@ -130,58 +166,66 @@ func (m *model) viewSection(w, h int) string {
 
 func label(s string) string { return stDim.Render(fmt.Sprintf("%-6s", s)) }
 
+// heading is a section's printed label with an optional reading after it.
+func heading(name string, rest ...string) string {
+	return ss(name) + "   " + strings.Join(rest, stFaint.Render("  ·  "))
+}
+
 func (m *model) viewDash(w int) string {
 	now2 := time.Now().Unix()
 	st := map[string]int{}
 	for _, u := range m.snap.users {
 		st[u.Status(now2)]++
 	}
-	// KPI cards with big numbers
+	// the instrument row: four gauges
 	gap := 1
 	cw := (w - 3*gap) / 4
-	big := func(v float64) []string { return bigText(fmt.Sprintf("%.0f%%", v), "#24CFD2", "#4F8CFF", "#A48BFF") }
 	ramTxt := ""
 	if m.snap.memTotal > 0 {
-		ramTxt = human(uint64(m.ram/100*float64(m.snap.memTotal))) + " of " + human(m.snap.memTotal)
+		ramTxt = human(uint64(m.ram/100*float64(m.snap.memTotal))) + " / " + human(m.snap.memTotal)
 	}
-	tile := func(title, sub string, rows []string, p float64) string {
-		lines := []string{stVio.Bold(true).Render(title)}
-		if lipgloss.Width(rows[0]) > cw-4 { // narrow terminal: plain number instead of the pixel font
-			rows = []string{"", stBold.Render(fmt.Sprintf("%.0f%%", p)), ""}
-			if title == "ONLINE" {
-				rows[1] = stBold.Render(strconv.Itoa(m.snap.online))
-			}
+	gauge := func(name, sub string, figure string, colour []string, p float64, meter bool) string {
+		rows := pixels(figure, colour)
+		if lipgloss.Width(rows[0]) > cw-4 { // narrow: the figure in plain type
+			rows = []string{"", stBold.Render(figure), ""}
 		}
+		lines := []string{ss(name)}
 		lines = append(lines, rows...)
-		lines = append(lines, bar(p, cw-4), stDim.Render(trunc(sub, cw-4)))
+		if meter {
+			lines = append(lines, segMeter(p, cw-4))
+		} else {
+			lines = append(lines, bar(p, cw-4, colOK))
+		}
+		lines = append(lines, stDim.Render(trunc(sub, cw-4)))
 		return card(cw, lines...)
 	}
-	online := bigText(strconv.Itoa(m.snap.online), "#25C99A", "#24CFD2")
+	pct := func(v float64) string { return fmt.Sprintf("%.0f%%", v) }
 	cards := lipgloss.JoinHorizontal(lipgloss.Top,
-		tile("CPU", fmt.Sprintf("%d vCPU · live", m.snap.cores), big(m.cpu), m.cpu), " ",
-		tile("MEMORY", ramTxt, big(m.ram), m.ram), " ",
-		tile("DISK", "root filesystem", big(m.disk), m.disk), " ",
-		tile("ONLINE", fmt.Sprintf("%d users · %d active", len(m.snap.users), st[store.StatusActive]), online, pctOf(m.snap.online, len(m.snap.users))))
+		gauge("cpu", fmt.Sprintf("%d vCPU · live", m.snap.cores), pct(m.cpu), metal, m.cpu, true), " ",
+		gauge("memory", ramTxt, pct(m.ram), metal, m.ram, true), " ",
+		gauge("disk", "root file system", pct(m.disk), metal, m.disk, true), " ",
+		gauge("online", fmt.Sprintf("of %d users · %d active", len(m.snap.users), st[store.StatusActive]), strconv.Itoa(m.snap.online),
+			[]string{"#7CF0B5", "#3AD48A", "#25A56A"}, pctOf(m.snap.online, len(m.snap.users)), false))
 	lines := []string{cards, ""}
 
-	// network: download and upload side by side
+	// live throughput, download and upload side by side
 	half := (w - 3) / 2
-	dl := areaChart(m.downH, half, 5, "#4F8CFF", "#24CFD2")
-	ul := areaChart(m.upH, half, 5, "#FF6AD5", "#7B6BFF")
+	dl := areaChart(m.downH, half, 5, colElec, lipgloss.Color("#1E3B6E"))
+	ul := areaChart(m.upH, half, 5, colOK, lipgloss.Color("#1B4D37"))
 	lines = append(lines,
-		padTo(stCyan.Bold(true).Render("↓ DOWNLOAD")+"  "+stBold.Render(human(uint64(m.down))+"/s")+stDim.Render("  peak "+human(uint64(peak(m.downH)))+"/s"), half)+"   "+
-			stVio.Bold(true).Render("↑ UPLOAD")+"  "+stBold.Render(human(uint64(m.up))+"/s")+stDim.Render("  peak "+human(uint64(peak(m.upH)))+"/s"))
+		padTo(ss("download")+"  "+stBold.Render(human(uint64(m.down))+"/s")+stDim.Render("   peak "+human(uint64(peak(m.downH)))+"/s"), half)+"   "+
+			ss("upload")+"  "+stBold.Render(human(uint64(m.up))+"/s")+stDim.Render("   peak "+human(uint64(peak(m.upH)))+"/s"))
 	for i := range dl {
 		lines = append(lines, dl[i]+"   "+ul[i])
 	}
 	shown := min(len(m.downH), half)
-	caption := fmt.Sprintf("live · last %ds · one column per second", shown)
+	caption := fmt.Sprintf("network card · last %ds · a column a second", shown)
 	if shown >= 120 {
-		caption = fmt.Sprintf("live · last %d min · one column per second", shown/60)
+		caption = fmt.Sprintf("network card · last %d min · a column a second", shown/60)
 	}
-	lines = append(lines, stDim.Render(caption), "")
+	lines = append(lines, stFaint.Render(caption), "")
 
-	// traffic in the last 24 hours, one bar per hour
+	// traffic in the last 24 hours, one column an hour
 	slots := make([]float64, 24)
 	now := time.Now().Truncate(time.Hour)
 	for _, pt := range m.snap.hourly {
@@ -190,8 +234,9 @@ func (m *model) viewDash(w int) string {
 			slots[k] += float64(pt.Up + pt.Down)
 		}
 	}
-	lines = append(lines, stVio.Bold(true).Render("TRAFFIC · 24 HOURS")+"   "+stDim.Render("today ")+stBold.Render(human(uint64(m.snap.today)))+stDim.Render("   this month ")+stBold.Render(human(uint64(m.snap.month))))
-	lines = append(lines, bars(slots, w, 4)...)
+	lines = append(lines, heading("traffic · 24 hours", stDim.Render("today ")+stBold.Render(human(uint64(m.snap.today))), stDim.Render("this month ")+stBold.Render(human(uint64(m.snap.month)))))
+	lines = append(lines, columns(slots, w, 4, colElec)...)
+	lines = append(lines, stFaint.Render(hourAxis(len(slots), w)))
 
 	// users by status
 	on := 0
@@ -200,25 +245,30 @@ func (m *model) viewDash(w int) string {
 			on++
 		}
 	}
-	lines = append(lines, "", stVio.Bold(true).Render("USERS")+"   "+
-		stOK.Render("● "+strconv.Itoa(st[store.StatusActive])+" active")+"   "+
-		stCyan.Render("● "+strconv.Itoa(st[store.StatusPending])+" waiting")+"   "+
-		stWarn.Render("● "+strconv.Itoa(st[store.StatusLimited])+" quota used")+"   "+
-		stBad.Render("● "+strconv.Itoa(st[store.StatusExpired])+" expired")+"   "+
-		stDim.Render("● "+strconv.Itoa(st[store.StatusDisabled])+" off"))
+	lines = append(lines, "", heading("users",
+		pill(strconv.Itoa(st[store.StatusActive])+" active", colOK),
+		pill(strconv.Itoa(st[store.StatusPending])+" waiting", colCyan),
+		pill(strconv.Itoa(st[store.StatusLimited])+" data used up", colWarn),
+		pill(strconv.Itoa(st[store.StatusExpired])+" ended", colBad),
+		pill(strconv.Itoa(st[store.StatusDisabled])+" off", colDim)))
 	lines = append(lines, stack(w, []float64{float64(st[store.StatusActive]), float64(st[store.StatusPending]), float64(st[store.StatusLimited]), float64(st[store.StatusExpired]), float64(st[store.StatusDisabled])},
-		[]lipgloss.Color{colOK, colCyan, colWarn, colBad, colDim}))
+		[]lipgloss.Color{colOK, colCyan, colWarn, colBad, colFaint}))
+
+	// top users and protocols side by side when there is room
+	left, right := []string{}, []string{}
+	lw := w
+	if w >= 96 {
+		lw = (w - 4) / 2
+	}
 	if len(m.snap.top) > 0 && m.snap.top[0].Bytes > 0 {
-		lines = append(lines, "", stDim.Render("top users · 30 days"))
+		left = append(left, heading("top users · 30 days"))
 		mx := float64(m.snap.top[0].Bytes)
 		for _, t := range m.snap.top {
-			lines = append(lines, " "+stText.Render(fmt.Sprintf("%-16s", trunc(t.Name, 16)))+" "+bar(float64(t.Bytes)/mx*100, max(6, w-32))+" "+stMuted.Render(human(uint64(t.Bytes))))
+			val := human(uint64(t.Bytes))
+			left = append(left, stText.Render(fmt.Sprintf("%-14s", trunc(t.Name, 14)))+" "+bar(float64(t.Bytes)/mx*100, max(6, lw-27), colElec)+" "+stMuted.Render(fmt.Sprintf("%9s", val)))
 		}
 	}
-
-	// protocols as chips
-	lines = append(lines, "", stVio.Bold(true).Render("PROTOCOLS")+"   "+stBold.Render(fmt.Sprintf("%d/%d", on, len(m.snap.inbounds)))+stDim.Render(" on"))
-	chips := " "
+	right = append(right, heading("protocols", stBold.Render(fmt.Sprintf("%d/%d", on, len(m.snap.inbounds)))+stDim.Render(" on")))
 	for _, in := range m.snap.inbounds {
 		pr := protocol.Get(in.Preset)
 		group, name := "classic", in.Preset
@@ -226,24 +276,35 @@ func (m *model) viewDash(w int) string {
 			group, name = pr.Group, pr.Name
 		}
 		if in.Remark != "" {
-			name = in.Remark
+			name = in.Remark + " · " + name
 		}
-		dot := lipgloss.NewStyle().Foreground(famColor(group)).Render("●")
+		lamp := led(famColor(group))
 		if !in.Enabled {
-			dot = stDim.Render("○")
+			lamp = led(colFaint)
 		}
-		chip := dot + " " + stText.Render(trunc(name, 18)) + stCyan.Render(" :"+strconv.Itoa(in.Port)) + "    "
-		if lipgloss.Width(chips)+lipgloss.Width(chip) > w {
-			lines = append(lines, chips)
-			chips = " "
-		}
-		chips += chip
+		right = append(right, lamp+" "+stText.Render(padTo(trunc(name, max(8, lw-12)), max(8, lw-12)))+" "+stDim.Render(fmt.Sprintf("%6s", ":"+strconv.Itoa(in.Port))))
 	}
-	lines = append(lines, chips)
+	lines = append(lines, "")
+	if w >= 96 {
+		for i := 0; i < max(len(left), len(right)); i++ {
+			l, r := "", ""
+			if i < len(left) {
+				l = left[i]
+			}
+			if i < len(right) {
+				r = right[i]
+			}
+			lines = append(lines, padTo(l, lw)+"    "+r)
+		}
+	} else {
+		lines = append(lines, left...)
+		lines = append(lines, "")
+		lines = append(lines, right...)
+	}
 
 	// recent events
 	if len(m.snap.events) > 0 {
-		lines = append(lines, "", stVio.Bold(true).Render("RECENT EVENTS"))
+		lines = append(lines, "", heading("recent events"))
 		for _, e := range m.snap.events {
 			c := colElec
 			switch e.Kind {
@@ -251,13 +312,39 @@ func (m *model) viewDash(w int) string {
 				c = colWarn
 			case "auth":
 				c = colOK
-			case "limit":
+				if strings.Contains(e.Message, "failed") {
+					c = colBad
+				}
+			case "limit", "user":
 				c = colViolet
 			}
-			lines = append(lines, " "+lipgloss.NewStyle().Foreground(c).Render("◆")+" "+stDim.Render(fmt.Sprintf("%-6s", since(time.Unix(e.At, 0))))+" "+stMuted.Render(trunc(e.Message, w-12)))
+			lines = append(lines, led(c)+" "+stDim.Render(fmt.Sprintf("%-7s", since(time.Unix(e.At, 0))))+" "+stMuted.Render(trunc(e.Message, w-12)))
 		}
 	}
 	return strings.Join(lines, "\n")
+}
+
+// hourAxis marks every sixth hour under 24 hourly columns.
+func hourAxis(n, w int) string {
+	bw := max(1, (w+1)/n-1)
+	if bw > 3 {
+		bw = 3
+	}
+	col := bw + 1
+	now := time.Now().Truncate(time.Hour)
+	var b strings.Builder
+	for i := 0; i < n; i++ {
+		t := now.Add(time.Duration(i-n+1) * time.Hour)
+		cell := strings.Repeat(" ", col)
+		if t.Hour()%6 == 0 {
+			cell = padTo(t.Format("15h"), col)
+		}
+		if lipgloss.Width(b.String())+col > w {
+			break
+		}
+		b.WriteString(cell)
+	}
+	return b.String()
 }
 
 func pctOf(a, b int) float64 {
@@ -279,14 +366,14 @@ func padTo(s string, w int) string {
 	return s + strings.Repeat(" ", max(0, w-lipgloss.Width(s)))
 }
 
-// stack is one bar split into coloured parts.
+// stack is one bar split into coloured parts, a hair gap between them.
 func stack(w int, parts []float64, cols []lipgloss.Color) string {
 	total := 0.0
 	for _, p := range parts {
 		total += p
 	}
 	if total == 0 {
-		return lipgloss.NewStyle().Foreground(colLine2).Render(strings.Repeat("▬", w))
+		return lipgloss.NewStyle().Foreground(colLine2).Render(strings.Repeat("━", w))
 	}
 	var b strings.Builder
 	used := 0
@@ -296,54 +383,16 @@ func stack(w int, parts []float64, cols []lipgloss.Color) string {
 			n = w - used
 		}
 		used += n
-		b.WriteString(lipgloss.NewStyle().Foreground(cols[i]).Render(strings.Repeat("▬", max(0, n))))
+		b.WriteString(lipgloss.NewStyle().Foreground(cols[i]).Render(strings.Repeat("━", max(0, n))))
 	}
 	return b.String()
 }
 
-// bars draws vertical gradient bars, height rows tall.
-func bars(vals []float64, w, height int) []string {
-	n := len(vals)
-	bw := 1
-	if w >= n*3 {
-		bw = 2
-	}
-	mx := 0.0
-	for _, v := range vals {
-		mx = max(mx, v)
-	}
-	levels := []rune(" ▁▂▃▄▅▆▇█")
-	cols := gradient(height, "#7B6BFF", "#4F8CFF", "#24CFD2")
-	out := make([]string, height)
-	for row := 0; row < height; row++ {
-		var b strings.Builder
-		for _, v := range vals {
-			units := 0.0
-			if mx > 0 {
-				units = v / mx * float64(height*8)
-			}
-			fill := units - float64((height-1-row)*8)
-			k := 0
-			switch {
-			case fill >= 8:
-				k = 8
-			case fill > 0:
-				k = int(fill)
-			}
-			ch := string(levels[k])
-			if k == 0 && row == height-1 {
-				b.WriteString(lipgloss.NewStyle().Foreground(colLine2).Render(strings.Repeat("▁", bw)) + " ")
-				continue
-			}
-			b.WriteString(lipgloss.NewStyle().Foreground(cols[height-1-row]).Render(strings.Repeat(ch, bw)) + " ")
-		}
-		out[row] = b.String()
-	}
-	return out
-}
-
 func trunc(s string, n int) string {
 	r := []rune(s)
+	if n <= 0 {
+		return ""
+	}
 	if len(r) <= n {
 		return s
 	}
@@ -366,23 +415,37 @@ func statusColor(s string) lipgloss.Color {
 	return colDim
 }
 
+func statusWord(s string) string {
+	switch s {
+	case store.StatusPending:
+		return "waiting"
+	case store.StatusLimited:
+		return "data used"
+	case store.StatusExpired:
+		return "ended"
+	case store.StatusDisabled:
+		return "off"
+	}
+	return s
+}
+
 func (m *model) viewUsers(w, h int) string {
 	list := m.visibleUsers()
 	lines := []string{}
 	if m.filtering || m.filter.Value() != "" {
 		lines = append(lines, m.filter.View(), "")
 	} else {
-		lines = append(lines, stDim.Render("/ filter · ↑↓ move · tab back to the menu"), "")
+		lines = append(lines, keyHint("enter", "actions", "n", "new user", "/", "filter", "↑↓", "move", "tab", "menu"), "")
 	}
-	bw := max(6, w-72)
-	narrow := w < 78 // small terminals: name, status and usage only
+	bw := max(6, w-74)
+	narrow := w < 80 // small terminals: name, state and usage only
 	if narrow {
-		lines = append(lines, row(w, false, cell{"NAME", stDim, 16}, cell{"STATUS", stDim, 11}, cell{"USAGE", stDim, 0}))
+		lines = append(lines, row(w, false, cell{ss("name"), stDim, 16}, cell{ss("state"), stDim, 12}, cell{ss("usage"), stDim, 0}))
 	} else {
-		lines = append(lines, row(w, false, cell{"NAME", stDim, 16}, cell{"STATUS", stDim, 11}, cell{"USAGE", stDim, bw}, cell{"", stDim, 20}, cell{"EXPIRES", stDim, 13}, cell{"DEVICES", stDim, 0}))
+		lines = append(lines, row(w, false, cell{ss("name"), stDim, 16}, cell{ss("state"), stDim, 12}, cell{ss("usage"), stDim, bw}, cell{"", stDim, 20}, cell{ss("ends"), stDim, 13}, cell{ss("devices"), stDim, 0}))
 	}
 	if len(list) == 0 {
-		lines = append(lines, "", stDim.Render(" no users yet · add them from the web panel"))
+		lines = append(lines, "", stDim.Render(" no users yet · press n to add one"))
 		return strings.Join(lines, "\n")
 	}
 	room := max(3, h-4)
@@ -405,7 +468,15 @@ func (m *model) viewUsers(w, h int) string {
 		}
 		exp := "never"
 		if u.ExpireAt > 0 {
-			exp = time.Unix(u.ExpireAt, 0).Format("2006-01-02")
+			d := (u.ExpireAt - now) / 86400
+			switch {
+			case u.ExpireAt <= now:
+				exp = "ended"
+			case d == 0:
+				exp = "today"
+			default:
+				exp = fmt.Sprintf("in %d days", d)
+			}
 		} else if u.DurationDays > 0 {
 			exp = strconv.Itoa(u.DurationDays) + "d from use"
 		}
@@ -416,18 +487,16 @@ func (m *model) viewUsers(w, h int) string {
 		sel := i == m.userSel && !m.navFocus
 		usage := cell{bar(p, bw), lipgloss.NewStyle(), bw}
 		if sel {
-			usage = cell{strings.Repeat("━", int(p*float64(bw)/100)) + strings.Repeat("─", bw-int(p*float64(bw)/100)), lipgloss.NewStyle(), bw}
+			n := int(min(p, 100) * float64(bw) / 100)
+			usage = cell{strings.Repeat("━", n) + strings.Repeat("─", bw-n), lipgloss.NewStyle(), bw}
 		}
+		state := cell{"● " + statusWord(status), lipgloss.NewStyle().Foreground(statusColor(status)), 12}
 		if narrow {
-			lines = append(lines, row(w, sel, cell{u.Name, stText, 16},
-				cell{"● " + status, lipgloss.NewStyle().Foreground(statusColor(status)), 11},
-				cell{human(uint64(used)) + " / " + limit, stMuted, 0}))
+			lines = append(lines, row(w, sel, cell{u.Name, stText, 16}, state, cell{human(uint64(used)) + " / " + limit, stMuted, 0}))
 			continue
 		}
 		lines = append(lines, row(w, sel,
-			cell{u.Name, stText, 16},
-			cell{"● " + status, lipgloss.NewStyle().Foreground(statusColor(status)), 11},
-			usage,
+			cell{u.Name, stText, 16}, state, usage,
 			cell{human(uint64(used)) + " / " + limit, stMuted, 20},
 			cell{exp, stMuted, 13},
 			cell{dev, stDim, 0}))
@@ -438,7 +507,7 @@ func (m *model) viewUsers(w, h int) string {
 func famColor(group string) lipgloss.Color {
 	switch group {
 	case "reality":
-		return lipgloss.Color("#F0656F")
+		return lipgloss.Color("#FF5A66")
 	case "cdn":
 		return colElec
 	case "udp":
@@ -448,7 +517,7 @@ func famColor(group string) lipgloss.Color {
 }
 
 func (m *model) viewProtocols(w int) string {
-	lines := []string{"", stDim.Render(fmt.Sprintf(" %-18s %-40s %-7s %-9s %s", "NAME", "PROTOCOL", "PORT", "CORE", "STATE"))}
+	lines := []string{"", row(w, false, cell{"", stDim, 1}, cell{ss("name"), stDim, 18}, cell{ss("protocol"), stDim, 38}, cell{ss("port"), stDim, 7}, cell{ss("core"), stDim, 9}, cell{ss("state"), stDim, 0})}
 	for _, in := range m.snap.inbounds {
 		pr := protocol.Get(in.Preset)
 		name, group, engine := in.Preset, "classic", "xray"
@@ -459,26 +528,198 @@ func (m *model) viewProtocols(w int) string {
 		if remark == "" {
 			remark = name
 		}
-		state := stOK.Render("● on")
+		state := cell{"● on", stOK, 0}
 		if !in.Enabled {
-			state = stDim.Render("○ off")
+			state = cell{"○ off", stDim, 0}
 		}
 		if engine == "singbox" {
 			engine = "sing-box"
 		}
-		lines = append(lines, fmt.Sprintf(" %s %s %s %s %s %s",
-			lipgloss.NewStyle().Foreground(famColor(group)).Render("●"),
-			stText.Render(fmt.Sprintf("%-16s", trunc(remark, 16))),
-			stMuted.Render(fmt.Sprintf("%-40s", trunc(name, 40))),
-			stCyan.Render(fmt.Sprintf("%-7s", ":"+strconv.Itoa(in.Port))),
-			stDim.Render(fmt.Sprintf("%-9s", engine)), state))
+		node := ""
+		for _, n := range m.snap.nodes {
+			if n.ID == in.NodeID {
+				node = n.Name + " "
+			}
+		}
+		lines = append(lines, row(w, false,
+			cell{"●", lipgloss.NewStyle().Foreground(famColor(group)), 1},
+			cell{remark, stText, 18},
+			cell{name, stMuted, 38},
+			cell{node + ":" + strconv.Itoa(in.Port), stCyan, 7},
+			cell{engine, stDim, 9},
+			state))
 	}
 	if len(m.snap.inbounds) == 0 {
 		lines = append(lines, "", stDim.Render(" no protocols yet · add them from the web panel"))
 	}
-	lines = append(lines, "", stDim.Render(" "+stKey.Render("●")+" Reality  ")+lipgloss.NewStyle().Foreground(colElec).Render("●")+stDim.Render(" CDN  ")+stWarn.Render("●")+stDim.Render(" UDP/QUIC  ")+stOK.Render("●")+stDim.Render(" classic   ·   add or change protocols in the web panel"))
+	lines = append(lines, "", " "+pill("Reality", famColor("reality"))+"   "+pill("CDN", colElec)+"   "+pill("UDP · QUIC", colWarn)+"   "+pill("classic", colOK),
+		"", stDim.Render(" add or change protocols in the web panel · Protocols"))
 	return strings.Join(lines, "\n")
 }
+
+// ---------------------------------------------------------------- analytics
+
+func (m *model) viewAnalytics(w int) string {
+	a := m.snap.an
+	lines := []string{""}
+	if !m.snap.ready {
+		return stDim.Render(" reading…")
+	}
+	// the week in four figures
+	fig := func(name, value, sub string) []string {
+		return []string{ss(name), stBold.Render(value), stDim.Render(sub)}
+	}
+	cw := (w - 8) / 4
+	cols := [][]string{
+		fig("traffic", human(uint64(a.week))+"  "+change(a.week, a.weekPrev), "7 days · before "+human(uint64(a.weekPrev))),
+		fig("active", strconv.FormatInt(a.active, 10), "users this week"),
+		fig("revenue", money(a.revenue)+" "+a.currency, fmt.Sprintf("month · %d paid · %d waiting", a.paid, a.waiting)),
+		fig("sign-ins", strconv.FormatInt(a.failed, 10), "failed · 7 days"),
+	}
+	for r := 0; r < 3; r++ {
+		row := ""
+		for _, c := range cols {
+			row += padTo(" "+ansi.Truncate(c[r], cw, "…"), cw+2)
+		}
+		lines = append(lines, row)
+	}
+
+	// 14 days of traffic, one column a day
+	vals := []float64{}
+	for _, b := range a.days {
+		vals = append(vals, float64(b.Up+b.Down))
+	}
+	lines = append(lines, "", heading("traffic · 14 days", stDim.Render("one column a day")))
+	lines = append(lines, columns(vals, w, 5, colElec)...)
+	axis := ""
+	if len(a.days) > 0 {
+		bw := max(1, (w+1)/len(a.days)-1)
+		if bw > 3 {
+			bw = 3
+		}
+		for i, b := range a.days {
+			c := " "
+			if i%2 == 0 {
+				c = time.Unix(b.T, 0).Format("Mon")[:2]
+			}
+			axis += padTo(c, bw+1)
+		}
+	}
+	lines = append(lines, stFaint.Render(axis))
+
+	// protocols and operators side by side
+	lw := w
+	if w >= 96 {
+		lw = (w - 4) / 2
+	}
+	rank := func(title string, parts []rankRow) []string {
+		out := []string{heading(title)}
+		if len(parts) == 0 {
+			return append(out, stDim.Render(" nothing counted yet"))
+		}
+		mx := float64(parts[0].bytes)
+		for _, p := range parts {
+			out = append(out, led(p.colour)+" "+stText.Render(padTo(trunc(p.name, 18), 18))+" "+bar(float64(p.bytes)/max(mx, 1)*100, max(6, lw-34), p.colour)+" "+stMuted.Render(fmt.Sprintf("%9s", human(uint64(p.bytes)))))
+		}
+		return out
+	}
+	left, right := rank("protocols · 7 days", a.protocols), rank("operators · 7 days", a.operators)
+	lines = append(lines, "")
+	if w >= 96 {
+		for i := 0; i < max(len(left), len(right)); i++ {
+			l, r := "", ""
+			if i < len(left) {
+				l = left[i]
+			}
+			if i < len(right) {
+				r = right[i]
+			}
+			lines = append(lines, padTo(l, lw)+"    "+r)
+		}
+	} else {
+		lines = append(lines, left...)
+		lines = append(lines, "")
+		lines = append(lines, right...)
+	}
+	lines = append(lines, "", heading("users", pill(strconv.Itoa(a.newMonth)+" new this month", colElec), pill(strconv.Itoa(a.ending3)+" end within 3 days", colWarn), pill(strconv.Itoa(a.nearLimit)+" over 80% of their data", colBad)))
+	lines = append(lines, "", stDim.Render(" the full analytics, with every chart and drill-down, are on the web panel · Analytics"))
+	return strings.Join(lines, "\n")
+}
+
+// change is the move against the previous period, e.g. "▲ 12%".
+func change(now, prev int64) string {
+	if prev <= 0 {
+		return ""
+	}
+	d := float64(now-prev) * 100 / float64(prev)
+	if d >= 0 {
+		return stOK.Render(fmt.Sprintf("▲ %.0f%%", d))
+	}
+	return stBad.Render(fmt.Sprintf("▼ %.0f%%", -d))
+}
+
+// money writes an amount with thousands separators.
+func money(v int64) string {
+	s := strconv.FormatInt(v, 10)
+	neg := strings.HasPrefix(s, "-")
+	s = strings.TrimPrefix(s, "-")
+	var b strings.Builder
+	for i, r := range s {
+		if i > 0 && (len(s)-i)%3 == 0 {
+			b.WriteRune(',')
+		}
+		b.WriteRune(r)
+	}
+	if neg {
+		return "-" + b.String()
+	}
+	return b.String()
+}
+
+// ---------------------------------------------------------------- servers
+
+func (m *model) viewServers(w int) string {
+	lines := []string{"", row(w, false, cell{"", stDim, 1}, cell{ss("name"), stDim, 18}, cell{ss("role"), stDim, 12}, cell{ss("address"), stDim, 22}, cell{ss("seen"), stDim, 10}, cell{ss("protocols"), stDim, 0})}
+	count := func(id int64) int {
+		n := 0
+		for _, in := range m.snap.inbounds {
+			if in.NodeID == id {
+				n++
+			}
+		}
+		return n
+	}
+	host := orDash(m.snap.hostname)
+	lines = append(lines, row(w, false, cell{"●", stOK, 1}, cell{"this server", stBold, 18}, cell{"main", stMuted, 12}, cell{host, stMuted, 22}, cell{"now", stDim, 10}, cell{strconv.Itoa(count(0)), stText, 0}))
+	now := time.Now().Unix()
+	for _, n := range m.snap.nodes {
+		lamp, seen := cell{"●", stOK, 1}, "now"
+		switch {
+		case !n.Enabled:
+			lamp, seen = cell{"○", stDim, 1}, "off"
+		case n.LastSeen == 0:
+			lamp, seen = cell{"●", stWarn, 1}, "never"
+		case now-n.LastSeen > 120:
+			lamp, seen = cell{"●", stBad, 1}, since(time.Unix(n.LastSeen, 0))
+		}
+		role := n.Role
+		if n.IsRelay() {
+			role = "relay"
+			if n.IsBridge() {
+				role = "iran bridge"
+			}
+		}
+		lines = append(lines, row(w, false, lamp, cell{n.Name, stText, 18}, cell{role, stMuted, 12}, cell{n.Address, stMuted, 22}, cell{seen, stDim, 10}, cell{strconv.Itoa(count(n.ID)), stText, 0}))
+	}
+	if len(m.snap.nodes) == 0 {
+		lines = append(lines, "", stDim.Render(" only this server so far · add servers and relays in the web panel · Servers"))
+	} else {
+		lines = append(lines, "", stDim.Render(" the live state of each server and relay (and their carriers) is on the web panel · Servers"))
+	}
+	return strings.Join(lines, "\n")
+}
+
+// ---------------------------------------------------------------- logs, backups, service, network, login
 
 func (m *model) viewLogs(w, h int) string {
 	room := max(3, h-2)
@@ -503,16 +744,16 @@ func (m *model) viewLogs(w, h int) string {
 		case strings.Contains(low, "started") || strings.Contains(low, "running"):
 			st = stOK
 		}
-		lines = append(lines, stDim.Render(ts)+" "+st.Render(rest))
+		lines = append(lines, stFaint.Render(ts)+" "+st.Render(rest))
 	}
 	for len(lines) < room {
 		lines = append([]string{""}, lines...)
 	}
-	state := stOK.Render("● following")
+	state := pill("following", colOK)
 	if m.logOff > 0 {
-		state = stWarn.Render(fmt.Sprintf("❚❚ paused · %d lines up · end to follow", m.logOff))
+		state = pill(fmt.Sprintf("paused · %d lines up · end to follow", m.logOff), colWarn)
 	}
-	lines = append(lines, "", state+stDim.Render("   ↑↓ scroll · pgup/pgdn"))
+	lines = append(lines, "", state+"   "+keyHint("↑↓", "scroll", "pgup pgdn", "page"))
 	return strings.Join(lines, "\n")
 }
 
@@ -523,7 +764,7 @@ type cell struct {
 	width int
 }
 
-// row lays out cells; a selected row is drawn as one solid bar so no colour breaks it.
+// row lays out cells; a selected row is drawn as one lit bar so no colour breaks it.
 func row(w int, selected bool, cells ...cell) string {
 	var plain, styled strings.Builder
 	used := 0
@@ -532,7 +773,10 @@ func row(w int, selected bool, cells ...cell) string {
 		if cw == 0 {
 			cw = max(0, w-used)
 		}
-		t := trunc(c.text, max(1, cw))
+		t := c.text
+		if lipgloss.Width(t) > cw {
+			t = ansi.Truncate(t, max(1, cw), "…")
+		}
 		t += strings.Repeat(" ", max(0, cw-lipgloss.Width(t)))
 		if i < len(cells)-1 {
 			t += " "
@@ -550,12 +794,12 @@ func row(w int, selected bool, cells ...cell) string {
 
 func (m *model) viewBackups(w int) string {
 	sel := func(i int) bool { return i == m.itemSel && !m.navFocus }
-	lines := []string{"", row(w, sel(0), cell{"[n]", stCyan.Bold(true), 3}, cell{"Back up now", stBold, 22}, cell{"copies the database to /root  ·  ctrl+b", stDim, 0}), ""}
+	lines := []string{"", row(w, sel(0), cell{"[n]", stKey, 3}, cell{"Back up now", stBold, 22}, cell{"copies the database to /root  ·  ctrl+b", stDim, 0}), ""}
 	if len(m.snap.backups) == 0 {
 		lines = append(lines, stDim.Render(" no backups in /root yet"))
 	}
 	for i, b := range m.snap.backups {
-		lines = append(lines, row(w, sel(i+1), cell{"⟲", stVio, 2}, cell{b.path, stText, 42}, cell{human(uint64(b.size)), stMuted, 10}, cell{b.at.Format("2006-01-02 15:04"), stDim, 0}))
+		lines = append(lines, row(w, sel(i+1), cell{"·", stDim, 2}, cell{b.path, stText, 42}, cell{human(uint64(b.size)), stMuted, 10}, cell{b.at.Format("2006-01-02 15:04"), stDim, 0}))
 	}
 	lines = append(lines, "", stDim.Render(" restore a backup in the web panel: Settings › Backup"))
 	return strings.Join(lines, "\n")
@@ -576,7 +820,7 @@ func (m *model) viewService(w int) string {
 				desc = "off · SSH logins go straight to the shell (press to turn on)"
 			}
 		}
-		lines = append(lines, row(w, i == m.itemSel && !m.navFocus, cell{"[" + a.key + "]", stCyan.Bold(true), 3}, cell{a.name, ns, 20}, cell{desc, stDim, 0}))
+		lines = append(lines, row(w, i == m.itemSel && !m.navFocus, cell{"[" + a.key + "]", stKey, 3}, cell{a.name, ns, 20}, cell{desc, stDim, 0}))
 	}
 	lines = append(lines, "", stDim.Render(" press the letter in [ ] to run an action, or move with ↑↓ and press enter · risky ones ask first"))
 	return strings.Join(lines, "\n")
@@ -584,44 +828,44 @@ func (m *model) viewService(w int) string {
 
 func (m *model) viewNetwork(w int) string {
 	want := map[string]string{"net.ipv4.tcp_congestion_control": "bbr", "net.core.default_qdisc": "fq", "net.ipv4.tcp_fastopen": "3", "net.ipv4.ip_forward": "1"}
-	lines := []string{"", stVio.Bold(true).Render("KERNEL TUNING")}
+	lines := []string{"", heading("kernel tuning")}
 	for _, kv := range m.snap.sysctl {
-		mark := stOK.Render("✔")
+		mark := pill("as it should be", colOK)
 		if kv[1] != want[kv[0]] {
-			mark = stWarn.Render("≠ " + want[kv[0]])
+			mark = pill("should be "+want[kv[0]], colWarn)
 		}
-		lines = append(lines, fmt.Sprintf(" %s %s %s", stDim.Render(fmt.Sprintf("%-34s", kv[0])), stBold.Render(fmt.Sprintf("%-6s", kv[1])), mark))
+		lines = append(lines, fmt.Sprintf(" %s %s %s", stDim.Render(fmt.Sprintf("%-34s", kv[0])), stBold.Render(fmt.Sprintf("%-6s", orDash(kv[1]))), mark))
 	}
-	lines = append(lines, "", stVio.Bold(true).Render("CONNECTIONS")+"   "+stDim.Render("tcp ")+stBold.Render(strconv.Itoa(m.snap.tcp))+stDim.Render("   udp ")+stBold.Render(strconv.Itoa(m.snap.udp)),
-		"", stVio.Bold(true).Render("LISTENING TCP PORTS"))
-	row := " "
+	lines = append(lines, "", heading("connections", stDim.Render("tcp ")+stBold.Render(strconv.Itoa(m.snap.tcp)), stDim.Render("udp ")+stBold.Render(strconv.Itoa(m.snap.udp))),
+		"", heading("listening tcp ports"))
+	line := " "
 	for _, p := range m.snap.listen {
 		chip := stCyan.Render(p) + "  "
-		if lipgloss.Width(row)+lipgloss.Width(chip) > w {
-			lines = append(lines, row)
-			row = " "
+		if lipgloss.Width(line)+lipgloss.Width(chip) > w {
+			lines = append(lines, line)
+			line = " "
 		}
-		row += chip
+		line += chip
 	}
-	lines = append(lines, row, "", stVio.Bold(true).Render("TRAFFIC NOW")+"   "+stCyan.Render("↓ "+human(uint64(m.down))+"/s")+"   "+stVio.Render("↑ "+human(uint64(m.up))+"/s"))
+	lines = append(lines, line, "", heading("traffic now", stElec.Render("down "+human(uint64(m.down))+"/s"), stOK.Render("up "+human(uint64(m.up))+"/s")))
 	return strings.Join(lines, "\n")
 }
 
 func (m *model) viewLogin(w int) string {
-	row := func(k, v string) string { return " " + stDim.Render(fmt.Sprintf("%-11s", k)) + stBold.Render(v) }
+	row := func(k, v string) string { return " " + padTo(ss(k), 14) + stBold.Render(v) }
 	target := m.panel
-	lines := []string{"", row("PANEL", m.panel)}
+	lines := []string{"", row("panel", m.panel)}
 	if link := setupLink(m.st, m.panel); link != "" && m.panel != "…" {
 		target = link
 		lines = append(lines,
-			row("SETUP LINK", link),
-			row("ACCOUNT", "not created yet · open the setup link to choose the username and password"),
+			row("setup link", link),
+			row("account", "not created yet · open the setup link to choose the username and password"),
 			"", stDim.Render(" scan to finish the setup on your phone"), "")
 	} else {
 		lines = append(lines,
-			row("ADMINS", strings.Join(m.snap.admins, ", ")),
-			row("PASSWORD", "hidden · reset it in Service"),
-			row("SUB PATH", m.st.GetSetting("sub_path", "/sub/")),
+			row("admins", strings.Join(m.snap.admins, ", ")),
+			row("password", "hidden · reset it in Service"),
+			row("sub path", m.st.GetSetting("sub_path", "/sub/")),
 			"", stDim.Render(" scan to open the panel on your phone"), "")
 	}
 	for _, l := range qrLines(target) {
@@ -638,25 +882,31 @@ func (m *model) viewServer(w int) string {
 		lines = append(lines, strings.Repeat(" ", max(0, (w-21)/2))+e)
 	}
 	s := m.snap
-	svc := stOK.Render("● " + s.service)
+	row := func(k, v string) string { return padTo(ss(k), 17) + v }
+	svc := pill(orDash(s.service), colOK)
 	if s.service != "active" {
-		svc = stBad.Render("● " + orDash(s.service))
+		svc = pill(orDash(s.service), colBad)
 	}
-	row := func(k, v string) string { return stDim.Render(fmt.Sprintf("%-8s", k)) + v }
 	lines = append(lines, "",
-		center(stPink.Render("Pedram™")+stDim.Render("  ·  ")+stMuted.Render(Version), w),
+		center(stPlat.Bold(true).Render("Dunvex")+stDim.Render(" by ")+stPlat.Bold(true).Render("Pedram"), w),
+		center(stDim.Render(Version), w),
 		"",
 		row("service", svc+stDim.Render("  up "+since(s.since))),
-		row("cores", "xray "+coreMark(s.xray, s.needX)+"  sing-box "+coreMark(s.sbox, s.needS)),
-		row("host", stText.Render(trunc(orDash(s.hostname), w-9))),
-		row("system", stText.Render(trunc(orDash(s.osName), w-9))),
-		row("kernel", stMuted.Render(trunc(orDash(s.kernel), w-9))),
+		row("xray", coreWord(s.xray, s.needX)),
+		row("sing-box", coreWord(s.sbox, s.needS)),
+		"",
+		row("host", stText.Render(trunc(orDash(s.hostname), w-14))),
+		row("system", stText.Render(trunc(orDash(s.osName), w-14))),
+		row("kernel", stMuted.Render(trunc(orDash(s.kernel), w-14))),
 		row("cpu", stText.Render(fmt.Sprintf("%d vCPU", s.cores))),
 		row("memory", stText.Render(human(s.memTotal))),
-		row("boot", stMuted.Render(since(time.Now().Add(-time.Duration(s.uptime)*time.Second)))),
+		row("booted", stMuted.Render(since(time.Now().Add(-time.Duration(s.uptime)*time.Second))+" ago")),
 		"",
-		stDim.Render("panel"),
-		stCyan.Render(trunc(m.panel, w)),
+		ss("panel"),
+		stElec.Render(trunc(m.panel, w)),
+		"",
+		ss("cpu · last minutes"),
+		spark(m.cpuH, w, colPlat2),
 	)
 	return strings.Join(lines, "\n")
 }
@@ -674,32 +924,31 @@ func (m *model) statusBar() string {
 	seg := func(bg lipgloss.Color, fg lipgloss.Color, bold bool, s string) string {
 		return lipgloss.NewStyle().Background(bg).Foreground(fg).Bold(bold).Padding(0, 1).Render(s)
 	}
-	svc := "● " + orDash(m.snap.service)
 	svcFg := colOK
 	if m.snap.service != "active" {
 		svcFg = colBad
 	}
-	left := seg(colSel, colText, true, "DUNVEX") +
-		seg(colBar, svcFg, false, svc) +
-		seg(colSurface, colCyan, false, "↓ "+human(uint64(m.down))+"/s  ↑ "+human(uint64(m.up))+"/s") +
-		seg(colSurface, colMuted, false, fmt.Sprintf("users %d · online %d", len(m.snap.users), m.snap.online))
-	right := seg(colSurface, colDim, false, keyHint("1-8", "sections", "?", "keys", "ctrl+p", "commands", "q", "quit")) +
-		seg(colSel, colText, true, time.Now().Format("15:04:05"))
+	left := seg(colSel, colPlat, true, "DUNVEX") +
+		lipgloss.NewStyle().Background(colSurface).Foreground(svcFg).Padding(0, 0, 0, 1).Render("●") + seg(colSurface, colMuted, false, orDash(m.snap.service)) +
+		seg(colSurface, colElec, false, "down "+human(uint64(m.down))+"/s") +
+		seg(colSurface, colOK, false, "up "+human(uint64(m.up))+"/s") +
+		seg(colSurface, colMuted, false, fmt.Sprintf("%d users · %d online", len(m.snap.users), m.snap.online))
+	right := seg(colSurface, colDim, false, keyHint("1-0", "sections", "?", "keys", "^p", "commands", "q", "quit"))
 	gap := m.w - lipgloss.Width(left) - lipgloss.Width(right)
 	if gap < 0 {
-		right = seg(colSel, colText, true, time.Now().Format("15:04"))
+		right = seg(colSurface, colDim, false, keyHint("?", "keys", "q", "quit"))
 		gap = max(0, m.w-lipgloss.Width(left)-lipgloss.Width(right))
 	}
 	return left + lipgloss.NewStyle().Background(colSurface).Render(strings.Repeat(" ", gap)) + right
 }
 
 func (m *model) drawToast(screen string) string {
-	bc, icon := colOK, "✔"
+	bc, word := colOK, "done"
 	if m.toastErr {
-		bc, icon = colBad, "✖"
+		bc, word = colBad, "failed"
 	}
-	box := lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(bc).Padding(0, 1).
-		Render(lipgloss.NewStyle().Foreground(bc).Bold(true).Render(icon) + " " + stText.Render(trunc(m.toast, min(70, m.w-12))))
+	box := lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(colLine2).Padding(0, 1).
+		Render(pill(word, bc) + "  " + stText.Render(trunc(m.toast, min(70, m.w-16))))
 	return overlay(screen, box, m.w-lipgloss.Width(box)-2, m.h-1-lipgloss.Height(box))
 }
 
@@ -707,67 +956,94 @@ func (m *model) viewPalette() string {
 	w := min(66, m.w-6)
 	inner := w - 4
 	list := m.filteredCommands()
-	title := lipgloss.NewStyle().Foreground(colViolet).Bold(true).Render("Commands") + " " + stripes(inner-9, 0, inner-9)
+	title := ss("commands") + " " + stripes(inner-lipgloss.Width(ss("commands"))-1, 0, 0)
 	lines := []string{title, "", m.pfilter.View(), ""}
-	room := 10
+	room := 12
 	off := 0
 	if m.psel >= room {
 		off = m.psel - room + 1
 	}
 	for i := off; i < len(list) && i < off+room; i++ {
 		c := list[i]
-		gap := max(1, inner-lipgloss.Width(c.name)-lipgloss.Width(c.key))
-		row := c.name + strings.Repeat(" ", gap) + c.key
+		gap := max(1, inner-lipgloss.Width(c.name)-lipgloss.Width(c.key)-2)
+		var r string
 		if i == m.psel {
-			row = lipgloss.NewStyle().Background(colSel).Foreground(colText).Bold(true).Width(inner).Render(row)
+			on := lipgloss.NewStyle().Background(colSel)
+			r = on.Foreground(colElec).Render("●") + on.Foreground(colText).Bold(true).Render(" "+c.name+strings.Repeat(" ", gap)) + on.Foreground(colMuted).Render(c.key)
 		} else {
-			row = stText.Render(c.name) + strings.Repeat(" ", gap) + stDim.Render(c.key)
+			r = "  " + stText.Render(c.name) + strings.Repeat(" ", gap) + stDim.Render(c.key)
 		}
-		lines = append(lines, row)
+		lines = append(lines, r)
 	}
 	if len(list) == 0 {
 		lines = append(lines, stDim.Render("nothing matches"))
 	}
-	lines = append(lines, "", keyHint("tab", "switch selection", "↑↓", "choose", "enter", "confirm", "esc", "cancel"))
-	return lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(colSel).Padding(0, 1).Width(w).Render(strings.Join(lines, "\n"))
+	lines = append(lines, "", keyHint("↑↓", "choose", "enter", "run", "esc", "close"))
+	return lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(colPlat2).Padding(0, 1).Width(w).Render(strings.Join(lines, "\n"))
 }
 
 func (m *model) viewModal() string {
 	md := m.modal
-	w := min(64, m.w-6)
-	accent := colSel
+	w := min(66, m.w-6)
+	accent := colPlat2
 	if md.danger {
 		accent = colBad
 	}
-	title := lipgloss.NewStyle().Foreground(accent).Bold(true).Render(md.title)
+	title := lipgloss.NewStyle().Foreground(colText).Bold(true).Render(md.title)
+	if md.danger {
+		title = stBad.Bold(true).Render(md.title)
+	}
 	lines := []string{title, ""}
 	switch md.kind {
 	case "help":
 		k := func(key, what string) string {
-			return " " + lipgloss.NewStyle().Foreground(colCyan).Bold(true).Width(12).Render(key) + stText.Render(what)
+			return " " + lipgloss.NewStyle().Foreground(colPlat).Bold(true).Width(13).Render(key) + stText.Render(what)
 		}
 		lines = append(lines,
-			stVio.Bold(true).Render("Anywhere"),
-			k("1 … 8", "open Dashboard, Users, Protocols, Logs, Backups, Service, Network, Login"),
+			ss("anywhere"),
+			k("1 … 9  0", "Dashboard, Users, Analytics, Protocols, Servers,"),
+			k("", "Logs, Backups, Service, Network, Login"),
 			k("↑ ↓  enter", "move in the list and open"),
 			k("tab", "switch between the menu and the content"),
-			k("ctrl+p  :", "command palette (type to search)"),
+			k("ctrl+p  :", "commands (type to search)"),
 			k("ctrl+r", "restart the service"),
 			k("ctrl+b", "back up the database"),
 			k("?", "this help"),
-			k("q", "quit"),
+			k("q", "quit to the shell"),
 			"",
-			stVio.Bold(true).Render("Service (6)"),
+			ss("users (2)"),
+			k("enter", "actions: link and QR, renew, add data, reset,"),
+			k("", "turn on or off, delete"),
+			k("n", "new user"),
+			k("/", "filter"),
+			"",
+			ss("service (8)"),
 			k("r u c p", "restart · update Dunvex · update cores · panel port"),
-			k("a b x", "admin login · back up · uninstall"),
-			"",
-			stVio.Bold(true).Render("Users (2) · Logs (4) · Backups (5)"),
-			k("/", "filter users"),
-			k("pgup pgdn", "scroll the log · end follows again"),
-			k("n", "new backup"),
+			k("a b m x", "admin login · back up · SSH menu · uninstall"),
 			"", stDim.Render("press any key to close"))
 	case "busy":
 		lines = append(lines, m.spin.View()+" "+stMuted.Render("working… please wait"))
+	case "show":
+		for _, l := range strings.Split(md.msg, "\n") {
+			lines = append(lines, l)
+		}
+		lines = append(lines, "", stDim.Render("press any key to close"))
+		w = min(max(w, lipgloss.Width(md.msg)+6), m.w-4)
+	case "menu":
+		for i, it := range md.items {
+			name := stText.Render(it.name)
+			if it.danger {
+				name = stBad.Render(it.name)
+			}
+			r := "  " + keycap(it.key) + " " + name + "  " + stDim.Render(it.desc)
+			if i == md.choice {
+				on := lipgloss.NewStyle().Background(colSel)
+				r = on.Foreground(colElec).Render("●") + " " + keycap(it.key) + on.Render(" ") + on.Foreground(colText).Bold(true).Render(it.name) + on.Render("  ") + on.Foreground(colMuted).Render(it.desc)
+				r = padTo(r, w-6)
+			}
+			lines = append(lines, r)
+		}
+		lines = append(lines, "", keyHint("letter", "run", "↑↓", "choose", "enter", "run", "esc", "close"))
 	case "confirm":
 		for _, l := range strings.Split(md.msg, "\n") {
 			lines = append(lines, stText.Render(l))
@@ -780,10 +1056,11 @@ func (m *model) viewModal() string {
 			return st.Render(text)
 		}
 		ok := "Confirm"
+		okc := colBlue
 		if md.danger {
-			ok = "Yes, remove"
+			ok, okc = "Yes, remove", colBad
 		}
-		lines = append(lines, "", btn("Cancel", md.choice == 0, colSel)+"  "+btn(ok, md.choice == 1, accent), "", keyHint("←→", "choose", "enter", "confirm", "esc", "cancel"))
+		lines = append(lines, "", btn("Cancel", md.choice == 0, colLine2)+"  "+btn(ok, md.choice == 1, okc), "", keyHint("←→", "choose", "enter", "confirm", "esc", "cancel"))
 	case "input":
 		if md.msg != "" {
 			lines = append(lines, stMuted.Render(md.msg), "")
@@ -797,4 +1074,15 @@ func (m *model) viewModal() string {
 		lines = append(lines, keyHint("tab", "next field", "enter", "save", "esc", "cancel"))
 	}
 	return lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(accent).Padding(1, 2).Width(w).Render(strings.Join(lines, "\n"))
+}
+
+// coreWord is a core's state in a lamp and a word.
+func coreWord(running, needed bool) string {
+	switch {
+	case running:
+		return pill("running", colOK)
+	case !needed:
+		return pill("idle", colFaint)
+	}
+	return pill("stopped", colBad)
 }

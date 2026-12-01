@@ -56,6 +56,9 @@ func (s *Server) apiMux() http.Handler {
 
 	h("GET /overview", R, s.overview)
 	h("GET /status", R, s.status)
+	h("GET /analytics", A, s.analytics)
+	h("GET /analytics/drill", A, s.analyticsDrill)
+	h("GET /analytics/live", A, s.analyticsLive)
 	h("GET /events", A, s.events)
 	h("GET /network/geo", A, s.geo)
 	h("GET /network/clients", A, s.clients)

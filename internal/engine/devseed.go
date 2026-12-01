@@ -30,6 +30,7 @@ func init() {
 			{"dariush", "88.230.10.4", 0}, {"family-pack", "5.208.30.30", 0}, {"family-pack", "151.238.10.2", 1},
 			{"reza", "24.48.0.1", 2}, {"shirin", "2.144.10.9", 0}, {"omid", "185.112.33.10", 0},
 		}
+		go seedLive(m)
 		nodes, _ := m.Store.Nodes()
 		// server 0 is this one; 1 comes through the first relay (to this
 		// server), 2 reaches the first node that runs protocols

@@ -301,6 +301,7 @@ func (s *Server) warnHandler() http.Handler {
 				return
 			}
 			if r.URL.Path == GoPath && r.Method == http.MethodPost {
+				countHit("proceed", domain)
 				s.goOn(w, r, domain, strict, minutes)
 				return
 			}
@@ -308,6 +309,9 @@ func (s *Server) warnHandler() http.Handler {
 				proxy.ServeHTTP(w, r)
 				return
 			}
+		}
+		if !preview && counted(r) {
+			countHit(Warning+":"+list, domain)
 		}
 		lang, dir := language(r)
 		t, ww := words[lang][Warning], warnWords[lang]

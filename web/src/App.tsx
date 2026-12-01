@@ -227,7 +227,7 @@ function Shell({ me, reload, onOut }: { me: Me; reload: () => void; onOut: () =>
               {page === "protocols" && <ProtocolsPage arg={route.arg} />}
               {page === "network" && <NetworkPage />}
               {page === "nodes" && <NodesPage />}
-              {page === "analytics" && <AnalyticsPage />}
+              {page === "analytics" && <AnalyticsPage arg={route.arg} />}
               {page === "logs" && <LogsPage />}
               {page === "alerts" && <AlertsPage />}
               {page === "security" && <SecurityPage />}
@@ -293,8 +293,8 @@ function Sidebar({ items, page, me, status, unread, supportUnread, onLogout }: {
       <a key={(fav ? "f-" : "") + x.page} href={"#/" + x.page} aria-current={on ? "page" : undefined} data-tip={collapsed ? t(x.key) : undefined}
         className={cx("group tip tip-side relative flex items-center gap-3 h-10 rounded-xl text-[13.5px] transition-[background-color,color] duration-150",
           collapsed ? "justify-center px-0" : "px-3",
-          on ? "bg-primary/14 text-ink font-semibold shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--primary)_28%,transparent)]" : "text-ink2 hover:text-ink hover:bg-fg/[.045]")}>
-        {on && <span className="absolute [inset-inline-start:0] top-2 bottom-2 w-[3px] rounded-full brand-gradient shadow-[0_0_12px_var(--primary)]" />}
+          on ? "nav-on text-ink font-semibold" : "text-ink2 hover:text-ink hover:bg-fg/[.045]")}>
+        {on && !collapsed && <span className="nav-led" aria-hidden />}
         <x.icon className={cx("size-[18px] shrink-0 transition-colors", on ? "text-primary2" : "text-ink3 group-hover:text-ink2")} />
         {!collapsed && <span className="flex-1 truncate">{t(x.key)}</span>}
         {c > 0 && (collapsed
@@ -618,13 +618,21 @@ function CommandPalette({ items, onClose, onLogout }: { items: NavItem[]; onClos
 
 // ================================================================= page heading
 
+/** The head of every page: the title on its own, what the page is for under it (the
+ *  "eyebrow" of older pages sits there too, never above the title), the page's
+ *  controls at the end, and a hairline that closes the head. */
 export function PageHead({ title, eyebrow, sub, action }: { title: string; eyebrow?: React.ReactNode; sub?: React.ReactNode; action?: React.ReactNode }) {
   return (
-    <div className="flex flex-wrap items-end justify-between gap-4 mb-6">
-      <div className="min-w-0">
-        {eyebrow && <div className="text-[12.5px] text-ink3 mb-1">{eyebrow}</div>}
-        <h1 className="text-[26px] sm:text-[30px] font-bold leading-tight tracking-tight chrome">{title}</h1>
-        {sub && <div className="text-ink2 text-[13.5px] mt-1.5">{sub}</div>}
+    <div className="lux-head flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
+      <div className="min-w-0 max-w-[72ch]">
+        <h1 className="lux-title">{title}</h1>
+        {(sub || eyebrow) && (
+          <div className="text-ink2 text-[13.5px] mt-2 leading-relaxed">
+            {eyebrow && <span className="text-ink3">{eyebrow}</span>}
+            {eyebrow && sub && <span className="text-ink3"> · </span>}
+            {sub}
+          </div>
+        )}
       </div>
       {action && <div className="flex flex-wrap items-center gap-2">{action}</div>}
     </div>
