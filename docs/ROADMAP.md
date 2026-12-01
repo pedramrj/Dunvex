@@ -43,6 +43,8 @@ Dunvex is built and owned by **Pedram**. One binary, one database file, and one 
 ## Terminal (v1.3) ✅
 - [x] Installer with the DV logo, matrix intro, live step log, download bar, checksum, access box and panel QR
 - [x] `dunvex menu`: full-screen control centre with live status and the common server tasks
+- [x] The menu opens by itself when root logs in over SSH, like Hiddify (interactive SSH logins only; `dunvex login-menu
+      off` or [m] in Service turns it off, and the choice survives updates) (v1.38.3)
 - [x] Offline install from a local binary (`DUNVEX_BINARY`), `dunvex qr`
 
 ## SSH control centre (v1.4) ✅

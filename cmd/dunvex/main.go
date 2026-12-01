@@ -95,6 +95,8 @@ func main() {
 		err = nodeCmd(home, args)
 	case "menu":
 		err = menu(home)
+	case "login-menu":
+		err = loginMenuCmd(home, args)
 	case "qr":
 		if len(args) == 0 {
 			err = fmt.Errorf("usage: dunvex qr <text>")
@@ -136,6 +138,7 @@ Usage: dunvex [--home DIR] <command>
   warp [on|check|off]   Cloudflare WARP for this server (choose what uses it in the panel: Routing)
   node <init|serve|token|reset>   run protocols for a panel on this server (see: dunvex node)
   menu                  interactive control centre for SSH (status, users, logs, restart, update…)
+  login-menu [on|off]   open that menu by itself when root logs in over SSH (on by default)
   qr <text>             print a QR code in the terminal
   update                update Dunvex itself
   version               print version
@@ -258,6 +261,7 @@ func serve(home string) error {
 	defer st.Close()
 	ensureDefaults(st)
 	upgradeInbounds(st)
+	ensureLoginMenu(home)
 	if st.AdminCount() == 0 {
 		log.Printf("first-run setup is waiting: run `dunvex info` on this server for the one-time setup link")
 	}

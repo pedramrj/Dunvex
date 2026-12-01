@@ -35,6 +35,7 @@ a Reality SNI goes to Reality, everything else reaches the panel (and a stranger
 SNI; protocols that need a TLS certificate keep their own port.
 
 Manage from SSH: `dunvex menu` · Update: same command with `update` · Remove: `uninstall`.
+Like Hiddify, the menu opens by itself when root logs in over SSH (q leaves to the shell; `dunvex login-menu off` stops it).
 Another server for the same panel: the same command with `node` (it prints a token for Servers › Add server).
 
 The installer shows the DV logo, a live step log with download progress and checksum check, and ends with the
@@ -179,13 +180,14 @@ bash <(curl -Ls https://raw.githubusercontent.com/pedramrj/Dunvex/main/install.s
 گواهی TLS لازم دارند پورت جدا می‌گیرند.
 
 مدیریت از SSH: ‏`dunvex menu` · به‌روزرسانی: همان دستور با `update` · حذف: `uninstall`.
+مثل هیدیفای، وقتی با root از SSH وارد می‌شوید منو خودش باز می‌شود (با q به شل می‌روید؛ ‏`dunvex login-menu off` خاموشش می‌کند).
 سرور دیگر برای همین پنل: همان دستور با `node` (توکنی می‌دهد که در «سرورها › افزودن سرور» گذاشته می‌شود).
 
 نصب‌کننده لوگوی DV، گزارش زندهٔ مراحل با نوار دانلود و بررسی checksum را نشان می‌دهد و در پایان اطلاعات ورود و QR آدرس پنل را می‌دهد.
 ‏`dunvex menu` یک مرکز کنترل تمام‌صفحه است: وضعیت زندهٔ سرویس، هسته‌ها، CPU، RAM، دیسک، شبکه و کاربران،
 به‌علاوهٔ ری‌استارت، فهرست کاربران، لاگ زنده، بازنشانی مدیر، پورت پنل، پشتیبان، به‌روزرسانی و تنظیمات شبکه.
 بدون کلید جهت هم کار می‌کند: عدد **۱ تا ۸** هر بخش را باز می‌کند، حرف داخل **[ ]** همان کار را انجام می‌دهد
-(در بخش سرویس: r ری‌استارت، u به‌روزرسانی، c هسته‌ها، p پورت پنل، a ورود مدیر، b پشتیبان، x حذف) و **?** همهٔ کلیدها را نشان می‌دهد.
+(در بخش سرویس: r ری‌استارت، u به‌روزرسانی، c هسته‌ها، p پورت پنل، a ورود مدیر، b پشتیبان، m منو هنگام ورود SSH، x حذف) و **?** همهٔ کلیدها را نشان می‌دهد.
 اگر گیت‌هاب روی سرور بسته است، فایل باینری را منتقل کنید و با `DUNVEX_BINARY=/root/dunvex bash install.sh` نصب کنید.
 
 ### امکانات

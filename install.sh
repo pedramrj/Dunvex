@@ -549,7 +549,7 @@ do_uninstall() {
   MODE_LABEL="removing dunvex"
   banner short
   STEP_T=3
-  task STOP "stop service" bash -c "systemctl disable --now dunvex >/dev/null 2>&1 || true; rm -f '$UNIT' /etc/sysctl.d/99-dunvex.conf; systemctl daemon-reload"
+  task STOP "stop service" bash -c "systemctl disable --now dunvex >/dev/null 2>&1 || true; rm -f '$UNIT' /etc/sysctl.d/99-dunvex.conf /etc/profile.d/dunvex.sh; systemctl daemon-reload"
   local backup=""
   if [ -f "$HOME_DIR/data.db" ]; then
     backup="/root/dunvex-backup-$(date +%Y%m%d-%H%M%S).db"

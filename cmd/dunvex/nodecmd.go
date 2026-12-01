@@ -183,6 +183,7 @@ func nodeServe(home string) error {
 		return err
 	}
 	defer st.Close()
+	ensureLoginMenu(home)
 	if !isNode(st) {
 		return errors.New("this server is not a node yet: dunvex node init")
 	}

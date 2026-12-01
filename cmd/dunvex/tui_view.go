@@ -568,7 +568,15 @@ func (m *model) viewService(w int) string {
 		if i == len(serviceActions)-1 {
 			ns = stBad.Bold(true)
 		}
-		lines = append(lines, row(w, i == m.itemSel && !m.navFocus, cell{"[" + a.key + "]", stCyan.Bold(true), 3}, cell{a.name, ns, 20}, cell{a.desc, stDim, 0}))
+		desc := a.desc
+		if a.key == "m" { // the login menu shows whether it is on
+			if loginMenuIsOn() {
+				desc = "on · opens when root logs in over SSH (press to turn off)"
+			} else {
+				desc = "off · SSH logins go straight to the shell (press to turn on)"
+			}
+		}
+		lines = append(lines, row(w, i == m.itemSel && !m.navFocus, cell{"[" + a.key + "]", stCyan.Bold(true), 3}, cell{a.name, ns, 20}, cell{desc, stDim, 0}))
 	}
 	lines = append(lines, "", stDim.Render(" press the letter in [ ] to run an action, or move with ↑↓ and press enter · risky ones ask first"))
 	return strings.Join(lines, "\n")

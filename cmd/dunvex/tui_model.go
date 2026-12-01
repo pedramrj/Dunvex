@@ -57,6 +57,7 @@ var serviceActions = []serviceAction{
 	{"p", "Change panel port", "move the panel to another port"},
 	{"a", "Reset admin login", "new username and password (turns 2FA off)"},
 	{"b", "Back up now", "copy the database to /root"},
+	{"m", "Menu at SSH login", "open this menu when root logs in over SSH"},
 	{"x", "Uninstall", "remove Dunvex (the database is backed up)"},
 }
 
@@ -436,6 +437,14 @@ func (m *model) runService(i int) tea.Cmd {
 	case 5:
 		return m.backupNow()
 	case 6:
+		on := !loginMenuIsOn()
+		return m.busy("Menu at SSH login", func() (string, error) {
+			if on {
+				return "On: this menu opens when root logs in over SSH", loginMenuOn(home)
+			}
+			return "Off: SSH logins go straight to the shell", loginMenuOff(home)
+		})
+	case 7:
 		m.modal = &modal{kind: "confirm", title: "Uninstall Dunvex", danger: true,
 			msg: "This stops the service and removes Dunvex from this server.\nThe database is copied to /root first.",
 			onOK: func(m *model, _ []string) tea.Cmd {
