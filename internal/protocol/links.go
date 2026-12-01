@@ -140,7 +140,7 @@ func Link(p *Preset, in *store.Inbound, u *store.User, env Env, remark string) s
 		return ttLink(in, u, env, remark)
 	case "ssh":
 		return sshLink(in, u, env, remark)
-	case "dnstt", "slipstream":
+	case "dnstt", "slipstream", "vaydns":
 		// a SlipNet profile; DNSTT.XYZ takes the same details typed in (TunnelDetails)
 		return slipnetLink(p, in, u, env, remark)
 	case "mtproto":
@@ -199,6 +199,9 @@ func Link(p *Preset, in *store.Inbound, u *store.User, env Env, remark string) s
 		if in.Bool("obfs") {
 			q.Set("obfs", "salamander")
 			q.Set("obfs-password", in.Str("obfsPassword"))
+		}
+		if hop := HopRange(in, "-"); hop != "" {
+			q.Set("mport", hop) // port hopping: v2rayNG and Hiddify read it; other apps keep the one port
 		}
 		return "hysteria2://" + url.PathEscape(u.Password) + "@" + hostPort(host, in.Port) + "/?" + q.Encode() + frag
 	case "tuic":
@@ -330,6 +333,9 @@ func Clash(p *Preset, in *store.Inbound, u *store.User, env Env, name string) ob
 		}
 		if in.Bool("obfs") {
 			c["obfs"], c["obfs-password"] = "salamander", in.Str("obfsPassword")
+		}
+		if hop := HopRange(in, "-"); hop != "" {
+			c["ports"], c["hop-interval"] = hop, 30
 		}
 	case "tuic":
 		c["type"], c["uuid"], c["password"], c["sni"] = "tuic", u.UUID, u.Password, sni(in, env)
@@ -472,6 +478,9 @@ func SingboxOutbound(p *Preset, in *store.Inbound, u *store.User, env Env, tag s
 		o["type"], o["password"], o["tls"] = "hysteria2", u.Password, quicTLS()
 		if in.Bool("obfs") {
 			o["obfs"] = obj{"type": "salamander", "password": in.Str("obfsPassword")}
+		}
+		if hop := HopRange(in, ":"); hop != "" {
+			o["server_ports"], o["hop_interval"] = []string{hop}, "30s"
 		}
 	case "tuic":
 		o["type"], o["uuid"], o["password"] = "tuic", u.UUID, u.Password

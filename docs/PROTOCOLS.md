@@ -51,7 +51,9 @@ Status: ✅ = built into Dunvex (passes the core config test) · 🧪 = experime
 | MTProto (mtg) | Telegram proxy with FakeTLS | ✅ mtg 2.3.0 (MIT): one per server, one `tg://proxy` link for everyone (no per-user usage). Can share port 443 by SNI; probes see the fake domain's real site. Downloaded with the first Telegram proxy |
 | dnstt | DNS tunnel (KCP + Noise inside DNS queries); one of the few paths that worked in the February 2026 shutdown | ✅ inside Dunvex (dnstt v1.20260501.0, CC0), any number per server. Streams go to a SOCKS inbound of Xray on loopback: each user signs in with their name and password (usage per user), or nobody when the tunnel is open (for DNSTT.XYZ). `slipnet://` links (SlipNet) and the details for DNSTT.XYZ on the user page. Shares port 53 with XDNS and Slipstream by tunnel domain. Tested with dnstt's own client and real Xray. See [DNS-TUNNELS.md](DNS-TUNNELS.md) |
 | Slipstream | DNS tunnel over QUIC, faster than dnstt | ✅ the official server v0.1.1 (Apache-2.0, SHA-256 pinned), downloaded with the first one; one per server. Same sign-in, links and sharing of port 53 as dnstt; its apps do not verify the server's certificate. Tested with the official client set up from Dunvex's link and real Xray (v1.21.1) |
-| VayDNS / NoizDNS | DNS tunnels of the SlipNet family | 🗺 |
+| VayDNS | dnstt fork: smaller queries, a choice of answer record type (TXT, CNAME, A, AAAA…) | 🧪 net2share/vaydns 0.2.8 (CC0), SHA-256 pinned, downloaded with the first one; one per server, behind the shared DNS port, the same key kind and per-user sign-in as dnstt, SlipNet profiles of type `vaydns`. Not traffic-tested in the lab yet (see [IRAN-2026.md](IRAN-2026.md)) |
+| NoizDNS | DNS tunnel of the SlipNet family | 🗺 (its server ships only inside SlipGate) |
+| MasterDnsVPN | DNS tunnel popular in Iran in 2026 | research: one shared key, no share links ([IRAN-2026.md](IRAN-2026.md)) |
 | paqet | KCP over raw TCP packets (bypasses the OS stack) | 🗺 |
 | AIVPN | UDP disguised as STUN/QUIC/video calls | 🗺 |
 | olcRTC / qWDTT / CSQTT | Tunnels through WebRTC/TURN of video-call services | research |

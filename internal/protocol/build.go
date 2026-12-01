@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/pedramrj/dunvex/internal/porthop"
 	"github.com/pedramrj/dunvex/internal/store"
 	"github.com/pedramrj/dunvex/internal/util"
 )
@@ -24,6 +25,33 @@ type Env struct {
 	Noise      *Noise    // WireGuard noise for the apps; nil = off
 	ECH        *ECH      // ECH of the TLS configs: this server's own (with keys) or a CDN's; nil = off
 	Download   *Route    // XHTTP: downloads take this other way (through the CDN or straight); nil = the same way
+	Decoy      string    // the loopback HTTPS site Reality inbounds that steal this server's own name point at
+}
+
+// SelfSiteParam turns on "steal oneself" for a Reality inbound: its name is
+// this server's own domain and everyone who is not a user meets this server's
+// decoy HTTPS site (Env.Decoy), so the name's DNS matches the server.
+const SelfSiteParam = "selfSite"
+
+// HopParam is Hysteria2's port hopping range ("20000-50000"; "" = off).
+const HopParam = "hopPorts"
+
+// HopRange is an inbound's port hopping range as the apps write it, with
+// sep between the ends ("-" for links and Clash, ":" for sing-box); "" = off.
+func HopRange(in *store.Inbound, sep string) string {
+	from, to, err := porthop.Parse(in.Str(HopParam))
+	if err != nil || from == 0 {
+		return ""
+	}
+	return strconv.Itoa(from) + sep + strconv.Itoa(to)
+}
+
+// realityTarget is where a Reality inbound sends whoever is not its user.
+func realityTarget(in *store.Inbound, env Env) string {
+	if in.Bool(SelfSiteParam) && env.Decoy != "" {
+		return env.Decoy
+	}
+	return or(in.Str("target"), in.Str("sni")+":443")
 }
 
 type obj = map[string]any
@@ -200,7 +228,7 @@ func XrayInbound(p *Preset, in *store.Inbound, users []*store.User, env Env) (ob
 		stream["security"] = "reality"
 		stream["realitySettings"] = obj{
 			"show":        false,
-			"target":      or(in.Str("target"), in.Str("sni")+":443"),
+			"target":      realityTarget(in, env),
 			"xver":        0,
 			"serverNames": []string{in.Str("sni")},
 			"privateKey":  in.Str("privateKey"),
@@ -272,7 +300,7 @@ func SingboxInbounds(p *Preset, in *store.Inbound, users []*store.User, env Env)
 		}
 		base["users"] = us
 		host, port := in.Str("sni"), 443
-		if t := in.Str("target"); t != "" {
+		if t := realityTarget(in, env); t != "" {
 			if h, ps, err := net.SplitHostPort(t); err == nil {
 				host = h
 				port, _ = strconv.Atoi(ps)

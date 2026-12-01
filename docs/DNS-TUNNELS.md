@@ -1,9 +1,13 @@
-# DNS tunnels: XDNS, dnstt and Slipstream
+# DNS tunnels: XDNS, dnstt, Slipstream and VayDNS
 
 For internet shutdowns. When everything else is blocked, ordinary DNS lookups often still work: the tunnel hides
 its traffic in DNS queries for names under your tunnel domain, and public resolvers (8.8.8.8, 1.1.1.1…) deliver
 them to your server, because the domain's NS record points there. It is slow, but it is often the last thing that
 still works.
+
+**VayDNS** (since v1.42) is a dnstt fork with smaller queries and a choice of answer record type: set *DNS record
+type* to CNAME, A or another when a network's resolvers drop TXT (the apps follow it through the SlipNet profile).
+It shares port 53 by tunnel domain like the others; one per server.
 
 | | XDNS | dnstt | Slipstream |
 |---|---|---|---|

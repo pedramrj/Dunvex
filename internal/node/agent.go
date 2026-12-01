@@ -274,6 +274,11 @@ func (a *Agent) Apply(s State) error {
 				log.Printf("node: slipstream: %v", err)
 			}
 		}
+		if p.Engine == "vaydns" && in.Enabled && !a.Mgr.Vay.Installed() {
+			if _, err := coremgr.InstallVaydns(a.Mgr.Vay.BinDir); err != nil {
+				log.Printf("node: vaydns: %v", err)
+			}
+		}
 		if p.Engine == "mita" && in.Enabled && !a.Mgr.Mita.Installed() {
 			if _, err := coremgr.InstallMita(a.Mgr.Mita.BinDir); err != nil {
 				log.Printf("node: mita: %v", err)

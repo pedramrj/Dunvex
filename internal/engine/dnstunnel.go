@@ -251,6 +251,27 @@ func (m *Manager) slipCert(domain string) (cert, key string, err error) {
 	return util.SelfSignedCert(dir, domain)
 }
 
+// vayKey keeps VayDNS's private key in a file only root can read (the
+// command line is visible to every local user) and returns its path.
+func (m *Manager) vayKey(hexKey string) (string, string) {
+	if _, err := dnstt.DecodeKey(hexKey); err != nil {
+		return "", "the VayDNS private key is not valid; clear it to make a new one"
+	}
+	path := filepath.Join(filepath.Dir(m.Vay.ConfigPath), "vaydns.key")
+	if b, err := os.ReadFile(path); err != nil || strings.TrimSpace(string(b)) != hexKey {
+		if err := os.WriteFile(path, []byte(hexKey+"\n"), 0o600); err != nil {
+			return "", "VayDNS's key file: " + err.Error()
+		}
+	}
+	return path, ""
+}
+
+// VayConfig is the VayDNS command line, for the panel (the key stays in its file).
+func (m *Manager) VayConfig() []byte {
+	b, _ := m.build()
+	return b.vay
+}
+
 // slipArgs reads the Slipstream command line Apply wrote.
 func slipArgs(path string) []string {
 	b, err := os.ReadFile(path)

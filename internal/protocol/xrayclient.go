@@ -240,6 +240,15 @@ func xrayHysteria(link string) (obj, error) {
 	if q.Get("obfs") == "salamander" {
 		stream["finalmask"] = obj{"udp": []obj{{"type": "salamander", "settings": obj{"password": q.Get("obfs-password")}}}}
 	}
+	if hop := strings.TrimSpace(q.Get("mport")); hop != "" {
+		// port hopping (Xray 26.3+): the client changes port; the server sends the range to its one port
+		fm, _ := stream["finalmask"].(obj)
+		if fm == nil {
+			fm = obj{}
+		}
+		fm["quicParams"] = obj{"udpHop": obj{"ports": hop, "interval": "25-35"}}
+		stream["finalmask"] = fm
+	}
 	return obj{"protocol": "hysteria", "settings": obj{"version": 2, "address": host, "port": port}, "streamSettings": stream}, nil
 }
 

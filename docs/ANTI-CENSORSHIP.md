@@ -5,6 +5,15 @@ configs harder to filter: **ECH**, **multiplexing (with TCP Brutal)**, **WireGua
 upload and download**. Each goes only where the user's app reads it; an app that does not know an option connects as
 before. Saving any of them starts a [config check](CONFIG-HEALTH.md) at once.
 
+What the filter in Iran does in late 2026, and which option answers what: [IRAN-2026.md](IRAN-2026.md). Two more
+tools live on the Protocols page: **Reality "steal oneself"** (the config uses this server's own domain and probes
+meet a real HTTPS site on this server, which passes the check that a name's DNS matches the server) and **Hysteria2
+port hopping** (the apps change UDP port every half minute; the server sends the range to the one port).
+
+> **TLS fragment in Iran (2026):** the filter has been seen reassembling TCP to read the name in a split ClientHello
+> ([net4people #628](https://github.com/net4people/bbs/issues/628)); reports disagree on whether the fragment still
+> helps. Keep it as one option among others, and prefer ECH through the CDN.
+
 ## Who reads what
 
 | Option | Links (v2rayNG, v2rayN, Streisand) | Links (Hiddify) | Xray JSON | sing-box profile | Clash Meta | The server |

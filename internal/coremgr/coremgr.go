@@ -548,6 +548,37 @@ func InstallSlipstream(binDir string) (string, error) {
 	return strings.TrimPrefix(SlipstreamVersion, "v"), nil
 }
 
+// VaydnsVersion is the VayDNS server Dunvex runs (net2share/vaydns, CC0, a
+// dnstt fork with a lighter wire format and a choice of DNS record type).
+// Its builds are pinned by SHA-256, from the release's GitHub digests.
+const VaydnsVersion = "v0.2.8"
+
+var vaydnsSHA256 = map[string]string{
+	"amd64": "2db606ab570743950ed5c67af2181199b7c619e5eb793bf6265e9a34729890d3",
+	"arm64": "8755e68cc7a0b725da78d811f90670c7042375ad5a9abef400bf6fc1c8af959b",
+}
+
+// InstallVaydns downloads the VayDNS server into binDir.
+func InstallVaydns(binDir string) (string, error) {
+	if runtime.GOOS != "linux" {
+		return "", fmt.Errorf("the VayDNS server runs on Linux servers only")
+	}
+	sum := vaydnsSHA256[goarch()]
+	if sum == "" {
+		return "", fmt.Errorf("no VayDNS build for linux/%s", goarch())
+	}
+	name := "vaydns-server-linux-" + goarch()
+	data, err := download(asset{Name: name, URL: "https://github.com/net2share/vaydns/releases/download/" + VaydnsVersion + "/" + name, Digest: "sha256:" + sum})
+	if err != nil {
+		return "", err
+	}
+	os.MkdirAll(binDir, 0o755)
+	if err := writeAtomic(filepath.Join(binDir, "vaydns-server"), data, 0o755); err != nil {
+		return "", err
+	}
+	return strings.TrimPrefix(VaydnsVersion, "v"), nil
+}
+
 // InstallUsque downloads usque (MIT, github.com/Diniboy1123/usque), the
 // open-source WARP client that runs Cloudflare's MASQUE (HTTP/3) tunnel as a
 // local SOCKS proxy, into binDir. The download is checked against the

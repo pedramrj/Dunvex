@@ -20,9 +20,36 @@ import (
 // TunnelSignIns are the sign-in choices of a DNS tunnel.
 var TunnelSignIns = []string{"user", "open"}
 
-// IsDNSTunnel reports whether p is dnstt or Slipstream.
+// IsDNSTunnel reports whether p is dnstt, Slipstream or VayDNS.
 func IsDNSTunnel(p *Preset) bool {
-	return p != nil && (p.Engine == "dnstt" || p.Engine == "slipstream")
+	return p != nil && (p.Engine == "dnstt" || p.Engine == "slipstream" || p.Engine == "vaydns")
+}
+
+// VaydnsRecordTypes are the DNS record types VayDNS can answer in.
+var VaydnsRecordTypes = []string{"txt", "cname", "a", "aaaa", "mx", "ns", "srv", "null", "caa"}
+
+// vaydnsRecord is the inbound's record type (txt unless a known other).
+func vaydnsRecord(in *store.Inbound) string {
+	r := strings.ToLower(strings.TrimSpace(in.Str("recordType")))
+	for _, t := range VaydnsRecordTypes {
+		if r == t {
+			return r
+		}
+	}
+	return "txt"
+}
+
+// VaydnsArgs is the VayDNS server's command line: DNS on listen (behind the
+// shared port), streams to the SOCKS inbound at target, its private key in
+// keyFile (not on the command line, which every local user can read).
+func VaydnsArgs(in *store.Inbound, listen, target, keyFile string) []string {
+	return []string{
+		"-udp", listen,
+		"-domain", XDNSDomain(in),
+		"-upstream", target,
+		"-privkey-file", keyFile,
+		"-record-type", vaydnsRecord(in),
+	}
 }
 
 // DNSRouted reports whether p is told apart on a shared UDP port by its tunnel
@@ -105,7 +132,10 @@ func slipnetLink(p *Preset, in *store.Inbound, u *store.User, env Env, remark st
 		return "0"
 	}
 	direct := directTunnel(in)
-	kind, cc, pub := "dnstt", "bbr", in.Str("publicKey")
+	kind, cc, pub, record := "dnstt", "bbr", in.Str("publicKey"), "txt"
+	if p.Engine == "vaydns" {
+		kind, record = "vaydns", vaydnsRecord(in)
+	}
 	if p.Engine == "slipstream" {
 		kind, pub = "ss", ""
 		if !direct {
@@ -126,7 +156,7 @@ func slipnetLink(p *Preset, in *store.Inbound, u *store.User, env Env, remark st
 		b(direct && kind == "dnstt"),         // dnstt's faster query rate for its own server
 		"443", "", "", "0", "", "0", "0", "", // Naive; not locked, no expiry, no sharing, no device
 		"0", "", "0", "0", "1080", // resolvers shown, NoizDNS stealth off, full payload, SOCKS5 port
-		"0", "txt", "101", "0.0", "0", "0", "0", "0", "0", // VayDNS defaults
+		"0", record, "101", "0.0", "0", "0", "0", "0", "0", // VayDNS: its own wire format, the record type, defaults
 		"0", "", "", "8080", "", "0", "/", "1", "", "", // SSH over TLS / HTTP proxy / WebSocket: off
 		"roundrobin", "3",
 		"", "tls", "ws", "/", "", "443", "0", "micro", "300", "", // VLESS: unused

@@ -48,8 +48,15 @@ type Preset struct {
 }
 
 var (
-	fSNI       = Field{Key: "sni", Label: "SNI", LabelFa: "SNI", Type: "text"}
-	fTarget    = Field{Key: "target", Label: "Reality target", LabelFa: "مقصد Reality", Type: "text"}
+	fSNI    = Field{Key: "sni", Label: "SNI", LabelFa: "SNI", Type: "text"}
+	fTarget = Field{Key: "target", Label: "Reality target", LabelFa: "مقصد Reality", Type: "text"}
+	fHop    = Field{Key: HopParam, Type: "text",
+		Label:   "Port hopping: a UDP port range, e.g. 20000-50000 (empty: off). The apps change port every half minute, so a filter that slows down or cuts one UDP flow keeps losing it; the server sends the whole range to this port (Linux, nft or iptables)",
+		LabelFa: "پرش پورت: یک بازهٔ پورت UDP، مثلاً 20000-50000 (خالی: خاموش). برنامه‌ها هر نیم دقیقه پورت را عوض می‌کنند، پس فیلتری که یک جریان UDP را کند یا قطع می‌کند مدام ردش را گم می‌کند؛ سرور همهٔ بازه را به همین پورت می‌فرستد (لینوکس، با nft یا iptables)"}
+	fRecord   = Field{Key: "recordType", Label: "DNS record type of the answers (the apps must use the same; try another when a network's resolvers drop TXT)", LabelFa: "نوع رکورد DNS پاسخ‌ها (برنامه‌ها هم باید همین را بزنند؛ وقتی DNSهای یک شبکه TXT را رد می‌کنند نوع دیگری را امتحان کنید)", Type: "select", Options: VaydnsRecordTypes}
+	fSelfSite = Field{Key: SelfSiteParam, Type: "bool",
+		Label:   "Steal oneself: the SNI is this server's own domain (its DNS must point here and its certificate cover it), and probes see a real HTTPS site on this server. Passes checks that the name's DNS matches the server, which borrowing another site fails",
+		LabelFa: "دزدیدن از خود: SNI دامنهٔ خود همین سرور است (DNS آن باید به این سرور اشاره کند و گواهی آن را پوشش دهد) و کاوشگرها یک سایت HTTPS واقعی روی همین سرور می‌بینند. از بررسی «یکی بودن DNS نام با سرور» رد می‌شود؛ قرض گرفتن سایت دیگران در این بررسی گیر می‌افتد"}
 	fShortID   = Field{Key: "shortId", Label: "Short ID", LabelFa: "Short ID", Type: "text", Advanced: true}
 	fPriv      = Field{Key: "privateKey", Label: "Private key", LabelFa: "کلید خصوصی", Type: "secret", Advanced: true}
 	fPub       = Field{Key: "publicKey", Label: "Public key", LabelFa: "کلید عمومی", Type: "text", Advanced: true}
@@ -94,25 +101,25 @@ var presets = []*Preset{
 		Security: "reality", Status: "ready", proto: "vless", transport: "raw", flow: "xtls-rprx-vision",
 		Desc:   "Reality on Xray (newest features). Since Xray 26.9.8 it works only with Xray-based apps and mihomo, not sing-box apps.",
 		DescFa: "Reality روی Xray (جدیدترین قابلیت‌ها). از Xray 26.9.8 فقط با برنامه‌های مبتنی بر Xray و mihomo کار می‌کند، نه برنامه‌های sing-box.",
-		Fields: []Field{fSNI, fTarget, fFP, fShortID, fPub, fPriv}},
+		Fields: []Field{fSelfSite, fSNI, fTarget, fFP, fShortID, fPub, fPriv}},
 	{ID: "vless-reality-universal", Name: "VLESS · Reality · Vision (universal)", Engine: "singbox", Group: "reality", Network: "tcp", DefaultPort: 443,
 		Security: "reality", Status: "ready", Recommended: true, proto: "vless", transport: "raw", flow: "xtls-rprx-vision",
 		Desc:   "Reality on the sing-box engine: works with Xray apps (v2rayNG, Happ, Streisand) and sing-box apps (Hiddify, NekoBox, Karing).",
 		DescFa: "Reality روی هستهٔ sing-box: هم با برنامه‌های Xray (v2rayNG، Happ، Streisand) کار می‌کند هم با برنامه‌های sing-box (Hiddify، NekoBox، Karing).",
-		Fields: []Field{fSNI, fTarget, fFP, fShortID, fPub, fPriv}},
+		Fields: []Field{fSelfSite, fSNI, fTarget, fFP, fShortID, fPub, fPriv}},
 	{ID: "vless-reality-xhttp", Name: "VLESS · Reality · XHTTP", Engine: "xray", Group: "reality", Network: "tcp", DefaultPort: 8443,
 		Security: "reality", Status: "ready", Recommended: true, proto: "vless", transport: "xhttp",
 		Desc:   "Reality over XHTTP: splits traffic into normal-looking HTTP requests.",
 		DescFa: "Reality روی XHTTP: ترافیک را به درخواست‌های عادی HTTP تبدیل می‌کند.",
-		Fields: []Field{fSNI, fTarget, fPath, fXMode, fFP, fShortID, fPub, fPriv}},
+		Fields: []Field{fSelfSite, fSNI, fTarget, fPath, fXMode, fFP, fShortID, fPub, fPriv}},
 	{ID: "vless-reality-grpc", Name: "VLESS · Reality · gRPC", Engine: "xray", Group: "reality", Network: "tcp", DefaultPort: 2083,
 		Security: "reality", Status: "ready", proto: "vless", transport: "grpc",
 		Desc: "Reality over gRPC multiplexing.", DescFa: "Reality روی gRPC با چندگانه‌سازی.",
-		Fields: []Field{fSNI, fTarget, fService, fFP, fShortID, fPub, fPriv}},
+		Fields: []Field{fSelfSite, fSNI, fTarget, fService, fFP, fShortID, fPub, fPriv}},
 	{ID: "trojan-reality", Name: "Trojan · Reality", Engine: "xray", Group: "reality", Network: "tcp", DefaultPort: 2096,
 		Security: "reality", Status: "ready", proto: "trojan", transport: "raw",
 		Desc: "Trojan protected by Reality.", DescFa: "Trojan با پوشش Reality.",
-		Fields: []Field{fSNI, fTarget, fFP, fShortID, fPub, fPriv}},
+		Fields: []Field{fSelfSite, fSNI, fTarget, fFP, fShortID, fPub, fPriv}},
 
 	// ------------------------------------------------------------ CDN / TLS (needs a domain)
 	{ID: "vless-xhttp-tls", Name: "VLESS · XHTTP · TLS", Engine: "xray", Group: "cdn", Network: "tcp", DefaultPort: 2053,
@@ -161,7 +168,7 @@ var presets = []*Preset{
 		Security: "tls", Status: "ready", Recommended: true, proto: "hysteria", transport: "hysteria",
 		Desc:   "Very fast on lossy networks. QUIC with optional Salamander obfuscation.",
 		DescFa: "روی شبکه‌های پرافت بسیار سریع. QUIC با مبهم‌سازی Salamander.",
-		Fields: []Field{fSNI, fObfs, fObfsPass}},
+		Fields: []Field{fSNI, fObfs, fObfsPass, fHop}},
 	{ID: "tuic", Name: "TUIC v5", Engine: "singbox", Group: "udp", Network: "udp", DefaultPort: 4445,
 		Security: "tls", Status: "ready", proto: "tuic",
 		Desc: "QUIC proxy with 0-RTT and BBR.", DescFa: "پروکسی QUIC با BBR.",
@@ -169,7 +176,7 @@ var presets = []*Preset{
 	{ID: "hysteria2-sb", Name: "Hysteria2 · masquerade (sing-box)", Engine: "singbox", Group: "udp", Network: "udp", DefaultPort: 4446,
 		Security: "tls", Status: "ready", proto: "hysteria2",
 		Desc: "Hysteria2 that answers probes with a real website.", DescFa: "Hysteria2 که به کاوش‌ها با یک سایت واقعی پاسخ می‌دهد.",
-		Fields: []Field{fSNI, fObfs, fObfsPass, fMasq}},
+		Fields: []Field{fSNI, fObfs, fObfsPass, fMasq, fHop}},
 	{ID: "wireguard", Name: "WireGuard", Engine: "xray", Group: "udp", Network: "udp", DefaultPort: 51820,
 		Security: "none", Status: "ready", proto: "wireguard",
 		Desc: "Full VPN tunnel, one peer per user.", DescFa: "تونل VPN کامل، یک peer برای هر کاربر.",
@@ -219,6 +226,11 @@ var presets = []*Preset{
 		Desc:   "A faster DNS tunnel for shutdowns: QUIC inside DNS queries, often several times faster than dnstt. For SlipNet and DNSTT.XYZ. Needs its own tunnel domain whose NS record points to this server; it can share port 53 with XDNS and dnstt. One per server; the apps do not verify the server's certificate.",
 		DescFa: "تونل DNS سریع‌تر برای قطعی: QUIC داخل درخواست‌های DNS، اغلب چند برابر سریع‌تر از dnstt. برای SlipNet و DNSTT.XYZ. یک دامنهٔ تونل جدا لازم دارد که رکورد NS آن به این سرور اشاره کند؛ می‌تواند پورت ۵۳ را با XDNS و dnstt شریک شود. هر سرور یکی؛ برنامه‌ها گواهی سرور را بررسی نمی‌کنند.",
 		Fields: []Field{fXDNS, fResolver, fSignIn}},
+	{ID: "vaydns", Name: "VayDNS (DNS tunnel)", Engine: "vaydns", Group: "udp", Network: "udp", DefaultPort: 53,
+		Security: "none", Status: "beta", proto: "vaydns",
+		Desc:   "A newer dnstt: smaller queries (more data in each), answers in a record type of your choice, the same key and sign-in. For SlipNet (Android). Needs its own tunnel domain (an NS record that points to this server); one per server.",
+		DescFa: "نسخهٔ تازه‌تر dnstt: درخواست‌های کوچک‌تر (دادهٔ بیشتر در هر کدام)، پاسخ با نوع رکوردی که انتخاب می‌کنید، همان کلید و ورود. برای SlipNet (اندروید). دامنهٔ تونل خودش را لازم دارد (رکورد NS که به این سرور اشاره کند)؛ یکی در هر سرور.",
+		Fields: []Field{fXDNS, fResolver, fSignIn, fRecord, fTunnelPub, fPriv}},
 	{ID: "mtproto", Name: "MTProto · Telegram proxy", Engine: "mtg", Group: "classic", Network: "tcp", DefaultPort: 443,
 		Security: "faketls", Status: "ready", proto: "mtproto",
 		Desc:   "A proxy inside Telegram itself: users add it with one tap, no VPN app needed. It looks like an HTTPS visit to the site you choose, and can share port 443. One per server; one link for everyone, so usage is not counted per user.",
@@ -327,6 +339,12 @@ func Defaults(p *Preset, params map[string]any, domain string) map[string]any {
 	}
 	switch p.Security {
 	case "reality":
+		if self, _ := params[SelfSiteParam].(bool); self && domain != "" {
+			// stealing oneself: the server's own name, unless another of its names was chosen
+			if cur, _ := params["sni"].(string); cur == "" || cur == DefaultReality {
+				params["sni"] = domain
+			}
+		}
 		set("sni", DefaultReality)
 		set("target", "")
 		if params["target"] == "" {
@@ -368,11 +386,14 @@ func Defaults(p *Preset, params map[string]any, domain string) map[string]any {
 	case "vless-xicmp":
 		set("icmpDgram", true)
 		vlessEncKeys(params)
-	case "dnstt", "slipstream":
+	case "dnstt", "slipstream", "vaydns":
 		set("resolver", "8.8.8.8")
 		set("signIn", "user")
-		if p.ID == "dnstt" {
-			dnsttKeys(params)
+		if p.ID != "slipstream" {
+			dnsttKeys(params) // VayDNS uses dnstt's kind of key
+		}
+		if p.ID == "vaydns" {
+			set("recordType", "txt")
 		}
 	case "amneziawg":
 		awgDefaults(params)

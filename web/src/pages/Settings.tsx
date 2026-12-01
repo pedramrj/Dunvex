@@ -624,6 +624,7 @@ function TrickPanels({ s, set, info, SaveBar }: { s: S; set: (k: string, v: stri
         <div className="mt-4 grid gap-4">
           <Toggle checked={on("ech_cdn")} onChange={(v) => set("ech_cdn", String(v))} label={t("echCdn")}
             hint={<>{t("echCdnHint")}{cdnState && <span className="block mt-1 text-ink2" dir="auto">{cdnState}</span>}</>} />
+          {cdn?.on && cdn.domain && !on("ech_cdn") && <p role="status" className="text-[12.5px] leading-6 text-warn">{t("echCdnWarn")}</p>}
           <Toggle checked={on("ech_direct")} onChange={(v) => set("ech_direct", String(v))} label={t("echDirect")} hint={t("echDirectHint")} />
         </div>
         {on("ech_direct") && (

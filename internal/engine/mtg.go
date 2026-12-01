@@ -50,6 +50,9 @@ func (m *Manager) Cores() []*Core {
 	if m.Slip.Installed() || m.Slip.Running() || m.Slip.Status().Error != "" {
 		out = append(out, m.Slip)
 	}
+	if m.Vay.Installed() || m.Vay.Running() || m.Vay.Status().Error != "" {
+		out = append(out, m.Vay)
+	}
 	return out
 }
 
@@ -87,6 +90,8 @@ func (m *Manager) CoreByName(name string) *Core {
 		return m.Usque
 	case "slipstream-server":
 		return m.Slip
+	case "vaydns-server":
+		return m.Vay
 	}
 	return m.Xray
 }

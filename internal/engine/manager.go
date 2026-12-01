@@ -19,6 +19,7 @@ import (
 	"github.com/pedramrj/dunvex/internal/front"
 	"github.com/pedramrj/dunvex/internal/guard"
 	"github.com/pedramrj/dunvex/internal/notice"
+	"github.com/pedramrj/dunvex/internal/porthop"
 	"github.com/pedramrj/dunvex/internal/protocol"
 	"github.com/pedramrj/dunvex/internal/routing"
 	"github.com/pedramrj/dunvex/internal/sshproxy"
@@ -47,6 +48,7 @@ type Manager struct {
 	TT      *Core       // the TrustTunnel endpoint
 	Usque   *Core       // Cloudflare WARP over MASQUE, a local SOCKS proxy (APIPort)
 	Slip    *Core       // the Slipstream server (a DNS tunnel)
+	Vay     *Core       // the VayDNS server (a DNS tunnel)
 	Env     func() protocol.Env
 
 	// PanelTLS reports whether the panel speaks HTTPS on its port (the CDN
@@ -130,6 +132,8 @@ type Manager struct {
 	ssh    *sshRun          // the built-in SSH server (guarded by applyMu)
 	sshNow *sshproxy.Server // the same, for the collector and status calls (guarded by mu)
 	sshIn  int64            // its inbound (guarded by mu)
+
+	decoy front.Decoy // the decoy HTTPS site of Reality inbounds that steal this server's own name
 }
 
 // NewManager wires a manager for the given home directory.
@@ -145,6 +149,7 @@ func NewManager(st *store.Store, binDir, runDir string, env func() protocol.Env)
 		TT:           &Core{Name: "trusttunnel", BinDir: binDir, ConfigPath: filepath.Join(runDir, "tt-vpn.toml"), APIPort: 62792},
 		Usque:        &Core{Name: "usque", BinDir: binDir, ConfigPath: filepath.Join(runDir, "usque.json"), APIPort: 62797},
 		Slip:         &Core{Name: "slipstream-server", BinDir: binDir, ConfigPath: filepath.Join(runDir, "slipstream.args")},
+		Vay:          &Core{Name: "vaydns-server", BinDir: binDir, ConfigPath: filepath.Join(runDir, "vaydns.args")},
 		Env:          env,
 		Front:        &front.Server{},
 		RouterPort:   RouterPort,
@@ -238,9 +243,12 @@ func (m *Manager) Run(stop <-chan struct{}) {
 			m.TT.Stop()
 			m.Usque.Stop()
 			m.Slip.Stop()
+			m.Vay.Stop()
 			m.AWG.Stop()
 			m.stopDNS()
 			m.stopSSH()
+			m.decoy.Close()
+			porthop.Close()
 			return
 		case <-m.applyCh:
 			time.Sleep(1500 * time.Millisecond) // coalesce bursts of edits
@@ -294,10 +302,16 @@ type built struct {
 	dnstt         map[int64]dnsttPlan
 	slip          []byte   // Slipstream's command line, one argument per line (one per server)
 	slipIn        int64    // its inbound
+	vay           []byte   // VayDNS's command line, one argument per line (one per server)
+	vayIn         int64    // its inbound
 	ssh           *sshPlan // the built-in SSH server (one per server)
 	errs          map[int64]string
 	active        map[string]bool
 	notice        map[string]bool       // users kept on the recharge notice
+	decoy         string                // the decoy HTTPS site of the Reality inbounds that steal this server's name ("" = none)
+	decoyIn       []int64               // those inbounds (for errors)
+	hops          []porthop.Rule        // Hysteria2's port hopping: UDP ranges sent to its port
+	hopIn         []int64               // their inbounds (for errors)
 	fronts        map[int][]front.Route // shared TLS ports → the CDN protocols on them, by path
 	frontIn       map[int][]int64       // shared TLS ports → their inbounds (for errors)
 	routes        map[string]edge.Target
@@ -376,6 +390,14 @@ func (m *Manager) build() (b built, err error) {
 		}
 	}
 	muxed := dnsMuxed(dnsCount, dnsTunnel)
+	// Reality that steals this server's own name: one decoy HTTPS site serves them all
+	for _, in := range inbounds {
+		if p := protocol.Get(in.Preset); in.Enabled && in.NodeID == 0 && p != nil && p.Security == "reality" && in.Bool(protocol.SelfSiteParam) {
+			b.decoy = "127.0.0.1:" + strconv.Itoa(m.internalPort(decoyKey, used))
+			env.Decoy = b.decoy
+			break
+		}
+	}
 	xicmpIn := int64(0)           // the one ping tunnel of this server
 	health := HealthUser(m.Store) // the config check's own user (see health.go)
 	for _, u := range users {
@@ -445,6 +467,24 @@ func (m *Manager) build() (b built, err error) {
 				b.errs[in.ID] = bad
 				continue
 			}
+		}
+		if from, to, err := porthop.Parse(in.Str(protocol.HopParam)); err != nil {
+			b.errs[in.ID] = err.Error()
+			continue
+		} else if from > 0 && p.Network == "udp" {
+			r := porthop.Rule{From: from, To: to, Port: in.Port}
+			if e := hopProblem(r, in, inbounds, shared, b.hops); e != "" {
+				b.errs[in.ID] = e
+				continue
+			}
+			b.hops, b.hopIn = append(b.hops, r), append(b.hopIn, in.ID)
+		}
+		if p.Security == "reality" && in.Bool(protocol.SelfSiteParam) {
+			if e := selfSiteProblem(in, env, shared); e != "" {
+				b.errs[in.ID] = e
+				continue
+			}
+			b.decoyIn = append(b.decoyIn, in.ID)
 		}
 		var us []*store.User
 		for _, u := range users {
@@ -525,7 +565,7 @@ func (m *Manager) build() (b built, err error) {
 				b.routes[sni] = edge.Target{Addr: bind, ProxyHeader: true}
 			}
 			b.mtg = mtgConfig(protocol.MTProtoSecret(in.Str("mtKey"), in.Str("sni")), bind, pp, m.MTG.APIPort)
-		case "dnstt", "slipstream":
+		case "dnstt", "slipstream", "vaydns":
 			dom := protocol.XDNSDomain(in)
 			if dom == "" {
 				b.errs[in.ID] = fmt.Sprintf("%s needs its tunnel domain (an NS record that points to this server)", p.Name)
@@ -538,13 +578,25 @@ func (m *Manager) build() (b built, err error) {
 				b.errs[in.ID] = "only one Slipstream can run on a server; use dnstt for another tunnel domain"
 				continue
 			}
+			if p.Engine == "vaydns" && b.vayIn != 0 {
+				b.errs[in.ID] = "only one VayDNS can run on a server; use dnstt for another tunnel domain"
+				continue
+			}
 			back := "127.0.0.1:" + strconv.Itoa(m.internalPort(in.ID+dnsBackendKey, used))
 			if e := b.addZone(in.Port, dnsListen(in.Port, env), dom, back, in.ID); e != "" {
 				b.errs[in.ID] = e
 				continue
 			}
 			socks := m.internalPort(in.ID, used)
-			if p.Engine == "dnstt" {
+			if p.Engine == "vaydns" {
+				keyFile, e := m.vayKey(in.Str("privateKey"))
+				if e != "" {
+					b.errs[in.ID] = e
+					continue
+				}
+				b.vay = []byte(strings.Join(protocol.VaydnsArgs(in, back, "127.0.0.1:"+strconv.Itoa(socks), keyFile), "\n") + "\n")
+				b.vayIn = in.ID
+			} else if p.Engine == "dnstt" {
 				if b.dnstt == nil {
 					b.dnstt = map[int64]dnsttPlan{}
 				}
@@ -752,7 +804,7 @@ func (m *Manager) Apply() error {
 		for _, c := range []struct {
 			core *Core
 			cfg  []byte
-		}{{m.Usque, b.usque}, {m.Xray, xcfg}, {m.SingBox, scfg}, {m.MTG, tcfg}, {m.Mita, b.mita}, {m.TT, ttMain}, {m.Slip, b.slip}} {
+		}{{m.Usque, b.usque}, {m.Xray, xcfg}, {m.SingBox, scfg}, {m.MTG, tcfg}, {m.Mita, b.mita}, {m.TT, ttMain}, {m.Slip, b.slip}, {m.Vay, b.vay}} {
 			if c.core == m.TT && cerrs[m.TT.Name] != "" {
 				continue
 			}
@@ -822,11 +874,20 @@ func (m *Manager) Apply() error {
 	if b.slip != nil && cerrs[m.Slip.Name] != "" {
 		ierrs[b.slipIn] = "Slipstream: " + cerrs[m.Slip.Name]
 	}
+	if b.vay != nil && cerrs[m.Vay.Name] != "" {
+		ierrs[b.vayIn] = "VayDNS: " + cerrs[m.Vay.Name]
+	}
 	m.dnsSnapshot()
 	if m.OnRoutes != nil {
 		m.OnRoutes(b.routes)
 	}
 	m.applyFront(b, ierrs)
+	m.applyDecoy(b, ierrs)
+	if err := porthop.Apply(b.hops); err != nil {
+		for _, id := range b.hopIn {
+			ierrs[id] = err.Error()
+		}
+	}
 	if m.OnApplied != nil {
 		m.OnApplied()
 	}

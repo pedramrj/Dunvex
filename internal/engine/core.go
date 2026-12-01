@@ -6,7 +6,6 @@ import (
 	"bufio"
 	"bytes"
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -21,6 +20,7 @@ import (
 
 	"github.com/shirou/gopsutil/v4/process"
 
+	"github.com/pedramrj/dunvex/internal/coremgr"
 	"github.com/pedramrj/dunvex/internal/protocol"
 )
 
@@ -71,6 +71,9 @@ func (c *Core) Version() string {
 	c.mu.Unlock()
 	if v != "" || !c.Installed() {
 		return v
+	}
+	if c.Name == "vaydns-server" {
+		return strings.TrimPrefix(coremgr.VaydnsVersion, "v") // it has no version command; the build is pinned
 	}
 	args := []string{"version"}
 	if c.Name == "mtg" || c.Name == "trusttunnel" || c.Name == "slipstream-server" {
@@ -171,7 +174,7 @@ func (c *Core) Test(cfg []byte) error {
 	switch c.Name {
 	case "xray":
 		cmd = exec.Command(c.Bin(), "run", "-test", "-c", tmp)
-	case "mtg", "mita", "trusttunnel", "usque", "slipstream-server":
+	case "mtg", "mita", "trusttunnel", "usque", "slipstream-server", "vaydns-server":
 		return nil // no check command; Dunvex writes these small configs itself
 	default:
 		cmd = exec.Command(c.Bin(), "check", "-c", tmp)
@@ -267,7 +270,7 @@ func (c *Core) start() error {
 		// --always-reconnect keeps the tunnel up: otherwise usque connects only
 		// on the first traffic, and that first connection fails
 		cmd = exec.Command(c.Bin(), "-c", c.ConfigPath, "socks", "-b", "127.0.0.1", "-p", strconv.Itoa(c.APIPort), "--always-reconnect")
-	case "slipstream-server":
+	case "slipstream-server", "vaydns-server":
 		// no config file: its flags, one per line, written by Apply
 		cmd = exec.Command(c.Bin(), slipArgs(c.ConfigPath)...)
 	case "mita":
@@ -402,8 +405,6 @@ func lastLines(s string, n int) string {
 	}
 	return strings.Join(lines, " | ")
 }
-
-var errNoCore = errors.New("core not running")
 
 // killStale stops a core left running by a previous Dunvex process (crash or
 // hard kill), but only when that PID still runs our own core binary.

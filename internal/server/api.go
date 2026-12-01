@@ -1151,6 +1151,21 @@ func (s *Server) createInbound(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	if p.Engine == "vaydns" {
+		for _, x := range s.inboundsOn(in.NodeID) {
+			if x.Preset == p.ID {
+				fail(w, 400, "this server already has a VayDNS; one per server. Add dnstt for another tunnel domain")
+				return
+			}
+		}
+		// the VayDNS server arrives with the first VayDNS inbound
+		if in.NodeID == 0 && !s.Mgr.Vay.Installed() {
+			if _, err := coremgr.InstallVaydns(s.Mgr.Vay.BinDir); err != nil {
+				fail(w, 502, "could not download the VayDNS server: "+err.Error())
+				return
+			}
+		}
+	}
 	if p.Engine == "mita" {
 		for _, x := range s.inboundsOn(in.NodeID) {
 			if q := protocol.Get(x.Preset); protocol.IsMieru(q) {
@@ -1528,6 +1543,10 @@ func (s *Server) installCore(w http.ResponseWriter, r *http.Request) {
 		s.Mgr.Slip.Stop()
 		ver, err = coremgr.InstallSlipstream(binDir)
 		s.Mgr.Slip.ResetVersion()
+	case "vaydns-server":
+		s.Mgr.Vay.Stop()
+		ver, err = coremgr.InstallVaydns(binDir)
+		s.Mgr.Vay.ResetVersion()
 	default:
 		fail(w, 404, "unknown core")
 		return
@@ -1593,6 +1612,9 @@ func (s *Server) coreConfig(w http.ResponseWriter, r *http.Request) {
 	case "slipstream-server":
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		w.Write(s.Mgr.SlipConfig())
+	case "vaydns-server":
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		w.Write(s.Mgr.VayConfig())
 	case "ssh":
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		w.Write(s.Mgr.SSHConfig())

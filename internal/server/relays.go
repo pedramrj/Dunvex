@@ -25,7 +25,7 @@ func relayable(p *protocol.Preset, in *store.Inbound) bool {
 		return false
 	}
 	switch p.ID {
-	case "naive", "vless-xdns", "dnstt", "slipstream", "vless-xicmp":
+	case "naive", "vless-xdns", "dnstt", "slipstream", "vaydns", "vless-xicmp":
 		return false
 	}
 	return strings.TrimSpace(in.Str("address")) == ""
