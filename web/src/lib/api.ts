@@ -548,6 +548,8 @@ export interface NodeView {
   tunnelError?: string;
   bridge?: BridgeSettings; // a bridge relay's carriers (for the edit dialog)
   bridgeClient?: BridgeClientStat; // this server's own Bridge session to the relay (target == this server)
+  // a relay: the target's protocols whose port on the relay is one the relay holds itself
+  relayConflicts?: { port: number; name: string; with: string }[];
   domain: string; // the server's own domain ("" = none)
   realCert: boolean;
   // the server runs another version than the panel: via "panel" (its binary)

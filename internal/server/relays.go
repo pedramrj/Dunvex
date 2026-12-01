@@ -31,6 +31,82 @@ func relayable(p *protocol.Preset, in *store.Inbound) bool {
 	return strings.TrimSpace(in.Str("address")) == ""
 }
 
+// relayPortUse is a port a relay keeps for itself, so no forward may take it.
+type relayPortUse struct {
+	port    int
+	network string // tcp or udp
+	what    string // agent, tunnel, bridge-faketcp, bridge-udp, bridge-tls-cdn, bridge-dns
+}
+
+// relayOwnPorts are the ports relay n holds itself: its agent (the panel's
+// link), a reverse relay's tunnel port, and a Bridge relay's carriers.
+func relayOwnPorts(n *store.Node) []relayPortUse {
+	out := []relayPortUse{{n.AgentPort, "tcp", "agent"}}
+	if n.Reverse() && n.RelayPort > 0 {
+		out = append(out, relayPortUse{n.RelayPort, "tcp", "tunnel"})
+	}
+	if n.IsBridge() {
+		for _, c := range n.Bridge().Carriers {
+			if !c.On || c.Port <= 0 {
+				continue
+			}
+			switch c.Kind {
+			case "faketcp", "tls-cdn":
+				out = append(out, relayPortUse{c.Port, "tcp", "bridge-" + c.Kind})
+			case "udp", "dns":
+				out = append(out, relayPortUse{c.Port, "udp", "bridge-" + c.Kind})
+			}
+		}
+	}
+	return out
+}
+
+// relayClash names the relay's own port that inbound in would land on through
+// relay n (at in.Port + the relay's shift, on the inbound's networks), or "".
+// Such an inbound is neither forwarded nor handed out through that relay: the
+// forward could not listen, or it would take the relay's agent or a Bridge
+// carrier and cut the relay off. The Servers page shows the clash.
+func relayClash(n *store.Node, in *store.Inbound, p *protocol.Preset) string {
+	listen := in.Port + n.RelayShift
+	nets := protocol.Networks(p)
+	for _, u := range relayOwnPorts(n) {
+		if u.port == listen && strings.Contains(nets, u.network) {
+			return u.what
+		}
+	}
+	return ""
+}
+
+// relayConflict is an inbound that cannot go through a relay, for the panel.
+type relayConflict struct {
+	Port int    `json:"port"` // the relay's port it would take
+	Name string `json:"name"` // the inbound
+	With string `json:"with"` // what holds the port: agent, tunnel, bridge-<carrier>
+}
+
+// relayConflicts lists the target's inbounds that clash with relay n's ports.
+func relayConflicts(n *store.Node, inbounds []*store.Inbound) []relayConflict {
+	if !n.IsRelay() {
+		return nil
+	}
+	var out []relayConflict
+	for _, in := range inbounds {
+		p := protocol.Get(in.Preset)
+		if in.NodeID != n.RelayTarget || !relayable(p, in) {
+			continue
+		}
+		if w := relayClash(n, in, p); w != "" {
+			name := in.Remark
+			if name == "" {
+				name = p.Name
+			}
+			out = append(out, relayConflict{Port: in.Port + n.RelayShift, Name: name, With: w})
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Port < out[j].Port })
+	return out
+}
+
 // relayTargetHost is the address relay traffic goes to: the server itself,
 // never a CDN name in front of it.
 func (s *Server) relayTargetHost(target int64, nodes map[int64]*store.Node) string {
@@ -65,7 +141,7 @@ func (s *Server) relayForwards(n *store.Node) []relay.Forward {
 	names := map[int][]string{}
 	for _, in := range inbounds {
 		p := protocol.Get(in.Preset)
-		if in.NodeID != n.RelayTarget || !relayable(p, in) {
+		if in.NodeID != n.RelayTarget || !relayable(p, in) || relayClash(n, in, p) != "" {
 			continue
 		}
 		listen := in.Port + n.RelayShift
@@ -301,7 +377,7 @@ func relaysFor(in *store.Inbound, p *protocol.Preset, nodes map[int64]*store.Nod
 	}
 	var out []*store.Node
 	for _, n := range nodes {
-		if p := in.Port + n.RelayShift; n.IsRelay() && n.Enabled && n.RelayTarget == in.NodeID && p >= 1 && p <= 65535 {
+		if port := in.Port + n.RelayShift; n.IsRelay() && n.Enabled && n.RelayTarget == in.NodeID && port >= 1 && port <= 65535 && relayClash(n, in, p) == "" {
 			if in.NodeID != 0 && nodes[in.NodeID] == nil {
 				continue
 			}

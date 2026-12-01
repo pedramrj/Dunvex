@@ -49,6 +49,13 @@ protocols change, the relay follows within seconds.
 Not forwarded: **NaiveProxy** (apps dial its domain, not an address), the **DNS tunnels** (XDNS, dnstt and
 Slipstream work through DNS records), the **ping tunnel** (xICMP has no port to forward) and **CDN configs** (they already go through the CDN's address).
 
+The relay also keeps a few ports for itself: its agent (the panel's link), a reverse relay's tunnel port, and a
+Bridge relay's carrier ports. A target protocol whose port on the relay (its port plus the shift) lands on one of
+them, on the same TCP or UDP side, is neither forwarded nor offered through that relay, so it cannot cut the relay
+off; the relay's card on the Servers page lists it with what holds the port. Move the protocol or the relay's port,
+or give the relay a port shift. (For example the gRPC CDN preset defaults to 2096, the port suggested for the agent
+of a relay inside Iran, and Trojan WebSocket to 8443, the Bridge's fake-TCP port.)
+
 ## Options
 
 - **Port shift**: the relay listens on each of the target's ports plus this number. With 1000, the target's 443 is

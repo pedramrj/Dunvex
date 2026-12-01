@@ -412,15 +412,18 @@ type nodeView struct {
 	// server's own Bridge session to it is doing
 	Bridge       *store.BridgeSettings   `json:"bridge,omitempty"`
 	BridgeClient *relay.BridgeClientStat `json:"bridgeClient,omitempty"`
-	Paired       bool                    `json:"paired"`
-	Online       bool                    `json:"online"`
-	Error        string                  `json:"error"`
-	LastTry      int64                   `json:"lastTry"`
-	Status       *node.Status            `json:"status"`
-	Inbounds     int                     `json:"inbounds"`
-	RateUp       int64                   `json:"rateUp"`
-	RateDown     int64                   `json:"rateDown"`
-	Update       *nodeUpdate             `json:"update,omitempty"` // the node runs another version than the panel
+	// a relay: the target's protocols that would land on the relay's own ports
+	// (agent, tunnel, Bridge carriers), so are not carried through it
+	RelayConflicts []relayConflict `json:"relayConflicts,omitempty"`
+	Paired         bool            `json:"paired"`
+	Online         bool            `json:"online"`
+	Error          string          `json:"error"`
+	LastTry        int64           `json:"lastTry"`
+	Status         *node.Status    `json:"status"`
+	Inbounds       int             `json:"inbounds"`
+	RateUp         int64           `json:"rateUp"`
+	RateDown       int64           `json:"rateDown"`
+	Update         *nodeUpdate     `json:"update,omitempty"` // the node runs another version than the panel
 }
 
 func (s *Server) viewNode(n *store.Node, inbounds []*store.Inbound) nodeView {
@@ -442,6 +445,7 @@ func (s *Server) viewNode(n *store.Node, inbounds []*store.Inbound) nodeView {
 			v.TargetName = "?"
 		}
 	}
+	v.RelayConflicts = relayConflicts(n, inbounds)
 	if n.Reverse() && n.RelayTarget == 0 && s.Tunnels != nil {
 		addr := net.JoinHostPort(n.Address, strconv.Itoa(n.RelayPort))
 		for _, c := range s.Tunnels.Stats() {

@@ -273,6 +273,7 @@ function NodeCard({ node: x, servers, owner, onChange }: { node: NodeView; serve
           </div>
           {isRelay && x.relayMode === "reverse" && <TunnelState x={x} />}
           {isRelay && x.relayMode === "bridge" && <BridgeSection x={x} />}
+          {isRelay && !!x.relayConflicts?.length && <RelayClashes list={x.relayConflicts} />}
           {isRelay ? <RelayPorts list={ns.forwards ?? []} /> : (
             <div className="flex flex-wrap gap-2">
               {ns.cores.map((c) => (
@@ -356,6 +357,28 @@ function TunnelState({ x }: { x: NodeView }) {
         ? <span className="num">{n(links)} {t("relayTunnelLinks")} <bdi dir="ltr" className="mono sensitive">{tun?.peer}</bdi>{tun?.since ? <span className="text-ink3"> · {ago(tun.since, lang)}</span> : null}</span>
         : <span className="text-warn">{t("relayTunnelDown")}</span>}
       {err && <bdi dir="ltr" className="basis-full text-[12px] text-bad break-words">{err}</bdi>}
+    </div>
+  );
+}
+
+/** The target's protocols whose port on the relay is one the relay holds itself (agent, tunnel, a Bridge carrier). */
+function RelayClashes({ list }: { list: NonNullable<NodeView["relayConflicts"]> }) {
+  const { t } = useI18n();
+  const what = (w: string) => w === "agent" ? t("relayClashAgent") : w === "tunnel" ? t("relayClashTunnel")
+    : `${t("relayClashBridge")} ${t(carrierLabelKey(w.replace(/^bridge-/, "")) as never) || w.replace(/^bridge-/, "")}`;
+  return (
+    <div role="status" className="mb-4 rounded-2xl border border-warn/40 bg-warn/[.08] px-4 py-3 text-[13px]">
+      <div className="flex items-center gap-2 font-semibold"><TriangleAlert className="size-4 shrink-0 text-warn" aria-hidden />{t("relayClashTitle")}</div>
+      <ul className="mt-2 flex flex-col gap-1">
+        {list.map((c) => (
+          <li key={`${c.port}-${c.name}`} className="flex flex-wrap items-baseline gap-x-2">
+            <span className="mono text-[12px]" dir="ltr">:{c.port}</span>
+            <span>{c.name}</span>
+            <span className="text-ink3">· {what(c.with)}</span>
+          </li>
+        ))}
+      </ul>
+      <p className="mt-2 text-[12.5px] text-ink2 leading-6">{t("relayClashHint")}</p>
     </div>
   );
 }
