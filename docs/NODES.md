@@ -35,6 +35,21 @@ With the domain set:
 The panel's own Let's Encrypt certificate (**Settings › Certificate**) is renewed the same way now, and the panel and
 its protocols pick up the new one without a restart.
 
+### More names for a server (v1.41)
+
+The same dialog takes more names on the node's address, each with configs on or off and an optional label:
+
+- **Direct**: a copy of every protocol of the node at that name (TLS protocols keep the node's own domain as their
+  server name, so its certificate still matches).
+- **CDN**: the node's CDN protocols through the name, which Cloudflare proxies (orange cloud, SSL on Full). Until
+  now the CDN configs worked only on the panel's own server; this brings them to every node. Through the CDN the
+  links check Cloudflare's certificate, never the node's.
+
+**Configs only through the names** leaves out the configs with the node's bare address. Every name shows its DNS state;
+**Add in Cloudflare** makes its record (proxied for a CDN name). `PUT /nodes/{id}/names` saves the names
+(`{"names":[{"name":"…","role":"direct|cdn","label":"…","configs":true}],"namesOnly":false}`), `POST /nodes/{id}/point`
+makes one record (`{"name":"…","replace":false}`).
+
 ## Updates in one click (v1.18)
 
 When a node runs an older Dunvex than the panel, its card says so and offers **Update** (**Update all servers** with

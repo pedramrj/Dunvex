@@ -67,6 +67,8 @@ func (s *Server) apiMux() http.Handler {
 	h("PUT /nodes/{id}", O, s.updateNode)
 	h("DELETE /nodes/{id}", O, s.deleteNode)
 	h("POST /nodes/{id}/sync", A, s.syncNodeNow)
+	h("PUT /nodes/{id}/names", O, s.putNodeNames)
+	h("POST /nodes/{id}/point", O, s.pointNodeName)
 	h("POST /nodes/{id}/update", O, s.updateNodeVersion)
 	h("POST /nodes/update", O, s.updateAllNodes)
 
@@ -865,7 +867,7 @@ func (s *Server) configsFor(u *store.User) []ConfigEntry {
 		}
 		env := s.envFor(in, local, nodes)
 		relays := relaysFor(in, p, nodes)
-		if !onlyViaRelay(relays) && cl.direct(in, p) {
+		if !onlyViaRelay(relays) && cl.direct(in, p) && !namesOnly(in, nodes) {
 			name := remarkFor(in, p, u, title, nodes)
 			if l := protocol.Link(p, in, u, directEnv(in, env), name); l != "" {
 				c := ConfigEntry{InboundID: in.ID, Preset: in.Preset, Name: name, Link: l, Note: protocol.Details(p, in, u, directEnv(in, env))}
@@ -876,22 +878,32 @@ func (s *Server) configsFor(u *store.User) []ConfigEntry {
 				out = append(out, sshExtras(c, p, in, u, directEnv(in, env))...)
 			}
 		}
-		for _, v := range cl.variants(in, p, title, env) {
-			if l := protocol.Link(p, v.in, u, v.env, v.name); l != "" {
+		var vs []cdnVariant
+		if !onlyViaRelay(relays) {
+			vs = nameVariants(in, p, title, env, nodes) // at the node's other names
+		}
+		for _, v := range append(cl.variants(in, p, title, env), vs...) {
+			if l := protocol.Link(p, v.in, u, v.env, v.name); l != "" && !strings.HasPrefix(l, "[Interface]") {
 				c := ConfigEntry{InboundID: in.ID, Preset: in.Preset, Name: v.name, Link: l, Via: v.via, Note: protocol.Details(p, v.in, u, v.env)}
 				out = append(out, c)
 				out = append(out, sshExtras(c, p, v.in, u, v.env)...)
 			}
 		}
 		for _, r := range relays {
-			name := relayRemark(in, p, title, r)
-			if l := protocol.Link(p, viaRelay(in, r), u, env, name); l != "" {
-				c := ConfigEntry{InboundID: in.ID, Preset: in.Preset, Name: name, Link: l, RelayID: r.ID, Note: protocol.Details(p, viaRelay(in, r), u, env)}
+			for i, rc := range relayCopies(in, p, title, r) {
+				l := protocol.Link(p, rc.in, u, env, rc.name)
+				if l == "" {
+					continue
+				}
+				c := ConfigEntry{InboundID: in.ID, Preset: in.Preset, Name: rc.name, Link: l, RelayID: r.ID, Note: protocol.Details(p, rc.in, u, env)}
 				if strings.HasPrefix(l, "[Interface]") {
+					if i > 0 || rc.in.Str("address") != r.Address {
+						continue // one .conf per relay: the one at its address
+					}
 					c.File, c.QR = confNameVia(title, in.ID, r.ID), QRSVG(l)
 				}
 				out = append(out, c)
-				out = append(out, sshExtras(c, p, viaRelay(in, r), u, env)...)
+				out = append(out, sshExtras(c, p, rc.in, u, env)...)
 			}
 		}
 	}

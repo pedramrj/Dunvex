@@ -193,14 +193,18 @@ func (s *Server) items(u *store.User) []profileItem {
 		}
 		env := s.envFor(in, local, nodes)
 		relays := relaysFor(in, p, nodes)
-		if !onlyViaRelay(relays) && cl.direct(in, p) {
+		if !onlyViaRelay(relays) && cl.direct(in, p) && !namesOnly(in, nodes) {
 			name := remarkFor(in, p, u, title, nodes)
 			if seen[name]++; seen[name] > 1 {
 				name = fmt.Sprintf("%s %d", name, seen[name])
 			}
 			out = append(out, profileItem{p, in, name, directEnv(in, env), "", 0})
 		}
-		for _, v := range cl.variants(in, p, title, env) {
+		var vs []cdnVariant
+		if !onlyViaRelay(relays) {
+			vs = nameVariants(in, p, title, env, nodes) // at the node's other names
+		}
+		for _, v := range append(cl.variants(in, p, title, env), vs...) {
 			name := v.name
 			if seen[name]++; seen[name] > 1 {
 				name = fmt.Sprintf("%s %d", name, seen[name])
@@ -208,11 +212,13 @@ func (s *Server) items(u *store.User) []profileItem {
 			out = append(out, profileItem{p, v.in, name, v.env, "cdn", 0})
 		}
 		for _, r := range relays {
-			name := relayRemark(in, p, title, r)
-			if seen[name]++; seen[name] > 1 {
-				name = fmt.Sprintf("%s %d", name, seen[name])
+			for _, c := range relayCopies(in, p, title, r) {
+				name := c.name
+				if seen[name]++; seen[name] > 1 {
+					name = fmt.Sprintf("%s %d", name, seen[name])
+				}
+				out = append(out, profileItem{p, c.in, name, env, "relay", r.ID})
 			}
-			out = append(out, profileItem{p, viaRelay(in, r), name, env, "relay", r.ID})
 		}
 	}
 	return out

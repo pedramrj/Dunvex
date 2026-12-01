@@ -214,6 +214,8 @@ type nodeDomain struct {
 	CertExpiry int64          `json:"certExpiry,omitempty"`
 	Online     bool           `json:"online"`
 	Check      *domains.Check `json:"check,omitempty"`
+	Role       string         `json:"role"`  // main (the node's own domain), direct or cdn
+	Relay      bool           `json:"relay"` // a relay's name: no certificate of its own
 }
 
 type domainsView struct {
@@ -297,15 +299,17 @@ func (s *Server) domainsState() domainsView {
 	}
 	nodes, _ := s.St.Nodes()
 	for _, n := range nodes {
-		if n.Domain == "" {
-			continue
-		}
 		nv := s.viewNode(n, nil)
-		nd := nodeDomain{ID: n.ID, Name: n.Name, Domain: n.Domain, Address: n.Address, RealCert: n.RealCert, Online: nv.Online, Check: st.DNS["node:"+n.Domain]}
-		if nv.Status != nil {
-			nd.CertExpiry = nv.Status.CertExpiry
+		if n.Domain != "" {
+			nd := nodeDomain{ID: n.ID, Name: n.Name, Domain: n.Domain, Address: n.Address, RealCert: n.RealCert, Online: nv.Online, Check: st.DNS["node:"+n.Domain], Role: "main"}
+			if nv.Status != nil {
+				nd.CertExpiry = nv.Status.CertExpiry
+			}
+			v.Nodes = append(v.Nodes, nd)
 		}
-		v.Nodes = append(v.Nodes, nd)
+		for _, x := range n.Names {
+			v.Nodes = append(v.Nodes, nodeDomain{ID: n.ID, Name: n.Name, Domain: x.Name, Address: n.Address, Online: nv.Online, Check: st.DNS["node:"+x.Name], Role: x.Role, Relay: n.IsRelay()})
+		}
 	}
 	return v
 }
@@ -579,26 +583,28 @@ func (s *Server) runDNSChecks(ctx context.Context, names []string) map[string]*d
 			jobs = append(jobs, job{d.Name, d.Name, d.Role})
 		}
 	}
-	if len(want) == 0 {
-		nodes, _ := s.St.Nodes()
-		for _, n := range nodes {
-			if n.Domain != "" {
-				jobs = append(jobs, job{"node:" + n.Domain, n.Domain, "node"})
-			}
+	nodes, _ := s.St.Nodes()
+	nodeAddrs := map[string]domains.Server{} // each node name → its server's address
+	nodeRole := map[string]string{}
+	for _, n := range nodes {
+		if n.Domain != "" {
+			nodeAddrs[n.Domain], nodeRole[n.Domain] = domains.Server{IPv4: []string{n.Address}}, domains.Direct
 		}
-	} else {
-		for n := range want {
-			if l.Find(n) == nil {
-				jobs = append(jobs, job{n, n, ""}) // a name not in the list yet (the add dialog)
-			}
+		for _, x := range n.Names {
+			nodeAddrs[x.Name], nodeRole[x.Name] = domains.Server{IPv4: []string{n.Address}}, x.Role
+		}
+	}
+	for name := range nodeAddrs {
+		if len(want) == 0 || want[name] {
+			jobs = append(jobs, job{"node:" + name, name, "node"})
+		}
+	}
+	for n := range want {
+		if l.Find(n) == nil && nodeAddrs[n].IPv4 == nil {
+			jobs = append(jobs, job{n, n, ""}) // a name not in the list yet (the add dialog)
 		}
 	}
 	me := s.serverAddrs()
-	nodeAddrs := map[string]domains.Server{}
-	nodes, _ := s.St.Nodes()
-	for _, n := range nodes {
-		nodeAddrs[n.Domain] = domains.Server{IPv4: []string{n.Address}}
-	}
 	res := s.resolver()
 	out := map[string]*domains.Check{}
 	var mu sync.Mutex
@@ -613,7 +619,7 @@ func (s *Server) runDNSChecks(ctx context.Context, names []string) map[string]*d
 			defer func() { <-limit }()
 			addrs, role := me, j.role
 			if j.role == "node" {
-				addrs, role = nodeAddrs[j.name], domains.Direct
+				addrs, role = nodeAddrs[j.name], nodeRole[j.name]
 				if ips, err := net.DefaultResolver.LookupIPAddr(ctx, nodeAddrs[j.name].IPv4[0]); err == nil {
 					for _, ip := range ips {
 						addrs.IPv4 = append(addrs.IPv4, ip.IP.String())
@@ -635,7 +641,7 @@ func (s *Server) runDNSChecks(ctx context.Context, names []string) map[string]*d
 		}
 		// forget names no longer in the list
 		for k := range st.DNS {
-			if !strings.HasPrefix(k, "node:") && l.Find(k) == nil {
+			if (!strings.HasPrefix(k, "node:") && l.Find(k) == nil) || (strings.HasPrefix(k, "node:") && nodeAddrs[strings.TrimPrefix(k, "node:")].IPv4 == nil) {
 				delete(st.DNS, k)
 			}
 		}

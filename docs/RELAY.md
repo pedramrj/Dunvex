@@ -62,6 +62,19 @@ of a relay inside Iran, and Trojan WebSocket to 8443, the Bridge's fake-TCP port
   the relay's 1443. Useful when a port is already taken on the relay (a website on 443, for example).
 - **Only through the relay**: users get only the relay's configs for the target; its direct configs are left out.
 
+## Names on the relay (v1.41)
+
+The globe on a relay's card (**Domains and names**) takes several domains for the relay's one address, for example
+`ir1.example.com` and `ir2.example.com`. Each name with **Gives configs** on adds one more copy of every relayed config
+at that name (`Dunvex · Tehran · Line 1 · Reality`); a label names the copy. With **Configs only through the names**
+users get no config with the relay's bare IP: when the relay's address changes, only the DNS record changes and
+users keep their configs.
+
+Each name shows what its DNS says (it should point at the relay), **Check all** looks again, and **Add in Cloudflare**
+makes the record with the Cloudflare token kept on the Domains page (DNS only, never proxied: a CDN in front of a
+relay would reach the relay, not the protocols). The Domains page lists every relay's and server's names with their
+state.
+
 ## What users get
 
 Each relayed protocol appears once more in the subscription and on the user page, named after the relay (for

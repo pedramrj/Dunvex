@@ -8,6 +8,7 @@ import { Spark } from "../components/charts";
 import { Logo } from "../components/Logo";
 import { PageHead, useSession } from "../App";
 import { ErrText } from "../components/ErrText";
+import { NameState, ServerNamesDialog } from "../components/ServerNames";
 import { Cells } from "../components/Rack";
 
 const INSTALL_NODE = "bash <(curl -Ls https://raw.githubusercontent.com/pedramrj/Dunvex/main/install.sh) node";
@@ -239,7 +240,6 @@ function NodeCard({ node: x, ver, latest, servers, owner, onChange }: { node: No
   const [name, setName] = useState(x.name);
   const [relaySet, setRelaySet] = useState(false);
   const [domainSet, setDomainSet] = useState(false);
-  const [domain, setDomain] = useState(x.domain);
   const isRelay = x.role === "relay";
   const up = x.update;
   const ns = x.status;
@@ -269,7 +269,7 @@ function NodeCard({ node: x, ver, latest, servers, owner, onChange }: { node: No
           {owner && (
             <>
               {isRelay && <IconButton label={t("relaySettings")} onClick={() => setRelaySet(true)}><Settings2 className="size-4" /></IconButton>}
-              {!isRelay && <IconButton label={t("nodeDomainTitle")} onClick={() => { setDomain(x.domain); setDomainSet(true); }}><Globe className="size-4" /></IconButton>}
+              <IconButton label={t("snTitle")} onClick={() => setDomainSet(true)}><Globe className="size-4" /></IconButton>
               <IconButton label={t("syncNow")} onClick={() => act("sync", api(`nodes/${x.id}/sync`, { method: "POST" }))} disabled={!!busy}><RefreshCw className={cx("size-4", busy === "sync" && "animate-spin")} /></IconButton>
               <IconButton label={t("rename")} onClick={() => { setName(x.name); setRenaming(true); }}><Pencil className="size-4" /></IconButton>
               <IconButton label={x.enabled ? t("turnOff") : t("turnOn")} onClick={() => act("power", api(`nodes/${x.id}`, { method: "PUT", body: { enabled: !x.enabled } }))}><Power className="size-4" /></IconButton>
@@ -280,6 +280,19 @@ function NodeCard({ node: x, ver, latest, servers, owner, onChange }: { node: No
 
       {x.error && (
         <div className="mb-4 rounded-xl bg-bad/[.08] border border-bad/30 px-3 py-2"><ErrText raw={x.error} about="server" /></div>
+      )}
+      {(x.names?.length ?? 0) > 0 && (
+        <div className="mb-4 flex flex-wrap items-center gap-2">
+          {x.names!.map((nm) => (
+            <span key={nm.name} className={cx("inline-flex items-center gap-2 rounded-lg border px-2.5 h-8 text-[12px]", nm.configs ? "border-hair bg-fg/[.03]" : "border-dashed border-hair text-ink3")}
+              title={nm.configs ? undefined : t("snNoConfigs")}>
+              <bdi dir="ltr" className="mono">{nm.label ? `${nm.label} · ` : ""}{nm.name}</bdi>
+              {nm.role === "cdn" && <Badge color="var(--cyan)">CDN</Badge>}
+              <NameState check={x.nameChecks?.[nm.name]} />
+            </span>
+          ))}
+          {x.namesOnly && <Badge color="var(--primary2)">{t("snOnlyShort")}</Badge>}
+        </div>
       )}
       {up && x.online && (
         <div className="mb-4 flex flex-wrap items-center gap-3 rounded-xl border border-primary2/30 bg-primary2/[.07] px-3 py-2 text-[12.5px]">
@@ -366,15 +379,7 @@ function NodeCard({ node: x, ver, latest, servers, owner, onChange }: { node: No
       </Dialog>
       {isRelay && <RelaySettings open={relaySet} node={x} servers={servers.filter((s) => s.id !== x.id)} onClose={() => setRelaySet(false)}
         onDone={() => { setRelaySet(false); onChange(); }} />}
-      <Dialog open={domainSet} onClose={() => setDomainSet(false)} title={<>{t("nodeDomainTitle")} · <bdi dir="ltr">{x.name}</bdi></>}
-        footer={<><Button variant="quiet" onClick={() => setDomainSet(false)}>{t("cancel")}</Button>
-          <Button variant="primary" loading={busy === "domain"} onClick={() => { act("domain", api(`nodes/${x.id}`, { method: "PUT", body: { domain: domain.trim() } }), t("saved")); setDomainSet(false); }}>{t("save")}</Button></>}>
-        <label>
-          <Label>{t("nodeDomain")}</Label>
-          <Input dir="ltr" className="mono" value={domain} placeholder="de.example.com" onChange={(e) => setDomain(e.target.value)} />
-          <span className="block text-[12.5px] text-ink3 leading-6 mt-2">{t("nodeDomainHint")}</span>
-        </label>
-      </Dialog>
+      {domainSet && <ServerNamesDialog open node={x} onClose={() => setDomainSet(false)} onDone={() => { setDomainSet(false); onChange(); }} />}
     </Panel>
   );
 }

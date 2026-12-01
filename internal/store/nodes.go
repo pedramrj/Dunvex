@@ -49,6 +49,41 @@ type Node struct {
 	BridgeJSON    string `json:"-"`
 	BridgePriv    string `json:"-"` // static X25519 private key (base64)
 	BridgeDNSPriv string `json:"-"` // dnstt private key (hex)
+
+	// Names are more names of the server (several on one address): users get
+	// its configs through each one too; with NamesOnly, only through them.
+	Names     []NodeName `json:"names"`
+	NamesOnly bool       `json:"namesOnly"`
+}
+
+// NodeName is one more name of a server or relay.
+type NodeName struct {
+	Name string `json:"name"`
+	// direct: the name points at the server (DNS only), a copy of every
+	// config at it; cdn (servers only): a CDN proxies it, the CDN protocols
+	// through it
+	Role    string `json:"role"`
+	Label   string `json:"label,omitempty"` // how configs through it are named ("" = the name)
+	Configs bool   `json:"configs"`         // users get configs through it
+}
+
+// Title is how configs through the name are labelled.
+func (n NodeName) Title() string {
+	if n.Label != "" {
+		return n.Label
+	}
+	return n.Name
+}
+
+// ConfigNames are the names that carry configs, of one role ("" = any).
+func (n *Node) ConfigNames(role string) []NodeName {
+	var out []NodeName
+	for _, x := range n.Names {
+		if x.Configs && (role == "" || x.Role == role) {
+			out = append(out, x)
+		}
+	}
+	return out
 }
 
 // Relay modes.
@@ -151,14 +186,20 @@ var nodeTables = []string{
 	)`,
 }
 
-const nodeCols = `id,name,address,agent_port,fingerprint,secret,enabled,cert_sha256,stats_seq,epoch,last_seen,created_at,role,relay_target,relay_only,relay_shift,relay_mode,relay_port,relay_secret,domain,cert_real,bridge_json,bridge_priv,bridge_dns_priv`
+const nodeCols = `id,name,address,agent_port,fingerprint,secret,enabled,cert_sha256,stats_seq,epoch,last_seen,created_at,role,relay_target,relay_only,relay_shift,relay_mode,relay_port,relay_secret,domain,cert_real,bridge_json,bridge_priv,bridge_dns_priv,names_json,names_only`
 
 func scanNode(r scanner) (*Node, error) {
 	n := &Node{}
-	var en, only, real int
+	var en, only, real, namesOnly int
+	var names string
 	err := r.Scan(&n.ID, &n.Name, &n.Address, &n.AgentPort, &n.Fingerprint, &n.Secret, &en, &n.CertSHA256, &n.StatsSeq, &n.Epoch, &n.LastSeen, &n.CreatedAt,
-		&n.Role, &n.RelayTarget, &only, &n.RelayShift, &n.RelayMode, &n.RelayPort, &n.RelaySecret, &n.Domain, &real, &n.BridgeJSON, &n.BridgePriv, &n.BridgeDNSPriv)
-	n.Enabled, n.RelayOnly, n.RealCert = en == 1, only == 1, real == 1
+		&n.Role, &n.RelayTarget, &only, &n.RelayShift, &n.RelayMode, &n.RelayPort, &n.RelaySecret, &n.Domain, &real, &n.BridgeJSON, &n.BridgePriv, &n.BridgeDNSPriv,
+		&names, &namesOnly)
+	n.Enabled, n.RelayOnly, n.RealCert, n.NamesOnly = en == 1, only == 1, real == 1, namesOnly == 1
+	n.Names = []NodeName{}
+	if names != "" {
+		json.Unmarshal([]byte(names), &n.Names)
+	}
 	return n, err
 }
 
@@ -199,9 +240,9 @@ func (s *Store) CreateNode(n *Node) error {
 	if n.Role == "" {
 		n.Role = RoleServer
 	}
-	res, err := s.DB.Exec(`INSERT INTO nodes(name,address,agent_port,fingerprint,secret,enabled,cert_sha256,created_at,role,relay_target,relay_only,relay_shift,relay_mode,relay_port,relay_secret,domain,cert_real,bridge_json,bridge_priv,bridge_dns_priv) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+	res, err := s.DB.Exec(`INSERT INTO nodes(name,address,agent_port,fingerprint,secret,enabled,cert_sha256,created_at,role,relay_target,relay_only,relay_shift,relay_mode,relay_port,relay_secret,domain,cert_real,bridge_json,bridge_priv,bridge_dns_priv,names_json,names_only) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		n.Name, n.Address, n.AgentPort, n.Fingerprint, n.Secret, b2i(n.Enabled), n.CertSHA256, n.CreatedAt, n.Role, n.RelayTarget, b2i(n.RelayOnly), n.RelayShift,
-		or(n.RelayMode, RelayForward), n.RelayPort, n.RelaySecret, n.Domain, b2i(n.RealCert), n.BridgeJSON, n.BridgePriv, n.BridgeDNSPriv)
+		or(n.RelayMode, RelayForward), n.RelayPort, n.RelaySecret, n.Domain, b2i(n.RealCert), n.BridgeJSON, n.BridgePriv, n.BridgeDNSPriv, namesJSON(n.Names), b2i(n.NamesOnly))
 	if err != nil {
 		if strings.Contains(err.Error(), "UNIQUE") {
 			return fmt.Errorf("a server named %q already exists", n.Name)
@@ -219,9 +260,9 @@ func (s *Store) UpdateNode(n *Node) error {
 	if n.Role == "" {
 		n.Role = RoleServer
 	}
-	_, err := s.DB.Exec(`UPDATE nodes SET name=?,address=?,agent_port=?,fingerprint=?,secret=?,enabled=?,cert_sha256=?,last_seen=?,role=?,relay_target=?,relay_only=?,relay_shift=?,relay_mode=?,relay_port=?,relay_secret=?,domain=?,cert_real=?,bridge_json=?,bridge_priv=?,bridge_dns_priv=? WHERE id=?`,
+	_, err := s.DB.Exec(`UPDATE nodes SET name=?,address=?,agent_port=?,fingerprint=?,secret=?,enabled=?,cert_sha256=?,last_seen=?,role=?,relay_target=?,relay_only=?,relay_shift=?,relay_mode=?,relay_port=?,relay_secret=?,domain=?,cert_real=?,bridge_json=?,bridge_priv=?,bridge_dns_priv=?,names_json=?,names_only=? WHERE id=?`,
 		n.Name, n.Address, n.AgentPort, n.Fingerprint, n.Secret, b2i(n.Enabled), n.CertSHA256, n.LastSeen, n.Role, n.RelayTarget, b2i(n.RelayOnly), n.RelayShift,
-		or(n.RelayMode, RelayForward), n.RelayPort, n.RelaySecret, n.Domain, b2i(n.RealCert), n.BridgeJSON, n.BridgePriv, n.BridgeDNSPriv, n.ID)
+		or(n.RelayMode, RelayForward), n.RelayPort, n.RelaySecret, n.Domain, b2i(n.RealCert), n.BridgeJSON, n.BridgePriv, n.BridgeDNSPriv, namesJSON(n.Names), b2i(n.NamesOnly), n.ID)
 	if err != nil && strings.Contains(err.Error(), "UNIQUE") {
 		return fmt.Errorf("a server named %q already exists", n.Name)
 	}
@@ -396,4 +437,12 @@ func nonNilS(v []string) []string {
 		return []string{}
 	}
 	return v
+}
+
+func namesJSON(l []NodeName) string {
+	if len(l) == 0 {
+		return ""
+	}
+	b, _ := json.Marshal(l)
+	return string(b)
 }

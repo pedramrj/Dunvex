@@ -565,9 +565,19 @@ export interface NodeView {
   relayConflicts?: { port: number; name: string; with: string }[];
   domain: string; // the server's own domain ("" = none)
   realCert: boolean;
+  names?: NodeName[]; // more names on its address, configs through each
+  namesOnly: boolean; // configs only through the names
+  nameChecks?: Record<string, NameCheck>; // what each name's DNS says
   // the server runs another version than the panel: via "panel" (its binary)
   // or "github"; "" with a reason (old: no remote updates yet; dev: a dev panel)
   update?: { panel: string; via: "panel" | "github" | ""; newer: boolean; reason?: "old" | "dev" } | null;
+}
+
+/** One more name of a server or relay. */
+export interface NodeName { name: string; role: "direct" | "cdn"; label?: string; configs: boolean }
+/** What a name's DNS says (the Domains page's check). */
+export interface NameCheck {
+  name: string; points: "here" | "cloudflare" | "elsewhere" | "mixed" | "none"; status: "ok" | "warn" | "bad"; problems: string[]; at: number;
 }
 
 export interface Line {

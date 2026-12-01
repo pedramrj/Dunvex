@@ -142,6 +142,8 @@ var addedColumns = []struct{ table, column, def string }{
 	{"nodes", "bridge_json", "TEXT NOT NULL DEFAULT ''"},     // the Bridge carriers and options (panel side)
 	{"nodes", "bridge_priv", "TEXT NOT NULL DEFAULT ''"},     // the relay's static X25519 private key (base64)
 	{"nodes", "bridge_dns_priv", "TEXT NOT NULL DEFAULT ''"}, // the relay's dnstt private key (hex) for the DNS carrier
+	{"nodes", "names_json", "TEXT NOT NULL DEFAULT ''"},      // more names of the server, configs through each (JSON)
+	{"nodes", "names_only", "INTEGER NOT NULL DEFAULT 0"},    // configs only through the names, not the bare address
 }
 
 func (s *Store) migrate() error {

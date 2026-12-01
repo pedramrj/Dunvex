@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/pedramrj/dunvex/internal/domains"
 	"github.com/pedramrj/dunvex/internal/engine"
 	"github.com/pedramrj/dunvex/internal/node"
 	"github.com/pedramrj/dunvex/internal/protocol"
@@ -433,6 +434,8 @@ type nodeView struct {
 	RateUp         int64           `json:"rateUp"`
 	RateDown       int64           `json:"rateDown"`
 	Update         *nodeUpdate     `json:"update,omitempty"` // the node runs another version than the panel
+	// what each of its names' DNS says (the node's domain and its other names)
+	NameChecks map[string]*domains.Check `json:"nameChecks,omitempty"`
 }
 
 func (s *Server) viewNode(n *store.Node, inbounds []*store.Inbound) nodeView {
@@ -442,6 +445,7 @@ func (s *Server) viewNode(n *store.Node, inbounds []*store.Inbound) nodeView {
 	if l.Status != nil {
 		v.Update = s.updateFor(l.Status)
 	}
+
 	for _, in := range inbounds {
 		if in.NodeID == n.ID {
 			v.Inbounds++
@@ -488,9 +492,19 @@ func (s *Server) listNodes(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	inbounds, _ := s.St.Inbounds()
+	dns := s.state().DNS
 	out := []nodeView{}
 	for _, n := range list {
-		out = append(out, s.viewNode(n, inbounds))
+		v := s.viewNode(n, inbounds)
+		for _, name := range append([]string{n.Domain}, nodeNameList(n)...) {
+			if c := dns["node:"+name]; c != nil && name != "" {
+				if v.NameChecks == nil {
+					v.NameChecks = map[string]*domains.Check{}
+				}
+				v.NameChecks[name] = c
+			}
+		}
+		out = append(out, v)
 	}
 	writeJSON(w, 200, out)
 }

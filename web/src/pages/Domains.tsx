@@ -32,7 +32,7 @@ interface CertView {
   mode: "acme" | "custom" | "self"; ca: string; email: string; file: string; keyFile: string; names: string[]; ip?: string; have?: CertInfo; due: boolean;
   missing: string[]; renewAt?: number; running: boolean; started?: number; working?: string[]; last?: CertRun; retryAt?: number; port80?: string; selfSigned: boolean;
 }
-interface NodeDomain { id: number; name: string; domain: string; address: string; realCert: boolean; certExpiry?: number; online: boolean; check?: DnsCheck }
+interface NodeDomain { id: number; name: string; domain: string; address: string; realCert: boolean; certExpiry?: number; online: boolean; check?: DnsCheck ; role?: string; relay?: boolean }
 interface RDAP { expires?: number; registrar?: string; at: number; error?: string }
 interface State {
   domains: Row[]; cdnDirect: boolean; ipCert: boolean; problems: number;
@@ -689,15 +689,16 @@ function NodesPanel({ nodes }: { nodes: NodeDomain[] }) {
       action={<Button size="sm" variant="quiet" onClick={() => navigate("nodes")}>{t("dmOpenServers")}</Button>}>
       <ul className="flex flex-col">
         {nodes.map((n) => (
-          <li key={n.id} className={cx("grid gap-x-5 gap-y-1 sm:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)_minmax(0,1fr)] items-center py-2.5 border-b border-hair last:border-b-0")}>
+          <li key={n.id + ":" + n.domain} className={cx("grid gap-x-5 gap-y-1 sm:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)_minmax(0,1fr)] items-center py-2.5 border-b border-hair last:border-b-0")}>
             <span className="min-w-0 flex flex-col">
               <DomainName name={n.domain} className="text-[13.5px] text-ink" />
-              <span className="text-[12px] text-ink3 truncate">{n.name}</span>
+              <span className="text-[12px] text-ink3 truncate">{n.name}{n.role === "cdn" ? " · CDN" : n.role === "direct" ? " · " + t("snDirect") : ""}</span>
             </span>
             <StateWord tone={dnsTone(n.check)}>{n.check ? t(pointsKey(n.check)) : t("dmDnsNot")}</StateWord>
+            {n.role && n.role !== "main" ? <span className="text-[12px] text-ink3">{n.relay ? t("snRelayName") : t("snExtraName")}</span> :
             <CertWord tone={n.realCert ? (n.certExpiry ? leftTone(n.certExpiry, 90 * 86400) : "ok") : "idle"}>
               {n.realCert ? (n.certExpiry ? left(n.certExpiry) : t("dmNodeReal")) : t("dmNodeSelf")}
-            </CertWord>
+            </CertWord>}
           </li>
         ))}
       </ul>

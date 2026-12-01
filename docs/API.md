@@ -43,6 +43,8 @@ Role: **R** any admin (resellers see only their own users), **A** admin or owner
 | GET | `/nodes` | A | Other servers with their state |
 | POST | `/nodes` | O | Add a server: `{"name":"Frankfurt","token":"dvxnode1.…"}` (pairs at once); a relay adds `"role":"relay","relayTarget":0,"relayShift":0,"relayOnly":false` (see [RELAY.md](RELAY.md)) |
 | PUT | `/nodes/{id}` | O | Rename, change the address or the domain (`"domain":"de.example.com"`), or turn a server off and on |
+| PUT | `/nodes/{id}/names` | O | A server's or relay's other names, configs through each (see [NODES.md](NODES.md)) |
+| POST | `/nodes/{id}/point` | O | Make one of its names point at it through Cloudflare |
 | POST | `/nodes/{id}/update` · `/nodes/update` | O | Bring one node, or every node that is behind, to the panel's version (see [NODES.md](NODES.md)) |
 | DELETE | `/nodes/{id}` | O | Remove a server and its protocols (the node is released) |
 | POST | `/nodes/{id}/sync` | A | Sync a server now |
