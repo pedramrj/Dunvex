@@ -15,7 +15,7 @@ import (
 
 func navWidth(w int) int {
 	if w >= 100 {
-		return 26
+		return 24
 	}
 	return 22
 }
@@ -186,7 +186,8 @@ func (m *model) viewDash(w int) string {
 	}
 	gauge := func(name, sub string, figure string, colour []string, p float64, meter bool) string {
 		rows := pixels(figure, colour)
-		if lipgloss.Width(rows[0]) > cw-4 { // narrow: the figure in plain type
+		// the large figures only when every gauge can show two digits and a percent sign
+		if cw-4 < 18 || lipgloss.Width(rows[0]) > cw-4 {
 			rows = []string{"", stBold.Render(figure), ""}
 		}
 		lines := []string{ss(name)}
