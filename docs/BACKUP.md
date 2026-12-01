@@ -50,6 +50,18 @@ and restarts. Everything changed after the backup is gone.
 On a **new server**: install Dunvex, sign in, open Settings › Backup › Restore from a file, and pick the backup. Then
 point the domain (or the users' links) at the new address: links follow the server's address in Settings.
 
+## Point-in-time recovery
+
+A panel whose PostgreSQL is on its own server also archives every change (pgBackRest): **Point-in-time recovery** on
+the same page puts the database back to any second of the last one to two weeks, for example to just before a
+mistake. It shows the window, when the last change was archived and its own backups (a full one weekly, a
+differential one daily; **Back up now** takes one). Pick a moment and **Restore to this moment**: the panel keeps a
+copy of the database as it is (`before-restore-pitr-…` in the list above: restoring it undoes this), restarts, and
+restores before it serves again. These backups stay on the server: the
+ones above, sent off it, are what a lost server needs. See [DATABASE.md](DATABASE.md).
+
+A pg_dump backup holds the panel's own tables; the analytics series are left out (point-in-time recovery keeps them).
+
 ## API
 
 All owner only.
@@ -65,3 +77,6 @@ All owner only.
 | POST | `/backups/{name}/restore` | Restore it (`{"passphrase": …}` when it is encrypted with another one) |
 | POST | `/restore` | Restore an uploaded file (form fields `file`, `passphrase`) |
 | GET | `/backup` | A fresh plain `.db`, as before |
+| GET | `/backups/pitr` | Point-in-time recovery: `enabled` (or `reason`), the window `from`–`to`, `archived` / `failed` (when WAL was last archived, the last failure), `backups`, a `pending` restore, the `last` one |
+| POST | `/backups/pitr/restore` | `{"to": <Unix seconds>}`: restore to that moment at the restart that follows |
+| POST | `/backups/pitr/backup` | `{"type": "full" \| "diff" \| "incr"}`: a backup now (in the background) |

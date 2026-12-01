@@ -29,6 +29,8 @@ import (
 	"github.com/pedramrj/dunvex/internal/edge"
 	"github.com/pedramrj/dunvex/internal/engine"
 	"github.com/pedramrj/dunvex/internal/geoip"
+	"github.com/pedramrj/dunvex/internal/jobs"
+	"github.com/pedramrj/dunvex/internal/pgbus"
 	"github.com/pedramrj/dunvex/internal/protocol"
 	"github.com/pedramrj/dunvex/internal/relay"
 	"github.com/pedramrj/dunvex/internal/server"
@@ -282,7 +284,27 @@ func serve(home string) error {
 	bill := &billing.Service{St: st, NewUser: srv.NewUser, Apply: mgr.RequestApply, ReceiptDir: srv.ReceiptDir()}
 	srv.Bill = bill
 	go bill.Run(ctx)
-	tg := bot.New(bot.Deps{St: st, Mgr: mgr, Sys: sys, Version: Version, NewUser: srv.NewUser, Bill: bill,
+
+	// the live events also travel through PostgreSQL (LISTEN/NOTIFY), so every
+	// panel process on this database sends them to its streams
+	if _, err := pgbus.Start(ctx, st.DSN(), st.DB, srv.LiveHub()); err != nil {
+		log.Printf("live events: PostgreSQL LISTEN/NOTIFY is not available (%v); this process's streams only", err)
+	}
+	// the periodic and background work on the job queue (River, in PostgreSQL)
+	var tg *bot.Bot
+	periodic, tasks := srv.JobList(func() {
+		if tg != nil {
+			tg.Tick()
+		}
+	})
+	if runner, err := jobs.Start(ctx, st.DSN(), st.DB, periodic, tasks); err != nil {
+		log.Printf("job queue: %v; the periodic work runs in this process's own loops", err)
+	} else {
+		srv.Jobs = runner
+		mgr.GuardByJobs = true
+		defer runner.Stop()
+	}
+	tg = bot.New(bot.Deps{Ticks: srv.Jobs != nil, St: st, Mgr: mgr, Sys: sys, Version: Version, NewUser: srv.NewUser, Bill: bill,
 		SubURL:     func(u *store.User) string { return srv.SubURL(nil, u) },
 		ShopURL:    func() string { return srv.ShopURL(nil) },
 		SupportDir: srv.SupportDir()})
@@ -346,11 +368,14 @@ func serve(home string) error {
 	defer srv.Tunnels.Close()
 	mgr.Alias = srv.Tunnels.ResolveAlias // users through a relay are seen at their own address
 	go srv.RunNodes(stopMgr)
-	go srv.RunHealthChecks(stopMgr) // config health: every config tested from here
-	go srv.RunISP(stopMgr)          // what each operator's traffic rides on, for the subscriptions' order
-	go srv.RunAnalytics(stopMgr)    // the notice pages' view counts, kept across restarts
-	go srv.RunLive(stopMgr)         // the live stream's publisher (GET /api/live)
-	go srv.RunBackups(stopMgr)      // automatic backups, kept here and sent off the server
+	go srv.RunAnalytics(stopMgr) // the notice pages' view counts, kept across restarts
+	go srv.RunLive(stopMgr)      // the live stream's publisher (GET /api/live)
+	if srv.Jobs == nil {         // no job queue: the periodic work in loops of this process
+		go srv.RunHealthChecks(stopMgr) // config health: every config tested from here
+		go srv.RunISP(stopMgr)          // what each operator's traffic rides on, for the subscriptions' order
+		go srv.RunBackups(stopMgr)      // automatic backups, kept here and sent off the server
+		go srv.RunSeries(stopMgr)       // the analytics series' minutes
+	}
 
 	hs := &http.Server{Addr: addr, Handler: srv.Handler(), ReadHeaderTimeout: 15 * time.Second, IdleTimeout: 120 * time.Second}
 	go func() {

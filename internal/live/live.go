@@ -38,16 +38,39 @@ type Event struct {
 // Hub fans events out to subscribers. Its zero value is ready. Events are live
 // only: nothing is kept for a stream that opens later.
 type Hub struct {
-	mu   sync.Mutex
-	subs map[chan Event]struct{}
+	mu     sync.Mutex
+	subs   map[chan Event]struct{}
+	remote func(Event)
 }
 
-// Publish sends e to every subscriber; one that is behind loses the event
-// rather than holding the others up.
+// SetRemote also hands every published event to a transport (PostgreSQL
+// NOTIFY, see internal/pgbus) that brings it to the other panel processes;
+// they Deliver it to their streams. This process's streams get it directly
+// either way. nil: this process only.
+func (h *Hub) SetRemote(remote func(Event)) {
+	h.mu.Lock()
+	h.remote = remote
+	h.mu.Unlock()
+}
+
+// Publish sends e to every subscriber, and to the other processes through the
+// remote transport when one is set; a subscriber that is behind loses the
+// event rather than holding the others up.
 func (h *Hub) Publish(e Event) {
 	if e.At == 0 {
 		e.At = time.Now().Unix()
 	}
+	h.Deliver(e)
+	h.mu.Lock()
+	remote := h.remote
+	h.mu.Unlock()
+	if remote != nil {
+		remote(e)
+	}
+}
+
+// Deliver sends e to this process's subscribers.
+func (h *Hub) Deliver(e Event) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	for c := range h.subs {

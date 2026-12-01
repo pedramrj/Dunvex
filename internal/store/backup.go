@@ -57,8 +57,10 @@ func (s *Store) Empty() (bool, error) {
 	return true, nil
 }
 
-// Backup writes the database to path (which must not exist) with pg_dump.
-// The panel keeps writing meanwhile: pg_dump reads one consistent snapshot.
+// Backup writes the panel's tables to path (which must not exist) with
+// pg_dump. The panel keeps writing meanwhile: pg_dump reads one consistent
+// snapshot. The analytics series (they can be large; point-in-time recovery
+// keeps them), the job queue and the live events' table are left out.
 func (s *Store) Backup(path string) error {
 	if _, err := os.Stat(path); err == nil {
 		return fmt.Errorf("%s already exists", path)
@@ -69,7 +71,11 @@ func (s *Store) Backup(path string) error {
 	}
 	tmp := path + ".part"
 	os.Remove(tmp)
-	cmd := exec.Command(bin, "--format=custom", "--no-owner", "--no-privileges", "--file="+tmp)
+	args := []string{"--format=custom", "--no-owner", "--no-privileges", "--file=" + tmp}
+	for _, t := range Tables() {
+		args = append(args, "--table=public."+t)
+	}
+	cmd := exec.Command(bin, args...)
 	if cmd.Env, err = s.pgEnv(); err != nil {
 		return err
 	}

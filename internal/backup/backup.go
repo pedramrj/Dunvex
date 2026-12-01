@@ -343,19 +343,34 @@ func (s *Service) Next() int64 {
 // Loop makes the scheduled backups until stop closes. The first one waits a
 // few minutes after a start, so a restart loop does not fill the folder.
 func (s *Service) Loop(stop <-chan struct{}) {
-	s.ready = time.Now().Add(5 * time.Minute)
 	t := time.NewTicker(time.Minute)
 	defer t.Stop()
+	s.Tick()
 	for {
 		select {
 		case <-stop:
 			return
 		case <-t.C:
 		}
-		if n := s.Next(); n != 0 && time.Now().Unix() >= n {
-			s.Make(ReasonSchedule, true)
+		s.Tick()
+	}
+}
+
+// Tick makes the scheduled backup when it is due (called every minute, by
+// Loop or the job runner). The first one waits a few minutes after a start,
+// so a restart loop does not fill the folder.
+func (s *Service) Tick() error {
+	s.mu.Lock()
+	if s.ready.IsZero() {
+		s.ready = time.Now().Add(5 * time.Minute)
+	}
+	s.mu.Unlock()
+	if n := s.Next(); n != 0 && time.Now().Unix() >= n {
+		if r := s.Make(ReasonSchedule, true); r.Error != "" {
+			return errors.New(r.Error)
 		}
 	}
+	return nil
 }
 
 // ---------------------------------------------------------------- reading a backup

@@ -27,6 +27,7 @@ import (
 	"github.com/pedramrj/dunvex/internal/engine"
 	"github.com/pedramrj/dunvex/internal/geoip"
 	"github.com/pedramrj/dunvex/internal/health"
+	"github.com/pedramrj/dunvex/internal/jobs"
 	"github.com/pedramrj/dunvex/internal/protocol"
 	"github.com/pedramrj/dunvex/internal/relay"
 	"github.com/pedramrj/dunvex/internal/store"
@@ -92,7 +93,11 @@ type Server struct {
 	healthMu      sync.Mutex
 	healthRunning bool
 	healthStarted int64
-	healthReady   time.Time // no scheduled check before this (the cores settle after a start)
+	healthReady   time.Time        // no scheduled check before this (the cores settle after a start)
+	ispPruned     time.Time        // operator stats last trimmed
+	filterMu      sync.Mutex       // filterHits
+	filterHits    map[string]int64 // filter hits by category since the last minute (series)
+	Jobs          *jobs.Runner     // the job runner (nil: the loops of old run the periodic work)
 
 	// Analytics serves the Analytics answers' numbers (nil: the store); see
 	// internal/analytics and docs/ANALYTICS.md.

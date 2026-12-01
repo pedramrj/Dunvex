@@ -458,10 +458,12 @@ move_data() { # data.db into PostgreSQL with the service stopped; on a failure t
   return 1
 }
 
+db_extras() { [ "$1" = panel ] && printf ' · TimescaleDB · point-in-time recovery'; return 0; }
+
 db_step() { # db_step <role>: the database before anything uses it
   case "$DB_CHOICE" in
     "")
-      TASK_NOTE="PostgreSQL · 127.0.0.1 · tuned for a $1 · new password in db.dsn" task DB "database" "$BIN" db install-postgres --role "$1" ;;
+      TASK_NOTE="PostgreSQL · 127.0.0.1 · tuned for a $1 · new password in db.dsn$(db_extras "$1")" task DB "database" "$BIN" db install-postgres --role "$1" ;;
     postgres://* | postgresql://*)
       TASK_NOTE="PostgreSQL · $(printf '%s' "$DB_CHOICE" | sed 's#^[a-z]*://.*@##')" task DB "database" "$BIN" db migrate-to-postgres "$DB_CHOICE" ;;
     *) die "DUNVEX_DB: use postgres://user:password@host:5432/database (or leave it out to install PostgreSQL here)" ;;
@@ -581,7 +583,7 @@ do_update() {
     STEP_T=$((STEP_T + 2))
     fetch_binary stage
     export DUNVEX_HOME="$HOME_DIR"
-    TASK_NOTE="PostgreSQL · tuned for a $role" task DB "database" "$BIN.new" db install-postgres --role "$role" --setup-only
+    TASK_NOTE="PostgreSQL · tuned for a $role$(db_extras "$role")" task DB "database" "$BIN.new" db install-postgres --role "$role" --setup-only
     TASK_NOTE="data.db → PostgreSQL, counts checked, a copy kept" task MOVE "move the data" move_data
     mv -f "$BIN.new" "$BIN"
   else
@@ -601,7 +603,7 @@ do_uninstall() {
   local backup=""
   if [ -f "$HOME_DIR/db.dsn" ] && [ -x "$BIN" ]; then # PostgreSQL: a pg_dump file (the database itself stays)
     backup="/root/dunvex-backup-$(date +%Y%m%d-%H%M%S).dump"
-    TASK_NOTE="$backup · PostgreSQL and its database are left in place" task BACKUP "save database" env DUNVEX_HOME="$HOME_DIR" "$BIN" db backup "$backup"
+    TASK_NOTE="$backup · PostgreSQL, its database and point-in-time backups are left in place" task BACKUP "save database" env DUNVEX_HOME="$HOME_DIR" "$BIN" db backup "$backup"
   elif [ -f "$HOME_DIR/data.db" ]; then
     backup="/root/dunvex-backup-$(date +%Y%m%d-%H%M%S).db"
     TASK_NOTE="$backup" task BACKUP "save database" cp -f "$HOME_DIR/data.db" "$backup"

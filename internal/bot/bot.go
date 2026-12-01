@@ -31,6 +31,7 @@ import (
 
 // Deps is what the bot needs from the rest of Dunvex.
 type Deps struct {
+	Ticks   bool // the job runner calls Tick every minute (no ticker of the bot's own)
 	St      *store.Store
 	Mgr     *engine.Manager
 	Sys     *sysinfo.Sampler
@@ -45,6 +46,7 @@ type Deps struct {
 
 // Bot polls Telegram and answers. It is safe to Reload at any time.
 type Bot struct {
+	ticks  int // minutes ticked (Tick)
 	d      Deps
 	client *http.Client
 
@@ -90,7 +92,9 @@ func (b *Bot) Start() {
 	if b.d.Bill != nil {
 		b.d.Bill.OnEvent(b.onOrder)
 	}
-	go b.ticker()
+	if !b.d.Ticks {
+		go b.ticker()
+	}
 }
 
 // Reload applies changed settings.
@@ -976,16 +980,28 @@ func (b *Bot) onEvent(kind, msg string) {
 func (b *Bot) ticker() {
 	t := time.NewTicker(time.Minute)
 	defer t.Stop()
-	n := 0
 	for range t.C {
-		if n++; n%60 == 1 {
+		b.Tick()
+	}
+}
+
+// Tick is the bot's minute: the support retention, warnings to users, old
+// trials and the daily report. The job runner calls it (Deps.Ticks), else
+// the bot's own ticker.
+func (b *Bot) Tick() {
+	b.mu.Lock()
+	b.ticks++
+	n := b.ticks
+	b.mu.Unlock()
+	{
+		if n%60 == 1 {
 			b.pruneSupport() // the retention holds with the bot off too
 		}
 		b.mu.Lock()
 		on := b.token != ""
 		b.mu.Unlock()
 		if !on {
-			continue
+			return
 		}
 		if n%5 == 0 {
 			b.warnUsers()

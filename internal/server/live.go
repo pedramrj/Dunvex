@@ -40,16 +40,28 @@ type liveState struct {
 // LiveHub is the live stream's bus, for other publishers.
 func (s *Server) LiveHub() *live.Hub { return &s.live.hub }
 
-// RunLive publishes what changed, once a second, while a stream is open.
-func (s *Server) RunLive(stop <-chan struct{}) {
+// hookFilterHits counts the notice pages' filter hits for the series and
+// sends them to the live streams (set once).
+func (s *Server) hookFilterHits() {
 	s.live.hooked.Do(func() {
 		notice.SetOnHit(func(kind, host string) {
+			s.filterMu.Lock()
+			if s.filterHits == nil {
+				s.filterHits = map[string]int64{}
+			}
+			s.filterHits[kind]++
+			s.filterMu.Unlock()
 			if s.live.hub.Listeners() == 0 {
 				return
 			}
 			s.live.hub.Publish(live.Event{Type: live.FilterHit, Data: map[string]any{"userId": 0, "user": "", "category": kind, "site": host}})
 		})
 	})
+}
+
+// RunLive publishes what changed, once a second, while a stream is open.
+func (s *Server) RunLive(stop <-chan struct{}) {
+	s.hookFilterHits()
 	t := time.NewTicker(time.Second)
 	defer t.Stop()
 	for {

@@ -277,6 +277,13 @@ func (s *Server) runHealth() {
 	rep := healthReport{At: time.Now().Unix(), Took: int(time.Since(begin).Seconds()), Results: res}
 	b, _ := json.Marshal(rep)
 	s.St.SetSetting(healthLastSetting, string(b))
+	var points []store.HealthPoint // the round, for the analytics series
+	for _, x := range res {
+		if x.Status == health.StatusOK || x.Status == health.StatusFail {
+			points = append(points, store.HealthPoint{InboundID: x.InboundID, OK: x.Status == health.StatusOK, LatencyMs: int64(x.MS)})
+		}
+	}
+	s.St.RecordHealth(time.Now(), points)
 	s.healthEvents(prev, rep)
 }
 
@@ -318,22 +325,34 @@ func joinFew(list []string, n int) string {
 // RunHealthChecks checks the configs on the schedule until stop closes. The
 // first check waits for the cores to settle after a start.
 func (s *Server) RunHealthChecks(stop <-chan struct{}) {
-	s.healthReady = time.Now().Add(2 * time.Minute)
 	t := time.NewTicker(time.Minute)
 	defer t.Stop()
 	for {
+		s.HealthTick()
 		select {
 		case <-stop:
 			return
 		case <-t.C:
 		}
-		h := s.healthHours()
-		if h == 0 || time.Now().Before(s.healthReady) {
-			continue
-		}
-		if last := s.healthLast(); time.Since(time.Unix(last.At, 0)) >= time.Duration(h)*time.Hour {
-			s.CheckConfigs()
-		}
+	}
+}
+
+// HealthTick checks the configs when the schedule says so (called every
+// minute, by RunHealthChecks or the job runner). The first check waits for
+// the cores to settle after a start.
+func (s *Server) HealthTick() {
+	s.healthMu.Lock()
+	if s.healthReady.IsZero() {
+		s.healthReady = time.Now().Add(2 * time.Minute)
+	}
+	ready := s.healthReady
+	s.healthMu.Unlock()
+	h := s.healthHours()
+	if h == 0 || time.Now().Before(ready) {
+		return
+	}
+	if last := s.healthLast(); time.Since(time.Unix(last.At, 0)) >= time.Duration(h)*time.Hour {
+		s.CheckConfigs()
 	}
 }
 

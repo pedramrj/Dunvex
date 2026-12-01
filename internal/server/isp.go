@@ -73,18 +73,23 @@ func usableIP(ip net.IP, own map[string]bool) bool {
 func (s *Server) RunISP(stop <-chan struct{}) {
 	t := time.NewTicker(time.Minute)
 	defer t.Stop()
-	pruned := time.Time{}
 	for {
 		select {
 		case <-stop:
 			return
 		case <-t.C:
-			s.fileHits(s.Mgr.TakeHits(), time.Now())
-			if time.Since(pruned) > 6*time.Hour {
-				s.St.PruneISP(day(time.Now()) - ispKeepDays)
-				pruned = time.Now()
-			}
+			s.ISPTick()
 		}
+	}
+}
+
+// ISPTick files the minute's hits by operator (and trims old days now and
+// then); RunISP or the job runner calls it every minute.
+func (s *Server) ISPTick() {
+	s.fileHits(s.Mgr.TakeHits(), time.Now())
+	if time.Since(s.ispPruned) > 6*time.Hour {
+		s.St.PruneISP(day(time.Now()) - ispKeepDays)
+		s.ispPruned = time.Now()
 	}
 }
 

@@ -207,6 +207,9 @@ func (s *Server) updateBehind(ctx context.Context, who string) []nodeUpdateResul
 			limit <- struct{}{}
 			defer func() { <-limit }()
 			res := s.updateOne(ctx, n, who)
+			if res.Error != "" && s.Jobs != nil { // tried again later, with backoff
+				s.Jobs.Enqueue(context.Background(), "node.update", nodeUpdateJob{Node: n.ID, Who: who})
+			}
 			mu.Lock()
 			out = append(out, res)
 			mu.Unlock()

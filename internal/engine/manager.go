@@ -39,17 +39,18 @@ type Sample struct {
 
 // Manager owns both cores and keeps them in sync with the database.
 type Manager struct {
-	Store   *store.Store
-	Xray    *Core
-	SingBox *Core
-	MTG     *Core       // the Telegram (MTProto) proxy
-	AWG     *awg.Server // AmneziaWG (its own interface)
-	Mita    *Core       // the Mieru server
-	TT      *Core       // the TrustTunnel endpoint
-	Usque   *Core       // Cloudflare WARP over MASQUE, a local SOCKS proxy (APIPort)
-	Slip    *Core       // the Slipstream server (a DNS tunnel)
-	Vay     *Core       // the VayDNS server (a DNS tunnel)
-	Env     func() protocol.Env
+	GuardByJobs bool // the job runner refreshes the threat lists (GuardCheck), not maintenance
+	Store       *store.Store
+	Xray        *Core
+	SingBox     *Core
+	MTG         *Core       // the Telegram (MTProto) proxy
+	AWG         *awg.Server // AmneziaWG (its own interface)
+	Mita        *Core       // the Mieru server
+	TT          *Core       // the TrustTunnel endpoint
+	Usque       *Core       // Cloudflare WARP over MASQUE, a local SOCKS proxy (APIPort)
+	Slip        *Core       // the Slipstream server (a DNS tunnel)
+	Vay         *Core       // the VayDNS server (a DNS tunnel)
+	Env         func() protocol.Env
 
 	// PanelTLS reports whether the panel speaks HTTPS on its port (the CDN
 	// protocols can share that port only then); nil: it does.
@@ -1213,7 +1214,9 @@ func (m *Manager) maintenance() bool {
 			changed = true
 		}
 	}
-	m.guardRefresh(false)
+	if !m.GuardByJobs {
+		m.guardRefresh(false)
+	}
 	m.dev.prune(now.Unix() - 3600)
 	if now.Minute() == 0 {
 		m.Store.PruneUsage(now.AddDate(0, 0, -400).Unix())
