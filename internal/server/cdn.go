@@ -25,6 +25,7 @@ type cdnVariant struct {
 	name string
 	env  protocol.Env
 	via  string // "cdn" (a CDN name), a clean address, or "domain" (another name of this server)
+	key  string // the name it goes through, for the protocol's choice of names (names.go)
 }
 
 // cdnName is a CDN name that carries configs.
@@ -143,9 +144,9 @@ func (c cdnLinks) throughCDN(in *store.Inbound, p *protocol.Preset, title string
 	if !first || n.d.Label != "" {
 		head = n.d.Title()
 	}
-	out := []cdnVariant{{cdnCopy(in, main, n.d.Name), label(head), env, "cdn"}}
+	out := []cdnVariant{{cdnCopy(in, main, n.d.Name), label(head), env, "cdn", n.d.Name}}
 	for _, a := range n.d.Addresses {
-		out = append(out, cdnVariant{cdnCopy(in, a.Address, n.d.Name), label(a.Label()), env, a.Address})
+		out = append(out, cdnVariant{cdnCopy(in, a.Address, n.d.Name), label(a.Label()), env, a.Address, n.d.Name})
 	}
 	return out
 }
@@ -184,7 +185,7 @@ func (c cdnLinks) atMirrors(in *store.Inbound, p *protocol.Preset, title string,
 		if title != "" {
 			label = title + " · " + label
 		}
-		out = append(out, cdnVariant{at, label, e, "domain"})
+		out = append(out, cdnVariant{at, label, e, "domain", m.Name})
 	}
 	return out
 }

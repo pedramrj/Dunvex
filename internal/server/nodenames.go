@@ -113,7 +113,7 @@ func nameVariants(in *store.Inbound, p *protocol.Preset, title string, env proto
 	}
 	var out []cdnVariant
 	for _, x := range n.ConfigNames(domains.Direct) {
-		out = append(out, cdnVariant{withParam(in, "address", x.Name), label(x.Title()), directEnv(in, env), "name"})
+		out = append(out, cdnVariant{withParam(in, "address", x.Name), label(x.Title()), directEnv(in, env), "name", x.Name})
 	}
 	if p.Group == "cdn" {
 		for _, x := range n.ConfigNames(domains.CDN) {
@@ -125,7 +125,7 @@ func nameVariants(in *store.Inbound, p *protocol.Preset, title string, env proto
 			if x.Label != "" {
 				head = x.Label
 			}
-			out = append(out, cdnVariant{cdnCopy(in, x.Name, x.Name), label(head), e, "cdn"})
+			out = append(out, cdnVariant{cdnCopy(in, x.Name, x.Name), label(head), e, "cdn", x.Name})
 		}
 	}
 	return out
@@ -136,6 +136,7 @@ func nameVariants(in *store.Inbound, p *protocol.Preset, title string, env proto
 type relayCopy struct {
 	in   *store.Inbound
 	name string
+	key  string // the relay's address (relayKey) or one of its names
 }
 
 // relayCopies are the configs of an inbound through relay r: at its address
@@ -144,19 +145,22 @@ func relayCopies(in *store.Inbound, p *protocol.Preset, title string, r *store.N
 	base := viaRelay(in, r)
 	names := r.ConfigNames(domains.Direct)
 	var out []relayCopy
-	if !r.NamesOnly || len(names) == 0 {
-		out = append(out, relayCopy{base, relayRemark(in, p, title, r)})
+	if (!r.NamesOnly || len(names) == 0) && usesName(in, relayKey(r.ID)) {
+		out = append(out, relayCopy{base, relayRemark(in, p, title, r), relayKey(r.ID)})
 	}
 	name := in.Remark
 	if name == "" {
 		name = p.Name
 	}
 	for _, x := range names {
+		if !usesName(in, x.Name) {
+			continue
+		}
 		remark := r.Name + " · " + x.Title() + " · " + name
 		if title != "" {
 			remark = title + " · " + remark
 		}
-		out = append(out, relayCopy{withParam(base, "address", x.Name), remark})
+		out = append(out, relayCopy{withParam(base, "address", x.Name), remark, x.Name})
 	}
 	return out
 }

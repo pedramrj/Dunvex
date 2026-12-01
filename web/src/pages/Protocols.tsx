@@ -3,7 +3,7 @@ import { AlertTriangle, ChevronDown, CircleCheck, CircleSlash, CircleX, Globe2, 
 import { api, type Field, type Group, type HealthResult, type Inbound, type NodeView, type Preset } from "../lib/api";
 import { ago, bytes, cx, groupColor, groups } from "../lib/format";
 import { msColor, useHealth, worstByInbound } from "../lib/health";
-import { useI18n } from "../lib/i18n";
+import { useI18n, type Key } from "../lib/i18n";
 import { Badge, Button, ConfirmButton, Empty, Input, Label, SectionTitle, Select, Sheet, Skeleton, Toggle, useToast } from "../components/ui";
 import { PageHead, navigate } from "../App";
 import { shortName } from "../components/NetworkMap";
@@ -101,6 +101,8 @@ export function ProtocolsPage({ arg }: { arg?: string }) {
                           </div>
                           <div className="flex flex-wrap items-center gap-1.5">
                             <Badge color={color}><span className="mono" dir="ltr">:{i.port}</span></Badge>
+                            {i.shared && <Badge color="var(--cyan)">{t("pnShared")}</Badge>}
+                            {Array.isArray(i.params?.names) && i.params.names.length > 0 && <Badge color="var(--primary2)">{t("pnPicked").replace("{n}", String(i.params.names.length))}</Badge>}
                             <Badge color="var(--color-ink2)">{engineName[p?.engine ?? ""] ?? "Xray"}</Badge>
                             {p?.network === "udp" && <Badge color="var(--color-udp)">UDP</Badge>}
                             {p?.status === "beta" && <Badge color="var(--color-violet)">{t("beta")}</Badge>}
@@ -285,12 +287,55 @@ function EditSheet({ inbound, preset, nodes, onClose, onDone }: { inbound: Inbou
           <label><Label>{t("remark")}</Label><Input value={remark} onChange={(e) => setRemark(e.target.value)} dir="ltr" /></label>
         </div>
         <Params fields={preset.fields} values={params} onChange={setParams} group={preset.group} />
+        {inbound.shared && <p className="text-[12.5px] text-ink3 leading-6">{t("pnSharedHint")}</p>}
+        <NamesPick id={inbound.id} value={Array.isArray(params.names) ? params.names : []} onChange={(v) => setParams({ ...params, names: v })} />
         <div className="grid grid-cols-2 gap-3 text-[12.5px] text-ink2 pt-2">
           <div>↓ <span className="num text-ink">{bytes(inbound.down, lang)}</span></div>
           <div>↑ <span className="num text-ink">{bytes(inbound.up, lang)}</span></div>
         </div>
       </div>
     </Sheet>
+  );
+}
+
+// ---------------------------------------------------------------- names in configs
+
+interface NameOption { key: string; kind: "direct" | "cdn" | "mirror" | "name" | "relay"; name: string; label?: string; server: string }
+
+/** Which of the ways to reach a protocol users get configs for: all (nothing picked) or the ones ticked. */
+function NamesPick({ id, value, onChange }: { id: number; value: string[]; onChange: (v: string[]) => void }) {
+  const { t } = useI18n();
+  const [opts, setOpts] = useState<NameOption[] | null>(null);
+  useEffect(() => { api<{ options: NameOption[] }>(`inbounds/${id}/names`).then((r) => setOpts(r.options)).catch(() => setOpts([])); }, [id]);
+  if (!opts || opts.length < 2) return null;
+  const all = value.length === 0;
+  const on = (k: string) => all || value.includes(k.toLowerCase());
+  const toggle = (k: string) => {
+    const cur = all ? opts.map((o) => o.key.toLowerCase()) : value;
+    const next = cur.includes(k.toLowerCase()) ? cur.filter((x) => x !== k.toLowerCase()) : [...cur, k.toLowerCase()];
+    onChange(next.length === opts.length ? [] : next);
+  };
+  const kindLabel = (o: NameOption) => t(("pnKind_" + o.kind) as Key);
+  return (
+    <div className="rounded-2xl border border-hair p-3">
+      <div className="flex items-center gap-3 mb-2">
+        <span className="text-[13.5px] font-medium flex-1">{t("pnTitle")}</span>
+        <Toggle checked={all} onChange={(v) => onChange(v ? [] : opts.map((o) => o.key.toLowerCase()))} label={t("pnAll")} />
+      </div>
+      <p className="text-[12px] text-ink3 mb-3 leading-6">{t("pnHint")}</p>
+      <div className="grid gap-1">
+        {opts.map((o) => (
+          <label key={o.key} className={cx("flex items-center gap-3 min-h-10 px-2.5 rounded-xl cursor-pointer hover:bg-fg/[.04]", all && "opacity-70")}>
+            <input type="checkbox" className="accent-[var(--primary)] size-4 shrink-0" checked={on(o.key)} onChange={() => toggle(o.key)} />
+            <Badge color={o.kind === "cdn" ? "var(--cyan)" : o.kind === "relay" ? "var(--color-violet)" : "var(--primary2)"}>{kindLabel(o)}</Badge>
+            <bdi dir="ltr" className="mono text-[12.5px] truncate">{o.name}</bdi>
+            {o.label && <span className="text-[12px] text-ink3 truncate">{o.label}</span>}
+            <span className="ms-auto text-[12px] text-ink3 truncate" dir="auto">{o.server}</span>
+          </label>
+        ))}
+      </div>
+      {!all && value.length === 0 && <p className="text-[12px] text-bad mt-2">{t("pnNone")}</p>}
+    </div>
   );
 }
 

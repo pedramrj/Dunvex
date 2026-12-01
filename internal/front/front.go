@@ -1,0 +1,220 @@
+// Package front shares a TLS port between the CDN protocols (WebSocket,
+// HTTPUpgrade, XHTTP and gRPC): it takes the TLS once, with the server's
+// certificate, and sends each request on by its path to the protocol, which
+// listens without TLS on a loopback port. On the panel's port the panel's own
+// HTTPS server asks it first (Handler); on any other shared port it runs its
+// own listener.
+package front
+
+import (
+	"context"
+	"crypto/tls"
+	"errors"
+	"net"
+	"net/http"
+	"net/http/httputil"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"golang.org/x/net/http2"
+
+	"github.com/pedramrj/dunvex/internal/cdn"
+)
+
+// Route sends requests under Path to Addr.
+type Route struct {
+	Path string // "/abc": the path itself and everything under it
+	Addr string // "127.0.0.1:port"
+	H2   bool   // the protocol speaks HTTP/2 without TLS (gRPC, XHTTP)
+}
+
+// Server holds the routes of every shared port.
+type Server struct {
+	mu     sync.RWMutex
+	routes map[int][]Route // port → routes, longest path first
+	panel  int             // the panel's port (its HTTPS server asks Handler)
+	lns    map[int]*listener
+	cert   func(*tls.ClientHelloInfo) (*tls.Certificate, error)
+}
+
+type listener struct {
+	srv  *http.Server
+	keys string // what it was started with
+}
+
+// Apply sets the routes of every shared port. The panel's port is served by
+// the panel (Match); every other port gets a listener here, with the
+// certificate files given (reloaded when they change).
+func (s *Server) Apply(routes map[int][]Route, panelPort int, certFile, keyFile string) map[int]error {
+	for p := range routes {
+		sort.Slice(routes[p], func(i, j int) bool { return len(routes[p][i].Path) > len(routes[p][j].Path) })
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.routes, s.panel = routes, panelPort
+	if s.lns == nil {
+		s.lns = map[int]*listener{}
+	}
+	errs := map[int]error{}
+	keys := certFile + "|" + keyFile
+	for port, l := range s.lns {
+		if _, ok := routes[port]; !ok || port == panelPort || l.keys != keys {
+			l.srv.Close()
+			delete(s.lns, port)
+		}
+	}
+	for port := range routes {
+		if port == panelPort || s.lns[port] != nil {
+			continue
+		}
+		if certFile == "" {
+			errs[port] = errors.New("the shared port " + strconv.Itoa(port) + " needs a TLS certificate")
+			continue
+		}
+		ln, err := net.Listen("tcp", ":"+strconv.Itoa(port))
+		if err != nil {
+			errs[port] = err
+			continue
+		}
+		rl := &reloader{cert: certFile, key: keyFile}
+		srv := &http.Server{Handler: s.portHandler(port), ReadHeaderTimeout: 15 * time.Second, IdleTimeout: 120 * time.Second,
+			TLSConfig: &tls.Config{GetCertificate: rl.get, NextProtos: []string{"h2", "http/1.1"}}}
+		s.lns[port] = &listener{srv: srv, keys: keys}
+		go srv.ServeTLS(ln, "", "")
+	}
+	return errs
+}
+
+// Close stops every listener.
+func (s *Server) Close() { s.Apply(nil, 0, "", "") }
+
+// Ports are the shared ports with a listener here.
+func (s *Server) Ports() []int {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	var out []int
+	for p := range s.lns {
+		out = append(out, p)
+	}
+	sort.Ints(out)
+	return out
+}
+
+func (s *Server) match(port int, path string) (Route, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for _, r := range s.routes[port] {
+		if path == r.Path || strings.HasPrefix(path, r.Path+"/") {
+			return r, true
+		}
+	}
+	return Route{}, false
+}
+
+// ServePanel answers a request of the panel's HTTPS server when its path
+// belongs to a CDN protocol on the panel's port; false leaves it to the panel.
+func (s *Server) ServePanel(w http.ResponseWriter, r *http.Request) bool {
+	s.mu.RLock()
+	port := s.panel
+	s.mu.RUnlock()
+	if port == 0 || r.TLS == nil {
+		return false
+	}
+	rt, ok := s.match(port, r.URL.Path)
+	if !ok {
+		return false
+	}
+	proxyFor(rt).ServeHTTP(w, r)
+	return true
+}
+
+// portHandler serves a shared port of its own: a request for no protocol
+// looks like an empty site.
+func (s *Server) portHandler(port int) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if rt, ok := s.match(port, r.URL.Path); ok {
+			proxyFor(rt).ServeHTTP(w, r)
+			return
+		}
+		http.NotFound(w, r)
+	})
+}
+
+var (
+	proxies sync.Map // Route → *httputil.ReverseProxy
+	dialer  = &net.Dialer{Timeout: 5 * time.Second, KeepAlive: 30 * time.Second}
+)
+
+func proxyFor(rt Route) *httputil.ReverseProxy {
+	if p, ok := proxies.Load(rt); ok {
+		return p.(*httputil.ReverseProxy)
+	}
+	var tr http.RoundTripper
+	if rt.H2 {
+		tr = &http2.Transport{AllowHTTP: true, ReadIdleTimeout: 60 * time.Second,
+			DialTLSContext: func(ctx context.Context, network, addr string, _ *tls.Config) (net.Conn, error) {
+				return dialer.DialContext(ctx, network, addr) // h2c: no TLS behind the front
+			}}
+	} else {
+		tr = &http.Transport{DialContext: dialer.DialContext, MaxIdleConnsPerHost: 64, IdleConnTimeout: 90 * time.Second}
+	}
+	p := &httputil.ReverseProxy{
+		Rewrite: func(pr *httputil.ProxyRequest) {
+			pr.Out.URL.Scheme, pr.Out.URL.Host = "http", rt.Addr
+			pr.Out.Host = pr.In.Host // the protocols may check the Host they were given
+			pr.Out.Header.Set("CF-Connecting-IP", clientIP(pr.In))
+		},
+		Transport:     tr,
+		FlushInterval: -1, // streams go through as they come
+		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
+			w.WriteHeader(http.StatusBadGateway)
+		},
+	}
+	actual, _ := proxies.LoadOrStore(rt, p)
+	return actual.(*httputil.ReverseProxy)
+}
+
+// clientIP is the user's own address: Cloudflare's header when the request
+// came from Cloudflare, else the connection's address. The protocols read it
+// from CF-Connecting-IP (trustedXForwardedFor), so a user who is not behind
+// Cloudflare cannot claim another address.
+func clientIP(r *http.Request) string {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		host = r.RemoteAddr
+	}
+	if ip := net.ParseIP(host); ip != nil && cdn.IsCloudflare(ip) {
+		if v := strings.TrimSpace(r.Header.Get("CF-Connecting-IP")); net.ParseIP(v) != nil {
+			return v
+		}
+	}
+	return host
+}
+
+// reloader reads the certificate again when its files change.
+type reloader struct {
+	cert, key string
+	mu        sync.Mutex
+	c         *tls.Certificate
+	at        time.Time
+}
+
+func (r *reloader) get(*tls.ClientHelloInfo) (*tls.Certificate, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.c != nil && time.Since(r.at) < time.Minute {
+		return r.c, nil
+	}
+	c, err := tls.LoadX509KeyPair(r.cert, r.key)
+	if err != nil {
+		if r.c != nil {
+			return r.c, nil
+		}
+		return nil, err
+	}
+	r.c, r.at = &c, time.Now()
+	return r.c, nil
+}

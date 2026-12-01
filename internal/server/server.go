@@ -269,6 +269,9 @@ func (s *Server) Handler() http.Handler {
 	}
 	api := s.apiMux()
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if s.Mgr != nil && s.Mgr.Front != nil && s.Mgr.Front.ServePanel(w, r) {
+			return // a CDN protocol sharing the panel's port, by its path
+		}
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Referrer-Policy", "no-referrer")
 		panel, sub := s.PanelPath(), s.SubPath()

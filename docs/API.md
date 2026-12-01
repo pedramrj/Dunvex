@@ -62,7 +62,8 @@ Role: **R** any admin (resellers see only their own users), **A** admin or owner
 | GET | `/presets` | A | Every protocol preset and its fields |
 | GET | `/inbounds` | A | Inbounds with their errors |
 | POST | `/inbounds` | A | Add an inbound: `{"preset":"vless-reality-universal","port":443,"params":{"sni":"www.speedtest.net"},"nodeId":0}` (`nodeId`: the server, 0 = this one) |
-| PUT | `/inbounds/{id}` | A | Change an inbound |
+| PUT | `/inbounds/{id}` | A | Change an inbound. `params.names` picks the names that give configs (`["@direct","cdn2.example.com","@relay:3"]`; empty = all) |
+| GET | `/inbounds/{id}/names` | A | Every way to reach the inbound (`options`: `key`, `kind` `direct`/`cdn`/`mirror`/`name`/`relay`, `name`, `label`, `server`) and the keys it picked |
 | DELETE | `/inbounds/{id}` | A | Remove an inbound |
 | POST | `/tools/sni` | A | Test Reality SNI candidates |
 | GET | `/tools/qr?text=…` | R | QR code (SVG) |

@@ -32,8 +32,12 @@ func DNSRouted(p *Preset) bool { return p != nil && (p.transport == "xdns" || Is
 // RouteName is what tells an inbound apart on a shared port: a DNS tunnel's
 // domain, otherwise its TLS server name.
 func RouteName(in *store.Inbound) string {
-	if DNSRouted(Get(in.Preset)) {
+	p := Get(in.Preset)
+	if DNSRouted(p) {
 		return XDNSDomain(in)
+	}
+	if PathRouted(p) {
+		return FrontPath(p, in) // a CDN protocol shares its port by path
 	}
 	return SharedSNI(in)
 }

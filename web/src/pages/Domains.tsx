@@ -2,7 +2,8 @@ import { useCallback, useEffect, useRef, useState, type DragEvent, type ReactNod
 import {
   Activity, ArrowDown, ArrowUp, Cloud, CloudCog, Crown, Globe2, MoreHorizontal, Pencil, Plus, RefreshCw, Search, Server, ShieldCheck, Trash2, Wand2,
 } from "lucide-react";
-import { api } from "../lib/api";
+import { api, type NodeView, type NodeName } from "../lib/api";
+import { ServerNamesDialog } from "../components/ServerNames";
 import { ago, cx, date } from "../lib/format";
 import { useI18n, type Key } from "../lib/i18n";
 import {
@@ -206,7 +207,7 @@ export function DomainsPage({ arg }: { arg?: string }) {
             )}
           </Panel>
 
-          {st.nodes.length > 0 && <NodesPanel nodes={st.nodes} />}
+          {st.nodes.length > 0 && <NodesPanel nodes={st.nodes} onChange={load} />}
         </div>
 
         <div className="flex flex-col gap-[var(--gap)] min-w-0">
@@ -220,6 +221,12 @@ export function DomainsPage({ arg }: { arg?: string }) {
         onSave={(d) => save(list.map((x) => (x.name === row.name ? d : x)), d.cert && st.cert.mode === "self" && st.cert.names.length === 0 ? { certMode: "acme" } : {}).then((ok) => { if (ok) setOpen(d.name); })}
         onRemove={() => { remove(row.name); setOpen(null); }} onCheck={() => check([row.name])} onPoint={() => point(row.name)} />}
       <AddDialog open={adding} st={st} onClose={() => setAdding(false)}
+        onAddNode={(node, nm) => {
+          // a name of another server or relay is kept with that server
+          api(`nodes/${node.id}/names`, { method: "PUT", body: { names: [...(node.names ?? []), nm], namesOnly: node.namesOnly } })
+            .then(() => { setAdding(false); toast(t("saved")); load().then(() => check([nm.name])); })
+            .catch((e) => toast(e.message, "error"));
+        }}
         onAdd={(d) => {
           // the first name in the certificate turns Let's Encrypt on: the main domain comes along
           const auto = d.cert && st.cert.mode === "self";
@@ -465,14 +472,25 @@ function DomainSheet({ row, st, busy, onClose, onSave, onRemove, onCheck, onPoin
 
 // ---------------------------------------------------------------- adding
 
-function AddDialog({ open, st, onClose, onAdd }: { open: boolean; st: State; onClose: () => void; onAdd: (d: Domain) => void }) {
+function AddDialog({ open, st, onClose, onAdd, onAddNode }: {
+  open: boolean; st: State; onClose: () => void; onAdd: (d: Domain) => void; onAddNode: (n: NodeView, name: NodeName) => void;
+}) {
   const { t, tx } = useFmt();
   const [name, setName] = useState("");
   const [role, setRole] = useState<Role>("direct");
   const [cert, setCert] = useState(true);
   const [seen, setSeen] = useState<DnsCheck | null>(null);
   const [looking, setLooking] = useState(false);
-  useEffect(() => { if (open) { setName(""); setRole("direct"); setCert(true); setSeen(null); } }, [open]);
+  // which server the name reaches: this one (0), or a node or relay
+  const [server, setServer] = useState(0);
+  const [nodes, setNodes] = useState<NodeView[]>([]);
+  useEffect(() => {
+    if (!open) return;
+    setName(""); setRole("direct"); setCert(true); setSeen(null); setServer(0);
+    api<NodeView[]>("nodes").then(setNodes).catch(() => setNodes([]));
+  }, [open]);
+  const node = nodes.find((x) => x.id === server);
+  const nodeRoles: Role[] = node?.role === "relay" ? ["direct"] : ["direct", "cdn"];
   const clean = name.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/[/:].*$/, "").replace(/\.$/, "");
   const ip = st.server.ipv4[0] || st.server.publicIp || "—";
   const look = () => {
@@ -487,14 +505,26 @@ function AddDialog({ open, st, onClose, onAdd }: { open: boolean; st: State; onC
       })
       .catch(() => setSeen(null)).finally(() => setLooking(false));
   };
-  const dup = st.domains.some((d) => d.name === clean);
+  const dup = st.domains.some((d) => d.name === clean) || nodes.some((x) => x.domain === clean || (x.names ?? []).some((y) => y.name === clean));
   return (
     <Dialog open={open} onClose={onClose} title={t("dmAdd")} footer={<>
       <Button onClick={onClose}>{t("cancel")}</Button>
       <Button variant="primary" icon={<Plus className="size-4" />} disabled={!clean || dup}
-        onClick={() => onAdd({ name: clean, role, cert, configs: role !== "sub", added: 0 })}>{t("dmAdd")}</Button>
+        onClick={() => node
+          ? onAddNode(node, { name: clean, role: role === "cdn" && node.role !== "relay" ? "cdn" : "direct", configs: true })
+          : onAdd({ name: clean, role, cert, configs: role !== "sub", added: 0 })}>{t("dmAdd")}</Button>
     </>}>
       <div className="flex flex-col gap-4 mt-2">
+        {nodes.length > 0 && (
+          <div>
+            <Label>{t("dmServer")}</Label>
+            <select className="w-full h-10 rounded-xl bg-panel2 border border-hair px-3 text-[13.5px]" value={server}
+              onChange={(e) => { const v = Number(e.target.value); setServer(v); if (v) { setRole("direct"); setCert(false); } else setCert(true); }}>
+              <option value={0}>{t("thisServer")}</option>
+              {nodes.map((x) => <option key={x.id} value={x.id}>{x.name}{x.role === "relay" ? ` (${t("pnKind_relay")})` : ""}</option>)}
+            </select>
+          </div>
+        )}
         <div>
           <Label>{t("dmName")}</Label>
           <div className="flex gap-2">
@@ -505,10 +535,11 @@ function AddDialog({ open, st, onClose, onAdd }: { open: boolean; st: State; onC
           {seen && <p className="text-[12.5px] text-ink2 leading-6 mt-2">{tx("dmSeen_" + seen.points, { ip })}</p>}
         </div>
         <div>
-          <Segmented value={role} onChange={(v) => { setRole(v); setCert(v !== "cdn"); }} options={roles.map((r) => ({ value: r, label: t(("dmRole_" + r) as Key) }))} />
-          <p className="text-[12.5px] text-ink3 leading-6 mt-2">{t(("dmRoleHint_" + role) as Key)}</p>
+          <Segmented value={role} onChange={(v) => { setRole(v); setCert(!node && v !== "cdn"); }}
+            options={(node ? nodeRoles : roles).map((r) => ({ value: r, label: t(("dmRole_" + r) as Key) }))} />
+          <p className="text-[12.5px] text-ink3 leading-6 mt-2">{node ? t(node.role === "relay" ? "snRelayHint" : "dmNodeNameHint") : t(("dmRoleHint_" + role) as Key)}</p>
         </div>
-        <Toggle checked={cert} onChange={setCert} label={t("dmCert")} hint={cert && role !== "cdn" ? t("dmAddFirstCert") : role === "cdn" ? t("dmCertCdnHint") : undefined} />
+        {!node && <Toggle checked={cert} onChange={setCert} label={t("dmCert")} hint={cert && role !== "cdn" ? t("dmAddFirstCert") : role === "cdn" ? t("dmCertCdnHint") : undefined} />}
       </div>
     </Dialog>
   );
@@ -682,9 +713,13 @@ function LinksPanel({ st, save }: { st: State; save: (l: Domain[], extra?: Recor
 
 // ---------------------------------------------------------------- other servers
 
-function NodesPanel({ nodes }: { nodes: NodeDomain[] }) {
+function NodesPanel({ nodes, onChange }: { nodes: NodeDomain[]; onChange: () => void }) {
   const { t, left, leftTone } = useFmt();
-  return (
+  const [editing, setEditing] = useState<NodeView | null>(null);
+  const manage = (id: number) => api<NodeView[]>("nodes").then((l) => setEditing(l.find((x) => x.id === id) ?? null)).catch(() => {});
+  const seen = new Set<number>();
+  return (<>
+    {editing && <ServerNamesDialog open node={editing} onClose={() => setEditing(null)} onDone={() => { setEditing(null); onChange(); }} />}
     <Panel icon={<Server className="size-4" />} title={t("dmOtherServers")} sub={t("dmOtherServersHint")}
       action={<Button size="sm" variant="quiet" onClick={() => navigate("nodes")}>{t("dmOpenServers")}</Button>}>
       <ul className="flex flex-col">
@@ -692,7 +727,10 @@ function NodesPanel({ nodes }: { nodes: NodeDomain[] }) {
           <li key={n.id + ":" + n.domain} className={cx("grid gap-x-5 gap-y-1 sm:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)_minmax(0,1fr)] items-center py-2.5 border-b border-hair last:border-b-0")}>
             <span className="min-w-0 flex flex-col">
               <DomainName name={n.domain} className="text-[13.5px] text-ink" />
-              <span className="text-[12px] text-ink3 truncate">{n.name}{n.role === "cdn" ? " · CDN" : n.role === "direct" ? " · " + t("snDirect") : ""}</span>
+              <span className="text-[12px] text-ink3 truncate">
+                {n.name}{n.role === "cdn" ? " · CDN" : n.role === "direct" ? " · " + t("snDirect") : ""}
+                {!seen.has(n.id) && seen.add(n.id) && <button type="button" className="ms-2 text-primary2 hover:underline" onClick={() => manage(n.id)}>{t("snManage")}</button>}
+              </span>
             </span>
             <StateWord tone={dnsTone(n.check)}>{n.check ? t(pointsKey(n.check)) : t("dmDnsNot")}</StateWord>
             {n.role && n.role !== "main" ? <span className="text-[12px] text-ink3">{n.relay ? t("snRelayName") : t("snExtraName")}</span> :
@@ -703,6 +741,6 @@ function NodesPanel({ nodes }: { nodes: NodeDomain[] }) {
         ))}
       </ul>
     </Panel>
-  );
+  </>);
 }
 

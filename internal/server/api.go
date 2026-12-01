@@ -109,6 +109,7 @@ func (s *Server) apiMux() http.Handler {
 
 	h("GET /presets", A, func(w http.ResponseWriter, r *http.Request) { writeJSON(w, 200, protocol.All()) })
 	h("GET /inbounds", A, s.listInbounds)
+	h("GET /inbounds/{id}/names", A, s.inboundNames)
 	h("POST /inbounds", A, s.createInbound)
 	h("PUT /inbounds/{id}", A, s.updateInbound)
 	h("DELETE /inbounds/{id}", A, s.deleteInbound)
@@ -870,9 +871,9 @@ func (s *Server) configsFor(u *store.User) []ConfigEntry {
 		if in.NodeID != 0 && nodes[in.NodeID] == nil {
 			continue // its server was removed
 		}
-		env := s.envFor(in, local, nodes)
+		env := s.frontEnv(in, s.envFor(in, local, nodes), inbounds)
 		relays := relaysFor(in, p, nodes)
-		if !onlyViaRelay(relays) && cl.direct(in, p) && !namesOnly(in, nodes) {
+		if !onlyViaRelay(relays) && cl.direct(in, p) && !namesOnly(in, nodes) && usesName(in, keyDirect) {
 			name := remarkFor(in, p, u, title, nodes)
 			if l := protocol.Link(p, in, u, directEnv(in, env), name); l != "" {
 				c := ConfigEntry{InboundID: in.ID, Preset: in.Preset, Name: name, Link: l, Note: protocol.Details(p, in, u, directEnv(in, env))}
@@ -888,6 +889,9 @@ func (s *Server) configsFor(u *store.User) []ConfigEntry {
 			vs = nameVariants(in, p, title, env, nodes) // at the node's other names
 		}
 		for _, v := range append(cl.variants(in, p, title, env), vs...) {
+			if !usesName(in, v.key) {
+				continue // the protocol gives no config through this name
+			}
 			if l := protocol.Link(p, v.in, u, v.env, v.name); l != "" && !strings.HasPrefix(l, "[Interface]") {
 				c := ConfigEntry{InboundID: in.ID, Preset: in.Preset, Name: v.name, Link: l, Via: v.via, Note: protocol.Details(p, v.in, u, v.env)}
 				out = append(out, c)
@@ -942,6 +946,7 @@ type inboundView struct {
 	Name   string `json:"name"`
 	Engine string `json:"engine"`
 	Error  string `json:"error"`
+	Shared bool   `json:"shared,omitempty"` // a CDN protocol sharing its port by path
 }
 
 func (s *Server) listInbounds(w http.ResponseWriter, r *http.Request) {
@@ -955,6 +960,11 @@ func (s *Server) listInbounds(w http.ResponseWriter, r *http.Request) {
 	out := []inboundView{}
 	for _, in := range list {
 		v := inboundView{Inbound: in, Error: ierr[in.ID]}
+		pp := 0
+		if in.NodeID == 0 {
+			pp = s.panelPort()
+		}
+		v.Shared = protocol.Fronted(list, in, pp)
 		if in.NodeID != 0 {
 			v.Error = s.nodeError(in, nodes)
 		}
@@ -1276,7 +1286,7 @@ func (s *Server) updateInbound(w http.ResponseWriter, r *http.Request) {
 			ib.Params = protocol.Defaults(p, ib.Params, s.domainOf(ib.NodeID))
 		}
 	}
-	if sni := protocol.RouteName(ib); ib.Port != oldPort || ib.NodeID != oldNode || (sni != oldSNI && (protocol.DNSRouted(protocol.Get(ib.Preset)) || ib.NodeID == 0 && ib.Port == s.panelPort())) {
+	if sni := protocol.RouteName(ib); ib.Port != oldPort || ib.NodeID != oldNode || (sni != oldSNI && (protocol.DNSRouted(protocol.Get(ib.Preset)) || protocol.PathRouted(protocol.Get(ib.Preset)) || ib.NodeID == 0 && ib.Port == s.panelPort())) {
 		if msg := s.portTaken(ib.NodeID, ib.Port, ib.ID, protocol.Get(ib.Preset), sni); msg != "" {
 			fail(w, 400, msg)
 			return

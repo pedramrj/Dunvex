@@ -312,6 +312,7 @@ func serve(home string) error {
 	useTLS := st.GetSetting("panel_tls", "false") == "true" && util.FileExists(cert) && util.FileExists(key)
 	router.PanelTLS = useTLS
 	mgr.SharedPort = func() int { return panelPort }
+	mgr.PanelTLS = func() bool { return useTLS } // the CDN protocols share the panel's port only behind HTTPS
 	mgr.OnRoutes = router.SetRoutes
 	// TrustTunnel's QUIC when it shares the panel's port: the public UDP port
 	// is passed on to its loopback port

@@ -16,6 +16,7 @@ import (
 	"github.com/pedramrj/dunvex/internal/awg"
 	"github.com/pedramrj/dunvex/internal/dnsmux"
 	"github.com/pedramrj/dunvex/internal/edge"
+	"github.com/pedramrj/dunvex/internal/front"
 	"github.com/pedramrj/dunvex/internal/guard"
 	"github.com/pedramrj/dunvex/internal/notice"
 	"github.com/pedramrj/dunvex/internal/protocol"
@@ -48,6 +49,9 @@ type Manager struct {
 	Slip    *Core       // the Slipstream server (a DNS tunnel)
 	Env     func() protocol.Env
 
+	// PanelTLS reports whether the panel speaks HTTPS on its port (the CDN
+	// protocols can share that port only then); nil: it does.
+	PanelTLS func() bool
 	// SharedPort is the panel's TCP port when the edge router owns it (0: none).
 	// Reality inbounds on it listen on loopback and get their clients by SNI.
 	SharedPort func() int
@@ -60,6 +64,9 @@ type Manager struct {
 	OnUDP func(map[int]string)
 	// ClientOf maps a loopback address the router dialed from to the real client IP.
 	ClientOf func(string) string
+	// Front shares a TLS port between the CDN protocols by path (the panel's
+	// HTTPS server asks it first on the panel's port)
+	Front *front.Server
 	// NoticeBrand signs the notice pages (the panel's name, shop and support);
 	// nil on a node, which reads what the panel sent it
 	NoticeBrand func() notice.Brand
@@ -139,6 +146,7 @@ func NewManager(st *store.Store, binDir, runDir string, env func() protocol.Env)
 		Usque:        &Core{Name: "usque", BinDir: binDir, ConfigPath: filepath.Join(runDir, "usque.json"), APIPort: 62797},
 		Slip:         &Core{Name: "slipstream-server", BinDir: binDir, ConfigPath: filepath.Join(runDir, "slipstream.args")},
 		Env:          env,
+		Front:        &front.Server{},
 		RouterPort:   RouterPort,
 		WarpTestPort: WarpTestPort,
 		applyCh:      make(chan struct{}, 1),
@@ -289,7 +297,9 @@ type built struct {
 	ssh           *sshPlan // the built-in SSH server (one per server)
 	errs          map[int64]string
 	active        map[string]bool
-	notice        map[string]bool // users kept on the recharge notice
+	notice        map[string]bool       // users kept on the recharge notice
+	fronts        map[int][]front.Route // shared TLS ports → the CDN protocols on them, by path
+	frontIn       map[int][]int64       // shared TLS ports → their inbounds (for errors)
 	routes        map[string]edge.Target
 }
 
@@ -385,9 +395,35 @@ func (m *Manager) build() (b built, err error) {
 			b.errs[in.ID] = "unknown preset " + in.Preset
 			continue
 		}
-		// a TCP inbound on the panel's port is reached through the edge router
+		// a TCP inbound on the panel's port is reached through the edge router;
+		// a CDN protocol on a shared port, through the front by its path
 		listen, sni := 0, ""
-		if shared > 0 && in.Port == shared && p.Network == "tcp" {
+		fronted := protocol.Fronted(inbounds, in, shared)
+		if fronted {
+			path := protocol.FrontPath(p, in)
+			if in.Port == shared && m.PanelTLS != nil && !m.PanelTLS() {
+				b.errs[in.ID] = fmt.Sprintf("port %d is the panel's port and the panel does not use HTTPS; turn HTTPS on for the panel, or choose another port", in.Port)
+				continue
+			}
+			if path == "" {
+				b.errs[in.ID] = fmt.Sprintf("%s shares port %d: give it its own path (or gRPC service name)", p.Name, in.Port)
+				continue
+			}
+			if b.fronts == nil {
+				b.fronts, b.frontIn = map[int][]front.Route{}, map[int][]int64{}
+			}
+			taken := false
+			for _, r := range b.fronts[in.Port] {
+				taken = taken || protocol.PathMatch(r.Path, path) || protocol.PathMatch(path, r.Path)
+			}
+			if taken {
+				b.errs[in.ID] = fmt.Sprintf("another protocol on port %d already uses the path %s", in.Port, path)
+				continue
+			}
+			listen = m.internalPort(in.ID, used)
+			b.fronts[in.Port] = append(b.fronts[in.Port], front.Route{Path: path, Addr: "127.0.0.1:" + strconv.Itoa(listen), H2: protocol.FrontH2(p)})
+			b.frontIn[in.Port] = append(b.frontIn[in.Port], in.ID)
+		} else if shared > 0 && in.Port == shared && p.Network == "tcp" {
 			if !protocol.SNIRouted(p) {
 				b.errs[in.ID] = fmt.Sprintf("port %d is the panel's port: only Reality, TrustTunnel and the Telegram proxy can share it; choose another port", in.Port)
 				continue
@@ -573,7 +609,14 @@ func (m *Manager) build() (b built, err error) {
 					ib["listen"] = ip
 				}
 			}
-			if listen > 0 {
+			if fronted {
+				// the front took the TLS; it names the user in CF-Connecting-IP
+				ib["listen"], ib["port"] = "127.0.0.1", listen
+				if ss, ok := ib["streamSettings"].(obj); ok {
+					ss["security"] = "none"
+					delete(ss, "tlsSettings")
+				}
+			} else if listen > 0 {
 				ib["listen"], ib["port"] = "127.0.0.1", listen
 				if ss, ok := ib["streamSettings"].(obj); ok {
 					ss["sockopt"] = obj{"acceptProxyProtocol": true} // the router sends the client's address first
@@ -783,6 +826,7 @@ func (m *Manager) Apply() error {
 	if m.OnRoutes != nil {
 		m.OnRoutes(b.routes)
 	}
+	m.applyFront(b, ierrs)
 	if m.OnApplied != nil {
 		m.OnApplied()
 	}
