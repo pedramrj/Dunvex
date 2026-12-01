@@ -352,7 +352,7 @@ function NodeCard({ node: x, ver, latest, servers, owner, onChange }: { node: No
           {isRelay && !!x.relayConflicts?.length && <RelayClashes list={x.relayConflicts} />}
           {isRelay ? <RelayPorts list={ns.forwards ?? []} /> : (
             <div className="flex flex-wrap gap-2">
-              {ns.cores.map((c) => (
+              {(ns.cores ?? []).map((c) => (
                 <Badge key={c.name} color={c.running ? "var(--ok)" : "var(--text3)"}><Dot color={c.running ? "var(--ok)" : "var(--text3)"} size={6} /><span dir="ltr">{c.name} {c.version || "—"}</span></Badge>
               ))}
             </div>
