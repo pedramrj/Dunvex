@@ -4,7 +4,6 @@ import { useGSAP } from "@gsap/react";
 import { Particles } from "@/components/ui/particles";
 import { Logo, LOGO_SRC, logoParts } from "./Logo";
 import { usePrefs } from "../lib/prefs";
-import { useI18n } from "../lib/i18n";
 
 gsap.registerPlugin(useGSAP);
 
@@ -28,7 +27,6 @@ export function introDue(mode: "always" | "session" | "off"): boolean {
 export function Intro({ onDone }: { onDone: () => void }) {
   const root = useRef<HTMLDivElement>(null);
   const { prefs } = usePrefs();
-  const { lang } = useI18n();
   const [gone, setGone] = useState(false);
   const reduced = prefs.motion === "reduced" || (typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
   const tl = useRef<gsap.core.Timeline | null>(null);
@@ -110,11 +108,6 @@ export function Intro({ onDone }: { onDone: () => void }) {
             Powered by Pedram
           </div>
         </div>
-
-        <button onClick={(e) => { e.stopPropagation(); finish(); }}
-          className="absolute bottom-6 [inset-inline-end:24px] h-10 px-4 rounded-xl text-[13px] font-medium text-[#cfd9e8] bg-white/[.06] border border-white/10 hover:bg-white/[.1] transition-colors">
-          {lang === "fa" ? "رد شدن" : "Skip"}
-        </button>
       </div>
     </div>
   );
