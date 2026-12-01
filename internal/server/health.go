@@ -352,19 +352,6 @@ func (s *Server) postHealthCheck(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 202, s.healthView())
 }
 
-// healthByInbound is the worst result of each inbound (fail over ok over skip),
-// for the Protocols page and the metrics.
-func healthByInbound(res []health.Result) map[int64]health.Result {
-	rank := map[string]int{health.StatusSkip: 0, health.StatusOK: 1, health.StatusFail: 2}
-	out := map[int64]health.Result{}
-	for _, r := range res {
-		if cur, ok := out[r.InboundID]; !ok || rank[r.Status] > rank[cur.Status] {
-			out[r.InboundID] = r
-		}
-	}
-	return out
-}
-
 // healthMetrics adds the last check to the Prometheus output.
 func (s *Server) healthMetrics(p *prom) {
 	rep := s.healthLast()

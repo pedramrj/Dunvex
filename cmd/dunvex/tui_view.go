@@ -164,8 +164,6 @@ func (m *model) viewSection(w, h int) string {
 	return ""
 }
 
-func label(s string) string { return stDim.Render(fmt.Sprintf("%-6s", s)) }
-
 // heading is a section's printed label with an optional reading after it.
 func heading(name string, rest ...string) string {
 	return ss(name) + "   " + strings.Join(rest, stFaint.Render("  ·  "))

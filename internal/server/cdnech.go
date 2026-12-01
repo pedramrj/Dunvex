@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net"
 	"net/http"
 	"net/url"
@@ -87,7 +88,8 @@ func dohECH(ctx context.Context, server, name string) (string, error) {
 			Data string `json:"data"`
 		} `json:"Answer"`
 	}
-	if err := json.NewDecoder(res.Body).Decode(&out); err != nil {
+	// a DNS answer is small: cap what an outside server can make us read
+	if err := json.NewDecoder(io.LimitReader(res.Body, 1<<20)).Decode(&out); err != nil {
 		return "", err
 	}
 	if out.Status != 0 && out.Status != 3 { // 3: no such name

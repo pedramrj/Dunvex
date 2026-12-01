@@ -435,11 +435,6 @@ func agentOf(r *http.Request) string {
 	return ua
 }
 
-func (s *Server) currentAdmin(r *http.Request) *store.Admin {
-	a, _ := s.cookieAdmin(r)
-	return a
-}
-
 // cookieAdmin checks the session cookie and returns its admin and session id.
 func (s *Server) cookieAdmin(r *http.Request) (*store.Admin, string) {
 	c, err := r.Cookie(cookieName)

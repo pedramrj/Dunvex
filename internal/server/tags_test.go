@@ -75,8 +75,8 @@ func TestUserTags(t *testing.T) {
 		t.Fatalf("tag: %d %v", code, out)
 	}
 	code, out = owner.do("POST", "/users/bulk", map[string]any{"ids": []float64{ids["ali"], ids["reza"]}, "action": "tag", "tag": "FAMILY"})
-	if out["affected"] != 0.0 {
-		t.Fatalf("tagged twice: %v", out)
+	if code != 200 || out["affected"] != 0.0 {
+		t.Fatalf("tagged twice: %d %v", code, out)
 	}
 	owner.do("POST", "/users/bulk", map[string]any{"ids": []float64{ids["sara"]}, "action": "untag", "tag": "vip"})
 	if code, _ := owner.do("POST", "/users/bulk", map[string]any{"ids": []float64{ids["sara"]}, "action": "tag", "tag": "  "}); code != 400 {

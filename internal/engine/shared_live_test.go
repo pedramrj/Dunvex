@@ -165,18 +165,26 @@ func TestSharedRealityOnRealXray(t *testing.T) {
 		return
 	}
 	var seen []string
+	var lastErr error
 	for i := 0; i < 10; i++ {
 		online, err := xrayOnlineIPs(m.xrayAPI())
+		lastErr = err
 		if err == nil {
 			seen = seen[:0]
-			for _, o := range online["bob"] {
-				seen = append(seen, o.IP)
-				if o.IP == ip {
-					return
+			// Xray's account names carry the inbound ("bob@<id>"), as the collector reads them
+			for name, list := range online {
+				if base, _ := protocol.SplitEmail(name); base != "bob" {
+					continue
+				}
+				for _, o := range list {
+					seen = append(seen, o.IP)
+					if o.IP == ip {
+						return
+					}
 				}
 			}
 		}
 		time.Sleep(500 * time.Millisecond)
 	}
-	t.Fatalf("Xray should see bob from %s, saw %v", ip, seen)
+	t.Fatalf("Xray should see bob from %s, saw %v (API: %v)", ip, seen, lastErr)
 }

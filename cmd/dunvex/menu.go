@@ -101,17 +101,6 @@ func since(t time.Time) string {
 	return fmt.Sprintf("%dd %dh", int(d.Hours())/24, int(d.Hours())%24)
 }
 
-// coreMark: ✔ running, idle when no enabled protocol needs the core, ✖ when it should run but does not.
-func coreMark(running, needed bool) string {
-	switch {
-	case running:
-		return stOK.Render("✔")
-	case !needed:
-		return stDim.Render("idle")
-	}
-	return stBad.Render("✖")
-}
-
 func center(s string, w int) string {
 	return strings.Repeat(" ", max(0, (w-lipgloss.Width(s))/2)) + s
 }

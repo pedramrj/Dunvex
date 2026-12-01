@@ -362,7 +362,12 @@ func (r *Runner) viaDNSTT(ctx context.Context, t Target) (int, error) {
 			stream.Close()
 			return nil, err
 		}
-		tr := &http.Transport{DisableKeepAlives: true, Dial: dialer.Dial}
+		tr := &http.Transport{DisableKeepAlives: true, DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+			if cd, ok := dialer.(proxy.ContextDialer); ok {
+				return cd.DialContext(ctx, network, addr)
+			}
+			return dialer.Dial(network, addr)
+		}}
 		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 		res, err := tr.RoundTrip(req)
 		if err != nil {

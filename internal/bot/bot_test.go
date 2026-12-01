@@ -65,12 +65,13 @@ func (f *fakeTelegram) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "getUpdates":
 		time.Sleep(30 * time.Millisecond)
 		f.mu.Lock()
-		result = f.queue
+		q := f.queue
 		f.queue = nil
 		f.mu.Unlock()
-		if result == nil {
-			result = []any{}
+		if q == nil {
+			q = []map[string]any{} // Telegram sends an empty list, never null
 		}
+		result = q
 	default:
 		f.mu.Lock()
 		fields["_method"] = method

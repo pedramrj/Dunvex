@@ -241,8 +241,6 @@ type cdnView struct {
 	Inbounds    []cdnInboundView `json:"inbounds"`
 }
 
-func (s *Server) cdnState() cdnView { return s.cdnStateFor("") }
-
 // cdnStateFor is the CDN view of one CDN name ("" = the first one; with
 // none, the panel's domain, as before there was a list of domains).
 func (s *Server) cdnStateFor(name string) cdnView {

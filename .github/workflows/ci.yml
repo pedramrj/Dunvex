@@ -16,4 +16,9 @@ jobs:
           go-version: "1.26"
       - run: cd web && npm ci && npm run build
       - run: go vet ./... && go test ./...
+      # data races are bugs (and often security bugs): the race detector over everything
+      - run: go test -race ./...
+      # known vulnerabilities in the code paths Dunvex actually calls
+      - run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+      - run: cd web && npm audit --omit=dev --audit-level=high
       - run: bash -n install.sh

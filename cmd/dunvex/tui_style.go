@@ -1,8 +1,6 @@
 package main
 
 import (
-	"fmt"
-	"strconv"
 	"strings"
 
 	"github.com/charmbracelet/lipgloss"
@@ -19,7 +17,6 @@ var (
 	colMuted   = lipgloss.Color("#AAA69C")
 	colDim     = lipgloss.Color("#8A867D")
 	colFaint   = lipgloss.Color("#4A4D55")
-	colLine    = lipgloss.Color("#22252B")
 	colLine2   = lipgloss.Color("#2D3138")
 	colPlat    = lipgloss.Color("#CDD2DA")
 	colPlat2   = lipgloss.Color("#8E95A1")
@@ -33,8 +30,6 @@ var (
 	colSel     = lipgloss.Color("#1D2025")
 	colBar     = lipgloss.Color("#17191D")
 	colSurface = lipgloss.Color("#121317")
-	colRecess  = lipgloss.Color("#0C0D10")
-	colPink    = lipgloss.Color("#D55181")
 )
 
 var (
@@ -46,8 +41,6 @@ var (
 	stPlat  = lipgloss.NewStyle().Foreground(colPlat)
 	stCyan  = lipgloss.NewStyle().Foreground(colCyan)
 	stElec  = lipgloss.NewStyle().Foreground(colElec)
-	stVio   = lipgloss.NewStyle().Foreground(colViolet)
-	stPink  = lipgloss.NewStyle().Foreground(colPlat).Bold(true)
 	stOK    = lipgloss.NewStyle().Foreground(colOK)
 	stWarn  = lipgloss.NewStyle().Foreground(colWarn)
 	stBad   = lipgloss.NewStyle().Foreground(colBad)
@@ -74,64 +67,6 @@ func ss(s string) string {
 }
 
 // ---------------------------------------------------------------- gradients
-
-type rgb struct{ r, g, b float64 }
-
-func hexRGB(h string) rgb {
-	h = strings.TrimPrefix(h, "#")
-	v, _ := strconv.ParseUint(h, 16, 32)
-	return rgb{float64(v >> 16 & 255), float64(v >> 8 & 255), float64(v & 255)}
-}
-
-// gradient returns n colours spread over the stops.
-func gradient(n int, stops ...string) []lipgloss.Color {
-	out := make([]lipgloss.Color, n)
-	if n == 0 {
-		return out
-	}
-	cs := make([]rgb, len(stops))
-	for i, s := range stops {
-		cs[i] = hexRGB(s)
-	}
-	if len(cs) == 1 {
-		for i := range out {
-			out[i] = lipgloss.Color(stops[0])
-		}
-		return out
-	}
-	for i := 0; i < n; i++ {
-		t := 0.0
-		if n > 1 {
-			t = float64(i) / float64(n-1)
-		}
-		seg := t * float64(len(cs)-1)
-		k := int(seg)
-		if k >= len(cs)-1 {
-			k = len(cs) - 2
-		}
-		f := seg - float64(k)
-		a, b := cs[k], cs[k+1]
-		out[i] = lipgloss.Color(fmt.Sprintf("#%02X%02X%02X", int(a.r+(b.r-a.r)*f), int(a.g+(b.g-a.g)*f), int(a.b+(b.b-a.b)*f)))
-	}
-	return out
-}
-
-// paint colours each rune of s with the next colour.
-func paint(s string, cols []lipgloss.Color, bold bool) string {
-	var b strings.Builder
-	i := 0
-	for _, r := range s {
-		if r == ' ' {
-			b.WriteRune(' ')
-			i++
-			continue
-		}
-		c := cols[min(i, len(cols)-1)]
-		b.WriteString(lipgloss.NewStyle().Foreground(c).Bold(bold).Render(string(r)))
-		i++
-	}
-	return b.String()
-}
 
 // stripes is a hairline rule (kept under its old name for the palette title).
 func stripes(n, _, _ int) string {
@@ -208,21 +143,7 @@ func pixels(text string, rows []string) []string {
 	return out
 }
 
-// bigText draws a figure in the pixel font in one colour.
-func bigText(text string, colour string) []string { return pixels(text, []string{colour}) }
-
 func wordmarkRows() []string { return pixels("DUNVEX", metal) }
-
-var wordmarkWidth = func() int {
-	w := 0
-	for i, ch := range "DUNVEX" {
-		if i > 0 {
-			w++
-		}
-		w += len(glyphs[ch][0])
-	}
-	return w
-}()
 
 // header is the top band: the platinum mark, the console's name and maker,
 // then the live state at the far end (lamps, host, clock).

@@ -504,10 +504,3 @@ func (t *Tunnels) BridgeStats() []BridgeClientStat {
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out
 }
-
-func firstNonEmpty(a, b string) string {
-	if a != "" {
-		return a
-	}
-	return b
-}

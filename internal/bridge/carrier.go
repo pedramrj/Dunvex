@@ -24,7 +24,6 @@
 package bridge
 
 import (
-	"context"
 	"crypto/rand"
 	"errors"
 	"sync/atomic"
@@ -116,7 +115,6 @@ type counters struct {
 	rateDown atomic.Int64
 	lastUpB  int64 // for the rate sampler (scheduler-owned)
 	lastDnB  int64
-	lastRate time.Time
 }
 
 type errAt struct {
@@ -139,10 +137,6 @@ func (c *counters) stat(name string, up bool, cap int) CarrierStat {
 	return s
 }
 
-// maxFrame bounds a single carrier frame. kcp MTU is set well below this; the
-// rest is the session header and any padding.
-const maxFrame = 1400
-
 // padTo rounds a plaintext frame's length up to the next bucket and appends
 // random bytes, so a watcher sees a few fixed sizes instead of the real shape.
 // The real length is carried inside the encrypted plaintext, so padding is
@@ -161,9 +155,4 @@ func padLen(n int) int {
 // randFill fills b with random bytes (padding and nonces).
 func randFill(b []byte) {
 	_, _ = rand.Read(b)
-}
-
-// probeCtx is a short context for a liveness probe.
-func probeCtx() (context.Context, context.CancelFunc) {
-	return context.WithTimeout(context.Background(), 4*time.Second)
 }

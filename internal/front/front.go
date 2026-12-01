@@ -7,7 +7,6 @@
 package front
 
 import (
-	"context"
 	"crypto/tls"
 	"errors"
 	"net"
@@ -18,8 +17,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-
-	"golang.org/x/net/http2"
 
 	"github.com/pedramrj/dunvex/internal/cdn"
 )
@@ -37,7 +34,6 @@ type Server struct {
 	routes map[int][]Route // port → routes, longest path first
 	panel  int             // the panel's port (its HTTPS server asks Handler)
 	lns    map[int]*listener
-	cert   func(*tls.ClientHelloInfo) (*tls.Certificate, error)
 }
 
 type listener struct {
@@ -154,10 +150,11 @@ func proxyFor(rt Route) *httputil.ReverseProxy {
 	}
 	var tr http.RoundTripper
 	if rt.H2 {
-		tr = &http2.Transport{AllowHTTP: true, ReadIdleTimeout: 60 * time.Second,
-			DialTLSContext: func(ctx context.Context, network, addr string, _ *tls.Config) (net.Conn, error) {
-				return dialer.DialContext(ctx, network, addr) // h2c: no TLS behind the front
-			}}
+		// h2c (HTTP/2 without TLS, prior knowledge): no TLS behind the front
+		h2c := new(http.Protocols)
+		h2c.SetUnencryptedHTTP2(true)
+		tr = &http.Transport{DialContext: dialer.DialContext, Protocols: h2c, MaxIdleConnsPerHost: 64, IdleConnTimeout: 90 * time.Second,
+			HTTP2: &http.HTTP2Config{SendPingTimeout: 60 * time.Second}}
 	} else {
 		tr = &http.Transport{DialContext: dialer.DialContext, MaxIdleConnsPerHost: 64, IdleConnTimeout: 90 * time.Second}
 	}
