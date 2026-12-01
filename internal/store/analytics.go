@@ -116,7 +116,7 @@ type UserTotal struct {
 // UserTotals ranks users by traffic since `since` (limit 0 = all).
 func (s *Store) UserTotals(since int64, limit int) ([]UserTotal, error) {
 	q := `SELECT u.id, u.name, COALESCE(SUM(g.up),0) AS su, COALESCE(SUM(g.down),0) AS sd, COUNT(*) FROM usage g
-		JOIN users u ON u.id=g.user_id WHERE g.hour>=? GROUP BY u.id, u.name ORDER BY su+sd DESC`
+		JOIN users u ON u.id=g.user_id WHERE g.hour>=? GROUP BY u.id, u.name ORDER BY SUM(g.up)+SUM(g.down) DESC`
 	args := []any{since / 3600}
 	if limit > 0 {
 		q += ` LIMIT ?`

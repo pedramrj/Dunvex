@@ -94,7 +94,7 @@ func TestLiveStream(t *testing.T) {
 		t.Fatal("reseller login")
 	}
 	st.Log("auth", "an old event")
-	srv.livePass() // the first pass only takes stock
+	srv.livePass(true) // the first pass only takes stock
 
 	next, _ := openStream(t, owner)
 	if e := next(); !strings.HasPrefix(e, "hello ") || !strings.Contains(e, `"now":`) || !strings.Contains(e, `"version":"test"`) {
@@ -106,7 +106,7 @@ func TestLiveStream(t *testing.T) {
 	}
 
 	st.Log("core", "xray stopped: exit status 1")
-	srv.livePass()
+	srv.livePass(true)
 	for {
 		e := next()
 		if strings.HasPrefix(e, "alert ") {

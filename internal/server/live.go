@@ -33,6 +33,7 @@ type liveState struct {
 	healthAt int64            // the config check last published
 	owners   map[int64]int64  // user id -> reseller id (for scoping)
 	names    map[int64]string // user id -> name
+	passes   int              // passes since a stream opened (which checks are due)
 	hooked   sync.Once
 }
 
@@ -58,11 +59,11 @@ func (s *Server) RunLive(stop <-chan struct{}) {
 		case <-t.C:
 			if s.live.hub.Listeners() == 0 {
 				s.live.mu.Lock()
-				s.live.primed = false // start afresh, without a burst of old news
+				s.live.primed, s.live.passes = false, 0 // start afresh, without a burst of old news
 				s.live.mu.Unlock()
 				continue
 			}
-			s.livePass()
+			s.livePass(false)
 		}
 	}
 }
@@ -146,7 +147,9 @@ func alertLevel(kind, msg string) string {
 }
 
 // livePass compares the world with the last pass and publishes the changes.
-func (s *Server) livePass() {
+// Traffic and users are checked on every pass, the slower things on some
+// passes (counted, not by the clock); every runs them all (tests).
+func (s *Server) livePass(every bool) {
 	ls := &s.live
 	ls.mu.Lock()
 	defer ls.mu.Unlock()
@@ -156,10 +159,11 @@ func (s *Server) livePass() {
 		}
 	}
 	now := time.Now().Unix()
-	tick := now % 6
+	ls.passes++
+	due := func(n, r int) bool { return every || !ls.primed || ls.passes%n == r }
 
 	// who owns which user, refreshed every few seconds (names for the events)
-	if ls.owners == nil || tick == 0 {
+	if ls.owners == nil || due(6, 0) {
 		ls.owners, ls.names = map[int64]int64{}, map[int64]string{}
 		if users, err := s.St.Users(); err == nil {
 			for _, u := range users {
@@ -197,7 +201,7 @@ func (s *Server) livePass() {
 	ls.online = on
 
 	// servers and relays
-	if tick%3 == 0 || !ls.primed {
+	if due(3, 0) {
 		if list, err := s.St.Nodes(); err == nil {
 			seen := map[int64]bool{}
 			for _, n := range list {
@@ -218,7 +222,7 @@ func (s *Server) livePass() {
 	}
 
 	// sales: orders created or changed in the last ten minutes
-	if tick%3 == 1 || !ls.primed {
+	if due(3, 1) {
 		if list, err := s.an().OrdersSince(now - 600); err == nil {
 			seen := map[int64]string{}
 			for _, o := range list {
@@ -233,7 +237,7 @@ func (s *Server) livePass() {
 	}
 
 	// alerts: every new panel event
-	if tick%2 == 0 || !ls.primed {
+	if due(2, 0) {
 		evs := s.St.Events(30)
 		top := ls.lastEv
 		for i := len(evs) - 1; i >= 0; i-- {
@@ -247,7 +251,7 @@ func (s *Server) livePass() {
 	}
 
 	// config checks: each result of a check that finished since the last pass
-	if tick%5 == 0 || !ls.primed {
+	if due(5, 0) {
 		if h := s.healthLast(); h.At != ls.healthAt {
 			if ls.healthAt != 0 {
 				for _, r := range h.Results {
