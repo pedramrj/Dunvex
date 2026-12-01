@@ -11,6 +11,7 @@ import (
 
 	"github.com/pedramrj/dunvex/internal/engine"
 	"github.com/pedramrj/dunvex/internal/live"
+	"github.com/pedramrj/dunvex/internal/pgtest"
 	"github.com/pedramrj/dunvex/internal/protocol"
 	"github.com/pedramrj/dunvex/internal/store"
 	"github.com/pedramrj/dunvex/internal/sysinfo"
@@ -70,7 +71,7 @@ func openStream(t *testing.T, c *client) (next func() string, none func(time.Dur
 // before the stream opened); a reseller gets only their own users' events.
 func TestLiveStream(t *testing.T) {
 	dir := t.TempDir()
-	st, err := store.Open(filepath.Join(dir, "t.db"))
+	st, err := store.Open(pgtest.DSN(t))
 	if err != nil {
 		t.Fatal(err)
 	}
