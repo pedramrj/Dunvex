@@ -105,3 +105,37 @@ in release builds; sample connections exist only in builds made with `-tags devs
 
 ## Presentation mode
 Blurs every secret on screen (subscription links, UUIDs, QR codes, addresses) for screen sharing.
+
+## Reserve: the luxury finish (web/src/reserve.css)
+The console, finished like a precision instrument; nothing here replaces the world above.
+- **Platinum hairline**: every machined panel carries a thin platinum light along its top edge (`--platinum`),
+  the colour of the DV mark; the light theme uses a faint blue instead.
+- **Depth**: one offset, soft shadow (`--lux-shadow`; `--lux-lift` on hover for things that open).
+- **Page head**: the title alone (Estedad in Persian), what the page is for under it, the page's controls
+  at the end, a hairline closing the head. Nothing is printed above a title.
+- **Figures**: large and light with the unit small beside them (`.lux-figure`, `Figure`); the change against
+  the previous period as a small pill (green when good, red when bad: fewer failed sign-ins is good).
+- **No gradient text** anywhere; emphasis comes from weight and size.
+- **The side rail**: the current page is a lifted key with a lit blue LED, never a coloured bar.
+
+## Charts (web/src/components/viz.tsx)
+One quiet system for every chart: thin marks, a hairline grid, the data the only loud thing.
+- **Categorical colours** `--viz-1…6` (blue, orange, aqua, amber, magenta, violet), always in that order,
+  validated for colour-blind readers on the dark and light surfaces; never reused for state.
+  Protocol families keep their own colours (Reality red, CDN blue, UDP amber, classic green).
+- **Motion**: a first draw sweeps in once, values ease between updates, the live line scrolls continuously;
+  reduced motion (system or panel) stops all of it.
+- **Hover**: a crosshair snaps to the nearest bucket with one tooltip listing every series, values first;
+  the arrow keys step through it. Bars, columns, cells and segments answer per mark.
+- **Time**: an hourly axis over several days marks the viewer's midnights; buckets follow the viewer's clock
+  (`?tz=`), and empty buckets are drawn as zero, never skipped.
+- **Drill-down**: any protocol, server, operator, country, user or plan opens a sheet with its own days and
+  breakdowns, which drill further.
+
+## The SSH menu (cmd/dunvex, Bubble Tea + Lip Gloss)
+The same world in a terminal: anodized black, warm ink, a brushed-platinum DUNVEX mark (three shades, top
+light), spaced capitals for printed labels, LED lamps for state (always with a word), segment meters for
+CPU, memory and disk, block columns and areas for traffic. Only glyphs one column wide in every Linux
+terminal (box drawing, block elements, the bullet). Ten sections on the number keys (1–9, 0), a command
+palette, and an action menu on every user (link and QR, renew, add data, reset usage, on/off, delete).
+`DUNVEX_TUI_SHOTS=<folder> go test ./cmd/dunvex -run TestTUIShots` writes every screen for a visual check.

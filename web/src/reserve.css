@@ -1,0 +1,434 @@
+/* ================================================================= Signal Console · Reserve
+   The luxury pass over the console (loaded after styles.css): the same anodized black,
+   LEDs and one action blue, finished like a precision instrument. A platinum hairline
+   (the colour of the DV mark) runs along the top of every machined panel; figures are
+   set large and light with their units small; charts use one categorical set validated
+   for colour-blind readers on both themes, eased between updates and swept in once. */
+:root,
+:root[data-theme="navy"],
+:root[data-theme="oled"] {
+  --platinum: #cdd2da;
+  --platinum-2: #8e95a1;
+  --hair: color-mix(in oklab, var(--fg) 7%, transparent);
+  --viz-1: #3987e5;
+  --viz-2: #d95926;
+  --viz-3: #199e70;
+  --viz-4: #c98500;
+  --viz-5: #d55181;
+  --viz-6: #9085e9;
+  --viz-track: color-mix(in oklab, var(--fg) 7%, transparent);
+  --viz-heat-0: color-mix(in oklab, var(--fg) 4.5%, transparent);
+  --viz-grid: color-mix(in oklab, var(--fg) 6.5%, transparent);
+  --lux-shadow: 0 1px 0 rgba(0, 0, 0, 0.65), 0 24px 48px -30px rgba(0, 0, 0, 0.95);
+  --lux-lift: 0 1px 0 rgba(0, 0, 0, 0.65), 0 30px 60px -28px rgba(0, 0, 0, 1);
+}
+:root[data-theme="light"] {
+  --platinum: #6b7380;
+  --platinum-2: #9aa2ae;
+  --hair: color-mix(in oklab, var(--fg) 8%, transparent);
+  --viz-1: #2a78d6;
+  --viz-2: #eb6834;
+  --viz-3: #1baf7a;
+  --viz-4: #eda100;
+  --viz-5: #e87ba4;
+  --viz-6: #6250d6;
+  --viz-track: color-mix(in oklab, var(--fg) 7%, transparent);
+  --viz-heat-0: color-mix(in oklab, var(--fg) 5%, transparent);
+  --viz-grid: color-mix(in oklab, var(--fg) 8%, transparent);
+  --lux-shadow: 0 1px 2px rgba(16, 30, 60, 0.06), 0 20px 40px -26px rgba(16, 30, 60, 0.28);
+  --lux-lift: 0 1px 2px rgba(16, 30, 60, 0.08), 0 26px 50px -24px rgba(16, 30, 60, 0.34);
+}
+
+/* emphasis from weight and size, never gradient-filled text */
+.chrome,
+.platinum {
+  background: none;
+  -webkit-background-clip: border-box;
+  background-clip: border-box;
+  color: var(--text);
+}
+.brand-text,
+.ice-text {
+  background: none;
+  -webkit-background-clip: border-box;
+  background-clip: border-box;
+  color: var(--primary2);
+}
+
+/* machined panels: a platinum hairline across the top, a deeper, offset shadow */
+.glass,
+.mach {
+  box-shadow: inset 0 1px 0 var(--edge), var(--lux-shadow);
+}
+.edge::before {
+  inset-inline: 16%;
+  background: linear-gradient(90deg, transparent, color-mix(in oklab, var(--platinum) 50%, transparent) 30%, color-mix(in oklab, var(--platinum) 50%, transparent) 70%, transparent);
+}
+:root[data-theme="light"] .edge::before {
+  background: linear-gradient(90deg, transparent, color-mix(in oklab, var(--primary2) 26%, transparent), transparent);
+}
+.spot::after {
+  background: radial-gradient(420px circle at var(--mx, 50%) var(--my, 50%), color-mix(in oklab, var(--platinum) 5%, transparent), transparent 52%);
+}
+
+/* the page head: an exact title, a hairline under it */
+.lux-head {
+  position: relative;
+  padding-bottom: 18px;
+  margin-bottom: 22px;
+}
+.lux-head::after {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  bottom: 0;
+  height: 1px;
+  background: linear-gradient(90deg, var(--hair), color-mix(in oklab, var(--fg) 3%, transparent) 70%, transparent);
+}
+:root[dir="rtl"] .lux-head::after {
+  background: linear-gradient(270deg, var(--hair), color-mix(in oklab, var(--fg) 3%, transparent) 70%, transparent);
+}
+.lux-title {
+  font-size: clamp(24px, 1.6vw + 14px, 32px);
+  line-height: 1.15;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  color: var(--text);
+}
+:lang(fa) .lux-title {
+  font-family: "DVX Estedad", var(--font-sans-stack);
+  font-weight: 700;
+}
+
+/* readouts: the figure large and light, its unit small beside it */
+.lux-kpi {
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  padding: 16px 18px;
+  border-radius: 16px;
+  border: 1px solid var(--border);
+  background: linear-gradient(180deg, var(--card-a), var(--card-b));
+  box-shadow: inset 0 1px 0 var(--edge), var(--lux-shadow);
+  transition: border-color 0.18s ease, transform 0.16s var(--ease-out), box-shadow 0.2s ease;
+}
+.lux-kpi.is-link {
+  cursor: pointer;
+}
+.lux-kpi.is-link:hover {
+  border-color: color-mix(in oklab, var(--k, var(--primary2)) 45%, var(--border));
+  box-shadow: inset 0 1px 0 var(--edge), var(--lux-lift);
+}
+.lux-kpi.is-link:active {
+  transform: scale(0.99);
+}
+.lux-kpi-icon {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  flex: none;
+  color: var(--k, var(--text2));
+  background: color-mix(in oklab, var(--k, var(--fg)) 10%, transparent);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.35);
+}
+.lux-kpi-icon > svg {
+  width: 14px;
+  height: 14px;
+}
+.lux-figure {
+  font-size: clamp(21px, 1.2vw + 13px, 28px);
+  line-height: 1.05;
+  font-weight: 560;
+  letter-spacing: -0.025em;
+  color: var(--text);
+}
+:lang(fa) .lux-figure {
+  letter-spacing: 0;
+  font-weight: 600;
+}
+.lux-fig {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.28em;
+  white-space: nowrap;
+}
+.lux-unit {
+  font-size: max(10.5px, 0.46em);
+  font-weight: 500;
+  color: var(--text3);
+  letter-spacing: 0;
+}
+.lux-hero {
+  font-size: clamp(38px, 3vw + 16px, 56px);
+  line-height: 1;
+  font-weight: 500;
+  letter-spacing: -0.035em;
+}
+:lang(fa) .lux-hero {
+  letter-spacing: 0;
+  font-weight: 600;
+}
+
+/* section switcher: a recessed track, the current tab lifted */
+.lux-tabs {
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: color-mix(in oklab, var(--bg) 70%, transparent);
+  box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.35);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.lux-tabs::-webkit-scrollbar {
+  display: none;
+}
+.lux-tabs > button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 34px;
+  padding-inline: 13px;
+  border-radius: 9px;
+  font-size: 13px;
+  color: var(--text2);
+  white-space: nowrap;
+  flex: none;
+  transition: color 0.15s ease, background-color 0.15s ease;
+}
+.lux-tabs > button > svg {
+  width: 15px;
+  height: 15px;
+  opacity: 0.8;
+}
+.lux-tabs > button:hover {
+  color: var(--text);
+}
+.lux-tabs > button[aria-selected="true"] {
+  color: var(--text);
+  background: linear-gradient(180deg, var(--surface3), var(--surface2));
+  box-shadow: inset 0 1px 0 var(--edge), 0 2px 8px -2px rgba(0, 0, 0, 0.6);
+}
+:root[data-theme="light"] .lux-tabs > button[aria-selected="true"] {
+  background: var(--surface);
+  box-shadow: 0 1px 3px rgba(16, 30, 60, 0.14);
+}
+.lux-tabs > button[aria-selected="true"] > svg {
+  color: var(--primary2);
+  opacity: 1;
+}
+
+/* a quiet block heading inside a panel */
+.lux-sub {
+  font-size: 12px;
+  color: var(--text3);
+}
+
+/* ---------------------------------------------------------------- chart chrome */
+.viz-grid {
+  stroke: var(--viz-grid);
+  stroke-width: 1;
+  shape-rendering: crispEdges;
+}
+.viz-axis {
+  fill: var(--text3);
+  font-size: 10.5px;
+  font-family: var(--font-sans-stack);
+}
+.viz-cross {
+  stroke: color-mix(in oklab, var(--fg) 28%, transparent);
+  stroke-width: 1;
+  shape-rendering: crispEdges;
+}
+.viz-dot {
+  stroke: var(--surface);
+  stroke-width: 2;
+}
+.viz-sweep {
+  transition: width 1.2s var(--ease-out);
+}
+.viz-live-dot {
+  animation: viz-breathe 2.4s ease-in-out infinite;
+}
+@keyframes viz-breathe {
+  50% {
+    stroke-width: 5;
+    stroke: color-mix(in oklab, var(--surface) 55%, transparent);
+  }
+}
+.viz-tip {
+  min-width: 150px;
+  max-width: 280px;
+  padding: 8px 11px 9px;
+  border-radius: 11px;
+  border: 1px solid var(--border2);
+  background: color-mix(in oklab, var(--surface3) 94%, transparent);
+  backdrop-filter: blur(14px) saturate(140%);
+  -webkit-backdrop-filter: blur(14px) saturate(140%);
+  box-shadow: 0 14px 32px -12px rgba(0, 0, 0, 0.7);
+  transform: translateY(-100%);
+}
+.viz-key {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 3px;
+  flex: none;
+}
+.viz-key-line {
+  display: inline-block;
+  width: 12px;
+  height: 2.5px;
+  border-radius: 2px;
+  flex: none;
+}
+.viz-legend {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12.5px;
+  color: var(--text2);
+  transition: opacity 0.15s ease, color 0.15s ease;
+}
+.viz-legend:hover {
+  color: var(--text);
+}
+.viz-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 8px;
+  border-radius: 8px;
+  font-size: 11.5px;
+  background: color-mix(in oklab, var(--bg) 80%, transparent);
+  border: 1px solid var(--border);
+}
+.viz-track {
+  position: relative;
+  height: 6px;
+  border-radius: 6px;
+  background: var(--viz-track);
+  overflow: hidden;
+}
+.viz-track > i {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  border-radius: 6px;
+}
+.viz-bar-row {
+  display: block;
+  border-radius: 10px;
+  margin: -6px -8px;
+  padding: 6px 8px;
+  width: calc(100% + 16px);
+  transition: background-color 0.15s ease;
+}
+.viz-bar-row.is-link:hover,
+.viz-bar-row.is-link:focus-visible {
+  background: color-mix(in oklab, var(--fg) 4%, transparent);
+}
+.viz-col {
+  cursor: default;
+}
+.viz-col.is-hover .viz-col-bar {
+  filter: brightness(1.25);
+}
+.viz-heat {
+  aspect-ratio: 1;
+  min-height: 9px;
+  border-radius: 3px;
+  outline: 1.5px solid transparent;
+  outline-offset: 1px;
+  transition: outline-color 0.1s ease;
+}
+.viz-heat:hover {
+  outline-color: var(--text2);
+}
+.viz-seg {
+  position: relative;
+  min-width: 3px;
+  border-radius: 4px;
+  display: flex;
+  align-items: center;
+  padding-inline: 8px;
+  transition: filter 0.15s ease;
+}
+.viz-seg.is-hover {
+  filter: brightness(1.18);
+}
+.viz-seg-label {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #fff;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+}
+.viz-delta {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 21px;
+  padding-inline: 6px 7px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text2);
+  background: color-mix(in oklab, var(--fg) 6%, transparent);
+}
+.viz-delta.is-good {
+  color: var(--ok);
+  background: color-mix(in oklab, var(--ok) 12%, transparent);
+}
+.viz-delta.is-bad {
+  color: var(--bad);
+  background: color-mix(in oklab, var(--bad) 12%, transparent);
+}
+.viz-delta.is-new {
+  color: var(--primary2);
+  background: color-mix(in oklab, var(--primary2) 12%, transparent);
+}
+:root[dir="rtl"] .viz-delta svg {
+  transform: scaleX(-1);
+}
+.viz-fade {
+  transition: opacity 0.25s ease;
+}
+.viz-fade[data-busy="true"] {
+  opacity: 0.55;
+}
+@media (prefers-reduced-motion: reduce) {
+  .viz-sweep,
+  .viz-live-dot {
+    transition: none;
+    animation: none;
+  }
+}
+:root[data-motion="reduced"] :is(.viz-sweep, .viz-live-dot) {
+  transition: none;
+  animation: none;
+}
+
+/* the current page in the side rail: a lifted, machined key with a lit LED, not a coloured bar */
+.nav-on {
+  background: linear-gradient(180deg, var(--surface3), var(--surface2));
+  box-shadow: inset 0 1px 0 var(--edge), inset 0 0 0 1px var(--border2), 0 6px 16px -8px rgba(0, 0, 0, 0.8);
+}
+:root[data-theme="light"] .nav-on {
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--border), 0 2px 8px -2px rgba(16, 30, 60, 0.18);
+}
+.nav-led {
+  position: absolute;
+  inset-inline-start: 4px;
+  top: 50%;
+  width: 5px;
+  height: 5px;
+  margin-top: -2.5px;
+  border-radius: 50%;
+  background: var(--primary2);
+  box-shadow: 0 0 0 2px color-mix(in oklab, var(--primary2) 18%, transparent), 0 0 10px color-mix(in oklab, var(--primary2) 70%, transparent);
+}

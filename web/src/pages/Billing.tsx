@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
-import { BadgeCheck, CalendarDays, Check, Clock, CreditCard, ExternalLink, Pencil, Plus, Receipt, ShoppingBag, Trash2, Wallet, X } from "lucide-react";
+import { BadgeCheck, CalendarDays, Check, Clock, CreditCard, Download, ExternalLink, Pencil, Plus, Receipt, ShoppingBag, Trash2, Wallet, X } from "lucide-react";
 import { api, BASE, money, type BillingSettings, type BillingSummary, type Inbound, type Order, type OrderStatus, type Plan, type WalletTx } from "../lib/api";
 import { ago, bytes, cx, date, GB } from "../lib/format";
 import { useI18n, type Key } from "../lib/i18n";
-import { Badge, Button, Checkbox, ConfirmButton, CopyField, Dialog, Dot, Empty, ErrorState, IconButton, Input, KV, Label, Panel, Segmented, Sheet, Skeleton, StatCard, Tabs, Textarea, Toggle, useToast } from "../components/ui";
+import { Badge, Button, Checkbox, ConfirmButton, CopyField, Dialog, Dot, Empty, ErrorState, IconButton, Input, KV, Label, Panel, Segmented, Select, Sheet, Skeleton, StatCard, Tabs, Textarea, Toggle, useToast } from "../components/ui";
+import { type User } from "../lib/api";
 import { PageHead, useSession } from "../App";
 
 export const orderColor: Record<OrderStatus, string> = {
@@ -65,6 +66,7 @@ function Orders({ currency, onChange }: { currency: string; onChange: () => void
   const [filter, setFilter] = useState<"review" | "open" | "paid" | "">("review");
   const [list, setList] = useState<Order[] | null>(null);
   const [open, setOpen] = useState<Order | null>(null);
+  const [recording, setRecording] = useState(false);
   const load = useCallback(() => api<Order[]>("billing/orders?limit=200" + (filter ? "&status=" + filter : "")).then(setList).catch(() => setList([])), [filter]);
   useEffect(() => {
     setList(null);
@@ -80,7 +82,12 @@ function Orders({ currency, onChange }: { currency: string; onChange: () => void
           { value: "review", label: t("filterWaiting") }, { value: "open", label: t("filterOpen") },
           { value: "paid", label: t("filterPaid") }, { value: "", label: t("all") },
         ]} />
+        <div className="ms-auto flex flex-wrap items-center gap-2">
+          <Button size="sm" icon={<Download className="size-4" />} disabled={!list?.length} onClick={() => list && exportOrders(list, currency)}>{t("anExport")}</Button>
+          <Button size="sm" variant="primary" icon={<Plus className="size-4" />} onClick={() => setRecording(true)}>{t("slRecord")}</Button>
+        </div>
       </div>
+      <RecordSale open={recording} currency={currency} onClose={() => setRecording(false)} onDone={() => { setRecording(false); setFilter("paid"); done(); }} />
       {!list ? <div className="p-[var(--pad)]"><Skeleton className="h-40" /></div> : list.length === 0 ? (
         <Empty icon={<Receipt className="size-6" />} title={t("noOrders")} />
       ) : (
@@ -396,5 +403,80 @@ export function TxList({ txs, currency, lang }: { txs: WalletTx[]; currency: str
         </li>
       ))}
     </ul>
+  );
+}
+
+// ---------------------------------------------------------------- a sale taken outside the panel
+
+/** Saves the orders on screen as a CSV file. */
+function exportOrders(list: Order[], currency: string) {
+  const q = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+  const rows = [["code", "kind", "plan", "amount", "currency", "method", "status", "buyer", "created", "paid"].join(","),
+    ...list.map((o) => [o.code, o.kind, o.planName, o.amount, currency, o.method, o.status, o.userName || o.adminName || o.contact,
+      new Date(o.createdAt * 1000).toISOString(), o.paidAt ? new Date(o.paidAt * 1000).toISOString() : ""].map(q).join(","))];
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob(["﻿" + rows.join("\n")], { type: "text/csv" }));
+  a.download = `dunvex-orders-${new Date().toISOString().slice(0, 10)}.csv`;
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
+
+/** Records a sale paid outside the panel (cash, a transfer checked by hand) and applies it at once. */
+function RecordSale({ open, currency, onClose, onDone }: { open: boolean; currency: string; onClose: () => void; onDone: () => void }) {
+  const { t, n } = useI18n();
+  const toast = useToast();
+  const [plans, setPlans] = useState<Plan[]>([]);
+  const [users, setUsers] = useState<User[]>([]);
+  const [kind, setKind] = useState<"new" | "renew">("new");
+  const [planId, setPlanId] = useState("");
+  const [userId, setUserId] = useState("");
+  const [amount, setAmount] = useState("");
+  const [contact, setContact] = useState("");
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    if (!open) return;
+    api<Plan[]>("billing/plans").then((p) => { setPlans(p); if (p[0]) setPlanId((v) => v || String(p[0].id)); }).catch(() => {});
+    api<User[]>("users").then(setUsers).catch(() => {});
+  }, [open]);
+  const plan = plans.find((p) => String(p.id) === planId);
+  const save = () => {
+    setBusy(true);
+    api<Order>("billing/orders", { method: "POST", body: { kind, planId: Number(planId), userId: Number(userId) || 0, amount: Number(amount.replace(/[^\d]/g, "")) || 0, contact, note } })
+      .then((o) => { toast(t("slRecorded").replace("{code}", o.code)); setAmount(""); setContact(""); setNote(""); onDone(); })
+      .catch((e) => toast(e.message, "error"))
+      .finally(() => setBusy(false));
+  };
+  const ok = !!plan && (kind === "new" || !!userId);
+  return (
+    <Dialog open={open} onClose={onClose} title={t("slRecord")}
+      footer={<><Button onClick={onClose}>{t("cancel")}</Button><Button variant="primary" loading={busy} disabled={!ok} onClick={save}>{t("slSave")}</Button></>}>
+      <p className="text-[13px] text-ink2 mb-4">{t("slHint")}</p>
+      <div className="flex flex-col gap-4">
+        <Segmented value={kind} onChange={setKind} options={[{ value: "new", label: t("anKindNew") }, { value: "renew", label: t("anKindRenew") }]} />
+        <div>
+          <Label>{t("slPlan")}</Label>
+          <Select value={planId} onChange={setPlanId} options={plans.map((p) => ({ value: String(p.id), label: `${p.name} · ${n(p.price)} ${currency}` }))} />
+        </div>
+        {kind === "renew" && (
+          <div>
+            <Label>{t("slUser")}</Label>
+            <Select value={userId} onChange={setUserId} options={[{ value: "", label: "—" }, ...users.map((u) => ({ value: String(u.id), label: u.name }))]} />
+          </div>
+        )}
+        <div>
+          <Label hint={plan ? t("slAmountHint").replace("{v}", n(plan.price) + " " + currency) : undefined}>{t("slAmount")}</Label>
+          <Input inputMode="numeric" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder={plan ? String(plan.price) : ""} dir="ltr" />
+        </div>
+        <div>
+          <Label>{t("slContact")}</Label>
+          <Input value={contact} onChange={(e) => setContact(e.target.value)} dir="auto" />
+        </div>
+        <div>
+          <Label>{t("slNote")}</Label>
+          <Input value={note} onChange={(e) => setNote(e.target.value)} dir="auto" />
+        </div>
+      </div>
+    </Dialog>
   );
 }

@@ -173,7 +173,10 @@ export function UsersPage({ arg }: { arg?: string }) {
             {speedNow > 0 && <span className="num text-ink3">{speed(speedNow, lang)}</span>}
           </span>
         }
-        action={<Button variant="primary" icon={<UserPlus className="size-4" />} onClick={() => navigate("users", "new")}>{t("newUser")}</Button>}
+        action={<>
+          <Button icon={<Download className="size-4" />} disabled={!users?.length} onClick={() => users && exportUsers(users)}>{t("usExport")}</Button>
+          <Button variant="primary" icon={<UserPlus className="size-4" />} onClick={() => navigate("users", "new")}>{t("newUser")}</Button>
+        </>}
       />
 
       {me.quota && <QuotaStrip />}
@@ -908,3 +911,16 @@ function UserDetail({ u, onClose, onChanged, tagSuggest }: { u: User; onClose: (
   );
 }
 
+
+/** Saves every user the admin sees as a CSV file (for a spreadsheet or a migration). */
+function exportUsers(list: User[]) {
+  const q = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+  const iso = (s: number) => (s ? new Date(s * 1000).toISOString() : "");
+  const rows = [["name", "status", "enabled", "used_bytes", "limit_bytes", "lifetime_bytes", "expires", "days_left", "device_limit", "tags", "note", "created", "last_online", "subscription"].join(","),
+    ...list.map((u) => [u.name, u.status, u.enabled, u.used, u.dataLimit, u.lifetimeUsed, iso(u.expireAt), u.daysLeft ?? "", u.ipLimit, (u.tags ?? []).join(" "), u.note, iso(u.createdAt), iso(u.lastOnlineAt), u.subUrl].map(q).join(","))];
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob(["﻿" + rows.join("\n")], { type: "text/csv" }));
+  a.download = `dunvex-users-${new Date().toISOString().slice(0, 10)}.csv`;
+  a.click();
+  URL.revokeObjectURL(a.href);
+}

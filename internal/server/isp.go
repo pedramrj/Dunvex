@@ -24,7 +24,7 @@ import (
 )
 
 const (
-	ispKeepDays     = 14
+	ispKeepDays     = 92 // the Analytics page reads up to 90 days of it
 	ispRankDays     = 7
 	ispOrderSetting = "sub_isp_order" // "false" keeps the panel's own order
 	ispGoodPerDay   = 2 << 20         // bytes per user and day that show a path works

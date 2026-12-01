@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"github.com/pedramrj/dunvex/internal/analytics"
 	"io/fs"
 	"net"
 	"net/http"
@@ -92,6 +93,11 @@ type Server struct {
 	healthRunning bool
 	healthStarted int64
 	healthReady   time.Time // no scheduled check before this (the cores settle after a start)
+
+	// Analytics serves the Analytics answers' numbers (nil: the store); see
+	// internal/analytics and docs/ANALYTICS.md.
+	Analytics analytics.Source
+	live      liveState // the live stream (GET /live), see live.go
 }
 
 // Bot is the Telegram side, as seen by the HTTP layer.

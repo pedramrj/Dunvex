@@ -3,6 +3,7 @@
 package server
 
 import (
+	"fmt"
 	"os"
 	"time"
 
@@ -22,7 +23,9 @@ func init() {
 		}
 		go seedBridgeRelay(s)
 	}
-	skipSync = func(n *store.Node) bool { return n.ID != 0 && n.ID == seededBridgeID }
+	skipSync = func(n *store.Node) bool {
+		return n.ID != 0 && (n.ID == seededBridgeID || (os.Getenv("DUNVEX_DEV_SEED") == "1" && (n.Name == "Frankfurt" || n.Name == "Helsinki")))
+	}
 }
 
 // seedBridgeRelay inserts one bridge relay named "Tehran" and keeps a lifelike
@@ -46,8 +49,14 @@ func seedBridgeRelay(s *Server) {
 		id = n.ID
 	}
 	seededBridgeID = id
+	seedHistory(s)
 	for {
 		s.hub().setSeedStatus(id)
+		for _, n := range mustNodes(s) {
+			if !n.IsRelay() && (n.Name == "Frankfurt" || n.Name == "Helsinki") {
+				s.hub().setSeedServer(n.ID, n.Name)
+			}
+		}
 		time.Sleep(3 * time.Second)
 	}
 }
@@ -78,5 +87,23 @@ func (h *nodeHub) setSeedStatus(id int64) {
 	h.mu.Lock()
 	l.Status, l.Error, l.Fails, l.LastOK, l.LastTry = st, "", 0, now, now
 	l.RateUp, l.RateDown = 2_100_000, 23_800_000
+	h.mu.Unlock()
+}
+
+// setSeedServer keeps a seeded protocol server looking alive.
+func (h *nodeHub) setSeedServer(id int64, name string) {
+	now := time.Now().Unix()
+	k := int64(1)
+	if name == "Helsinki" {
+		k = 2
+	}
+	st := &node.Status{Version: "1.40.1", Hostname: name, PublicIP: "198.51.100.2" + fmt.Sprint(k), Uptime: 86400 * 11,
+		CPU: float64(14 + (now%9)*k), MemUsed: (700 + uint64(now%50)) << 20, MemTotal: 4 << 30, DiskUsed: 11 << 30, DiskTotal: 80 << 30,
+		NetUp: uint64(900_000 / k), NetDown: uint64(9_000_000 / k), OS: "linux", Arch: "amd64", Time: now,
+		CoreErrors: map[string]string{}, InboundErrors: map[int64]string{}}
+	l := h.state(id)
+	h.mu.Lock()
+	l.Status, l.Error, l.Fails, l.LastOK, l.LastTry = st, "", 0, now, now
+	l.RateUp, l.RateDown = int64(900_000/k+now%40_000), int64(9_000_000/k+now%400_000)
 	h.mu.Unlock()
 }

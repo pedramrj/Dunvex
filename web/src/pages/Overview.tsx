@@ -4,7 +4,8 @@ import {
   Network, Server, Sparkles, Users as UsersIcon, Wifi, Zap,
 } from "lucide-react";
 import { BorderBeam } from "@/components/ui/border-beam";
-import { api, type Group, type Overview } from "../lib/api";
+import { api, type AnalyticsData, type Group, type Overview } from "../lib/api";
+import { Delta, Figure, TimeChart } from "../components/viz";
 import { ago, bytes, cx, duration, speed, statusMeta } from "../lib/format";
 import { useI18n, type Key } from "../lib/i18n";
 import { allWidgets, usePrefs, type Widget } from "../lib/prefs";
@@ -19,7 +20,7 @@ import { Rack } from "../components/Rack";
 // the live map and its world data load only when the widget is on screen
 const EarthCard = lazy(() => import("../components/Earth").then((m) => ({ default: m.EarthCard })));
 
-const widgetKey: Record<Widget, Key> = { live: "liveTraffic", health: "serverHealth", kpis: "kpis", map: "liveMap", network: "network", configs: "configHealth", usage: "usageHistory", top: "topUsers", cores: "cores", events: "recentEvents" };
+const widgetKey: Record<Widget, Key> = { pulse: "anWeekPulse", live: "liveTraffic", health: "serverHealth", kpis: "kpis", map: "liveMap", network: "network", configs: "configHealth", usage: "usageHistory", top: "topUsers", cores: "cores", events: "recentEvents" };
 
 export function OverviewPage() {
   const { t, lang, n, pc, sep } = useI18n();
@@ -125,6 +126,10 @@ export function OverviewPage() {
 
         {show("kpis") && (
           <div style={order("kpis")}><Rack d={d} server={server} /></div>
+        )}
+
+        {show("pulse") && isAdmin && (
+          <div style={order("pulse")}><WeekPulse /></div>
         )}
 
         {show("map") && (
@@ -340,5 +345,50 @@ function ResellerOverview({ d, days, setDays }: { d: Overview; days: number; set
         <TopUsers top={d.top} className="xl:col-span-4" />
       </div>
     </div>
+  );
+}
+
+/** This week against the week before: the four figures an owner checks first, and the week's traffic. */
+function WeekPulse() {
+  const { t, lang, n } = useI18n();
+  const [a, setA] = useState<AnalyticsData | null>(null);
+  useEffect(() => {
+    let alive = true;
+    const load = () => api<AnalyticsData>(`analytics?range=7d&tz=${-new Date().getTimezoneOffset()}`).then((r) => alive && setA(r)).catch(() => {});
+    load();
+    const id = setInterval(load, 60000);
+    return () => { alive = false; clearInterval(id); };
+  }, []);
+  if (!a) return <Skeleton className="h-[300px]" />;
+  const tot = a.traffic.total.up + a.traffic.total.down;
+  const prev = a.traffic.prev.up + a.traffic.prev.down;
+  const money = (v: number) => n(v) + (a.sales.currency ? " " + a.sales.currency : "");
+  const rows: { label: string; value: React.ReactNode; delta: React.ReactNode; to: string }[] = [
+    { label: t("anTotalTraffic"), value: <Figure text={bytes(tot, lang)} />, delta: <Delta now={tot} prev={prev} />, to: "traffic" },
+    { label: t("anActiveUsers"), value: n(a.users.activeCount), delta: <Delta now={a.users.activeCount} prev={a.users.prevActive} />, to: "users" },
+    { label: t("anRevenue"), value: <Figure text={money(a.sales.total)} />, delta: <Delta now={a.sales.total} prev={a.sales.prevTotal} />, to: "sales" },
+    { label: t("anNewUsers"), value: n(a.users.createdCount), delta: <Delta now={a.users.createdCount} prev={a.users.prevCreated} />, to: "users" },
+  ];
+  return (
+    <Panel icon={<CalendarDays className="size-4" />} title={t("anWeekPulse")} sub={t("anWeekPulseSub")}
+      action={<a href="#/analytics" className="link-btn text-[12.5px]">{t("anOpenAnalytics")}</a>}>
+      <div className="grid gap-6 xl:grid-cols-12 items-start">
+        <ul className="xl:col-span-4 grid grid-cols-2 gap-x-5 gap-y-5">
+          {rows.map((r) => (
+            <li key={r.label}>
+              <a href={"#/analytics/" + r.to} className="block group">
+                <div className="flex items-center gap-2 text-[12px] text-ink3"><span className="truncate group-hover:text-ink2">{r.label}</span>{r.delta}</div>
+                <div className="lux-figure !text-[24px] mt-1.5">{r.value}</div>
+              </a>
+            </li>
+          ))}
+        </ul>
+        <div className="xl:col-span-8 min-w-0">
+          <TimeChart data={a.traffic.series.map((p) => ({ t: p.t, v: [p.down, p.up] }))} step={a.step} height={200}
+            format={(v) => bytes(v, lang)} axisFormat={(v) => bytes(v, lang, 0)}
+            series={[{ key: "down", label: t("anDownload"), color: "var(--viz-1)" }, { key: "up", label: t("anUpload"), color: "var(--viz-3)" }]} />
+        </div>
+      </div>
+    </Panel>
   );
 }

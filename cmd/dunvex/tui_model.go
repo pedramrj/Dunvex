@@ -34,7 +34,9 @@ type section int
 const (
 	secDash section = iota
 	secUsers
+	secAnalytics
 	secProtocols
+	secServers
 	secLogs
 	secBackups
 	secService
@@ -43,8 +45,8 @@ const (
 )
 
 var sections = []struct{ icon, name string }{
-	{"◆", "Dashboard"}, {"◉", "Users"}, {"⌁", "Protocols"}, {"≡", "Live logs"},
-	{"⟲", "Backups"}, {"⚙", "Service"}, {"⇅", "Network"}, {"⌂", "Login & QR"},
+	{"", "Dashboard"}, {"", "Users"}, {"", "Analytics"}, {"", "Protocols"}, {"", "Servers"},
+	{"", "Live logs"}, {"", "Backups"}, {"", "Service"}, {"", "Network"}, {"", "Login & QR"},
 }
 
 type serviceAction struct{ key, name, desc string }
@@ -93,6 +95,8 @@ type snapshot struct {
 	tcp, udp     int
 	listen       []string
 	events       []store.Event
+	nodes        []*store.Node
+	an           analyticsSnap
 	ready        bool
 }
 
@@ -114,7 +118,8 @@ type toastClear struct{ at time.Time }
 // ---------------------------------------------------------------- modal
 
 type modal struct {
-	kind   string // confirm | input | busy
+	kind   string // confirm | input | busy | menu | show | help
+	items  []menuItem
 	title  string
 	msg    string
 	danger bool
@@ -304,6 +309,8 @@ func (m *model) snapCmd() tea.Cmd {
 			s.udp = len(c)
 		}
 		sort.Slice(s.listen, func(i, j int) bool { return portNum(s.listen[i]) < portNum(s.listen[j]) })
+		s.nodes, _ = st.Nodes()
+		s.an = readAnalytics(st, s.users)
 		s.ready = true
 		return snapMsg(s)
 	}
@@ -536,11 +543,11 @@ func (m *model) commands() []command {
 	}
 	cs := []command{}
 	for i, s := range sections {
-		cs = append(cs, command{"Go to " + s.name, strconv.Itoa(i + 1), goTo(section(i))})
+		cs = append(cs, command{"Go to " + s.name, sectionKey(i), goTo(section(i))})
 	}
 	for i, a := range serviceActions {
 		i := i
-		key := "6 then " + a.key
+		key := "8 then " + a.key
 		switch i {
 		case 0:
 			key = "ctrl+r"
@@ -653,8 +660,29 @@ func (m *model) key(k tea.KeyMsg) tea.Cmd {
 		switch md.kind {
 		case "busy":
 			return nil
-		case "help":
+		case "help", "show":
 			m.modal = nil
+			return nil
+		case "menu":
+			switch s {
+			case "esc", "q":
+				m.modal = nil
+			case "up", "k", "shift+tab":
+				md.choice = (md.choice - 1 + len(md.items)) % len(md.items)
+			case "down", "j", "tab":
+				md.choice = (md.choice + 1) % len(md.items)
+			case "enter":
+				it := md.items[md.choice]
+				m.modal = nil
+				return it.run(m)
+			default:
+				for _, it := range md.items {
+					if s == it.key {
+						m.modal = nil
+						return it.run(m)
+					}
+				}
+			}
 			return nil
 		case "confirm":
 			switch s {
@@ -760,8 +788,11 @@ func (m *model) key(k tea.KeyMsg) tea.Cmd {
 	case "tab":
 		m.navFocus = !m.navFocus
 		return nil
-	case "1", "2", "3", "4", "5", "6", "7", "8":
+	case "1", "2", "3", "4", "5", "6", "7", "8", "9", "0":
 		n, _ := strconv.Atoi(s)
+		if n == 0 {
+			n = 10
+		}
 		m.sec, m.navSel, m.itemSel = section(n-1), n-1, 0
 		m.navFocus = false
 		return nil
@@ -786,6 +817,10 @@ func (m *model) key(k tea.KeyMsg) tea.Cmd {
 	case secBackups:
 		if s == "n" {
 			return m.backupNow()
+		}
+	case secUsers:
+		if s == "n" {
+			return m.newUser()
 		}
 	}
 	if m.navFocus {
@@ -829,6 +864,10 @@ func (m *model) contentKey(s string) tea.Cmd {
 		case "down", "j":
 			if m.userSel < total-1 {
 				m.userSel++
+			}
+		case "enter":
+			if list := m.visibleUsers(); m.userSel < len(list) {
+				return m.userActions(list[m.userSel])
 			}
 		}
 	case secLogs:

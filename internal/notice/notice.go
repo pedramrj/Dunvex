@@ -123,6 +123,9 @@ func Handler(kind string, brand func() Brand) http.Handler {
 			accent, big, shop = "#35e0ff", "402", b.Shop
 		}
 		host := hostOf(r)
+		if counted(r) {
+			countHit(kind, host)
+		}
 		if kind == Ended || r.URL.Query().Get("preview") != "" {
 			host = ""
 		}

@@ -56,6 +56,10 @@ func (s *Server) apiMux() http.Handler {
 
 	h("GET /overview", R, s.overview)
 	h("GET /status", R, s.status)
+	h("GET /analytics", A, s.analytics)
+	h("GET /analytics/drill", A, s.analyticsDrill)
+	h("GET /analytics/live", A, s.analyticsLive)
+	h("GET /live", R, s.liveStream)
 	h("GET /events", A, s.events)
 	h("GET /network/geo", A, s.geo)
 	h("GET /network/clients", A, s.clients)
@@ -92,6 +96,7 @@ func (s *Server) apiMux() http.Handler {
 	h("PUT /billing/plans/{id}", A, s.savePlan)
 	h("DELETE /billing/plans/{id}", A, s.deletePlan)
 	h("GET /billing/orders", R, s.listOrders)
+	h("POST /billing/orders", A, s.recordSale)
 	h("POST /billing/orders/{id}/approve", A, s.approveOrder)
 	h("POST /billing/orders/{id}/reject", A, s.rejectOrder)
 	h("POST /billing/orders/{id}/cancel", A, s.cancelOrder)

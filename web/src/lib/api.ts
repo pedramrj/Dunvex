@@ -794,3 +794,49 @@ export interface OperatorPath { inbound: number; via: number; name: string; user
 export interface OperatorView { asn: number; org: string; cc: string; users: number; paths: OperatorPath[] }
 export interface Operators { operators: OperatorView[]; days: number; ordering: boolean }
 export interface UserMap { servers: MapServer[]; places: MapPlace[]; devices: number; users: number; relayed: number; unplaced: number; city: boolean; source?: string; window: number }
+
+// ================================================================= analytics
+
+export type ARange = "24h" | "7d" | "30d" | "90d";
+export interface ABucket { t: number; up: number; down: number }
+export interface ACount { t: number; n: number }
+export interface APart { key: string; label?: string; cc?: string; bytes: number; users: number; id?: number; port?: number; group?: Group; remark?: string }
+export interface AMoney { t: number; amount: number; count: number }
+export interface AMoneyPart { key: string; label?: string; amount: number; count: number }
+export interface AProtocol { id: number; preset: string; name: string; group: Group; remark: string; port: number; node: number; nodeName: string; enabled: boolean; bytes: number; users: number; lifetime: number; rateUp: number; rateDown: number }
+export interface ACarrier { name: string; up: boolean; rttMs: number; lossPct: number; rateDown?: number; rateUp?: number; lastErr?: string }
+export interface AServer { id: number; name: string; kind: "local" | "server" | "relay" | "bridge"; online: boolean; enabled?: boolean; bytes: number; users: number; rateUp: number; rateDown: number; cpu?: number; mem?: number; inbounds: number; target?: number; targetName?: string; carriers?: ACarrier[] }
+export interface AKV { key: string; label?: string; cc?: string; n: number }
+export interface AHitDay { day: number; kind: string; n: number }
+export interface AHost { host: string; kind: string; n: number }
+export interface AEventCount { t: number; kind: string; n: number }
+export interface AnalyticsData {
+  range: ARange; from: number; to: number; step: number; offset: number; ispKeepDays: number; version: string;
+  traffic: { series: ABucket[]; total: { up: number; down: number }; prev: { up: number; down: number }; peak: ABucket; week: { dow: number; hour: number; bytes: number }[]; live: ABucket[] };
+  users: {
+    total: number; statuses: Partial<Record<Status, number>>; online: number; devices: number; multiDevice: number;
+    active: ACount[]; activeCount: number; prevActive: number; created: ACount[]; createdCount: number; prevCreated: number;
+    expiring: { d1: number; d3: number; d7: number; d30: number }; nearLimit: number; top: { id: number; name: string; up: number; down: number; hours: number }[];
+  };
+  protocols: AProtocol[];
+  servers: AServer[];
+  operators: { asn: number; org: string; cc: string; bytes: number; users: number }[];
+  countries: APart[];
+  ispDays: APart[];
+  devicesNow: { total: number; countries: AKV[]; operators: AKV[]; protocols: AKV[]; servers: AKV[] };
+  sales: { currency: string; series: AMoney[]; total: number; count: number; prevTotal: number; prevCount: number; open: number; buyers: number; byPlan: AMoneyPart[]; byMethod: AMoneyPart[]; byKind: AMoneyPart[]; statuses: Record<string, number> };
+  security: {
+    events: AEventCount[]; failed: AEventCount[]; failedCount: number; prevFailed: number; recentFails: Event[];
+    hits: AHitDay[]; hitTotals: Record<string, number>; hosts: AHost[];
+    filter: { guard: boolean; guardLists: number; guardDomains: number; strict: boolean; kids: boolean; notice: boolean; blockLists: number; blockDomains: number; blockIPs: number; ended: boolean; ads: boolean; adult: boolean };
+  };
+  health: { at: number; took: number; running: boolean; hours: number; next?: number; summary: { total: number; ok: number; fail: number; skip: number }; results: { inboundId: number; preset: string; name: string; server?: string; via?: string; status: string; ms?: number; error?: string }[] };
+  system: { now: SystemInfo; history: { t: number; cpu: number; mem: number; up: number; down: number }[]; cores: CoreStatus[] };
+}
+export interface AnalyticsLive { t: number; live: ABucket[]; inbounds: Record<string, { up: number; down: number }>; nodes: Record<string, { up: number; down: number }>; online: number; devices: number; system: SystemInfo }
+export interface AnalyticsDrill {
+  dim: string; key: string; title?: string; sub?: string; cc?: string; port?: number; relay?: boolean; range: ARange; from: number; step: number;
+  days?: APart[]; traffic?: ABucket[]; user?: User;
+  parts?: { protocols?: APart[]; operators?: APart[]; countries?: APart[]; users?: APart[]; relays?: APart[] };
+  money?: AMoney[]; total?: number; count?: number; methods?: AMoneyPart[]; orders?: Order[]; currency?: string; plan?: Plan;
+}
