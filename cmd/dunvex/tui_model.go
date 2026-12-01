@@ -58,6 +58,7 @@ var serviceActions = []serviceAction{
 	{"a", "Reset admin login", "new username and password (turns 2FA off)"},
 	{"b", "Back up now", "copy the database to /root"},
 	{"m", "Menu at SSH login", "open this menu when root logs in over SSH"},
+	{"d", "Database", "PostgreSQL: its state, and moving an old data.db into it"},
 	{"x", "Uninstall", "remove Dunvex (the database is backed up)"},
 }
 
@@ -265,7 +266,9 @@ func (m *model) snapCmd() tea.Cmd {
 				s.admins = append(s.admins, a.Username+" · "+a.Role)
 			}
 		}
-		matches, _ := filepath.Glob("/root/dunvex-backup-*.db")
+		matches, _ := filepath.Glob("/root/dunvex-backup-*.dump")
+		old, _ := filepath.Glob("/root/dunvex-backup-*.db") // from before PostgreSQL
+		matches = append(matches, old...)
 		for _, p := range matches {
 			if fi, err := os.Stat(p); err == nil {
 				s.backups = append(s.backups, backupFile{p, fi.Size(), fi.ModTime()})
@@ -445,6 +448,8 @@ func (m *model) runService(i int) tea.Cmd {
 			return "Off: SSH logins go straight to the shell", loginMenuOff(home)
 		})
 	case 7:
+		return m.databaseAction()
+	case 8:
 		m.modal = &modal{kind: "confirm", title: "Uninstall Dunvex", danger: true,
 			msg: "This stops the service and removes Dunvex from this server.\nThe database is copied to /root first.",
 			onOK: func(m *model, _ []string) tea.Cmd {
@@ -455,10 +460,34 @@ func (m *model) runService(i int) tea.Cmd {
 	return nil
 }
 
+// databaseAction shows the database, or moves an old data.db into PostgreSQL:
+// `dunvex db ...` runs in the terminal so every step shows. The menu closes
+// after a move, as its database changed under it.
+func (m *model) databaseAction() tea.Cmd {
+	exe, err := os.Executable()
+	if err != nil {
+		m.say("", err)
+		return toastLater(m.toastAt)
+	}
+	sub, title, quit := "status", "Database", false
+	if db, _, _ := paths(m.home); util.FileExists(db) {
+		sub, title, quit = "migrate-to-postgres", "Move data.db into PostgreSQL", true
+	}
+	// a fixed script; nothing typed reaches it
+	script := `"$0" "$@"; s=$?; printf '\n  press Enter to go back '; read -r _; exit $s`
+	c := exec.Command("bash", "-c", script, exe, "--home", m.home, "db", sub)
+	return tea.ExecProcess(c, func(err error) tea.Msg {
+		if err != nil {
+			return actionMsg{err: fmt.Errorf("%s did not finish: %v", title, err)}
+		}
+		return actionMsg{note: title + ": done", quit: quit}
+	})
+}
+
 func (m *model) backupNow() tea.Cmd {
 	st := m.st
 	return m.busy("Backing up the database", func() (string, error) {
-		path := fmt.Sprintf("/root/dunvex-backup-%s.db", time.Now().Format("20060102-150405"))
+		path := fmt.Sprintf("/root/dunvex-backup-%s.dump", time.Now().Format("20060102-150405"))
 		if err := st.Backup(path); err != nil {
 			return "", err
 		}

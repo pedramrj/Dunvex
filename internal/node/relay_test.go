@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/pedramrj/dunvex/internal/engine"
+	"github.com/pedramrj/dunvex/internal/pgtest"
 	"github.com/pedramrj/dunvex/internal/protocol"
 	"github.com/pedramrj/dunvex/internal/relay"
 	"github.com/pedramrj/dunvex/internal/store"
@@ -15,7 +16,7 @@ import (
 // A relay keeps forwarding after a restart, before its panel calls again.
 func TestRelayForwardsSurviveARestart(t *testing.T) {
 	dir := t.TempDir()
-	st, err := store.Open(filepath.Join(dir, "n.db"))
+	st, err := store.Open(pgtest.DSN(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -54,7 +55,7 @@ func TestRelayForwardsSurviveARestart(t *testing.T) {
 // A protocol server behind a reverse relay keeps its links, also after a restart.
 func TestTunnelLinksSurviveARestart(t *testing.T) {
 	dir := t.TempDir()
-	st, err := store.Open(filepath.Join(dir, "n.db"))
+	st, err := store.Open(pgtest.DSN(t))
 	if err != nil {
 		t.Fatal(err)
 	}

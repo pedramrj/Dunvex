@@ -1,5 +1,6 @@
 // Package backup makes Dunvex's backups on a schedule: a consistent copy of
-// the database, gzipped and (with a passphrase) encrypted, kept on the server
+// the database (pg_dump's custom format, compressed) and (with a passphrase)
+// encrypted, kept on the server
 // in rotation and sent off it, to the Telegram bot's admins and to an
 // S3-compatible bucket, so a server that is lost does not take the panel's
 // users, keys and settings with it.
@@ -149,12 +150,11 @@ func (s *Service) Make(reason string, offsite bool) Run {
 		run.Error = "copying the database: " + err.Error()
 		return run
 	}
-	data = gz(data)
-	name := "dunvex-"
+	name := "dunvex-" // pg_dump's custom format is compressed already
 	if srv := s.server(); srv != "" {
 		name += srv + "-"
 	}
-	name += time.Unix(run.At, 0).Format("20060102-150405") + ".db.gz"
+	name += time.Unix(run.At, 0).Format("20060102-150405") + ".dump"
 	if pass := s.setting(KeyPassphrase, ""); pass != "" {
 		if data, err = Encrypt(data, pass); err != nil {
 			run.Error = err.Error()
@@ -205,7 +205,7 @@ func (s *Service) offsite(run *Run, name string, data []byte) {
 
 // snapshot is a consistent copy of the database.
 func (s *Service) snapshot() ([]byte, error) {
-	tmp := filepath.Join(s.Dir, fmt.Sprintf(".snapshot-%d.db", time.Now().UnixNano()))
+	tmp := filepath.Join(s.Dir, fmt.Sprintf(".snapshot-%d.dump", time.Now().UnixNano()))
 	defer os.Remove(tmp)
 	if err := s.St.Backup(tmp); err != nil {
 		return nil, err
@@ -265,7 +265,8 @@ func (s *Service) List() []File {
 	return out
 }
 
-var validName = regexp.MustCompile(`^(dunvex|before-restore)-[a-zA-Z0-9.-]*\.db(\.gz)?(\.enc)?$`)
+// .dump: pg_dump (PostgreSQL); .db and .db.gz: SQLite, from before PostgreSQL
+var validName = regexp.MustCompile(`^(dunvex|before-restore)-[a-zA-Z0-9.-]*\.(dump|db(\.gz)?)(\.enc)?$`)
 
 // Valid says whether name is a backup file of this folder (and safe to open).
 func Valid(name string) bool {
@@ -388,7 +389,8 @@ func Encrypt(data []byte, pass string) ([]byte, error) {
 func Encrypted(data []byte) bool { return bytes.HasPrefix(data, encMagic) }
 
 // Open turns a backup in any of its forms (plain, gzipped, encrypted) back
-// into the database file, checking that it is one.
+// into the file a restore loads, checking that it is one: a pg_dump file, or a
+// SQLite file from before PostgreSQL (store.RestoreFile takes both).
 func Open(data []byte, pass string) ([]byte, error) {
 	if Encrypted(data) {
 		if pass == "" || len(data) < len(encMagic)+16+12+16 {
@@ -419,8 +421,16 @@ func Open(data []byte, pass string) ([]byte, error) {
 		}
 		data = plain
 	}
-	if !bytes.HasPrefix(data, []byte("SQLite format 3\x00")) {
+	if !bytes.HasPrefix(data, store.DumpMagic) && !bytes.HasPrefix(data, store.SQLiteMagic) {
 		return nil, errors.New("this is not a Dunvex backup")
 	}
 	return data, nil
+}
+
+// Ext is the file extension that fits a backup Open returned.
+func Ext(data []byte) string {
+	if bytes.HasPrefix(data, store.SQLiteMagic) {
+		return ".db"
+	}
+	return ".dump"
 }

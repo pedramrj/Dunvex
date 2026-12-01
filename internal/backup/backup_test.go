@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pedramrj/dunvex/internal/pgtest"
 	"github.com/pedramrj/dunvex/internal/store"
 	"github.com/pedramrj/dunvex/internal/util"
 )
@@ -35,7 +36,15 @@ func TestSignatureV4Example(t *testing.T) {
 }
 
 func TestOpen(t *testing.T) {
-	db := append([]byte("SQLite format 3\x00"), bytes.Repeat([]byte("dunvex"), 1000)...)
+	if old := append([]byte("SQLite format 3\x00"), "x"...); Ext(old) != ".db" { // a backup from before PostgreSQL
+		t.Fatal("old backups")
+	} else if got, err := Open(gz(old), ""); err != nil || !bytes.Equal(got, old) {
+		t.Fatal("an old gzipped backup", err)
+	}
+	db := append([]byte("PGDMP"), bytes.Repeat([]byte("dunvex"), 1000)...)
+	if Ext(db) != ".dump" {
+		t.Fatal("ext")
+	}
 	if got, err := Open(db, ""); err != nil || !bytes.Equal(got, db) {
 		t.Fatal("plain", err)
 	}
@@ -66,6 +75,7 @@ func TestOpen(t *testing.T) {
 		t.Fatal("junk accepted")
 	}
 	for name, ok := range map[string]bool{"dunvex-1.2.3.4-20261124-120000.db.gz": true, "dunvex-20261124-120000.db.gz.enc": true,
+		"dunvex-1.2.3.4-20261124-120000.dump": true, "dunvex-20261124-120000.dump.enc": true, "before-restore-20261124-120000.dump": true, "dunvex-x.dump.gz": false,
 		"before-restore-20261124-120000.db": true, "../dunvex-x.db": false, "dunvex-x.db/../../etc": false, "data.db": false, "dunvex-x.txt": false} {
 		if Valid(name) != ok {
 			t.Errorf("Valid(%q) = %v", name, !ok)
@@ -96,11 +106,14 @@ func (f *fakeBucket) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 func TestService(t *testing.T) {
 	dir := t.TempDir()
-	st, err := store.Open(filepath.Join(dir, "t.db"))
+	st, err := store.Open(pgtest.DSN(t))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer st.Close()
+	if err := st.CheckTools(); err != nil {
+		t.Skip("no pg_dump / pg_restore here (embedded PostgreSQL has none): ", err)
+	}
 	st.CreateUser(&store.User{Name: "alice", UUID: util.UUID(), Password: "p", SubToken: "alice-token-0123456789", Enabled: true})
 	bucket := &fakeBucket{objs: map[string][]byte{}}
 	srv := httptest.NewServer(bucket)
@@ -114,7 +127,7 @@ func TestService(t *testing.T) {
 
 	// by hand: kept here only
 	r := s.Make(ReasonManual, false)
-	if r.Error != "" || !strings.HasPrefix(r.File, "dunvex-203.0.113.7-") || !strings.HasSuffix(r.File, ".db.gz") || len(sent) != 0 || !r.OK() {
+	if r.Error != "" || !strings.HasPrefix(r.File, "dunvex-203.0.113.7-") || !strings.HasSuffix(r.File, ".dump") || len(sent) != 0 || !r.OK() {
 		t.Fatalf("manual: %+v", r)
 	}
 	data, _ := os.ReadFile(s.Path(r.File))
@@ -122,10 +135,13 @@ func TestService(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	restored := filepath.Join(dir, "restored.db")
+	restored := filepath.Join(dir, "restored"+Ext(db))
 	os.WriteFile(restored, db, 0o600)
-	st2, err := store.Open(restored)
+	st2, err := store.Open(pgtest.DSN(t))
 	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st2.RestoreFile(restored); err != nil {
 		t.Fatal(err)
 	}
 	if u, err := st2.UserByName("alice"); err != nil || u.SubToken != "alice-token-0123456789" {
@@ -142,7 +158,7 @@ func TestService(t *testing.T) {
 	st.SetSetting(KeyS3Secret, "SK")
 	time.Sleep(1100 * time.Millisecond) // a new second: a new file name
 	r = s.Make(ReasonSchedule, true)
-	if r.Error != "" || !r.Encrypted || !strings.HasSuffix(r.File, ".db.gz.enc") || r.Telegram != "ok" || r.S3 != "ok" {
+	if r.Error != "" || !r.Encrypted || !strings.HasSuffix(r.File, ".dump.enc") || r.Telegram != "ok" || r.S3 != "ok" {
 		t.Fatalf("scheduled: %+v", r)
 	}
 	if len(sent) != 1 || !strings.Contains(sent[0], "🔒") || !strings.Contains(sent[0], "203.0.113.7") {

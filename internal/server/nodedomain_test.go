@@ -22,6 +22,7 @@ import (
 
 	"github.com/pedramrj/dunvex/internal/engine"
 	"github.com/pedramrj/dunvex/internal/node"
+	"github.com/pedramrj/dunvex/internal/pgtest"
 	"github.com/pedramrj/dunvex/internal/protocol"
 	"github.com/pedramrj/dunvex/internal/store"
 	"github.com/pedramrj/dunvex/internal/sysinfo"
@@ -49,7 +50,7 @@ func issueFor(certDir, domain string) (string, string, bool, error) {
 func TestNodeDomainAndUpdate(t *testing.T) {
 	// a node whose certificate is issued once the test lets it
 	ndir := t.TempDir()
-	nst, err := store.Open(filepath.Join(ndir, "node.db"))
+	nst, err := store.Open(pgtest.DSN(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,7 +83,7 @@ func TestNodeDomainAndUpdate(t *testing.T) {
 	}
 
 	dir := t.TempDir()
-	st, err := store.Open(filepath.Join(dir, "t.db"))
+	st, err := store.Open(pgtest.DSN(t))
 	if err != nil {
 		t.Fatal(err)
 	}

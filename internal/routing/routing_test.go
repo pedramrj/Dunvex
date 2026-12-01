@@ -1,10 +1,10 @@
 package routing
 
 import (
-	"path/filepath"
 	"reflect"
 	"testing"
 
+	"github.com/pedramrj/dunvex/internal/pgtest"
 	"github.com/pedramrj/dunvex/internal/store"
 	"github.com/pedramrj/dunvex/internal/warp"
 )
@@ -23,7 +23,7 @@ func TestCleanDomains(t *testing.T) {
 }
 
 func TestSettings(t *testing.T) {
-	st, err := store.Open(filepath.Join(t.TempDir(), "t.db"))
+	st, err := store.Open(pgtest.DSN(t))
 	if err != nil {
 		t.Fatal(err)
 	}

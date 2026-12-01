@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/pedramrj/dunvex/internal/geodata"
+	"github.com/pedramrj/dunvex/internal/pgtest"
 	"github.com/pedramrj/dunvex/internal/protocol"
 	"github.com/pedramrj/dunvex/internal/routing"
 	"github.com/pedramrj/dunvex/internal/store"
@@ -31,7 +32,7 @@ func routingSetup(t *testing.T) (*Manager, *store.Store) {
 		"netflix":          {{Kind: geodata.Suffix, Value: "netflix.com"}},
 	})
 	geodata.WriteIP(filepath.Join(bin, "geoip.dat"), map[string][]string{"ir": {"2.144.0.0/14", "5.22.0.0/17"}, "private": {"10.0.0.0/8"}})
-	st, err := store.Open(filepath.Join(dir, "t.db"))
+	st, err := store.Open(pgtest.DSN(t))
 	if err != nil {
 		t.Fatal(err)
 	}

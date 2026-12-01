@@ -15,6 +15,7 @@ import (
 
 	"github.com/pedramrj/dunvex/internal/engine"
 	"github.com/pedramrj/dunvex/internal/node"
+	"github.com/pedramrj/dunvex/internal/pgtest"
 	"github.com/pedramrj/dunvex/internal/protocol"
 	"github.com/pedramrj/dunvex/internal/relay"
 	"github.com/pedramrj/dunvex/internal/store"
@@ -87,7 +88,7 @@ func freeBoth(t *testing.T, from int) int {
 func TestPanelWithRelay(t *testing.T) {
 	// the relay: a node agent that forwards
 	ndir := t.TempDir()
-	nst, err := store.Open(filepath.Join(ndir, "node.db"))
+	nst, err := store.Open(pgtest.DSN(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -110,7 +111,7 @@ func TestPanelWithRelay(t *testing.T) {
 
 	// the panel, whose protocols the relay carries
 	dir := t.TempDir()
-	st, err := store.Open(filepath.Join(dir, "t.db"))
+	st, err := store.Open(pgtest.DSN(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -237,7 +238,7 @@ func mustNode(t *testing.T, st *store.Store, id int64) *store.Node {
 // relay without the relay ever connecting to the panel's server.
 func TestPanelWithReverseRelay(t *testing.T) {
 	ndir := t.TempDir()
-	nst, err := store.Open(filepath.Join(ndir, "node.db"))
+	nst, err := store.Open(pgtest.DSN(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -260,7 +261,7 @@ func TestPanelWithReverseRelay(t *testing.T) {
 	}
 
 	dir := t.TempDir()
-	st, err := store.Open(filepath.Join(dir, "t.db"))
+	st, err := store.Open(pgtest.DSN(t))
 	if err != nil {
 		t.Fatal(err)
 	}

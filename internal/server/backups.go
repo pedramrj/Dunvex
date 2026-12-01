@@ -244,12 +244,12 @@ func (s *Server) restoreFrom(w http.ResponseWriter, r *http.Request, data []byte
 		return
 	}
 	ensureDir(s.BackupDir())
-	tmp := filepath.Join(s.BackupDir(), "restore-upload.db")
+	tmp := filepath.Join(s.BackupDir(), "restore-upload"+backup.Ext(db))
 	if err := os.WriteFile(tmp, db, 0o600); err != nil {
 		fail(w, 500, err.Error())
 		return
 	}
-	s.St.Backup(filepath.Join(s.BackupDir(), "before-restore-"+time.Now().Format("20060102-150405")+".db"))
+	s.St.Backup(filepath.Join(s.BackupDir(), "before-restore-"+time.Now().Format("20060102-150405")+".dump"))
 	os.WriteFile(filepath.Join(s.Home, "restore.pending"), []byte(tmp), 0o600)
 	s.St.Log("settings", "%s restored the database from %s; the panel restarts", adminOf(r).Username, from)
 	writeJSON(w, 200, map[string]bool{"ok": true})

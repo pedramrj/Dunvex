@@ -1,8 +1,7 @@
 package engine
 
 import (
-	"path/filepath"
-
+	"github.com/pedramrj/dunvex/internal/pgtest"
 	"github.com/pedramrj/dunvex/internal/protocol"
 	"github.com/pedramrj/dunvex/internal/store"
 	"testing"
@@ -36,7 +35,7 @@ func TestSingboxDeviceLines(t *testing.T) {
 }
 
 func TestDeviceLimitPauses(t *testing.T) {
-	st, err := store.Open(filepath.Join(t.TempDir(), "t.db"))
+	st, err := store.Open(pgtest.DSN(t))
 	if err != nil {
 		t.Fatal(err)
 	}

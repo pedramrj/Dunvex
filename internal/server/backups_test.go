@@ -15,6 +15,7 @@ import (
 
 	"github.com/pedramrj/dunvex/internal/backup"
 	"github.com/pedramrj/dunvex/internal/engine"
+	"github.com/pedramrj/dunvex/internal/pgtest"
 	"github.com/pedramrj/dunvex/internal/protocol"
 	"github.com/pedramrj/dunvex/internal/store"
 	"github.com/pedramrj/dunvex/internal/sysinfo"
@@ -23,11 +24,14 @@ import (
 
 func TestBackupAPI(t *testing.T) {
 	dir := t.TempDir()
-	st, err := store.Open(filepath.Join(dir, "t.db"))
+	st, err := store.Open(pgtest.DSN(t))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer st.Close()
+	if err := st.CheckTools(); err != nil {
+		t.Skip("no pg_dump / pg_restore here (embedded PostgreSQL has none): ", err)
+	}
 	hash, _ := HashPassword("owner-pass-1")
 	st.UpsertAdmin("boss", hash)
 	ahash, _ := HashPassword("admin-pass-1")
@@ -119,8 +123,11 @@ func TestBackupAPI(t *testing.T) {
 		t.Fatalf("restore: %d %v", code, out)
 	}
 	pending, _ := os.ReadFile(filepath.Join(dir, "restore.pending"))
-	st2, err := store.Open(strings.TrimSpace(string(pending)))
+	st2, err := store.Open(pgtest.DSN(t))
 	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st2.RestoreFile(strings.TrimSpace(string(pending))); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := st2.UserByName("alice"); err != nil {

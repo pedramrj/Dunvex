@@ -1,10 +1,10 @@
 package server
 
 import (
-	"path/filepath"
 	"sort"
 	"testing"
 
+	"github.com/pedramrj/dunvex/internal/pgtest"
 	"github.com/pedramrj/dunvex/internal/protocol"
 	"github.com/pedramrj/dunvex/internal/store"
 	"github.com/pedramrj/dunvex/internal/sysinfo"
@@ -15,7 +15,7 @@ import (
 // handed out through that relay, and the Servers page lists it. A port shift
 // that moves it off clears the clash.
 func TestRelayPortClash(t *testing.T) {
-	st, err := store.Open(filepath.Join(t.TempDir(), "t.db"))
+	st, err := store.Open(pgtest.DSN(t))
 	if err != nil {
 		t.Fatal(err)
 	}

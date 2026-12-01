@@ -18,6 +18,7 @@ import (
 
 	"github.com/pedramrj/dunvex/internal/engine"
 	"github.com/pedramrj/dunvex/internal/node"
+	"github.com/pedramrj/dunvex/internal/pgtest"
 	"github.com/pedramrj/dunvex/internal/protocol"
 	"github.com/pedramrj/dunvex/internal/store"
 	"github.com/pedramrj/dunvex/internal/sysinfo"
@@ -64,7 +65,7 @@ func TestNodeWithRealXray(t *testing.T) {
 	ndir := t.TempDir()
 	os.MkdirAll(filepath.Join(ndir, "bin"), 0o755)
 	os.WriteFile(filepath.Join(ndir, "bin", exe), raw, 0o755)
-	nst, err := store.Open(filepath.Join(ndir, "node.db"))
+	nst, err := store.Open(pgtest.DSN(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,7 +88,7 @@ func TestNodeWithRealXray(t *testing.T) {
 
 	// --- the panel
 	dir := t.TempDir()
-	st, err := store.Open(filepath.Join(dir, "t.db"))
+	st, err := store.Open(pgtest.DSN(t))
 	if err != nil {
 		t.Fatal(err)
 	}

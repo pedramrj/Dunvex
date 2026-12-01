@@ -93,7 +93,10 @@ func main() {
 	case "warp":
 		err = warpCmd(home, args)
 	case "node":
+		dbRole = "node" // nodes and relays get a small PostgreSQL
 		err = nodeCmd(home, args)
+	case "db":
+		err = dbCmd(home, args)
 	case "menu":
 		err = menu(home)
 	case "login-menu":
@@ -146,6 +149,8 @@ Usage: dunvex [--home DIR] <command>
   geoip [update]        show (or download) the offline country data for the map
   warp [on|check|off]   Cloudflare WARP for this server (choose what uses it in the panel: Routing)
   node <init|serve|token|reset>   run protocols for a panel on this server (see: dunvex node)
+  db [status|install-postgres|migrate-to-postgres|backup|restore]
+                        the PostgreSQL database (see: dunvex db help)
   menu                  interactive control centre for SSH (status, users, logs, restart, update…)
   login-menu [on|off]   open that menu by itself when root logs in over SSH (on by default)
   qr <text>             print a QR code in the terminal
@@ -156,28 +161,6 @@ Usage: dunvex [--home DIR] <command>
 
 func paths(home string) (db, bin, run string) {
 	return filepath.Join(home, "data.db"), filepath.Join(home, "bin"), filepath.Join(home, "run")
-}
-
-func openStore(home string) (*store.Store, error) {
-	if err := os.MkdirAll(home, 0o700); err != nil {
-		return nil, err
-	}
-	db, _, _ := paths(home)
-	// a restore uploaded from the panel is swapped in before the database is opened
-	if p, err := os.ReadFile(filepath.Join(home, "restore.pending")); err == nil {
-		src := strings.TrimSpace(string(p))
-		if util.FileExists(src) {
-			os.Remove(db + "-wal")
-			os.Remove(db + "-shm")
-			if err := os.Rename(src, db); err != nil {
-				log.Printf("restore failed: %v", err)
-			} else {
-				log.Printf("database restored from backup")
-			}
-		}
-		os.Remove(filepath.Join(home, "restore.pending"))
-	}
-	return store.Open(db)
 }
 
 // ensureDefaults creates the first admin and random secrets when missing.
@@ -507,6 +490,7 @@ func printInfo(st *store.Store, user, pass string) {
 	fmt.Println()
 	fmt.Println("  ╭──────────────────── Dunvex ────────────────────╮")
 	fmt.Println("    Panel:    ", url)
+	fmt.Println("    Database: ", engineLine(st))
 	if link := setupLink(st, url); link != "" {
 		fmt.Println("    Setup:    ", link)
 		fmt.Println("    Username:  (you choose it on the first visit)")

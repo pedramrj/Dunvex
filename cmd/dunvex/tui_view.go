@@ -569,6 +569,9 @@ func (m *model) viewService(w int) string {
 			ns = stBad.Bold(true)
 		}
 		desc := a.desc
+		if a.key == "d" { // the database shows where it is
+			desc = engineLine(m.st)
+		}
 		if a.key == "m" { // the login menu shows whether it is on
 			if loginMenuIsOn() {
 				desc = "on · opens when root logs in over SSH (press to turn off)"

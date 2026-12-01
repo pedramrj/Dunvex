@@ -1,4 +1,4 @@
-// Package store keeps all Dunvex state in a single SQLite file.
+// Package store keeps all Dunvex state in a PostgreSQL database.
 package store
 
 import (
@@ -7,38 +7,26 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 	"sync"
 	"time"
-
-	_ "modernc.org/sqlite"
 )
 
 // ErrNotFound is returned when a row does not exist.
 var ErrNotFound = errors.New("not found")
 
-// Store wraps the SQLite database.
+// Store wraps the database.
 type Store struct {
 	DB *sql.DB
-	mu sync.Mutex // serialises writes; SQLite allows one writer
+	// mu serialises this process's writes, so read-then-write steps (a wallet,
+	// a support thread) stay whole without row locks
+	mu sync.Mutex
+
+	dsn     string // the address, password included
+	version string // the server's version
 
 	OnLog func(kind, msg string) // called for every logged event
-}
-
-// Open opens (and migrates) the database at path.
-func Open(path string) (*Store, error) {
-	dsn := fmt.Sprintf("file:%s?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=foreign_keys(1)&_pragma=synchronous(NORMAL)", path)
-	db, err := sql.Open("sqlite", dsn)
-	if err != nil {
-		return nil, err
-	}
-	db.SetMaxOpenConns(4)
-	s := &Store{DB: db}
-	if err := s.migrate(); err != nil {
-		db.Close()
-		return nil, err
-	}
-	return s, nil
 }
 
 // Close closes the database.
@@ -47,135 +35,143 @@ func (s *Store) Close() error { return s.DB.Close() }
 var migrations = []string{
 	`CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)`,
 	`CREATE TABLE IF NOT EXISTS admins (
-		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		id BIGSERIAL PRIMARY KEY,
 		username TEXT NOT NULL UNIQUE,
 		password_hash TEXT NOT NULL,
-		created_at INTEGER NOT NULL
+		created_at BIGINT NOT NULL
 	)`,
 	`CREATE TABLE IF NOT EXISTS users (
-		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		id BIGSERIAL PRIMARY KEY,
 		name TEXT NOT NULL UNIQUE,
 		uuid TEXT NOT NULL,
 		password TEXT NOT NULL,
 		sub_token TEXT NOT NULL UNIQUE,
-		enabled INTEGER NOT NULL DEFAULT 1,
-		data_limit INTEGER NOT NULL DEFAULT 0,
-		used_up INTEGER NOT NULL DEFAULT 0,
-		used_down INTEGER NOT NULL DEFAULT 0,
-		lifetime_used INTEGER NOT NULL DEFAULT 0,
-		expire_at INTEGER NOT NULL DEFAULT 0,
-		duration_days INTEGER NOT NULL DEFAULT 0,
-		first_use_at INTEGER NOT NULL DEFAULT 0,
+		enabled BIGINT NOT NULL DEFAULT 1,
+		data_limit BIGINT NOT NULL DEFAULT 0,
+		used_up BIGINT NOT NULL DEFAULT 0,
+		used_down BIGINT NOT NULL DEFAULT 0,
+		lifetime_used BIGINT NOT NULL DEFAULT 0,
+		expire_at BIGINT NOT NULL DEFAULT 0,
+		duration_days BIGINT NOT NULL DEFAULT 0,
+		first_use_at BIGINT NOT NULL DEFAULT 0,
 		reset_period TEXT NOT NULL DEFAULT 'none',
-		last_reset_at INTEGER NOT NULL DEFAULT 0,
+		last_reset_at BIGINT NOT NULL DEFAULT 0,
 		inbound_ids TEXT NOT NULL DEFAULT '[]',
 		note TEXT NOT NULL DEFAULT '',
 		wg_private TEXT NOT NULL DEFAULT '',
 		wg_public TEXT NOT NULL DEFAULT '',
-		wg_index INTEGER NOT NULL DEFAULT 0,
-		created_at INTEGER NOT NULL,
-		last_online_at INTEGER NOT NULL DEFAULT 0
+		wg_index BIGINT NOT NULL DEFAULT 0,
+		created_at BIGINT NOT NULL,
+		last_online_at BIGINT NOT NULL DEFAULT 0
 	)`,
 	`CREATE TABLE IF NOT EXISTS inbounds (
-		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		id BIGSERIAL PRIMARY KEY,
 		preset TEXT NOT NULL,
 		remark TEXT NOT NULL DEFAULT '',
-		port INTEGER NOT NULL,
-		enabled INTEGER NOT NULL DEFAULT 1,
+		port BIGINT NOT NULL,
+		enabled BIGINT NOT NULL DEFAULT 1,
 		params TEXT NOT NULL DEFAULT '{}',
-		up INTEGER NOT NULL DEFAULT 0,
-		down INTEGER NOT NULL DEFAULT 0,
-		created_at INTEGER NOT NULL
+		up BIGINT NOT NULL DEFAULT 0,
+		down BIGINT NOT NULL DEFAULT 0,
+		created_at BIGINT NOT NULL
 	)`,
 	`CREATE TABLE IF NOT EXISTS usage (
-		user_id INTEGER NOT NULL,
-		hour INTEGER NOT NULL,
-		up INTEGER NOT NULL DEFAULT 0,
-		down INTEGER NOT NULL DEFAULT 0,
+		user_id BIGINT NOT NULL,
+		hour BIGINT NOT NULL,
+		up BIGINT NOT NULL DEFAULT 0,
+		down BIGINT NOT NULL DEFAULT 0,
 		PRIMARY KEY (user_id, hour)
 	)`,
 	`CREATE INDEX IF NOT EXISTS usage_hour ON usage(hour)`,
 	`CREATE TABLE IF NOT EXISTS isp_usage (
-		day INTEGER NOT NULL,
-		asn INTEGER NOT NULL,
+		day BIGINT NOT NULL,
+		asn BIGINT NOT NULL,
 		cc TEXT NOT NULL DEFAULT '',
-		inbound_id INTEGER NOT NULL,
-		via INTEGER NOT NULL DEFAULT 0,
+		inbound_id BIGINT NOT NULL,
+		via BIGINT NOT NULL DEFAULT 0,
 		who TEXT NOT NULL,
-		bytes INTEGER NOT NULL DEFAULT 0,
+		bytes BIGINT NOT NULL DEFAULT 0,
 		PRIMARY KEY (day, asn, cc, inbound_id, via, who)
 	)`,
 	`CREATE INDEX IF NOT EXISTS isp_usage_asn ON isp_usage(asn, day)`,
-	`CREATE TABLE IF NOT EXISTS isp_orgs (asn INTEGER PRIMARY KEY, org TEXT NOT NULL DEFAULT '', cc TEXT NOT NULL DEFAULT '')`,
+	`CREATE TABLE IF NOT EXISTS isp_orgs (asn BIGINT PRIMARY KEY, org TEXT NOT NULL DEFAULT '', cc TEXT NOT NULL DEFAULT '')`,
 	`CREATE TABLE IF NOT EXISTS events (
-		id INTEGER PRIMARY KEY AUTOINCREMENT,
-		at INTEGER NOT NULL,
+		id BIGSERIAL PRIMARY KEY,
+		at BIGINT NOT NULL,
 		kind TEXT NOT NULL,
 		message TEXT NOT NULL
 	)`,
 }
 
-// columns added after the first release
+// columns added after the first release (INTEGER, as some were first written,
+// is made BIGINT)
 var addedColumns = []struct{ table, column, def string }{
-	{"users", "ip_limit", "INTEGER NOT NULL DEFAULT 0"},
-	{"users", "paused_until", "INTEGER NOT NULL DEFAULT 0"},
-	{"users", "owner_id", "INTEGER NOT NULL DEFAULT 0"},
-	{"users", "tg_chat", "INTEGER NOT NULL DEFAULT 0"},
+	{"users", "ip_limit", "BIGINT NOT NULL DEFAULT 0"},
+	{"users", "paused_until", "BIGINT NOT NULL DEFAULT 0"},
+	{"users", "owner_id", "BIGINT NOT NULL DEFAULT 0"},
+	{"users", "tg_chat", "BIGINT NOT NULL DEFAULT 0"},
 	{"users", "notified", "TEXT NOT NULL DEFAULT ''"},
 	{"users", "tags", "TEXT NOT NULL DEFAULT '[]'"},
 	{"admins", "role", "TEXT NOT NULL DEFAULT 'owner'"},
 	{"admins", "totp_secret", "TEXT NOT NULL DEFAULT ''"},
-	{"admins", "max_users", "INTEGER NOT NULL DEFAULT 0"},
-	{"admins", "max_data", "INTEGER NOT NULL DEFAULT 0"},
-	{"admins", "enabled", "INTEGER NOT NULL DEFAULT 1"},
-	{"inbounds", "node_id", "INTEGER NOT NULL DEFAULT 0"},
-	{"admins", "balance", "INTEGER NOT NULL DEFAULT 0"},
+	{"admins", "max_users", "BIGINT NOT NULL DEFAULT 0"},
+	{"admins", "max_data", "BIGINT NOT NULL DEFAULT 0"},
+	{"admins", "enabled", "BIGINT NOT NULL DEFAULT 1"},
+	{"inbounds", "node_id", "BIGINT NOT NULL DEFAULT 0"},
+	{"admins", "balance", "BIGINT NOT NULL DEFAULT 0"},
 	{"nodes", "role", "TEXT NOT NULL DEFAULT 'server'"},
-	{"nodes", "relay_target", "INTEGER NOT NULL DEFAULT 0"},
-	{"nodes", "relay_only", "INTEGER NOT NULL DEFAULT 0"},
-	{"nodes", "relay_shift", "INTEGER NOT NULL DEFAULT 0"},
+	{"nodes", "relay_target", "BIGINT NOT NULL DEFAULT 0"},
+	{"nodes", "relay_only", "BIGINT NOT NULL DEFAULT 0"},
+	{"nodes", "relay_shift", "BIGINT NOT NULL DEFAULT 0"},
 	{"nodes", "relay_mode", "TEXT NOT NULL DEFAULT 'forward'"},
-	{"nodes", "relay_port", "INTEGER NOT NULL DEFAULT 0"},
+	{"nodes", "relay_port", "BIGINT NOT NULL DEFAULT 0"},
 	{"nodes", "relay_secret", "TEXT NOT NULL DEFAULT ''"},
 	{"nodes", "domain", "TEXT NOT NULL DEFAULT ''"},
-	{"nodes", "cert_real", "INTEGER NOT NULL DEFAULT 0"},
+	{"nodes", "cert_real", "BIGINT NOT NULL DEFAULT 0"},
 	{"nodes", "bridge_json", "TEXT NOT NULL DEFAULT ''"},     // the Bridge carriers and options (panel side)
 	{"nodes", "bridge_priv", "TEXT NOT NULL DEFAULT ''"},     // the relay's static X25519 private key (base64)
 	{"nodes", "bridge_dns_priv", "TEXT NOT NULL DEFAULT ''"}, // the relay's dnstt private key (hex) for the DNS carrier
 	{"nodes", "names_json", "TEXT NOT NULL DEFAULT ''"},      // more names of the server, configs through each (JSON)
-	{"nodes", "names_only", "INTEGER NOT NULL DEFAULT 0"},    // configs only through the names, not the bare address
+	{"nodes", "names_only", "BIGINT NOT NULL DEFAULT 0"},     // configs only through the names, not the bare address
 }
 
+// schema is every table and index, in order. A new table goes into one of
+// these lists; the importer and the backups pick it up from here too.
+func schema() []string {
+	var out []string
+	for _, l := range [][]string{migrations, accessTables, nodeTables, billingTables, trialTables, supportTables, passkeyTables} {
+		out = append(out, l...)
+	}
+	return out
+}
+
+// migrateLock keeps two processes (the panel and a `dunvex` command) from
+// changing the tables at the same moment.
+const migrateLock = 4242001
+
 func (s *Store) migrate() error {
-	for _, m := range append(append(append(append(append(append(migrations, accessTables...), nodeTables...), billingTables...), trialTables...), supportTables...), passkeyTables...) {
-		if _, err := s.DB.Exec(m); err != nil {
+	ctx := context.Background()
+	conn, err := s.DB.Conn(ctx)
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	if _, err := conn.ExecContext(ctx, `SELECT pg_advisory_lock(?)`, migrateLock); err != nil {
+		return err
+	}
+	defer conn.ExecContext(ctx, `SELECT pg_advisory_unlock(?)`, migrateLock)
+	for _, m := range schema() {
+		if _, err := conn.ExecContext(ctx, m); err != nil {
 			return fmt.Errorf("migrate: %w", err)
 		}
 	}
 	for _, c := range addedColumns {
-		if s.hasColumn(c.table, c.column) {
-			continue
-		}
-		if _, err := s.DB.Exec(fmt.Sprintf(`ALTER TABLE %s ADD COLUMN %s %s`, c.table, c.column, c.def)); err != nil {
+		q := fmt.Sprintf(`ALTER TABLE %s ADD COLUMN IF NOT EXISTS %s %s`, c.table, c.column, columnType(c.def))
+		if _, err := conn.ExecContext(ctx, q); err != nil {
 			return fmt.Errorf("migrate %s.%s: %w", c.table, c.column, err)
 		}
 	}
 	return nil
-}
-
-func (s *Store) hasColumn(table, column string) bool {
-	rows, err := s.DB.Query(`SELECT name FROM pragma_table_info(?)`, table)
-	if err != nil {
-		return false
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var n string
-		if rows.Scan(&n) == nil && n == column {
-			return true
-		}
-	}
-	return false
 }
 
 // ---------------------------------------------------------------- settings
@@ -322,7 +318,7 @@ func (s *Store) CreateAdmin(a *Admin) error {
 	res, err := s.DB.Exec(`INSERT INTO admins(username,password_hash,created_at,role,max_users,max_data,enabled) VALUES(?,?,?,?,?,?,?)`,
 		a.Username, a.PasswordHash, a.CreatedAt, a.Role, a.MaxUsers, a.MaxData, b2i(a.Enabled))
 	if err != nil {
-		if strings.Contains(err.Error(), "UNIQUE") {
+		if isDuplicate(err) {
 			return fmt.Errorf("an admin named %q already exists", a.Username)
 		}
 		return err
@@ -337,7 +333,7 @@ func (s *Store) SaveAdmin(a *Admin) error {
 	defer s.mu.Unlock()
 	_, err := s.DB.Exec(`UPDATE admins SET username=?,password_hash=?,role=?,totp_secret=?,max_users=?,max_data=?,enabled=? WHERE id=?`,
 		a.Username, a.PasswordHash, a.Role, a.TOTPSecret, a.MaxUsers, a.MaxData, b2i(a.Enabled), a.ID)
-	if err != nil && strings.Contains(err.Error(), "UNIQUE") {
+	if err != nil && isDuplicate(err) {
 		return fmt.Errorf("an admin named %q already exists", a.Username)
 	}
 	return err
@@ -348,7 +344,7 @@ func (s *Store) UpdateAdmin(id int64, username, hash string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	_, err := s.DB.Exec(`UPDATE admins SET username=?, password_hash=? WHERE id=?`, username, hash, id)
-	if err != nil && strings.Contains(err.Error(), "UNIQUE") {
+	if err != nil && isDuplicate(err) {
 		return fmt.Errorf("an admin named %q already exists", username)
 	}
 	return err
@@ -572,7 +568,7 @@ func (s *Store) CreateUser(u *User) error {
 		u.WGPrivate, u.WGPublic, u.WGIndex, u.CreatedAt, u.LastOnlineAt,
 		u.IPLimit, u.PausedUntil, u.OwnerID, u.TGChat, u.Notified, string(tags))
 	if err != nil {
-		if strings.Contains(err.Error(), "UNIQUE") {
+		if isDuplicate(err) {
 			return fmt.Errorf("a user named %q already exists", u.Name)
 		}
 		return err
@@ -597,7 +593,7 @@ func (s *Store) UpdateUser(u *User) error {
 		u.Name, u.UUID, u.Password, u.SubToken, b2i(u.Enabled), u.DataLimit, reset, reset,
 		u.ExpireAt, u.DurationDays, u.FirstUseAt, u.ResetPeriod, u.LastResetAt, string(ids), u.Note,
 		u.IPLimit, u.PausedUntil, u.OwnerID, u.TGChat, u.Notified, string(tags), u.ID)
-	if err != nil && strings.Contains(err.Error(), "UNIQUE") {
+	if err != nil && isDuplicate(err) {
 		return fmt.Errorf("a user named %q already exists", u.Name)
 	}
 	return err
@@ -638,18 +634,38 @@ func (s *Store) AddTraffic(now time.Time, users map[int64]Traffic, inbounds map[
 	return tx.Commit()
 }
 
+// batchRows is how many rows one batched statement carries: each statement
+// is a round trip to the server, and this runs every few seconds.
+const batchRows = 500
+
 func addTraffic(tx *sql.Tx, now time.Time, users map[int64]Traffic, inbounds map[int64]Traffic) error {
 	hour := now.Unix() / 3600
+	var ids []int64
 	for id, t := range users {
-		if t.Up == 0 && t.Down == 0 {
-			continue
+		if t.Up != 0 || t.Down != 0 {
+			ids = append(ids, id)
 		}
-		if _, err := tx.Exec(`UPDATE users SET used_up=used_up+?, used_down=used_down+?, lifetime_used=lifetime_used+?,
-			last_online_at=? WHERE id=?`, t.Up, t.Down, t.Up+t.Down, now.Unix(), id); err != nil {
+	}
+	sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] }) // the same lock order every time
+	for i := 0; i < len(ids); i += batchRows {
+		chunk := ids[i:min(i+batchRows, len(ids))]
+		var vals []string
+		args := []any{now.Unix()}
+		for _, id := range chunk {
+			vals = append(vals, "(?::bigint, ?::bigint, ?::bigint)")
+			args = append(args, id, users[id].Up, users[id].Down)
+		}
+		if _, err := tx.Exec(`UPDATE users AS u SET used_up = u.used_up + d.up, used_down = u.used_down + d.down,
+			lifetime_used = u.lifetime_used + d.up + d.down, last_online_at = ?
+			FROM (VALUES `+strings.Join(vals, ", ")+`) AS d(id, up, down) WHERE u.id = d.id`, args...); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(`INSERT INTO usage(user_id,hour,up,down) VALUES(?,?,?,?)
-			ON CONFLICT(user_id,hour) DO UPDATE SET up=up+excluded.up, down=down+excluded.down`, id, hour, t.Up, t.Down); err != nil {
+		rows := make([][]any, 0, len(chunk))
+		for _, id := range chunk {
+			rows = append(rows, []any{id, hour, users[id].Up, users[id].Down})
+		}
+		if err := upsertRows(tx, `INSERT INTO usage(user_id,hour,up,down)`, rows,
+			`ON CONFLICT(user_id,hour) DO UPDATE SET up = usage.up + excluded.up, down = usage.down + excluded.down`); err != nil {
 			return err
 		}
 	}
@@ -915,14 +931,6 @@ func (s *Store) Events(limit int) []Event {
 		}
 	}
 	return out
-}
-
-// Backup writes a consistent copy of the database to path.
-func (s *Store) Backup(path string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	_, err := s.DB.Exec(`VACUUM INTO ?`, path)
-	return err
 }
 
 func b2i(b bool) int {

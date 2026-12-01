@@ -33,24 +33,24 @@ type APIKey struct {
 var accessTables = []string{
 	`CREATE TABLE IF NOT EXISTS sessions (
 		id TEXT PRIMARY KEY,
-		admin_id INTEGER NOT NULL,
+		admin_id BIGINT NOT NULL,
 		ip TEXT NOT NULL DEFAULT '',
 		agent TEXT NOT NULL DEFAULT '',
-		created_at INTEGER NOT NULL,
-		last_seen INTEGER NOT NULL,
-		expires_at INTEGER NOT NULL
+		created_at BIGINT NOT NULL,
+		last_seen BIGINT NOT NULL,
+		expires_at BIGINT NOT NULL
 	)`,
 	`CREATE INDEX IF NOT EXISTS sessions_admin ON sessions(admin_id)`,
 	`CREATE TABLE IF NOT EXISTS api_keys (
-		id INTEGER PRIMARY KEY AUTOINCREMENT,
-		admin_id INTEGER NOT NULL,
+		id BIGSERIAL PRIMARY KEY,
+		admin_id BIGINT NOT NULL,
 		name TEXT NOT NULL,
 		prefix TEXT NOT NULL,
 		hash TEXT NOT NULL UNIQUE,
-		read_only INTEGER NOT NULL DEFAULT 0,
-		created_at INTEGER NOT NULL,
-		last_used INTEGER NOT NULL DEFAULT 0,
-		expires_at INTEGER NOT NULL DEFAULT 0
+		read_only BIGINT NOT NULL DEFAULT 0,
+		created_at BIGINT NOT NULL,
+		last_used BIGINT NOT NULL DEFAULT 0,
+		expires_at BIGINT NOT NULL DEFAULT 0
 	)`,
 }
 

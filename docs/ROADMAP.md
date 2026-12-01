@@ -5,11 +5,11 @@ Dunvex is built and owned by **Pedram**. One binary, one database file, and one 
 ## Principles
 - **Easy install**: `bash <(curl -Ls https://raw.githubusercontent.com/pedramrj/Dunvex/main/install.sh)`, ready in under 2 minutes.
 - **Easy management**: the panel shows only the needed options; advanced settings stay collapsed.
-- **Fast and light**: Go, SQLite, and an embedded UI. No Docker, Postgres or Redis.
+- **Fast and light**: Go, PostgreSQL, and an embedded UI. No Docker or Redis.
 - **Honest**: a protocol is "Ready" only after it passes a real core config test.
 
 ## Phase 1: Core (v1.0) ✅
-- [x] Single `dunvex` binary with the embedded panel, SQLite and no external dependencies
+- [x] Single `dunvex` binary with the embedded panel (SQLite until v1.40; PostgreSQL from v1.41, set up by the installer)
 - [x] Xray (v26.11) and sing-box (v1.14) engines: supervision, automatic restart, logs
 - [x] Protocol catalogue: 20+ ready presets (Reality, XHTTP, Hysteria2, TUIC, …), see [PROTOCOLS.md](PROTOCOLS.md)
 - [x] Users: data limit, expiry, "starts on first connection", periodic reset, enable/disable

@@ -6,7 +6,16 @@
 #               DUNVEX_GITHUB_PROXY=https://mirror.example/  (prefix for github.com downloads)
 #               DUNVEX_PLAIN=1 or NO_COLOR=1  (plain output, no animation)
 #               DUNVEX_BINARY=/root/dunvex  (install a binary already on this server, no download)
+#               DUNVEX_DB=postgres://user:pass@host:5432/dunvex  (an empty PostgreSQL database elsewhere;
+#                 by default PostgreSQL is installed here: 17 on a panel, the system's on a node or relay)
+# Data: PostgreSQL, password generated here and kept only in /usr/local/dunvex/db.dsn (root only).
+#   An update from a version on SQLite sets PostgreSQL up and moves data.db into it before the new
+#   binary takes over; when that fails, nothing changes and the old version keeps running.
 set -euo pipefail
+
+# the database choice is the installer's: the dunvex binary reads DUNVEX_DB as an address
+DB_CHOICE="${DUNVEX_DB:-}"
+unset DUNVEX_DB
 
 REPO="pedramrj/Dunvex"
 HOME_DIR="/usr/local/dunvex"
@@ -303,12 +312,14 @@ latest_tag() {
 }
 
 TMP=""
-fetch_binary() { # download, verify and install the dunvex binary for $TAG
+fetch_binary() { # download, verify and install the dunvex binary for $TAG ("stage": leave it as $BIN.new)
+  local place="&& mv -f '$BIN.new' '$BIN'"
+  [ "${1:-}" = stage ] && place=""
   if [ -n "${DUNVEX_BINARY:-}" ]; then # offline: a binary already on this server
     [ -x "$DUNVEX_BINARY" ] || die "DUNVEX_BINARY is not an executable file: $DUNVEX_BINARY"
     STEP_N=$((STEP_N + 1)); step_ok FETCH "local binary" "$DUNVEX_BINARY"
     STEP_N=$((STEP_N + 1)); step_ok VERIFY "checksum" "skipped for a local file"
-    task UNPACK "install binary" bash -c "install -m 0755 '$DUNVEX_BINARY' '$BIN.new' && mv -f '$BIN.new' '$BIN'"
+    task UNPACK "install binary" bash -c "install -m 0755 '$DUNVEX_BINARY' '$BIN.new' $place"
     return
   fi
   TMP=$(mktemp -d)
@@ -321,7 +332,7 @@ fetch_binary() { # download, verify and install the dunvex binary for $TAG
   else
     STEP_N=$((STEP_N + 1)); step_ok VERIFY "checksum" "no checksum published"
   fi
-  task UNPACK "install binary" bash -c "tar -xzf '$TMP/$name' -C '$TMP' && install -m 0755 '$TMP/dunvex' '$BIN.new' && mv -f '$BIN.new' '$BIN'"
+  task UNPACK "install binary" bash -c "tar -xzf '$TMP/$name' -C '$TMP' && install -m 0755 '$TMP/dunvex' '$BIN.new' $place"
   rm -rf "$TMP"
 }
 
@@ -335,8 +346,8 @@ write_unit() {
   cat >"$UNIT" <<EOF
 [Unit]
 Description=Dunvex VPN $what (by Pedram)
-After=network-online.target
-Wants=network-online.target
+After=network-online.target postgresql.service
+Wants=network-online.target postgresql.service
 
 [Service]
 Type=simple
@@ -436,15 +447,36 @@ finale_install() {
 }
 
 # ================================================================= commands
+installed() { [ -x "$BIN" ] && { [ -f "$HOME_DIR/data.db" ] || [ -f "$HOME_DIR/db.dsn" ]; }; }
+
+move_data() { # data.db into PostgreSQL with the service stopped; on a failure the old version starts again
+  systemctl stop dunvex >/dev/null 2>&1 || true
+  if "$BIN.new" db migrate-to-postgres; then return 0; fi
+  rm -f "$BIN.new"
+  systemctl start dunvex >/dev/null 2>&1 || true
+  echo "The data did not move: data.db is unchanged and the old version runs on as before."
+  return 1
+}
+
+db_step() { # db_step <role>: the database before anything uses it
+  case "$DB_CHOICE" in
+    "")
+      TASK_NOTE="PostgreSQL · 127.0.0.1 · tuned for a $1 · new password in db.dsn" task DB "database" "$BIN" db install-postgres --role "$1" ;;
+    postgres://* | postgresql://*)
+      TASK_NOTE="PostgreSQL · $(printf '%s' "$DB_CHOICE" | sed 's#^[a-z]*://.*@##')" task DB "database" "$BIN" db migrate-to-postgres "$DB_CHOICE" ;;
+    *) die "DUNVEX_DB: use postgres://user:password@host:5432/database (or leave it out to install PostgreSQL here)" ;;
+  esac
+}
+
 do_install() {
-  if [ -x "$BIN" ] && [ -f "$HOME_DIR/data.db" ]; then
+  if installed; then
     do_update
     return
   fi
   banner full
   need_deps
-  STEP_T=9
-  [ ${#NEED[@]} -gt 0 ] && STEP_T=10
+  STEP_T=10
+  [ ${#NEED[@]} -gt 0 ] && STEP_T=11
   STEP_N=1; step_ok PROBE "host" "$(host_line)"
   if [ ${#NEED[@]} -gt 0 ]; then TASK_NOTE="${NEED[*]}" task DEPS "system packages" install_deps; fi
   STEP_N=$((STEP_N + 1))
@@ -454,6 +486,8 @@ do_install() {
   fetch_binary
   mkdir -p "$HOME_DIR"
   chmod 700 "$HOME_DIR"
+  export DUNVEX_HOME="$HOME_DIR"
+  db_step panel
   local args=()
   [ -n "${DUNVEX_PORT:-}" ] && args+=(--port "$DUNVEX_PORT")
   [ -n "${DUNVEX_USER:-}" ] && args+=(--user "$DUNVEX_USER")
@@ -491,7 +525,7 @@ finale_node() {
 }
 
 do_node() { # a server that runs protocols for a panel elsewhere
-  if [ -x "$BIN" ] && [ -f "$HOME_DIR/data.db" ]; then
+  if installed; then
     grep -qs ' node serve' "$UNIT" || die "This server runs a Dunvex panel. A node needs a server of its own."
     do_update
     return
@@ -500,8 +534,8 @@ do_node() { # a server that runs protocols for a panel elsewhere
   MODE_LABEL="deploying dunvex node"
   banner full
   need_deps
-  STEP_T=9
-  [ ${#NEED[@]} -gt 0 ] && STEP_T=10
+  STEP_T=10
+  [ ${#NEED[@]} -gt 0 ] && STEP_T=11
   STEP_N=1; step_ok PROBE "host" "$(host_line)"
   if [ ${#NEED[@]} -gt 0 ]; then TASK_NOTE="${NEED[*]}" task DEPS "system packages" install_deps; fi
   STEP_N=$((STEP_N + 1))
@@ -511,6 +545,8 @@ do_node() { # a server that runs protocols for a panel elsewhere
   fetch_binary
   mkdir -p "$HOME_DIR"
   chmod 700 "$HOME_DIR"
+  export DUNVEX_HOME="$HOME_DIR"
+  DB_CHOICE="" db_step node
   local port="${DUNVEX_NODE_PORT:-62050}" args=()
   args+=(--port "$port")
   [ -n "${DUNVEX_NODE_HOST:-}" ] && args+=(--host "$DUNVEX_NODE_HOST")
@@ -536,9 +572,21 @@ do_update() {
   TAG=$(latest_tag) || true
   [ -n "${TAG:-}" ] || step_fail RELEASE "latest release" "Could not read the latest release from GitHub."
   step_ok RELEASE "latest release" "${old:-?} → $TAG"
-  fetch_binary
-  local run
+  local run role=panel
   run=$(run_cmd)
+  [ "$run" = "node serve" ] && role=node
+  if [ -f "$HOME_DIR/data.db" ]; then
+    # from a version on SQLite: PostgreSQL first, then the data, then the new binary.
+    # On a failure nothing changes: data.db stays, and the old version keeps running.
+    STEP_T=$((STEP_T + 2))
+    fetch_binary stage
+    export DUNVEX_HOME="$HOME_DIR"
+    TASK_NOTE="PostgreSQL · tuned for a $role" task DB "database" "$BIN.new" db install-postgres --role "$role" --setup-only
+    TASK_NOTE="data.db → PostgreSQL, counts checked, a copy kept" task MOVE "move the data" move_data
+    mv -f "$BIN.new" "$BIN"
+  else
+    fetch_binary
+  fi
   TASK_NOTE="restarted" task SERVICE "restart service" bash -c "$(declare -f write_unit wait_active); UNIT='$UNIT' HOME_DIR='$HOME_DIR' BIN='$BIN' RUN='$run'; write_unit && systemctl restart dunvex && wait_active"
   printf '\n'
   printf '%s\n' "VERSION|${old:-?} → $TAG" "SERVICE|$(systemctl is-active dunvex)" | box "$G" "▓▓ UPDATED ▓▓  Dunvex $TAG"
@@ -551,7 +599,10 @@ do_uninstall() {
   STEP_T=3
   task STOP "stop service" bash -c "systemctl disable --now dunvex >/dev/null 2>&1 || true; rm -f '$UNIT' /etc/sysctl.d/99-dunvex.conf /etc/profile.d/dunvex.sh; systemctl daemon-reload"
   local backup=""
-  if [ -f "$HOME_DIR/data.db" ]; then
+  if [ -f "$HOME_DIR/db.dsn" ] && [ -x "$BIN" ]; then # PostgreSQL: a pg_dump file (the database itself stays)
+    backup="/root/dunvex-backup-$(date +%Y%m%d-%H%M%S).dump"
+    TASK_NOTE="$backup · PostgreSQL and its database are left in place" task BACKUP "save database" env DUNVEX_HOME="$HOME_DIR" "$BIN" db backup "$backup"
+  elif [ -f "$HOME_DIR/data.db" ]; then
     backup="/root/dunvex-backup-$(date +%Y%m%d-%H%M%S).db"
     TASK_NOTE="$backup" task BACKUP "save database" cp -f "$HOME_DIR/data.db" "$backup"
   else STEP_N=$((STEP_N + 1)); step_ok BACKUP "save database" "nothing to save"; fi
