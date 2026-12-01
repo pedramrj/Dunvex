@@ -16,7 +16,8 @@ built side by side. It is the agreement between the database work (branch `pedra
 
 General rules:
 
-- Times are Unix seconds, UTC. A point's `t` is the start of its bucket. Buckets with no data are left out: the
+- Times are Unix seconds, UTC. A point's `t` is the start of its bucket (buckets are aligned to UTC). A range reads
+  every bucket it touches, so the first point may start before `from`. Buckets with no data are left out: the
   client draws them as zero.
 - Bytes are whole numbers. `up` is client → server, `down` server → client.
 - Access follows the session: an owner and an admin see everything; a reseller sees only their own users' traffic:

@@ -170,4 +170,37 @@ func TestSeries(t *testing.T) {
 	}
 }
 
+// A range reads the bucket it starts in too: traffic at 10:59 is in the top
+// list and the hourly series of 11:00:05 back to 10:00:05.
+func TestSeriesRangeStart(t *testing.T) {
+	st := openTest(t)
+	ctx := context.Background()
+	u := &User{Name: "u", UUID: "1", SubToken: "t1", Enabled: true}
+	st.CreateUser(u)
+	hour := time.Now().UTC().Truncate(time.Hour).Add(-2 * time.Hour)
+	if err := st.AddTraffic(hour.Add(59*time.Minute), map[int64]Traffic{u.ID: {Up: 1, Down: 2}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.FlushSeries(true); err != nil {
+		t.Fatal(err)
+	}
+	st.RefreshSeries(ctx)
+	from, to := hour.Add(5*time.Second).Unix(), hour.Add(time.Hour+5*time.Second).Unix()
+	rows, err := st.Top(ctx, SeriesQuery{By: "user", From: from, To: to}, 10)
+	if err != nil || len(rows) != 1 || rows[0].Total != 3 {
+		t.Fatalf("top: %+v %v", rows, err)
+	}
+	for _, b := range []string{"minute", "hour", "day"} {
+		pts, err := st.Series(ctx, SeriesQuery{Bucket: b, From: from, To: to})
+		if err != nil || len(pts) != 1 || pts[0].Total != 3 {
+			t.Fatalf("%s: %+v %v", b, pts, err)
+		}
+	}
+	for in, want := range map[int64]int64{3605: 3600, 3600: 3600, -1: -3600, 0: 0} {
+		if got := bucketStart(in, "hour"); got != want {
+			t.Errorf("bucketStart(%d) = %d, not %d", in, got, want)
+		}
+	}
+}
+
 func itoa(n int64) string { return strconv.FormatInt(n, 10) }

@@ -615,6 +615,17 @@ func badQuery(format string, args ...any) error {
 	return fmt.Errorf("%w: %s", ErrBadQuery, fmt.Sprintf(format, args...))
 }
 
+// bucketStart is the start of the bucket a moment falls in (UTC, as
+// time_bucket and the plain rollups align them): a range reads every bucket
+// it touches, the one it starts in too.
+func bucketStart(unix int64, bucket string) int64 {
+	size := map[string]int64{"minute": 60, "hour": 3600, "day": 86400}[bucket]
+	if size == 0 {
+		return unix
+	}
+	return unix - ((unix%size)+size)%size
+}
+
 // Prepare fills the defaults (the last day, a bucket that fits the range)
 // and checks the query; Series does the same, this shows the result.
 func (q *SeriesQuery) Prepare(now int64) error { return q.normalize(now) }
@@ -780,7 +791,7 @@ func (s *Store) Series(ctx context.Context, q SeriesQuery) ([]SeriesPoint, error
 	if err != nil {
 		return nil, err
 	}
-	all := append([]any{time.Unix(q.From, 0).UTC(), time.Unix(q.To, 0).UTC()}, args...)
+	all := append([]any{time.Unix(bucketStart(q.From, q.Bucket), 0).UTC(), time.Unix(q.To, 0).UTC()}, args...)
 	rows, err := s.DB.QueryContext(ctx, `SELECT EXTRACT(EPOCH FROM ts)::bigint, `+sel+` FROM `+table+
 		` WHERE ts >= ? AND ts < ?`+cond+` GROUP BY ts ORDER BY ts`, all...)
 	if err != nil {
@@ -825,11 +836,11 @@ func (s *Store) Top(ctx context.Context, q SeriesQuery, limit int) ([]TopRow, er
 	if err := q.normalize(time.Now().Unix()); err != nil {
 		return nil, err
 	}
-	suf := "_1h"
+	suf, bucket := "_1h", "hour"
 	if q.To-q.From > 90*86400 {
-		suf = "_1d"
+		suf, bucket = "_1d", "day"
 	}
-	from, to := time.Unix(q.From, 0).UTC(), time.Unix(q.To, 0).UTC()
+	from, to := time.Unix(bucketStart(q.From, bucket), 0).UTC(), time.Unix(q.To, 0).UTC()
 	var query string
 	args := []any{from, to}
 	owner := ""
