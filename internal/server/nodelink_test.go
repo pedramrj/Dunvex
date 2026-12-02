@@ -184,6 +184,26 @@ func TestNodeJoinsThroughItsLink(t *testing.T) {
 	}
 }
 
+// Every server learns where the panel is from its pushes, a relay too: one in
+// a data centre that filters what comes in is the server most likely to need
+// its link.
+func TestEveryServerLearnsWhereThePanelIs(t *testing.T) {
+	srv, st, _, _ := linkPanel(t)
+	const url, dial = "https://panel.example.com/p/api/node-link", "203.0.113.5:443"
+	st.SetSetting(keyLinkURL, url)
+	st.SetSetting(keyLinkDial, dial)
+	server := &store.Node{Name: "Frankfurt", Address: "198.51.100.30", AgentPort: node.DefaultPort, Fingerprint: strings.Repeat("ab", 32), Enabled: true}
+	relay := &store.Node{Name: "Tehran", Address: "198.51.100.31", AgentPort: 2096, Fingerprint: strings.Repeat("cd", 32), Enabled: true, Role: store.RoleRelay}
+	for _, n := range []*store.Node{server, relay} {
+		if err := st.CreateNode(n); err != nil {
+			t.Fatal(err)
+		}
+		if l := srv.desired(n).Link; l == nil || l.URL != url || l.Dial != dial {
+			t.Errorf("%s is not told where the panel is: %+v", n.Name, l)
+		}
+	}
+}
+
 // A server added by its token whose pairing never got through (its port was
 // closed), then installed with a join command, is the same server: the join
 // takes its entry over as the admin now describes it, and the dialog sees it

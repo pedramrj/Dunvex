@@ -186,6 +186,9 @@ func (s *Server) desired(n *store.Node) node.State {
 		engine.HealthKeySetting:   s.St.GetSetting(engine.HealthKeySetting, ""), // the config check's user
 		engine.NoticeBrandSetting: s.noticeBrandJSON(),                          // what the notice pages are signed with
 	}}
+	// where its link goes, so the panel reaches it through any firewall (a
+	// relay too: one in a data centre that filters what comes in needs it most)
+	st.Link = s.panelLink()
 	if n.IsRelay() {
 		// a relay forwards ports; it needs no protocols, users, routing or domain
 		st.Settings["routing"] = ""
@@ -233,7 +236,6 @@ func (s *Server) desired(n *store.Node) node.State {
 				WGPrivate: u.WGPrivate, WGPublic: u.WGPublic, WGIndex: u.WGIndex, Tags: tags})
 		}
 	}
-	st.Link = s.panelLink() // where its link goes, so the panel reaches it through any firewall
 	return st
 }
 
