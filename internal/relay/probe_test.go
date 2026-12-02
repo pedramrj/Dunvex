@@ -47,8 +47,12 @@ func rst(c net.Conn) {
 	c.Close()
 }
 
+// quick is a prober for the test servers, which answer, close or reset at
+// once: every wait ends on what the server does, and the timeouts only bound
+// a hang (the whole suite stalls a test for seconds). The tests of a timeout
+// set their own.
 func quick() *Prober {
-	return &Prober{Connect: 5 * time.Second, Handshake: 700 * time.Millisecond, After: 700 * time.Millisecond}
+	return &Prober{Connect: time.Minute, Handshake: time.Minute, After: time.Minute}
 }
 
 func TestProbeTLSThatGetsThrough(t *testing.T) {
@@ -61,18 +65,45 @@ func TestProbeTLSThatGetsThrough(t *testing.T) {
 	}
 }
 
+// slowReads dials like a busy relay, whose reads come late: by the time one
+// runs, everything the server sent so far has arrived.
+func slowReads(ctx context.Context, network, addr string) (net.Conn, error) {
+	var d net.Dialer
+	c, err := d.DialContext(ctx, network, addr)
+	if err != nil {
+		return nil, err
+	}
+	return lateReader{c}, nil
+}
+
+type lateReader struct{ net.Conn }
+
+func (c lateReader) Read(b []byte) (int, error) {
+	time.Sleep(50 * time.Millisecond)
+	return c.Conn.Read(b)
+}
+
 // A server that closes quietly after the handshake (Xray without a fallback
-// does) is no block: only a reset is.
+// does) is no block: only a reset is. This one closes without reading, so its
+// TCP stack resets the probe's request, and the probe's read may get that
+// reset instead of the close: a late read on Windows always does (a busy relay
+// reads late), and a close without TLS's close_notify made while the request
+// waits unread is a bare reset anywhere.
 func TestProbeQuietCloseAfterHandshakeIsOK(t *testing.T) {
 	cert := testCert(t)
-	addr := listen(t, func(c net.Conn) {
-		s := tls.Server(c, &tls.Config{Certificates: []tls.Certificate{cert}})
-		if s.Handshake() == nil {
-			s.Close()
+	for _, notify := range []bool{true, false} {
+		addr := listen(t, func(c net.Conn) {
+			s := tls.Server(c, &tls.Config{Certificates: []tls.Certificate{cert}})
+			if s.Handshake() == nil && notify {
+				s.Close() // close_notify, then the TCP close
+			}
+			c.Close()
+		})
+		p := quick()
+		p.Dial = slowReads
+		if r := p.Probe(context.Background(), ProbeTarget{Network: "tcp", Addr: addr, SNI: "a.example"}); r.Status != ProbeOK {
+			t.Fatalf("close_notify %v: got %+v", notify, r)
 		}
-	})
-	if r := quick().Probe(context.Background(), ProbeTarget{Network: "tcp", Addr: addr, SNI: "a.example"}); r.Status != ProbeOK {
-		t.Fatalf("got %+v", r)
 	}
 }
 
@@ -115,8 +146,10 @@ func TestProbeHandshakeTimeout(t *testing.T) {
 		time.Sleep(3 * time.Second)
 		c.Close()
 	})
+	p := quick()
+	p.Handshake = 700 * time.Millisecond
 	begin := time.Now()
-	r := quick().Probe(context.Background(), ProbeTarget{Network: "tcp", Addr: addr, SNI: "dropped.example"})
+	r := p.Probe(context.Background(), ProbeTarget{Network: "tcp", Addr: addr, SNI: "dropped.example"})
 	if r.Status != ProbeTimeout || r.Stage != StageTLS || r.ConnectMS <= 0 {
 		t.Fatalf("got %+v", r)
 	}
