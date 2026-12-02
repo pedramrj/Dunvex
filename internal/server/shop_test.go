@@ -105,6 +105,17 @@ func TestShopEndToEnd(t *testing.T) {
 	if code != 200 || !strings.Contains(page, "ماهانه ۵۰ گیگ") || !strings.Contains(page, "۱۵۰٬۰۰۰") {
 		t.Fatalf("plans page %d", code)
 	}
+	// the same shop in English: its sentences, Latin digits, the switch back keeps the query
+	_, _, page = shopGet(t, shop+"?lang=en")
+	if !strings.Contains(page, `<html lang="en" dir="ltr">`) || !strings.Contains(page, "Pick a plan") || !strings.Contains(page, "150,000") ||
+		!strings.Contains(page, ">Buy</a>") || !strings.Contains(page, "30 days") || strings.Contains(page, "خرید") {
+		i := strings.Index(page, "<h1>")
+		t.Fatalf("English shop: %.1200s", page[max(i, 0):])
+	}
+	_, _, page = shopGet(t, shop+"buy?lang=en&plan="+itoa(planID))
+	if !strings.Contains(page, "Card transfer") || !strings.Contains(page, "How to pay") || !strings.Contains(page, "plan="+itoa(planID)) {
+		t.Fatal("English checkout")
+	}
 	_, _, page = shopGet(t, shop+"buy?plan="+itoa(planID))
 	if !strings.Contains(page, `value="card"`) || !strings.Contains(page, `value="zarinpal"`) || strings.Contains(page, `value="usdt"`) {
 		t.Fatal("checkout methods")

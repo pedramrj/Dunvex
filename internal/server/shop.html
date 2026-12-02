@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="fa" dir="rtl">
+<html lang="{{.L}}" dir="{{.Dir}}">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="robots" content="noindex"><meta name="theme-color" content="#08090b"><meta name="color-scheme" content="dark">
@@ -20,7 +20,10 @@ body{margin:0;min-height:100vh;color:var(--text);font:15px/1.8 var(--ui);-webkit
   background:radial-gradient(40rem 22rem at 50% -8%,color-mix(in oklab,var(--accent) 12%,transparent),transparent 62%),var(--bg)}
 ::selection{background:color-mix(in oklab,var(--accent) 40%,transparent)}
 .wrap{max-width:760px;margin:0 auto;padding:18px max(16px,env(safe-area-inset-left)) 56px max(16px,env(safe-area-inset-right))}
-.brand{display:flex;align-items:center;gap:10px;margin:4px 2px 22px;text-decoration:none;color:var(--text)}
+.top{display:flex;align-items:center;gap:10px;margin:4px 2px 22px}
+.brand{display:flex;align-items:center;gap:10px;text-decoration:none;color:var(--text)}
+.lang{font:600 12px/1 var(--ui);color:var(--muted);text-decoration:none;border:1px solid var(--line2);border-radius:7px;padding:6px 8px;min-width:32px;text-align:center}
+.lang:hover{color:var(--text);border-color:#3a3e46}
 .lg{background:url("{{.Brand}}dunvex-logo-512.png") no-repeat}
 .lg-em{height:26px;aspect-ratio:1.454;background-size:132.7% auto;background-position:56.63% 34.44%}
 .lg-wm{width:92px;aspect-ratio:8.482;background-size:104.85% auto;background-position:53.45% 80.32%;opacity:.92}
@@ -97,11 +100,11 @@ footer{text-align:center;margin-top:30px}
 </style>
 </head>
 <body><div class="wrap">
-<a class="brand" href="{{.Base}}" aria-label="{{.Title}}"><div class="lg lg-em" role="img" aria-label="Dunvex"></div><div class="lg lg-wm"></div><span class="sp"></span><span class="ss">STORE</span></a>
+<div class="top"><a class="brand" href="{{.Base}}" aria-label="{{.Title}}"><div class="lg lg-em" role="img" aria-label="Dunvex"></div><div class="lg lg-wm"></div></a><span class="sp"></span><span class="ss">STORE</span><a class="lang" href="{{.OtherHref}}" title="{{.T.otherName}}" lang="{{if eq .L "fa"}}en{{else}}fa{{end}}">{{.T.otherLang}}</a></div>
 
 {{if eq .Mode "plans"}}
-<h1>{{if .Renew}}تمدید اشتراک{{else}}{{.Title}}{{end}}</h1>
-<p class="lead">{{if .Renew}}پلنی را برای <bdi>{{.Renew}}</bdi> انتخاب کنید؛ روزها به زمان باقی‌مانده اضافه می‌شود و حجم مانده از بین نمی‌رود.{{else}}پلن خود را انتخاب کنید؛ بعد از پرداخت، لینک اشتراک همین‌جا آماده است.{{end}}</p>
+<h1>{{.Heading}}</h1>
+<p class="lead">{{.Lead}}</p>
 {{if .Err}}<div class="alert bad"><i></i><div>{{.Err}}</div></div>{{end}}
 {{if .Plans}}
 <div class="plans">
@@ -109,106 +112,106 @@ footer{text-align:center;margin-top:30px}
   <h3>{{.Name}}</h3>
   <div class="price"><span class="ltr">{{.Price}}</span><small>{{$.Currency}}</small></div>
   <ul class="facts">
-    <li><span>حجم</span><b>{{.Data}}</b></li>
-    <li><span>مدت</span><b>{{.Days}}</b></li>
-    {{if .Devices}}<li><span>دستگاه هم‌زمان</span><b>{{.Devices}}</b></li>{{end}}
-    {{if .Start}}<li>شروع با اولین اتصال</li>{{end}}
+    <li><span>{{$.T.data}}</span><b>{{.Data}}</b></li>
+    <li><span>{{$.T.days}}</span><b>{{.Days}}</b></li>
+    {{if .Devices}}<li><span>{{$.T.devices}}</span><b>{{.Devices}}</b></li>{{end}}
+    {{if .Start}}<li>{{$.T.startFirst}}</li>{{end}}
   </ul>
   {{if .Note}}<div class="muted">{{.Note}}</div>{{end}}
-  <a class="btn" href="{{$.Base}}buy?plan={{.ID}}{{if $.RenewToken}}&amp;renew={{$.RenewToken}}{{end}}">{{if $.Renew}}تمدید با این پلن{{else}}خرید{{end}}</a>
+  <a class="btn" href="{{$.Base}}buy?plan={{.ID}}{{if $.RenewToken}}&amp;renew={{$.RenewToken}}{{end}}">{{if $.Renew}}{{$.T.renewWith}}{{else}}{{$.T.buy}}{{end}}</a>
 </div>{{end}}
 </div>
-{{else}}<div class="alert note"><i></i><div>فعلاً پلنی برای فروش نیست.</div></div>{{end}}
+{{else}}<div class="alert note"><i></i><div>{{.T.noPlans}}</div></div>{{end}}
 {{end}}
 
 {{if eq .Mode "buy"}}
-<h1>{{if .Renew}}تمدید {{.Plan.Name}}{{else}}خرید {{.Plan.Name}}{{end}}</h1>
+<h1>{{.Heading}}</h1>
 <p class="lead"><span class="ltr">{{.Plan.Price}}</span> {{.Currency}}<span class="sep"></span>{{.Plan.Data}}<span class="sep"></span>{{.Plan.Days}}</p>
 {{if .Err}}<div class="alert bad"><i></i><div>{{.Err}}</div></div>{{end}}
 <form class="card glass" method="post" action="{{.Base}}order">
-  <h2><i></i>روش پرداخت</h2>
+  <h2><i></i>{{.T.payMethod}}</h2>
   <input type="hidden" name="plan" value="{{.Plan.ID}}">
   {{if .RenewToken}}<input type="hidden" name="renew" value="{{.RenewToken}}">{{end}}
   <div class="methods">
   {{range $i, $m := .Methods}}<label class="method"><input type="radio" name="method" value="{{$m.ID}}" {{if eq $i 0}}checked{{end}} required><div><b>{{$m.Name}}</b><span>{{$m.Note}}</span></div></label>{{end}}
   </div>
-  {{if not .Methods}}<div class="alert bad"><i></i><div>روش پرداختی فعال نیست.</div></div>{{end}}
-  <div class="field"><label for="contact">شماره تماس یا آیدی تلگرام (برای پیگیری، اختیاری)</label>
+  {{if not .Methods}}<div class="alert bad"><i></i><div>{{.T.noMethods}}</div></div>{{end}}
+  <div class="field"><label for="contact">{{.T.contact}}</label>
     <input class="in ltr" id="contact" name="contact" maxlength="120" autocomplete="tel" placeholder="@username"></div>
-  {{if .Methods}}<button class="wide" type="submit">ادامه و پرداخت</button>{{end}}
+  {{if .Methods}}<button class="wide" type="submit">{{.T.continue}}</button>{{end}}
 </form>
-<a class="back" href="{{.Base}}{{if .RenewToken}}?renew={{.RenewToken}}{{end}}">بازگشت به پلن‌ها</a>
+<a class="back" href="{{.Base}}{{if .RenewToken}}?renew={{.RenewToken}}{{end}}">{{.T.backPlans}}</a>
 {{end}}
 
 {{if eq .Mode "order"}}{{with .Order}}
-<h1>سفارش <bdi class="ltr">{{.Code}}</bdi></h1>
+<h1>{{$.T.order}} <bdi class="ltr">{{.Code}}</bdi></h1>
 <p class="lead">{{.What}}</p>
 {{if $.Err}}<div class="alert bad"><i></i><div>{{$.Err}}</div></div>{{end}}
 {{if $.Msg}}<div class="alert ok"><i></i><div>{{$.Msg}}</div></div>{{end}}
 <div class="card glass">
   <dl class="kv">
-    <dt>وضعیت</dt><dd><span class="chip {{.StatusClass}}"><i class="dot"></i>{{.StatusText}}</span></dd>
-    <dt>مبلغ</dt><dd><span class="ltr">{{.Amount}}</span> {{$.Currency}}</dd>
-    <dt>پرداخت</dt><dd>{{.MethodName}}</dd>
-    {{if .Note}}<dt>توضیح</dt><dd>{{.Note}}</dd>{{end}}
+    <dt>{{$.T.status}}</dt><dd><span class="chip {{.StatusClass}}"><i class="dot"></i>{{.StatusText}}</span></dd>
+    <dt>{{$.T.amount}}</dt><dd><span class="ltr">{{.Amount}}</span> {{$.Currency}}</dd>
+    <dt>{{$.T.payment}}</dt><dd>{{.MethodName}}</dd>
+    {{if .Note}}<dt>{{$.T.note}}</dt><dd>{{.Note}}</dd>{{end}}
   </dl>
 </div>
 
 {{if .ShowCards}}
 <div class="card glass">
-  <h2><i></i>کارت‌به‌کارت</h2>
-  <p class="muted">مبلغ <b class="ltr">{{.Amount}}</b> {{$.Currency}} را به یکی از کارت‌های زیر واریز کنید و رسید را بفرستید.</p>
+  <h2><i></i>{{$.T.cardTitle}}</h2>
+  <p class="muted">{{$.CardLead}}</p>
   <div class="cards">
   {{range $i, $c := .Cards}}<div class="bank">
     <div class="muted">{{$c.Holder}}{{if $c.Bank}} · {{$c.Bank}}{{end}}</div>
-    <div class="row"><input class="copy" id="card{{$i}}" readonly value="{{group $c.Number}}" data-copy="{{$c.Number}}"><button type="button" onclick="cp('card{{$i}}',this)">کپی</button></div>
+    <div class="row"><input class="copy" id="card{{$i}}" readonly value="{{group $c.Number}}" data-copy="{{$c.Number}}"><button type="button" onclick="cp('card{{$i}}',this)">{{$.T.copy}}</button></div>
   </div>{{end}}
   </div>
   <form method="post" action="{{$.Base}}o/{{.Token}}/receipt" enctype="multipart/form-data">
-    <div class="field"><label for="receipt">عکس رسید (JPG، PNG یا WebP، تا ۵ مگابایت)</label><input class="in" id="receipt" type="file" name="receipt" accept="image/jpeg,image/png,image/webp" style="padding-top:10px"></div>
-    <div class="field"><label for="note">یا شمارهٔ پیگیری / چهار رقم آخر کارت</label><input class="in ltr" id="note" name="note" maxlength="200"></div>
-    <button class="wide" type="submit">ارسال رسید</button>
+    <div class="field"><label for="receipt">{{$.T.receiptPhoto}}</label><input class="in" id="receipt" type="file" name="receipt" accept="image/jpeg,image/png,image/webp" style="padding-top:10px"></div>
+    <div class="field"><label for="note">{{$.T.receiptRef}}</label><input class="in ltr" id="note" name="note" maxlength="200"></div>
+    <button class="wide" type="submit">{{$.T.sendReceipt}}</button>
   </form>
 </div>
 {{end}}
 
-{{if eq .Status "review"}}<div class="alert note"><i></i><div><b>رسید شما رسید.</b><span>بعد از تأیید، همین صفحه به‌روز می‌شود{{if .TG}} و در تلگرام هم خبرتان می‌کنیم{{end}}.</span></div></div>{{end}}
+{{if eq .Status "review"}}<div class="alert note"><i></i><div><b>{{$.T.gotReceipt}}</b><span>{{$.T.afterApproval}}{{if .TG}}{{$.T.tgToo}}{{end}}.</span></div></div>{{end}}
 
 {{if .ShowZarinpal}}
 <div class="card glass">
-  <h2><i></i>پرداخت آنلاین</h2>
-  <p class="muted">با درگاه زرین‌پال پرداخت کنید؛ بعد از پرداخت به همین صفحه برمی‌گردید.</p>
-  <a class="btn wide" href="{{$.Base}}o/{{.Token}}/pay">پرداخت <span class="ltr">{{.Amount}}</span> {{$.Currency}}</a>
+  <h2><i></i>{{$.T.onlineTitle}}</h2>
+  <p class="muted">{{$.T.onlineLead}}</p>
+  <a class="btn wide" href="{{$.Base}}o/{{.Token}}/pay">{{$.T.payAmount}} <span class="ltr">{{.Amount}}</span> {{$.Currency}}</a>
 </div>
 {{end}}
 
 {{if .ShowUSDT}}
 <div class="card glass">
-  <h2><i></i>USDT روی شبکهٔ ترون (TRC20)</h2>
-  <p class="muted">دقیقاً همین مقدار را بفرستید؛ سه رقم آخر سفارش شما را مشخص می‌کند. تا دو ساعت منتظر می‌مانیم و پرداخت خودکار تأیید می‌شود.</p>
-  <div class="field"><label>مقدار</label><div class="row"><input class="copy big" id="amt" readonly value="{{.CryptoAmount}}"><button type="button" onclick="cp('amt',this)">کپی</button></div></div>
-  <div class="field"><label>آدرس (فقط TRC20)</label><div class="row"><input class="copy" id="addr" readonly value="{{.Address}}"><button type="button" onclick="cp('addr',this)">کپی</button></div></div>
+  <h2><i></i>{{$.T.usdtTitle}}</h2>
+  <p class="muted">{{$.T.usdtLead}}</p>
+  <div class="field"><label>{{$.T.usdtAmount}}</label><div class="row"><input class="copy big" id="amt" readonly value="{{.CryptoAmount}}"><button type="button" onclick="cp('amt',this)">{{$.T.copy}}</button></div></div>
+  <div class="field"><label>{{$.T.usdtAddress}}</label><div class="row"><input class="copy" id="addr" readonly value="{{.Address}}"><button type="button" onclick="cp('addr',this)">{{$.T.copy}}</button></div></div>
   <div class="qr" aria-label="QR">{{.AddressQR}}</div>
 </div>
 {{end}}
 
 {{if .SubURL}}
-<div class="alert ok"><i></i><div><b>پرداخت تأیید شد.</b><span>{{if eq .Kind "renew"}}اشتراک تمدید شد.{{else}}اشتراک شما آماده است؛ لینک را در برنامه وارد کنید.{{end}}</span></div></div>
+<div class="alert ok"><i></i><div><b>{{$.T.paidTitle}}</b><span>{{if eq .Kind "renew"}}{{$.T.renewed}}{{else}}{{$.T.ready}}{{end}}</span></div></div>
 <div class="card glass">
-  <h2><i></i>لینک اشتراک</h2>
-  <div class="row"><input class="copy" id="sub" readonly value="{{.SubURL}}"><button type="button" onclick="cp('sub',this)">کپی</button></div>
+  <h2><i></i>{{$.T.subLink}}</h2>
+  <div class="row"><input class="copy" id="sub" readonly value="{{.SubURL}}"><button type="button" onclick="cp('sub',this)">{{$.T.copy}}</button></div>
   <div class="qr">{{.SubQR}}</div>
-  <a class="btn ghost wide" href="{{.SubURL}}">صفحهٔ اشتراک من</a>
+  <a class="btn ghost wide" href="{{.SubURL}}">{{$.T.mySub}}</a>
 </div>
 {{end}}
-{{if eq .Status "paid"}}{{if eq .Kind "topup"}}<div class="alert ok"><i></i><div><b>کیف پول شارژ شد.</b><span>به پنل برگردید.</span></div></div>{{end}}{{end}}
-{{if or (eq .Status "expired") (eq .Status "cancelled")}}<a class="btn wide" href="{{$.Base}}">سفارش تازه</a>{{end}}
-<p class="muted" style="margin-top:14px">این صفحه را نگه دارید؛ با آن وضعیت سفارش را می‌بینید.</p>
+{{if eq .Status "paid"}}{{if eq .Kind "topup"}}<div class="alert ok"><i></i><div><b>{{$.T.walletDone}}</b><span>{{$.T.backPanel}}</span></div></div>{{end}}{{end}}
+{{if or (eq .Status "expired") (eq .Status "cancelled")}}<a class="btn wide" href="{{$.Base}}">{{$.T.newOrder}}</a>{{end}}
+<p class="muted" style="margin-top:14px">{{$.T.keepPage}}</p>
 {{end}}{{end}}
 
-{{if eq .Mode "closed"}}<h1>{{.Title}}</h1><div class="alert note"><i></i><div>فروشگاه فعلاً بسته است.</div></div>{{end}}
+{{if eq .Mode "closed"}}<h1>{{.Title}}</h1><div class="alert note"><i></i><div>{{.T.closed}}</div></div>{{end}}
 
-{{if .Support}}<div class="card glass row" style="justify-content:space-between;flex-wrap:wrap"><span>سؤال دارید؟</span><a class="btn ghost" href="{{safeURL .Support}}" rel="noopener">پشتیبانی</a></div>{{end}}
+{{if .Support}}<div class="card glass row" style="justify-content:space-between;flex-wrap:wrap"><span>{{.T.question}}</span><a class="btn ghost" href="{{safeURL .Support}}" rel="noopener">{{.T.support}}</a></div>{{end}}
 <footer><span class="ss">DUNVEX · POWERED BY PEDRAM</span></footer>
 </div>
 <script>

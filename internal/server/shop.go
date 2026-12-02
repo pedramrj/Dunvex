@@ -2,6 +2,7 @@ package server
 
 import (
 	_ "embed"
+	"errors"
 	"fmt"
 	"html/template"
 	"io"
@@ -88,6 +89,10 @@ type orderView struct {
 }
 
 type shopPage struct {
+	L, Dir, OtherHref                               string // the page's language and the switch to the other one
+	T                                               map[string]string
+	lang                                            pageLang
+	Lead, Heading, CardLead                         string // sentences with names and amounts in them
 	Title, Currency, Support, FontBase, Brand, Base string
 	Accent                                          template.CSS
 	Mode                                            string // plans | buy | order | closed
@@ -121,44 +126,12 @@ func Money(v int64) string {
 // faMoney writes 150000 as "۱۵۰٬۰۰۰" for the Persian shop pages.
 func faMoney(v int64) string { return faDigits(strings.ReplaceAll(Money(v), ",", "٬")) }
 
-func viewPlan(p *store.Plan) planView {
-	v := planView{ID: p.ID, Name: p.Name, Note: p.Note, Price: faMoney(p.Price), Data: "نامحدود", Days: "بدون محدودیت زمانی",
-		Start: p.StartOnFirst && p.Days > 0}
-	if p.DataLimit > 0 {
-		v.Data = faDigits(billing.DataText(p.DataLimit, true))
-	}
-	if p.Days > 0 {
-		v.Days = faDigits(strconv.Itoa(p.Days)) + " روز"
-	}
-	if p.IPLimit > 0 {
-		v.Devices = faDigits(strconv.Itoa(p.IPLimit))
-	}
-	return v
-}
-
-var methodNames = map[string]methodView{
-	store.PayCard:     {store.PayCard, "کارت‌به‌کارت", "واریز به کارت و ارسال رسید؛ بعد از تأیید فعال می‌شود."},
-	store.PayZarinpal: {store.PayZarinpal, "پرداخت آنلاین (زرین‌پال)", "همهٔ کارت‌های بانکی؛ خودکار فعال می‌شود."},
-	store.PayUSDT:     {store.PayUSDT, "تتر (USDT روی ترون)", "انتقال از کیف پول یا صرافی؛ خودکار تأیید می‌شود."},
-	store.PayWallet:   {store.PayWallet, "کیف پول نماینده", ""},
-	store.PayManual:   {store.PayManual, "ثبت دستی", ""},
-}
-
-var statusNames = map[string][2]string{
-	store.OrderPending:   {"در انتظار پرداخت", "warn"},
-	store.OrderReview:    {"در انتظار تأیید رسید", "vio"},
-	store.OrderPaid:      {"پرداخت‌شده", "ok"},
-	store.OrderRejected:  {"رسید تأیید نشد", "bad"},
-	store.OrderCancelled: {"لغو شد", "bad"},
-	store.OrderExpired:   {"منقضی شد", "bad"},
-}
-
-func (s *Server) shopBase(set billing.Settings) shopPage {
+func (s *Server) shopBase(set billing.Settings, l pageLang) shopPage {
 	title := set.Title
 	if title == "" {
 		title = s.St.GetSetting("sub_title", "Dunvex")
 	}
-	return shopPage{Title: title, Currency: set.Currency, Support: set.Support, FontBase: s.SubPath() + "_font/",
+	return shopPage{L: l.code(), Dir: l.dir(), T: l.shopTexts(), lang: l, Title: title, Currency: set.Currency, Support: set.Support, FontBase: s.SubPath() + "_font/",
 		Brand: s.SubPath() + "_brand/", Base: s.ShopPath(), Accent: template.CSS(accentOr(s.St.GetSetting("sub_accent", "")))}
 }
 
@@ -175,7 +148,9 @@ func (s *Server) renderShop(w http.ResponseWriter, code int, p shopPage) {
 // serveShop answers everything under the shop's path.
 func (s *Server) serveShop(w http.ResponseWriter, r *http.Request, rest string) {
 	set := billing.LoadSettings(s.St)
-	page := s.shopBase(set)
+	l := s.pageLangFor(w, r)
+	page := s.shopBase(set, l)
+	page.OtherHref = l.otherLangHref(r)
 	switch {
 	case rest == "" || rest == "buy" || rest == "order":
 		if !set.Shop {
@@ -232,14 +207,17 @@ func (s *Server) renewTarget(r *http.Request) *store.User {
 
 func (s *Server) shopPlans(w http.ResponseWriter, r *http.Request, set billing.Settings, page shopPage) {
 	page.Mode = "plans"
+	l := page.lang
+	page.Heading, page.Lead = page.Title, l.shop("lead")
 	if u := s.renewTarget(r); u != nil {
 		page.Renew, page.RenewToken = u.Name, u.SubToken
+		page.Heading, page.Lead = l.shop("renewTitle"), fmt.Sprintf(l.shop("renewLead"), isolate(u.Name))
 	} else if r.FormValue("renew") != "" {
-		page.Err = "این اشتراک پیدا نشد."
+		page.Err = l.shop("e_noSub")
 	}
 	plans, _ := s.St.Plans(true)
 	for _, p := range plans {
-		page.Plans = append(page.Plans, viewPlan(p))
+		page.Plans = append(page.Plans, l.plan(p))
 	}
 	s.renderShop(w, 200, page)
 }
@@ -251,12 +229,15 @@ func (s *Server) shopBuy(w http.ResponseWriter, r *http.Request, set billing.Set
 		http.Redirect(w, r, s.ShopPath(), http.StatusSeeOther)
 		return
 	}
-	page.Mode, page.Plan = "buy", viewPlan(p)
+	l := page.lang
+	page.Mode, page.Plan = "buy", l.plan(p)
+	page.Heading = fmt.Sprintf(l.shop("buyPlan"), p.Name)
 	if u := s.renewTarget(r); u != nil {
 		page.Renew, page.RenewToken = u.Name, u.SubToken
+		page.Heading = fmt.Sprintf(l.shop("renewPlan"), p.Name)
 	}
 	for _, m := range set.Methods() {
-		page.Methods = append(page.Methods, methodNames[m])
+		page.Methods = append(page.Methods, l.method(m))
 	}
 	if e := r.FormValue("e"); e != "" {
 		page.Err = e
@@ -277,7 +258,7 @@ func (s *Server) shopOrder(w http.ResponseWriter, r *http.Request, set billing.S
 		http.Redirect(w, r, s.ShopPath()+"buy?"+q.Encode(), http.StatusSeeOther)
 	}
 	if !s.allow("order:"+clientIP(r), 12, time.Hour) {
-		back("سفارش‌های زیادی ثبت شد؛ کمی بعد دوباره امتحان کنید.")
+		back(page.lang.shop("e_orders"))
 		return
 	}
 	id, _ := strconv.ParseInt(r.FormValue("plan"), 10, 64)
@@ -285,7 +266,7 @@ func (s *Server) shopOrder(w http.ResponseWriter, r *http.Request, set billing.S
 	if t := r.FormValue("renew"); t != "" {
 		u := s.renewTarget(r)
 		if u == nil {
-			back("این اشتراک پیدا نشد.")
+			back(page.lang.shop("e_noSub"))
 			return
 		}
 		req.Kind, req.UserID = store.OrderRenew, u.ID
@@ -300,20 +281,22 @@ func (s *Server) shopOrder(w http.ResponseWriter, r *http.Request, set billing.S
 
 func (s *Server) orderPage(w http.ResponseWriter, r *http.Request, set billing.Settings, page shopPage, o *store.Order) {
 	page.Mode = "order"
-	st := statusNames[o.Status]
-	v := &orderView{Code: o.Code, Token: o.Token, Kind: o.Kind, Amount: faMoney(o.Amount), MethodName: methodNames[o.Method].Name,
-		Status: o.Status, StatusText: st[0], StatusClass: st[1], TG: o.TGChat != 0}
+	l := page.lang
+	text, class := l.orderStatus(o.Status)
+	v := &orderView{Code: o.Code, Token: o.Token, Kind: o.Kind, Amount: l.money(o.Amount), MethodName: l.method(o.Method).Name,
+		Status: o.Status, StatusText: text, StatusClass: class, TG: o.TGChat != 0}
 	switch o.Kind {
 	case store.OrderTopUp:
-		v.What = "شارژ کیف پول نماینده"
+		v.What = l.shop("what_topup")
 	case store.OrderRenew:
-		v.What = "تمدید با پلن " + o.PlanName
+		v.What = fmt.Sprintf(l.shop("what_renew"), o.PlanName)
 		if u, err := s.St.UserByID(o.UserID); err == nil {
-			v.What += " برای " + u.Name
+			v.What += fmt.Sprintf(l.shop("what_renewFor"), isolate(u.Name))
 		}
 	default:
-		v.What = "خرید پلن " + o.PlanName
+		v.What = fmt.Sprintf(l.shop("what_new"), o.PlanName)
 	}
+	page.CardLead = fmt.Sprintf(l.shop("cardLead"), v.Amount, page.Currency)
 	if o.Status == store.OrderRejected {
 		v.Note = strings.TrimSpace(strings.Split(o.Note, " (")[0])
 	}
@@ -340,6 +323,7 @@ func (s *Server) orderPage(w http.ResponseWriter, r *http.Request, set billing.S
 }
 
 func (s *Server) shopReceipt(w http.ResponseWriter, r *http.Request, o *store.Order) {
+	l := s.pageLangFor(w, r)
 	back := func(key, msg string) {
 		http.Redirect(w, r, s.ShopPath()+"o/"+o.Token+"?"+url.Values{key: {msg}}.Encode(), http.StatusSeeOther)
 	}
@@ -348,18 +332,18 @@ func (s *Server) shopReceipt(w http.ResponseWriter, r *http.Request, o *store.Or
 		return
 	}
 	if !s.allow("receipt:"+clientIP(r), 20, time.Hour) {
-		back("e", "رسیدهای زیادی فرستاده شد؛ کمی بعد دوباره امتحان کنید.")
+		back("e", l.shop("e_receipts"))
 		return
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 6<<20)
 	if err := r.ParseMultipartForm(6 << 20); err != nil {
-		back("e", "فایل بزرگ‌تر از ۵ مگابایت است.")
+		back("e", l.shop("e_big"))
 		return
 	}
 	name := ""
 	if f, _, err := r.FormFile("receipt"); err == nil {
 		defer f.Close()
-		name, err = s.saveReceipt(o, f)
+		name, err = s.saveReceipt(o, f, l)
 		if err != nil {
 			back("e", err.Error())
 			return
@@ -369,14 +353,14 @@ func (s *Server) shopReceipt(w http.ResponseWriter, r *http.Request, o *store.Or
 		if name != "" {
 			os.Remove(filepath.Join(s.ReceiptDir(), name))
 		}
-		back("e", "رسید ثبت نشد: "+err.Error())
+		back("e", l.shop("e_receipt")+err.Error())
 		return
 	}
-	back("m", "رسید ثبت شد.")
+	back("m", l.shop("m_receipt"))
 }
 
 // saveReceipt keeps an uploaded image (checked by its content) and returns its name.
-func (s *Server) saveReceipt(o *store.Order, f io.Reader) (string, error) {
+func (s *Server) saveReceipt(o *store.Order, f io.Reader, l pageLang) (string, error) {
 	data, err := io.ReadAll(io.LimitReader(f, 5<<20+1))
 	if err != nil {
 		return "", err
@@ -384,22 +368,23 @@ func (s *Server) saveReceipt(o *store.Order, f io.Reader) (string, error) {
 	name, err := s.bill().SaveReceipt(o, data)
 	switch err {
 	case billing.ErrReceiptTooBig:
-		return "", fmt.Errorf("فایل بزرگ‌تر از ۵ مگابایت است.")
+		return "", errors.New(l.shop("e_big"))
 	case billing.ErrReceiptType:
-		return "", fmt.Errorf("رسید باید عکس JPG، PNG یا WebP باشد.")
+		return "", errors.New(l.shop("e_type"))
 	}
 	return name, err
 }
 
 func (s *Server) shopZarinpal(w http.ResponseWriter, r *http.Request, o *store.Order) {
 	page := s.ShopPath() + "o/" + o.Token
+	l := s.pageLangFor(w, r)
 	if !s.allow("pay:"+clientIP(r), 30, time.Hour) {
-		http.Redirect(w, r, page+"?e="+url.QueryEscape("تلاش‌های زیادی شد؛ کمی بعد دوباره امتحان کنید."), http.StatusSeeOther)
+		http.Redirect(w, r, page+"?e="+url.QueryEscape(l.shop("e_tries")), http.StatusSeeOther)
 		return
 	}
 	to, err := s.bill().ZarinpalStart(o, s.ShopURL(r)+"o/"+o.Token+"/zp")
 	if err != nil {
-		http.Redirect(w, r, page+"?e="+url.QueryEscape("درگاه در دسترس نیست: "+err.Error()), http.StatusSeeOther)
+		http.Redirect(w, r, page+"?e="+url.QueryEscape(l.shop("e_gateway")+err.Error()), http.StatusSeeOther)
 		return
 	}
 	http.Redirect(w, r, to, http.StatusSeeOther)
@@ -407,8 +392,9 @@ func (s *Server) shopZarinpal(w http.ResponseWriter, r *http.Request, o *store.O
 
 func (s *Server) shopZarinpalBack(w http.ResponseWriter, r *http.Request, o *store.Order) {
 	page := s.ShopPath() + "o/" + o.Token
+	l := s.pageLangFor(w, r)
 	if err := s.bill().ZarinpalReturn(o, r.FormValue("Authority"), r.FormValue("Status")); err != nil {
-		http.Redirect(w, r, page+"?e="+url.QueryEscape("پرداخت انجام نشد: "+err.Error()), http.StatusSeeOther)
+		http.Redirect(w, r, page+"?e="+url.QueryEscape(l.shop("e_notPaid")+err.Error()), http.StatusSeeOther)
 		return
 	}
 	http.Redirect(w, r, page, http.StatusSeeOther)
