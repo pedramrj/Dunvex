@@ -318,6 +318,9 @@ func (s *Store) DeliverOrder(o *Order, d Delivery, now int64) (bool, error) {
 		return false, err
 	}
 	defer tx.Rollback()
+	if err := durable(tx); err != nil {
+		return false, err
+	}
 	var done, uid int64
 	if err := tx.QueryRow(`SELECT done_at, user_id FROM orders WHERE id=? FOR UPDATE`, o.ID).Scan(&done, &uid); err != nil {
 		return false, err
@@ -408,12 +411,38 @@ func (s *Store) SetOrderStatus(id int64, to string, from ...string) (bool, error
 	for _, f := range from {
 		args = append(args, f)
 	}
-	res, err := s.DB.Exec(q, args...)
+	if to != OrderPaid {
+		res, err := s.DB.Exec(q, args...)
+		if err != nil {
+			return false, err
+		}
+		n, _ := res.RowsAffected()
+		return n == 1, nil
+	}
+	// a payment is confirmed only once it is safely on disk
+	tx, err := s.DB.Begin()
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback()
+	if err := durable(tx); err != nil {
+		return false, err
+	}
+	res, err := tx.Exec(q, args...)
 	if err != nil {
 		return false, err
 	}
 	n, _ := res.RowsAffected()
-	return n == 1, nil
+	return n == 1, tx.Commit()
+}
+
+// durable makes tx wait, at commit, until it is on disk (and on a synchronous
+// standby). The database runs with synchronous_commit off for the panel's
+// many small writes, where losing the last moment after a crash costs
+// nothing; payments, wallets and deliveries are not those.
+func durable(tx *sql.Tx) error {
+	_, err := tx.Exec(`SET LOCAL synchronous_commit = on`)
+	return err
 }
 
 // OrderFilter selects orders for the panel.
@@ -519,6 +548,9 @@ func (s *Store) WalletMove(adminID, amount, orderID int64, note string) (int64, 
 		return 0, err
 	}
 	defer tx.Rollback()
+	if err := durable(tx); err != nil {
+		return 0, err
+	}
 	bal, err := walletMove(tx, adminID, amount, orderID, note)
 	if err != nil {
 		return bal, err

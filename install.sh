@@ -312,6 +312,16 @@ latest_tag() {
 }
 
 TMP=""
+# keep_previous: the binary being replaced stays as $BIN.previous, with the marker
+# the new version clears once it has run for a while; one that keeps failing to
+# come up puts the previous one back by itself (internal/selfupdate)
+keep_previous() {
+  [ -x "$BIN" ] || return 0
+  cp -p "$BIN" "$BIN.previous"
+  printf '{"from":"%s","to":"%s","at":%s,"starts":0}' "$("$BIN" version 2>/dev/null | awk '{print $2}')" "${TAG:-}" "$(date +%s)" > "$BIN.rollback"
+  chmod 600 "$BIN.rollback"
+}
+
 fetch_binary() { # download, verify and install the dunvex binary for $TAG ("stage": leave it as $BIN.new)
   local place="&& mv -f '$BIN.new' '$BIN'"
   [ "${1:-}" = stage ] && place=""
@@ -319,6 +329,7 @@ fetch_binary() { # download, verify and install the dunvex binary for $TAG ("sta
     [ -x "$DUNVEX_BINARY" ] || die "DUNVEX_BINARY is not an executable file: $DUNVEX_BINARY"
     STEP_N=$((STEP_N + 1)); step_ok FETCH "local binary" "$DUNVEX_BINARY"
     STEP_N=$((STEP_N + 1)); step_ok VERIFY "checksum" "skipped for a local file"
+    [ "${1:-}" = stage ] || keep_previous
     task UNPACK "install binary" bash -c "install -m 0755 '$DUNVEX_BINARY' '$BIN.new' $place"
     return
   fi
@@ -327,11 +338,11 @@ fetch_binary() { # download, verify and install the dunvex binary for $TAG ("sta
   url=$(gh_url "https://github.com/$REPO/releases/download/$TAG/$name")
   download "$url" "$TMP/$name" FETCH "dunvex $TAG ($ARCH)"
   sum=$(gh_url "https://github.com/$REPO/releases/download/$TAG/$name.sha256")
-  if curl -fsSL --max-time 20 -o "$TMP/$name.sha256" "$sum" 2>>"$LOG"; then
-    TASK_NOTE="sha256 match" task VERIFY "checksum" bash -c "cd '$TMP' && sha256sum -c '$name.sha256'"
-  else
-    STEP_N=$((STEP_N + 1)); step_ok VERIFY "checksum" "no checksum published"
-  fi
+  # a release without its checksum is not installed: a damaged or altered file would go unseen
+  curl -fsSL --max-time 20 -o "$TMP/$name.sha256" "$sum" 2>>"$LOG" ||
+    step_fail VERIFY "checksum" "No checksum is published for $name in $TAG; not installing it."
+  TASK_NOTE="sha256 match" task VERIFY "checksum" bash -c "cd '$TMP' && sha256sum -c '$name.sha256'"
+  [ "${1:-}" = stage ] || keep_previous
   task UNPACK "install binary" bash -c "tar -xzf '$TMP/$name' -C '$TMP' && install -m 0755 '$TMP/dunvex' '$BIN.new' $place"
   rm -rf "$TMP"
 }
@@ -585,6 +596,7 @@ do_update() {
     export DUNVEX_HOME="$HOME_DIR"
     TASK_NOTE="PostgreSQL · tuned for a $role$(db_extras "$role")" task DB "database" "$BIN.new" db install-postgres --role "$role" --setup-only
     TASK_NOTE="data.db → PostgreSQL, counts checked, a copy kept" task MOVE "move the data" move_data
+    keep_previous
     mv -f "$BIN.new" "$BIN"
   else
     fetch_binary

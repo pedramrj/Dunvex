@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/pedramrj/dunvex/internal/coremgr"
+	"github.com/pedramrj/dunvex/internal/selfupdate"
 )
 
 // MaxBinary caps an uploaded Dunvex binary.
@@ -131,6 +132,12 @@ func (a *Agent) install(data []byte, want string) (string, error) {
 	if want != "" && got != want {
 		os.Remove(tmp)
 		return "", fmt.Errorf("the new binary is %s, not %s", got, want)
+	}
+	// the current binary is kept, and comes back on its own if the new one
+	// fails to come up a few times (internal/selfupdate)
+	if err := selfupdate.Prepare(exe, a.Version, got); err != nil {
+		os.Remove(tmp)
+		return "", err
 	}
 	if runtime.GOOS == "windows" {
 		// a running program cannot be replaced there, but it can be moved aside

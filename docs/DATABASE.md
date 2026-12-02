@@ -56,8 +56,9 @@ again. (Tested with a v1.40.1 install made by its own installer: the move, and a
 
 **The panel's update button and `dunvex update` work too.** The new version starts, finds no database address, sets
 PostgreSQL up on its own server, and imports `data.db` the same way before it serves anything. If that fails it does not
-start (`journalctl -u dunvex` says why), and `data.db` is untouched; the old binary is not kept by those updaters, so
-going back means reinstalling the old release. For the first update to this version, especially on a relay whose
+start (`journalctl -u dunvex` says why), and `data.db` is untouched. Every updater (the panel, `dunvex update`, the
+installer, a node updated by its panel) keeps the old binary, and a new version that does not come up in three starts
+puts it back by itself ([UPDATES.md](UPDATES.md)). For the first update to this version, especially on a relay whose
 packages come from a mirror, **use the installer's update**, which checks before it switches.
 
 By hand: `dunvex db migrate-to-postgres` (or the SSH menu: Service › **[d] Database**). With an address it moves the
@@ -231,6 +232,10 @@ When WAL archiving fails, the panel shows it and refuses a restore (the changes 
 reached). pgBackRest's own logs are in `/var/log/pgbackrest`.
 
 ## A standby server
+
+Replication runs **only over TLS**: the primary lets the standby in with a `hostssl` rule and the standby connects
+with `sslmode=require` (setup stops, saying why, when the primary's `ssl` is off). Payments, wallet moves and order
+deliveries commit with `synchronous_commit = on` even though the database runs with it off for everything else.
 
 A second server can follow the panel's PostgreSQL by streaming replication and take its place when the first is
 lost. It needs the same PostgreSQL major version and TimescaleDB version (the helper installs them).

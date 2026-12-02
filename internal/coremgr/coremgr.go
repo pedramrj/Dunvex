@@ -13,12 +13,14 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"time"
 
 	"github.com/pedramrj/dunvex/internal/geoip"
+	"github.com/pedramrj/dunvex/internal/selfupdate"
 )
 
 // Repo of Dunvex itself (its releases also carry a sing-box build with per-user stats).
@@ -305,7 +307,36 @@ func LatestDunvex() (string, error) {
 	return r.Tag, nil
 }
 
+// Running is the version of this Dunvex (set by main), for the rollback marker.
+var Running = ""
+
+// verified downloads a release asset and checks it against GitHub's digest
+// or, without one, the release's own <name>.sha256: an asset with neither is
+// refused rather than installed unchecked.
+func verified(r *release, a asset) ([]byte, error) {
+	if !strings.HasPrefix(a.Digest, "sha256:") {
+		for _, s := range r.Assets {
+			if s.Name != a.Name+".sha256" {
+				continue
+			}
+			sum, err := download(s)
+			if err != nil {
+				return nil, fmt.Errorf("the checksum of %s: %v", a.Name, err)
+			}
+			if f := strings.Fields(string(sum)); len(f) > 0 && len(f[0]) == 64 {
+				a.Digest = "sha256:" + strings.ToLower(f[0])
+			}
+		}
+	}
+	if !strings.HasPrefix(a.Digest, "sha256:") {
+		return nil, fmt.Errorf("%s in %s has no published checksum: not installing it", a.Name, r.Tag)
+	}
+	return download(a)
+}
+
 // UpdateSelf downloads the latest Dunvex binary over the running executable.
+// The current one is kept and can come back on its own (internal/selfupdate):
+// a new version that fails to come up a few times is replaced by it.
 func UpdateSelf() (string, error) {
 	r, err := latest(Repo)
 	if err != nil {
@@ -316,15 +347,35 @@ func UpdateSelf() (string, error) {
 		if a.Name != want {
 			continue
 		}
-		data, err := download(a)
+		data, err := verified(r, a)
 		if err != nil {
 			return "", err
 		}
-		self, err := os.Executable()
+		self, err := selfupdate.Exe()
 		if err != nil {
 			return "", err
 		}
-		if err := extractTarGz(data, filepath.Dir(self), map[string]string{"dunvex": filepath.Base(self)}); err != nil {
+		// beside the running one first: it must run and be the version asked for
+		next := filepath.Base(self) + ".next"
+		if err := extractTarGz(data, filepath.Dir(self), map[string]string{"dunvex": next}); err != nil {
+			return "", err
+		}
+		nextPath := filepath.Join(filepath.Dir(self), next)
+		out, err := exec.Command(nextPath, "version").CombinedOutput()
+		if err != nil || !strings.Contains(string(out), r.Tag) {
+			os.Remove(nextPath)
+			return "", fmt.Errorf("the new binary does not run as Dunvex %s (%v %s)", r.Tag, err, strings.TrimSpace(string(out)))
+		}
+		if err := selfupdate.Prepare(self, Running, r.Tag); err != nil {
+			os.Remove(nextPath)
+			return "", err
+		}
+		if runtime.GOOS == "windows" {
+			os.Remove(self + ".old")
+			os.Rename(self, self+".old") // a running program cannot be replaced there, but it can be moved aside
+		}
+		if err := os.Rename(nextPath, self); err != nil {
+			os.Remove(nextPath)
 			return "", err
 		}
 		return r.Tag, nil
@@ -654,7 +705,7 @@ func DunvexBinary(tag string) ([]byte, error) {
 		if a.Name != want {
 			continue
 		}
-		data, err := download(a)
+		data, err := verified(&r, a)
 		if err != nil {
 			return nil, err
 		}

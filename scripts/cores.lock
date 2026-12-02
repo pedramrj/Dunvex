@@ -1,0 +1,7 @@
+# The cores every release is built from: exact tags and the commits they must
+# point at. Change them on purpose (and test the release), never by "latest":
+# the same Dunvex source then always ships the same cores.
+SINGBOX_TAG=v1.14.4
+SINGBOX_COMMIT=c005f35300ce76427dc285481ec5695f5b179cd2
+AWG_TAG=v3.1.20261116
+AWG_COMMIT=08fe3d33bbb116be09a6183d02609311b8b0c9e8

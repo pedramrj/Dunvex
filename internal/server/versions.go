@@ -188,19 +188,67 @@ func (s *Server) updateEverything(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"results": s.updateBehind(ctx, who)})
 }
 
-// updateBehind brings every reachable node that is behind the panel up to it,
-// a few at a time.
+// canaryWait is how long the first server updated gets to come back on the
+// new version before the others follow.
+var canaryWait = 3 * time.Minute
+
+// waitBack waits for an updated node to answer again on the panel's version
+// ("" when it does; else why not).
+func (s *Server) waitBack(ctx context.Context, n *store.Node) string {
+	deadline := time.Now().Add(canaryWait)
+	for time.Now().Before(deadline) {
+		select {
+		case <-ctx.Done():
+			return "the update was stopped"
+		case <-time.After(5 * time.Second):
+		}
+		cur, err := s.St.NodeByID(n.ID)
+		if err != nil {
+			return "the server was removed"
+		}
+		if v := s.viewNode(cur, nil); v.Online && v.Update == nil {
+			return ""
+		}
+	}
+	return n.Name + " did not come back on " + s.Version + " within " + canaryWait.String()
+}
+
+// updateBehind brings every reachable node that is behind the panel up to it:
+// one first (the canary), and the rest, a few at a time, only once that one
+// is back online on the new version. A failed canary stops the rollout.
 func (s *Server) updateBehind(ctx context.Context, who string) []nodeUpdateResult {
 	list, _ := s.St.Nodes()
 	out := []nodeUpdateResult{}
-	var mu sync.Mutex
-	var wg sync.WaitGroup
-	limit := make(chan struct{}, 3)
+	var due []*store.Node
 	for _, n := range list {
 		v := s.viewNode(n, nil)
 		if !v.Online || v.Update == nil || v.Update.Newer || v.Update.Via == "" {
 			continue
 		}
+		due = append(due, n)
+	}
+	if len(due) == 0 {
+		return out
+	}
+	first := s.updateOne(ctx, due[0], who)
+	if first.Error == "" {
+		if err := s.waitBack(ctx, due[0]); err != "" {
+			first.Error = err
+		}
+	}
+	out = append(out, first)
+	if first.Error != "" {
+		for _, n := range due[1:] {
+			out = append(out, nodeUpdateResult{ID: n.ID, Name: n.Name,
+				Error: "not updated: the first server's update did not come back healthy (" + due[0].Name + ")"})
+		}
+		s.St.Log("update", "update stopped after %s: %s", due[0].Name, first.Error)
+		return out
+	}
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	limit := make(chan struct{}, 3)
+	for _, n := range due[1:] {
 		wg.Add(1)
 		go func(n *store.Node) {
 			defer wg.Done()

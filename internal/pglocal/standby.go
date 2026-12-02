@@ -97,7 +97,11 @@ ALTER SYSTEM SET hot_standby = 'on';
 	if c.Setting("password_encryption") != "scram-sha-256" {
 		method = "md5"
 	}
-	line := fmt.Sprintf("host replication %s %s%s %s", replicaRole, ip, bits, method)
+	// replication carries every row and password hash: only over TLS (hostssl), never plain
+	if c.Setting("ssl") != "on" {
+		return Join{}, errors.New("PostgreSQL's TLS (ssl) is off here; the standby replicates only over TLS: turn ssl on (Ubuntu and Debian make a certificate with the ssl-cert package) and run this again")
+	}
+	line := fmt.Sprintf("hostssl replication %s %s%s %s", replicaRole, ip, bits, method)
 	hba := c.Setting("hba_file")
 	b, err := os.ReadFile(hba)
 	if err != nil {
@@ -185,7 +189,7 @@ func (c *Cluster) StandbyJoin(j Join, out io.Writer) error {
 	}
 	cmd := AsPostgres(bb, "-h", j.Host, "-p", strconv.Itoa(j.Port), "-U", replicaRole, "-D", c.Data,
 		"-X", "stream", "-S", replicaSlot, "-c", "fast", "--no-password")
-	cmd.Env = append(os.Environ(), "PGPASSWORD="+j.Password, "PGSSLMODE=prefer", "PGCONNECT_TIMEOUT=15")
+	cmd.Env = append(os.Environ(), "PGPASSWORD="+j.Password, "PGSSLMODE=require", "PGCONNECT_TIMEOUT=15")
 	if o, err := cmd.CombinedOutput(); err != nil {
 		os.RemoveAll(c.Data)
 		if exists(keep) {
@@ -194,7 +198,7 @@ func (c *Cluster) StandbyJoin(j Join, out io.Writer) error {
 		}
 		return fmt.Errorf("copying the primary: %v: %s", err, LastLine(o))
 	}
-	conninfo := fmt.Sprintf("host=%s port=%d user=%s password=%s application_name=%s sslmode=prefer", j.Host, j.Port, replicaRole, j.Password, replicaSlot)
+	conninfo := fmt.Sprintf("host=%s port=%d user=%s password=%s application_name=%s sslmode=require", j.Host, j.Port, replicaRole, j.Password, replicaSlot)
 	auto := filepath.Join(c.Data, "postgresql.auto.conf")
 	f, err := os.OpenFile(auto, os.O_APPEND|os.O_WRONLY|os.O_CREATE, 0o600)
 	if err != nil {
@@ -318,7 +322,7 @@ func (c Cluster) DropStandby(out io.Writer) error {
 		if b, err := os.ReadFile(hba); err == nil {
 			var keep []string
 			for _, line := range strings.Split(string(b), "\n") {
-				if line != "# Dunvex: the standby (dunvex db standby-setup)" && !strings.HasPrefix(line, "host replication "+replicaRole+" ") {
+				if line != "# Dunvex: the standby (dunvex db standby-setup)" && !strings.HasPrefix(line, "host replication "+replicaRole+" ") && !strings.HasPrefix(line, "hostssl replication "+replicaRole+" ") {
 					keep = append(keep, line)
 				}
 			}

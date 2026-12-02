@@ -33,6 +33,7 @@ import (
 	"github.com/pedramrj/dunvex/internal/pgbus"
 	"github.com/pedramrj/dunvex/internal/protocol"
 	"github.com/pedramrj/dunvex/internal/relay"
+	"github.com/pedramrj/dunvex/internal/selfupdate"
 	"github.com/pedramrj/dunvex/internal/server"
 	"github.com/pedramrj/dunvex/internal/store"
 	"github.com/pedramrj/dunvex/internal/sysinfo"
@@ -77,8 +78,10 @@ func main() {
 		cmd, args = args[0], args[1:]
 	}
 	var err error
+	coremgr.Running = Version // the rollback marker names the version an update came from
 	switch cmd {
 	case "serve", "run":
+		selfupdate.Guard() // a new version that keeps failing to come up gives way to the previous one
 		err = serve(home)
 	case "setup":
 		err = setup(home, args)
@@ -357,6 +360,17 @@ func serve(home string) error {
 	mgr.OnApplied = srv.KickNodes     // other servers follow every change
 	mgr.NoticeBrand = srv.NoticeBrand // the notice pages are signed with the panel's name, shop and support
 	go router.Serve()
+	// a new version proves itself by running with its database and its port: then it is kept
+	if rb := selfupdate.RolledBack(); rb != "" {
+		st.Log("update", "a new version did not come up, so the previous one came back (%s)", strings.TrimSpace(rb))
+	}
+	go func() {
+		select {
+		case <-time.After(selfupdate.HealthyAfter):
+			selfupdate.MarkGood()
+		case <-ctx.Done():
+		}
+	}()
 
 	engine.EnsureHealthKey(st) // the config check's user, on this server and (synced) on the nodes
 	stopMgr := make(chan struct{})

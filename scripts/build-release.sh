@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Builds the Dunvex release assets into ./dist (used by CI and for local releases).
-#   VERSION=v1.0.0 SINGBOX_TAG=v1.14.4 scripts/build-release.sh
+#   VERSION=v1.0.0 scripts/build-release.sh   (cores: scripts/cores.lock)
 set -euo pipefail
 VERSION="${VERSION:?set VERSION, e.g. v1.0.0}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -20,21 +20,22 @@ for arch in amd64 arm64; do
 done
 
 # 3. sing-box with per-user statistics (upstream source, unchanged, extra build tag)
-# latest sing-box release: GitHub API (with the workflow token when there is one, so CI is not
-# rate-limited), or the newest stable tag when the API does not answer
-latest_singbox() {
-  local auth=() tag
-  [ -n "${GITHUB_TOKEN:-}" ] && auth=(-H "Authorization: Bearer $GITHUB_TOKEN")
-  tag=$(curl -fsSL "${auth[@]}" https://api.github.com/repos/SagerNet/sing-box/releases/latest 2>/dev/null | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -n1) || true
-  if [ -z "$tag" ]; then
-    tag=$(git ls-remote --tags --refs https://github.com/SagerNet/sing-box.git 'v*' | sed 's|.*refs/tags/||' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n1)
-  fi
-  echo "$tag"
+# the cores are pinned in scripts/cores.lock (tag and commit); SINGBOX_TAG_OVERRIDE or
+# AWG_TAG_OVERRIDE builds another one on purpose (no commit check then)
+# shellcheck source=cores.lock
+. "$ROOT/scripts/cores.lock"
+LOCK_SINGBOX_TAG=$SINGBOX_TAG LOCK_AWG_TAG=$AWG_TAG
+SINGBOX_TAG="${SINGBOX_TAG_OVERRIDE:-$SINGBOX_TAG}"
+AWG_TAG="${AWG_TAG_OVERRIDE:-$AWG_TAG}"
+# pinned: the clone must be the commit the lock names (a moved tag stops the build)
+check_commit() { # check_commit <dir> <tag> <lock tag> <lock commit>
+  [ "$2" = "$3" ] || return 0
+  local got; got=$(git -C "$1" rev-parse HEAD)
+  [ "$got" = "$4" ] || { echo "$2 is commit $got, but cores.lock pins $4: refusing to build" >&2; exit 1; }
 }
-SINGBOX_TAG="${SINGBOX_TAG:-$(latest_singbox)}"
-[ -n "$SINGBOX_TAG" ] || { echo "cannot find the latest sing-box tag" >&2; exit 1; }
 src=$(mktemp -d)
 git clone -q --depth 1 --branch "$SINGBOX_TAG" https://github.com/SagerNet/sing-box.git "$src"
+check_commit "$src" "$SINGBOX_TAG" "$LOCK_SINGBOX_TAG" "$SINGBOX_COMMIT"
 TAGS="with_gvisor,with_quic,with_dhcp,with_wireguard,with_utls,with_acme,with_clash_api,with_v2ray_api,with_openvpn,badlinkname,tfogo_checklinkname0"
 LD="-s -w -buildid= -X github.com/sagernet/sing-box/constant.Version=${SINGBOX_TAG#v} -X runtime.godebugDefault=multipathtcp=0,tlssha1=1 -checklinkname=0"
 for arch in amd64 arm64; do
@@ -48,10 +49,9 @@ rm -rf "$src"
 # 4. amneziawg-go, the AmneziaWG server (upstream source, unchanged, MIT). Only v3
 #    releases: the panel speaks their control protocol. The binary prints an old
 #    built-in version, so the real tag travels next to it.
-AWG_TAG="${AWG_TAG:-$(git ls-remote --tags --refs https://github.com/amnezia-vpn/amneziawg-go.git 'v3.*' | sed 's|.*refs/tags/||' | grep -E '^v3\.[0-9]+\.[0-9]+$' | sort -V | tail -n1)}"
-[ -n "$AWG_TAG" ] || { echo "cannot find the latest amneziawg-go tag" >&2; exit 1; }
 src=$(mktemp -d)
 git clone -q --depth 1 --branch "$AWG_TAG" https://github.com/amnezia-vpn/amneziawg-go.git "$src"
+check_commit "$src" "$AWG_TAG" "$LOCK_AWG_TAG" "$AWG_COMMIT"
 for arch in amd64 arm64; do
   tmp=$(mktemp -d)
   (cd "$src" && CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build -trimpath -ldflags "-s -w -buildid=" -o "$tmp/amneziawg-go" .)
@@ -67,6 +67,9 @@ rm -rf "$src"
 (cd "$ROOT" && go run ./scripts/geocitygen -out "$OUT/geoip-city.bin.gz") || echo "GeoIP city data skipped"
 
 (cd "$OUT" && for f in *.gz; do sha256sum "$f" > "$f.sha256"; done)
+# what this release was built from, published next to the files
+{ echo "dunvex $VERSION ($(git -C "$ROOT" rev-parse HEAD))"; echo "go $(go env GOVERSION)"
+  echo "sing-box $SINGBOX_TAG"; echo "amneziawg-go $AWG_TAG"; echo; cat "$OUT"/*.sha256; } > "$OUT/BUILD-MANIFEST.txt"
 echo "sing-box: $SINGBOX_TAG"
 echo "amneziawg-go: $AWG_TAG"
 ls -la "$OUT"

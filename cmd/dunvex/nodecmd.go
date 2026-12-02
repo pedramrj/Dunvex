@@ -11,6 +11,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"syscall"
 	"time"
 
@@ -19,6 +20,7 @@ import (
 	"github.com/pedramrj/dunvex/internal/node"
 	"github.com/pedramrj/dunvex/internal/protocol"
 	"github.com/pedramrj/dunvex/internal/relay"
+	"github.com/pedramrj/dunvex/internal/selfupdate"
 	"github.com/pedramrj/dunvex/internal/store"
 	"github.com/pedramrj/dunvex/internal/sysinfo"
 )
@@ -35,6 +37,7 @@ func nodeCmd(home string, args []string) error {
 	case "init":
 		return nodeInit(home, args)
 	case "serve", "run":
+		selfupdate.Guard() // a new version that keeps failing to come up gives way to the previous one
 		return nodeServe(home)
 	case "token":
 		return nodeToken(home, false)
@@ -231,6 +234,17 @@ func nodeServe(home string) error {
 		if err := hs.ListenAndServeTLS("", ""); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			log.Printf("node agent: %v", err)
 			stop()
+		}
+	}()
+	// a new version proves itself by running with its database and its port: then it is kept
+	if rb := selfupdate.RolledBack(); rb != "" {
+		st.Log("update", "a new version did not come up, so the previous one came back (%s)", strings.TrimSpace(rb))
+	}
+	go func() {
+		select {
+		case <-time.After(selfupdate.HealthyAfter):
+			selfupdate.MarkGood()
+		case <-ctx.Done():
 		}
 	}()
 	<-ctx.Done()
