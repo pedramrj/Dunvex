@@ -61,18 +61,45 @@ func TestProbeTLSThatGetsThrough(t *testing.T) {
 	}
 }
 
+// slowReads dials like a busy relay, whose reads come late: by the time one
+// runs, everything the server sent so far has arrived.
+func slowReads(ctx context.Context, network, addr string) (net.Conn, error) {
+	var d net.Dialer
+	c, err := d.DialContext(ctx, network, addr)
+	if err != nil {
+		return nil, err
+	}
+	return lateReader{c}, nil
+}
+
+type lateReader struct{ net.Conn }
+
+func (c lateReader) Read(b []byte) (int, error) {
+	time.Sleep(50 * time.Millisecond)
+	return c.Conn.Read(b)
+}
+
 // A server that closes quietly after the handshake (Xray without a fallback
-// does) is no block: only a reset is.
+// does) is no block: only a reset is. This one closes without reading, so its
+// TCP stack resets the probe's request, and the probe's read may get that
+// reset instead of the close: a late read on Windows always does (a busy relay
+// reads late), and a close without TLS's close_notify made while the request
+// waits unread is a bare reset anywhere.
 func TestProbeQuietCloseAfterHandshakeIsOK(t *testing.T) {
 	cert := testCert(t)
-	addr := listen(t, func(c net.Conn) {
-		s := tls.Server(c, &tls.Config{Certificates: []tls.Certificate{cert}})
-		if s.Handshake() == nil {
-			s.Close()
+	for _, notify := range []bool{true, false} {
+		addr := listen(t, func(c net.Conn) {
+			s := tls.Server(c, &tls.Config{Certificates: []tls.Certificate{cert}})
+			if s.Handshake() == nil && notify {
+				s.Close() // close_notify, then the TCP close
+			}
+			c.Close()
+		})
+		// the server's close ends every wait: the timeouts only bound a hang
+		p := &Prober{Dial: slowReads, Connect: 10 * time.Second, Handshake: 10 * time.Second, After: 10 * time.Second}
+		if r := p.Probe(context.Background(), ProbeTarget{Network: "tcp", Addr: addr, SNI: "a.example"}); r.Status != ProbeOK {
+			t.Fatalf("close_notify %v: got %+v", notify, r)
 		}
-	})
-	if r := quick().Probe(context.Background(), ProbeTarget{Network: "tcp", Addr: addr, SNI: "a.example"}); r.Status != ProbeOK {
-		t.Fatalf("got %+v", r)
 	}
 }
 
