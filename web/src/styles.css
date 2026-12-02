@@ -69,49 +69,52 @@
   --logo-filter: none;
 }
 :root[data-theme="oled"] {
+  /* the console on a true black ground: the same graphite panels, warm ink and lights */
   color-scheme: dark;
   --bg: #000000;
-  --bg2: #04060a;
-  --surface: #0a0e15;
-  --surface2: #10151f;
-  --surface3: #171e2b;
-  --border: #1c2433;
-  --border2: #2a3446;
-  --text: #f4f7ff;
-  --text2: #98a6bc;
-  --text3: #6f7f98;
-  --primary: #397bff;
-  --primary2: #4f8cff;
+  --bg2: #000000;
+  --surface: #0c0d0f;
+  --surface2: #111214;
+  --surface3: #17181b;
+  --border: #1b1c20;
+  --border2: #25272c;
+  --text: #ece9e2;
+  --text2: #aaa69c;
+  --text3: #8a867d;
+  --primary: #2f6af0;
+  --primary2: #3d8bff;
   --cyan: #24cfd2;
-  --ok: #25c99a;
-  --warn: #f0b85b;
-  --bad: #f06b78;
+  --ok: #3ad48a;
+  --warn: #ffb23f;
+  --bad: #ff4f5e;
   --fg: #ffffff;
-  --card-top: rgba(255, 255, 255, 0.025);
-  --card-a: #0a0e15;
-  --card-b: #06090e;
+  --card-top: rgba(255, 255, 255, 0.02);
+  --card-a: #0d0e10;
+  --card-b: #08090a;
   --edge: rgba(255, 255, 255, 0.05);
-  --shadow: 0 1px 2px rgba(0, 0, 0, 0.6), 0 24px 60px -32px rgba(0, 0, 0, 1);
-  --glow1: rgba(57, 123, 255, 0.1);
-  --glow2: rgba(36, 207, 210, 0.05);
-  --glow3: rgba(79, 140, 255, 0.04);
-  --grid: rgba(154, 170, 194, 0.03);
+  --shadow: 0 1px 0 rgba(0, 0, 0, 0.8), 0 22px 50px -28px rgba(0, 0, 0, 1);
+  --glow1: rgba(61, 139, 255, 0.07);
+  --glow2: rgba(36, 207, 210, 0.02);
+  --glow3: rgba(61, 139, 255, 0.02);
+  --grid: transparent;
   --logo-filter: none;
 }
 :root[data-theme="light"] {
+  /* the console in daylight: aluminium ground, white machined panels, graphite ink,
+     the same action blue and the state colours deepened to hold their contrast */
   color-scheme: light;
-  --bg: #f3f6fb;
-  --bg2: #eaeff7;
+  --bg: #eeeff1;
+  --bg2: #e6e7ea;
   --surface: #ffffff;
-  --surface2: #f6f8fc;
-  --surface3: #edf1f8;
-  --border: #dde4ef;
-  --border2: #c9d3e3;
-  --text: #0b1324;
-  --text2: #4a5b77;
-  --text3: #5b6b85;
-  --primary: #2f6bf0;
-  --primary2: #2f5fd0;
+  --surface2: #f7f7f8;
+  --surface3: #efeff1;
+  --border: #dcdde1;
+  --border2: #c8cad0;
+  --text: #16171a;
+  --text2: #4b4e55;
+  --text3: #5d6067;
+  --primary: #2f6af0;
+  --primary2: #2a5fd8;
   --cyan: #0c7c7f;
   --ok: #0b7a5c;
   --warn: #8a5a0f;
@@ -121,16 +124,16 @@
   --fam-udp: #8a5a0f;
   --fam-classic: #0b7a5c;
   --fam-violet: #6a4fd6;
-  --fg: #0b1324;
+  --fg: #16171a;
   --card-top: rgba(255, 255, 255, 0.9);
   --card-a: #ffffff;
-  --card-b: #fbfcfe;
+  --card-b: #fafafb;
   --edge: rgba(255, 255, 255, 1);
-  --shadow: 0 1px 2px rgba(16, 30, 60, 0.06), 0 18px 40px -24px rgba(16, 30, 60, 0.22);
-  --glow1: rgba(57, 123, 255, 0.1);
-  --glow2: rgba(36, 207, 210, 0.07);
-  --glow3: rgba(79, 140, 255, 0.05);
-  --grid: rgba(16, 30, 60, 0.05);
+  --shadow: 0 1px 2px rgba(20, 22, 26, 0.06), 0 18px 40px -24px rgba(20, 22, 26, 0.22);
+  --glow1: rgba(47, 106, 240, 0.07);
+  --glow2: rgba(36, 207, 210, 0.04);
+  --glow3: rgba(47, 106, 240, 0.03);
+  --grid: rgba(20, 22, 26, 0.05);
   --logo-filter: brightness(0.55) contrast(1.35);
 }
 
@@ -951,6 +954,7 @@ svg:has(.topo-node:hover) .topo-node:not(:hover) {
 }
 .seg > button {
   flex: 1;
+  white-space: nowrap;
   height: 30px;
   border-radius: 7px;
   display: inline-flex;

@@ -23,8 +23,8 @@
   --lux-lift: 0 1px 0 rgba(0, 0, 0, 0.65), 0 30px 60px -28px rgba(0, 0, 0, 1);
 }
 :root[data-theme="light"] {
-  --platinum: #6b7380;
-  --platinum-2: #9aa2ae;
+  --platinum: #6c6f76;
+  --platinum-2: #9a9da4;
   --hair: color-mix(in oklab, var(--fg) 8%, transparent);
   --viz-1: #2a78d6;
   --viz-2: #eb6834;
@@ -35,8 +35,8 @@
   --viz-track: color-mix(in oklab, var(--fg) 7%, transparent);
   --viz-heat-0: color-mix(in oklab, var(--fg) 5%, transparent);
   --viz-grid: color-mix(in oklab, var(--fg) 8%, transparent);
-  --lux-shadow: 0 1px 2px rgba(16, 30, 60, 0.06), 0 20px 40px -26px rgba(16, 30, 60, 0.28);
-  --lux-lift: 0 1px 2px rgba(16, 30, 60, 0.08), 0 26px 50px -24px rgba(16, 30, 60, 0.34);
+  --lux-shadow: 0 1px 2px rgba(20, 22, 26, 0.06), 0 20px 40px -26px rgba(20, 22, 26, 0.26);
+  --lux-lift: 0 1px 2px rgba(20, 22, 26, 0.08), 0 26px 50px -24px rgba(20, 22, 26, 0.32);
 }
 
 /* emphasis from weight and size, never gradient-filled text */
@@ -219,7 +219,7 @@
 }
 :root[data-theme="light"] .lux-tabs > button[aria-selected="true"] {
   background: var(--surface);
-  box-shadow: 0 1px 3px rgba(16, 30, 60, 0.14);
+  box-shadow: 0 1px 3px rgba(20, 22, 26, 0.14);
 }
 .lux-tabs > button[aria-selected="true"] > svg {
   color: var(--primary2);
@@ -423,7 +423,7 @@
 }
 :root[data-theme="light"] .nav-on {
   background: var(--surface);
-  box-shadow: inset 0 0 0 1px var(--border), 0 2px 8px -2px rgba(16, 30, 60, 0.18);
+  box-shadow: inset 0 0 0 1px var(--border), 0 2px 8px -2px rgba(20, 22, 26, 0.18);
 }
 .nav-led {
   position: absolute;
