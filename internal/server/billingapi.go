@@ -1,6 +1,7 @@
 package server
 
 import (
+	"encoding/csv"
 	"fmt"
 	"net/http"
 	"os"
@@ -140,14 +141,22 @@ func (s *Server) deletePlan(w http.ResponseWriter, r *http.Request) {
 
 // ---------------------------------------------------------------- orders
 
-func (s *Server) listOrders(w http.ResponseWriter, r *http.Request) {
-	a := adminOf(r)
-	f := store.OrderFilter{Status: r.URL.Query().Get("status"), Kind: r.URL.Query().Get("kind")}
-	f.Limit, _ = strconv.Atoi(r.URL.Query().Get("limit"))
-	if a.Role == store.RoleReseller {
-		f.AdminID = a.ID // their top-ups and what their wallet bought
+// orderFilter reads the sales filters from the address; a reseller only
+// ever sees their own top-ups and what their wallet bought.
+func orderFilter(r *http.Request) store.OrderFilter {
+	q := r.URL.Query()
+	num := func(k string) int64 { n, _ := strconv.ParseInt(q.Get(k), 10, 64); return n }
+	f := store.OrderFilter{Status: q.Get("status"), Kind: q.Get("kind"), Method: q.Get("method"), Query: q.Get("q"),
+		From: num("from"), To: num("to"), Before: num("before"), Limit: int(num("limit"))}
+	if a := adminOf(r); a.Role == store.RoleReseller {
+		f.AdminID = a.ID
 	}
-	list, err := s.St.Orders(f)
+	return f
+}
+
+// listOrders lists orders a page at a time (?before= the last id seen).
+func (s *Server) listOrders(w http.ResponseWriter, r *http.Request) {
+	list, err := s.St.Orders(orderFilter(r))
 	if err != nil {
 		fail(w, 500, err.Error())
 		return
@@ -157,6 +166,56 @@ func (s *Server) listOrders(w http.ResponseWriter, r *http.Request) {
 		out = append(out, s.orderView(r, o))
 	}
 	writeJSON(w, 200, out)
+}
+
+// orderTotals sums every order the filters select, not only the page shown.
+func (s *Server) orderTotals(w http.ResponseWriter, r *http.Request) {
+	t, err := s.St.OrderTotals(orderFilter(r))
+	if err != nil {
+		fail(w, 500, err.Error())
+		return
+	}
+	writeJSON(w, 200, t)
+}
+
+// exportOrders writes every order the filters select as a CSV file (the
+// panel's other button saves just the page on screen).
+func (s *Server) exportOrders(w http.ResponseWriter, r *http.Request) {
+	f := orderFilter(r)
+	f.Before, f.Limit = 0, 0
+	users, err := s.St.UserNames()
+	if err != nil {
+		fail(w, 500, err.Error())
+		return
+	}
+	admins := map[int64]string{}
+	if list, err := s.St.Admins(); err == nil {
+		for _, a := range list {
+			admins[a.ID] = a.Username
+		}
+	}
+	currency := billing.LoadSettings(s.St).Currency
+	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
+	w.Header().Set("Content-Disposition", `attachment; filename="dunvex-sales-`+time.Now().Format("2006-01-02")+`.csv"`)
+	w.Write([]byte(utf8BOM)) // Excel reads the file as UTF-8 (Persian names)
+	cw := csv.NewWriter(w)
+	cw.Write([]string{"code", "kind", "plan", "amount", "currency", "method", "status", "user", "reseller", "contact",
+		"created (UTC)", "paid (UTC)", "delivered (UTC)", "payment reference", "note"})
+	when := func(t int64) string {
+		if t == 0 {
+			return ""
+		}
+		return time.Unix(t, 0).UTC().Format("2006-01-02 15:04:05")
+	}
+	err = s.St.EachOrder(f, func(o *store.Order) error {
+		return cw.Write([]string{csvCell(o.Code), o.Kind, csvCell(o.PlanName), strconv.FormatInt(o.Amount, 10), csvCell(currency),
+			o.Method, o.Status, csvCell(users[o.UserID]), csvCell(admins[o.AdminID]), csvCell(o.Contact),
+			when(o.CreatedAt), when(o.PaidAt), when(o.DoneAt), csvCell(o.PayRef), csvCell(o.Note)})
+	})
+	if err != nil {
+		cw.Write([]string{"# the export stopped early: " + err.Error()})
+	}
+	cw.Flush()
 }
 
 func (s *Server) orderFor(w http.ResponseWriter, r *http.Request) *store.Order {
@@ -236,9 +295,64 @@ func (s *Server) orderReceipt(w http.ResponseWriter, r *http.Request) {
 func (s *Server) myWallet(w http.ResponseWriter, r *http.Request) {
 	a := adminOf(r)
 	set := billing.LoadSettings(s.St)
-	txs, _ := s.St.WalletTxs(a.ID, 200)
+	txs, _ := s.St.WalletTxs(a.ID, 0, 50)
 	writeJSON(w, 200, map[string]any{"enabled": set.Wallet, "balance": s.St.Balance(a.ID), "discount": set.Discount,
 		"methods": set.Methods(), "currency": set.Currency, "transactions": txs})
+}
+
+// myWalletHistory pages through a reseller's own wallet lines.
+func (s *Server) myWalletHistory(w http.ResponseWriter, r *http.Request) {
+	s.writeWallet(w, r, adminOf(r).ID)
+}
+
+// writeWallet answers an admin's wallet lines: a page (?before= the last id
+// seen, ?limit=) or, with ?format=csv, every line as a file.
+func (s *Server) writeWallet(w http.ResponseWriter, r *http.Request, adminID int64) {
+	q := r.URL.Query()
+	if q.Get("format") != "csv" {
+		before, _ := strconv.ParseInt(q.Get("before"), 10, 64)
+		limit, _ := strconv.Atoi(q.Get("limit"))
+		if limit < 0 {
+			limit = 0
+		}
+		txs, err := s.St.WalletTxs(adminID, before, limit)
+		if err != nil {
+			fail(w, 500, err.Error())
+			return
+		}
+		writeJSON(w, 200, txs)
+		return
+	}
+	txs, err := s.St.WalletTxs(adminID, 0, -1)
+	if err != nil {
+		fail(w, 500, err.Error())
+		return
+	}
+	codes := map[int64]string{}
+	code := func(id int64) string {
+		if id == 0 {
+			return ""
+		}
+		if c, ok := codes[id]; ok {
+			return c
+		}
+		c := ""
+		if o, err := s.St.OrderByID(id); err == nil {
+			c = o.Code
+		}
+		codes[id] = c
+		return c
+	}
+	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
+	w.Header().Set("Content-Disposition", `attachment; filename="dunvex-wallet-`+strconv.FormatInt(adminID, 10)+`-`+time.Now().Format("2006-01-02")+`.csv"`)
+	w.Write([]byte(utf8BOM))
+	cw := csv.NewWriter(w)
+	cw.Write([]string{"time (UTC)", "amount", "balance", "order", "note"})
+	for _, t := range txs {
+		cw.Write([]string{time.Unix(t.At, 0).UTC().Format("2006-01-02 15:04:05"), strconv.FormatInt(t.Amount, 10),
+			strconv.FormatInt(t.Balance, 10), csvCell(code(t.OrderID)), csvCell(t.Note)})
+	}
+	cw.Flush()
 }
 
 func (s *Server) topUp(w http.ResponseWriter, r *http.Request) {
@@ -280,12 +394,7 @@ func (s *Server) listWallets(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) walletHistory(w http.ResponseWriter, r *http.Request) {
-	txs, err := s.St.WalletTxs(pathID(r), 200)
-	if err != nil {
-		fail(w, 500, err.Error())
-		return
-	}
-	writeJSON(w, 200, txs)
+	s.writeWallet(w, r, pathID(r))
 }
 
 func (s *Server) adjustWallet(w http.ResponseWriter, r *http.Request) {

@@ -96,7 +96,7 @@ func TestStoreQueries(t *testing.T) {
 	if b, _ := st.WalletMove(seller.ID, -200, 0, "spent"); b != 300 || st.Balance(seller.ID) != 300 {
 		t.Fatal("wallet")
 	}
-	if txs, _ := st.WalletTxs(seller.ID, 10); len(txs) != 2 || txs[0].Amount != -200 {
+	if txs, _ := st.WalletTxs(seller.ID, 0, 10); len(txs) != 2 || txs[0].Amount != -200 {
 		t.Fatalf("wallet lines: %+v", txs)
 	}
 

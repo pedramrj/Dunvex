@@ -183,7 +183,7 @@ func TestWallet(t *testing.T) {
 	if _, err := s.WalletBuy(r, p, 1, nil); err != store.ErrLowBalance || st.Balance(r.ID) != 10000 {
 		t.Fatalf("overdraft: %v %d", err, st.Balance(r.ID))
 	}
-	txs, _ := st.WalletTxs(r.ID, 10)
+	txs, _ := st.WalletTxs(r.ID, 0, 10)
 	if len(txs) != 2 || txs[0].Amount != -240000 || txs[1].Amount != 250000 {
 		t.Errorf("ledger: %+v", txs)
 	}

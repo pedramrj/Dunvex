@@ -5,21 +5,21 @@ import { ago } from "../lib/format";
 import { useI18n, type Key } from "../lib/i18n";
 import { Button, Empty, ErrorState, Input, Label, Panel, Segmented, Skeleton, StatCard, useToast } from "../components/ui";
 import { PageHead } from "../App";
-import { OrderBadge, TxList } from "./Billing";
+import { OrderBadge, WalletHistory } from "./Billing";
+import { usePaged } from "../lib/usePaged";
 
 /** A reseller's wallet: balance, top-ups and what it paid for. */
 export function WalletPage() {
   const { t, lang, pc, n } = useI18n();
   const toast = useToast();
   const [w, setW] = useState<WalletInfo | null>(null);
-  const [orders, setOrders] = useState<Order[]>([]);
+  const orders = usePaged<Order>("billing/orders", 20, 15000);
   const [err, setErr] = useState("");
   const [amount, setAmount] = useState("");
   const [method, setMethod] = useState<PayMethod | "">("");
   const [busy, setBusy] = useState(false);
   const load = useCallback(() => {
     api<WalletInfo>("wallet").then((x) => { setW(x); setMethod((m) => m || (x.methods?.[0] ?? "")); }).catch((e) => setErr(e.message));
-    api<Order[]>("billing/orders?limit=50").then(setOrders).catch(() => {});
   }, []);
   useEffect(() => {
     load();
@@ -40,6 +40,7 @@ export function WalletPage() {
         else window.location.href = o.page;
         setAmount("");
         load();
+        orders.refresh();
       })
       .catch((e) => { tab?.close(); toast(e.message, "error"); })
       .finally(() => setBusy(false));
@@ -65,9 +66,9 @@ export function WalletPage() {
       )}
       <div className="grid gap-[var(--gap)] xl:grid-cols-2 items-start">
         <Panel title={t("ordersTab")} icon={<Receipt className="size-4" />}>
-          {orders.length === 0 ? <Empty icon={<Receipt className="size-6" />} title={t("noOrders")} /> : (
+          {orders.err ? <ErrorState message={orders.err} onRetry={orders.reload} /> : !orders.list ? <Skeleton className="h-32" /> : orders.list.length === 0 ? <Empty icon={<Receipt className="size-6" />} title={t("noOrders")} /> : (
             <ul className="divide-y divide-hair">
-              {orders.map((o) => (
+              {orders.list.map((o) => (
                 <li key={o.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2.5">
                   <span className="mono text-[12.5px] w-24" dir="ltr">{o.code}</span>
                   <span className="flex-1 min-w-0 truncate text-[13px]">{t(("orderKind_" + o.kind) as Key)}{o.planName && " · " + o.planName}{o.userName && " · " + o.userName}</span>
@@ -79,9 +80,12 @@ export function WalletPage() {
               ))}
             </ul>
           )}
+          {orders.list && orders.more && (
+            <div className="mt-2 flex justify-center"><Button size="sm" variant="quiet" loading={orders.loadingMore} onClick={orders.loadMore}>{t("loadMore")}</Button></div>
+          )}
         </Panel>
         <Panel title={t("walletHistory")} icon={<WalletIcon className="size-4" />}>
-          <TxList txs={w.transactions} currency={w.currency} lang={lang} />
+          <WalletHistory path="wallet/history" currency={w.currency} refreshMs={15000} />
         </Panel>
       </div>
     </>

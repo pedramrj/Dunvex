@@ -1,7 +1,9 @@
-import { useCallback, useEffect, useState } from "react";
-import { BadgeCheck, CalendarDays, Check, Clock, CreditCard, Download, ExternalLink, Pencil, Plus, Receipt, ShoppingBag, Trash2, Wallet, X } from "lucide-react";
-import { api, BASE, money, type BillingSettings, type BillingSummary, type Inbound, type Order, type OrderStatus, type Plan, type WalletTx } from "../lib/api";
-import { ago, bytes, cx, date, GB } from "../lib/format";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { BadgeCheck, CalendarDays, Check, ChevronLeft, ChevronRight, Clock, CreditCard, Download, ExternalLink, Pencil, Plus, Receipt, Search, ShoppingBag, Trash2, Wallet, X } from "lucide-react";
+import { api, BASE, money, type BillingSettings, type BillingSummary, type Inbound, type Order, type OrderStatus, type OrderTotals, type Plan, type WalletTx } from "../lib/api";
+import { ago, bytes, cx, date, dateTime, GB } from "../lib/format";
+import { monthLabel, monthRange, periodBounds, type Period } from "../lib/period";
+import { usePaged } from "../lib/usePaged";
 import { useI18n, type Key } from "../lib/i18n";
 import { Badge, Button, Checkbox, ConfirmButton, CopyField, Dialog, Dot, Empty, ErrorState, IconButton, Input, KV, Label, Panel, Segmented, Select, Sheet, Skeleton, StatCard, Tabs, Textarea, Toggle, useToast } from "../components/ui";
 import { type User } from "../lib/api";
@@ -62,36 +64,94 @@ export function BillingPage() {
 
 // ---------------------------------------------------------------- orders
 
+const ORDERS_PAGE = 50;
+type StatusFilter = "review" | "open" | "paid" | "";
+
 function Orders({ currency, onChange }: { currency: string; onChange: () => void }) {
   const { t, lang, n } = useI18n();
-  const [filter, setFilter] = useState<"review" | "open" | "paid" | "">("review");
-  const [list, setList] = useState<Order[] | null>(null);
+  const [filter, setFilter] = useState<StatusFilter>("review");
+  const [q, setQ] = useState("");
+  const [query, setQuery] = useState(""); // q, once typing pauses
+  const [period, setPeriod] = useState<Period>({ mode: "all", month: 0 });
   const [open, setOpen] = useState<Order | null>(null);
   const [recording, setRecording] = useState(false);
-  const load = useCallback(() => api<Order[]>("billing/orders?limit=200" + (filter ? "&status=" + filter : "")).then(setList).catch(() => setList([])), [filter]);
+  const [totals, setTotals] = useState<OrderTotals | null>(null);
+  useEffect(() => { const id = setTimeout(() => setQuery(q.trim()), 300); return () => clearTimeout(id); }, [q]);
+  const params = useMemo(() => {
+    const p = new URLSearchParams();
+    if (filter) p.set("status", filter);
+    if (query) p.set("q", query);
+    const b = periodBounds(period, lang);
+    if (b.from) p.set("from", String(b.from));
+    if (b.to) p.set("to", String(b.to));
+    return p.toString();
+  }, [filter, query, period, lang]);
+  const orders = usePaged<Order>("billing/orders?" + params, ORDERS_PAGE, 10000);
+  const loadTotals = useCallback(() => api<OrderTotals>("billing/orders/totals?" + params).then(setTotals).catch(() => {}), [params]);
   useEffect(() => {
-    setList(null);
-    load();
-    const id = setInterval(load, 10000);
+    setTotals(null);
+    loadTotals();
+    const id = setInterval(loadTotals, 10000);
     return () => clearInterval(id);
-  }, [load]);
-  const done = () => { load(); onChange(); };
+  }, [loadTotals]);
+  const done = () => { orders.refresh(); loadTotals(); onChange(); };
+  const list = orders.list;
+  const month = monthRange(period.month, lang).from;
+  const filtered = !!query || period.mode !== "all";
   return (
     <Panel pad={false}>
-      <div className="flex flex-wrap items-center gap-3 p-[var(--pad)] pb-3">
-        <Segmented value={filter} onChange={setFilter} options={[
-          { value: "review", label: t("filterWaiting") }, { value: "open", label: t("filterOpen") },
-          { value: "paid", label: t("filterPaid") }, { value: "", label: t("all") },
-        ]} />
-        <div className="ms-auto flex flex-wrap items-center gap-2">
-          <Button size="sm" icon={<Download className="size-4" />} disabled={!list?.length} onClick={() => list && exportOrders(list, currency)}>{t("anExport")}</Button>
-          <Button size="sm" variant="primary" icon={<Plus className="size-4" />} onClick={() => setRecording(true)}>{t("slRecord")}</Button>
+      <div className="flex flex-col gap-3 p-[var(--pad)] pb-3">
+        <div className="flex flex-wrap items-center gap-3">
+          <Segmented value={filter} onChange={setFilter} options={[
+            { value: "review", label: t("filterWaiting") }, { value: "open", label: t("filterOpen") },
+            { value: "paid", label: t("filterPaid") }, { value: "", label: t("all") },
+          ]} />
+          <Button size="sm" variant="primary" className="ms-auto" icon={<Plus className="size-4" />} onClick={() => setRecording(true)}>{t("slRecord")}</Button>
         </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <label className="relative min-w-0 flex-1 basis-60 max-w-md">
+            <Search className="size-4 text-ink3 absolute top-1/2 -translate-y-1/2 start-3 pointer-events-none" aria-hidden />
+            <Input type="search" className="ps-9" placeholder={t("shSearch")} aria-label={t("shSearch")} value={q} onChange={(e) => setQ(e.target.value)} />
+          </label>
+          <Segmented value={period.mode} onChange={(mode) => setPeriod((p) => ({ ...p, mode }))} options={[
+            { value: "all", label: t("shPeriodAll") }, { value: "today", label: t("shPeriodToday") },
+            { value: "7d", label: t("shPeriod7") }, { value: "30d", label: t("shPeriod30") }, { value: "month", label: t("shPeriodMonth") },
+          ]} />
+          {period.mode === "month" && (
+            <span className="inline-flex items-center gap-1">
+              <IconButton label={t("shPrevMonth")} onClick={() => setPeriod((p) => ({ ...p, month: p.month - 1 }))}><ChevronLeft className="size-4 rtl:rotate-180" /></IconButton>
+              <span className="min-w-28 text-center text-[13px] font-medium">{monthLabel(month, lang)}</span>
+              <IconButton label={t("shNextMonth")} disabled={period.month >= 0} onClick={() => setPeriod((p) => ({ ...p, month: Math.min(0, p.month + 1) }))}><ChevronRight className="size-4 rtl:rotate-180" /></IconButton>
+            </span>
+          )}
+        </div>
+        {totals && (
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[12.5px] text-ink3">
+            <span>{t("shCount").replace("{n}", n(totals.count))}</span>
+            {filter !== "paid" && <span>{t("shPaid").replace("{n}", n(totals.paid))}</span>}
+            <span>{t("shReceived")}: <span className="num font-semibold text-ink">{n(totals.received)}</span> {currency}</span>
+            {totals.fromWallets > 0 && <span>{t("shFromWallets")}: <span className="num">{n(totals.fromWallets)}</span> {currency}</span>}
+            {totals.undelivered > 0 && <span className="text-bad">{t("shUndelivered").replace("{n}", n(totals.undelivered))}</span>}
+            <span className="ms-auto flex flex-wrap items-center gap-2" title={t("shExportHint")}>
+              <Button size="sm" variant="quiet" icon={<Download className="size-4" />} disabled={!list?.length} onClick={() => list && exportOrders(list, currency)}>{t("shExportPage").replace("{n}", n(list?.length ?? 0))}</Button>
+              <a href={BASE + "billing/orders/export?" + params} download aria-disabled={!totals.count} className={cx(!totals.count && "pointer-events-none opacity-50")}>
+                <Button size="sm" variant="soft" icon={<Download className="size-4" />} tabIndex={-1}>{t("shExportAll").replace("{n}", n(totals.count))}</Button>
+              </a>
+            </span>
+          </div>
+        )}
+        {orders.stale && (
+          <p role="status" className="flex flex-wrap items-center gap-2 text-[12.5px] text-warn">
+            {t("shStale").replace("{err}", orders.stale)}
+            <Button size="sm" variant="quiet" onClick={orders.refresh}>{t("shRetry")}</Button>
+          </p>
+        )}
       </div>
       <RecordSale open={recording} currency={currency} onClose={() => setRecording(false)} onDone={() => { setRecording(false); setFilter("paid"); done(); }} />
-      {!list ? <div className="p-[var(--pad)]"><Skeleton className="h-40" /></div> : list.length === 0 ? (
-        <Empty icon={<Receipt className="size-6" />} title={t("noOrders")} />
-      ) : (
+      {orders.err ? <div className="p-[var(--pad)] pt-0"><ErrorState message={orders.err} onRetry={orders.reload} /></div>
+        : !list ? <div className="p-[var(--pad)]"><Skeleton className="h-40" /></div>
+        : list.length === 0 ? <Empty icon={<Receipt className="size-6" />} title={filtered ? t("shNoMatch") : t("noOrders")} />
+        : (
         <ul className="divide-y divide-hair">
           {list.map((o) => (
             <li key={o.id}>
@@ -104,13 +164,15 @@ function Orders({ currency, onChange }: { currency: string; onChange: () => void
                 <span className="num text-[13.5px] font-semibold">{n(o.amount)} <span className="text-ink3 font-normal text-[12px]">{currency}</span></span>
                 <span className="text-[12px] text-ink3 w-24">{t(("method_" + o.method) as Key)}</span>
                 <OrderBadge status={o.status} />
-                <span className="text-[12px] text-ink3 w-20 text-end">{ago(o.createdAt, lang)}</span>
+                <span className="text-[12px] text-ink3 w-20 text-end" title={dateTime(o.paidAt || o.createdAt, lang)}>{ago(o.paidAt || o.createdAt, lang)}</span>
               </button>
             </li>
           ))}
         </ul>
       )}
-      {list && list.length >= 200 && <div className="p-3 text-center text-[12px] text-ink3">{n(200)}+</div>}
+      {list && orders.more && (
+        <div className="p-3 flex justify-center"><Button size="sm" variant="quiet" loading={orders.loadingMore} onClick={orders.loadMore}>{t("loadMore")}</Button></div>
+      )}
       {open && <OrderSheet order={open} currency={currency} onClose={() => setOpen(null)} onDone={() => { setOpen(null); done(); }} />}
     </Panel>
   );
@@ -367,11 +429,11 @@ function Payments({ initial, onSaved }: { initial: BillingSettings; onSaved: () 
 // ---------------------------------------------------------------- reseller wallets (owner)
 
 function Wallets({ currency }: { currency: string }) {
-  const { t, lang, n } = useI18n();
+  const { t, n } = useI18n();
   const toast = useToast();
   const [list, setList] = useState<{ id: number; username: string; balance: number }[] | null>(null);
   const [adjust, setAdjust] = useState<{ id: number; username: string } | null>(null);
-  const [history, setHistory] = useState<{ username: string; txs: WalletTx[] } | null>(null);
+  const [history, setHistory] = useState<{ id: number; username: string } | null>(null);
   const [amount, setAmount] = useState("");
   const [note, setNote] = useState("");
   const load = useCallback(() => api<{ id: number; username: string; balance: number }[]>("billing/wallets").then(setList).catch(() => setList([])), []);
@@ -392,7 +454,7 @@ function Wallets({ currency }: { currency: string }) {
             <li key={w.id} className="flex items-center gap-3 px-[var(--pad)] py-3">
               <span className="flex-1 font-medium" dir="ltr">{w.username}</span>
               <span className="num font-semibold">{n(w.balance)} <span className="text-ink3 font-normal text-[12px]">{currency}</span></span>
-              <Button size="sm" onClick={() => api<WalletTx[]>(`billing/wallets/${w.id}`).then((txs) => setHistory({ username: w.username, txs }))}>{t("walletHistory")}</Button>
+              <Button size="sm" onClick={() => setHistory(w)}>{t("walletHistory")}</Button>
               <Button size="sm" onClick={() => setAdjust(w)}>{t("adjustBalance")}</Button>
             </li>
           ))}
@@ -406,9 +468,32 @@ function Wallets({ currency }: { currency: string }) {
         <Input className="mt-1.5" value={note} maxLength={120} onChange={(e) => setNote(e.target.value)} />
       </Dialog>
       <Sheet open={!!history} onClose={() => setHistory(null)} title={t("walletHistory")} sub={history?.username}>
-        <TxList txs={history?.txs ?? []} currency={currency} lang={lang} />
+        {history && <WalletHistory path={`billing/wallets/${history.id}`} currency={currency} />}
       </Sheet>
     </Panel>
+  );
+}
+
+/** A wallet's lines a page at a time, with every line as a CSV file. */
+export function WalletHistory({ path, currency, refreshMs = 0 }: { path: string; currency: string; refreshMs?: number }) {
+  const { t, lang } = useI18n();
+  const h = usePaged<WalletTx>(path, 50, refreshMs);
+  return (
+    <div>
+      <div className="flex justify-end mb-2">
+        <a href={BASE + path + "?format=csv"} download><Button size="sm" variant="soft" icon={<Download className="size-4" />} tabIndex={-1}>{t("shWalletCsv")}</Button></a>
+      </div>
+      {h.err ? <ErrorState message={h.err} onRetry={h.reload} /> : !h.list ? <Skeleton className="h-32" /> : <TxList txs={h.list} currency={currency} lang={lang} />}
+      {h.stale && (
+        <p role="status" className="flex flex-wrap items-center gap-2 mt-2 text-[12.5px] text-warn">
+          {t("shStale").replace("{err}", h.stale)}
+          <Button size="sm" variant="quiet" onClick={h.refresh}>{t("shRetry")}</Button>
+        </p>
+      )}
+      {h.list && h.more && (
+        <div className="mt-2 flex justify-center"><Button size="sm" variant="quiet" loading={h.loadingMore} onClick={h.loadMore}>{t("loadMore")}</Button></div>
+      )}
+    </div>
   );
 }
 
@@ -433,7 +518,9 @@ export function TxList({ txs, currency, lang }: { txs: WalletTx[]; currency: str
 
 /** Saves the orders on screen as a CSV file. */
 function exportOrders(list: Order[], currency: string) {
-  const q = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+  // text that came from buyers (a contact, a note) must not run as a formula in a spreadsheet
+  const cell = (v: unknown) => { const t = String(v ?? ""); return /^[=+\-@\t\r]/.test(t) ? "'" + t : t; };
+  const q = (v: unknown) => `"${cell(v).replace(/"/g, '""')}"`;
   const rows = [["code", "kind", "plan", "amount", "currency", "method", "status", "buyer", "created", "paid"].join(","),
     ...list.map((o) => [o.code, o.kind, o.planName, o.amount, currency, o.method, o.status, o.userName || o.adminName || o.contact,
       new Date(o.createdAt * 1000).toISOString(), o.paidAt ? new Date(o.paidAt * 1000).toISOString() : ""].map(q).join(","))];

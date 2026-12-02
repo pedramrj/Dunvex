@@ -247,10 +247,23 @@ func (s *Server) getAudit(w http.ResponseWriter, r *http.Request) {
 	cw := csv.NewWriter(w)
 	cw.Write([]string{"time (UTC)", "actor", "via", "method", "route", "target", "status", "result", "detail", "changes", "ip", "request"})
 	for _, e := range list {
-		cw.Write([]string{time.Unix(e.At, 0).UTC().Format("2006-01-02 15:04:05"), e.Actor, e.Via, e.Method, e.Route, e.Target,
-			strconv.Itoa(e.Status), e.Result, e.Detail, e.Changes, e.IP, e.RequestID})
+		cw.Write([]string{time.Unix(e.At, 0).UTC().Format("2006-01-02 15:04:05"), csvCell(e.Actor), csvCell(e.Via), e.Method,
+			csvCell(e.Route), csvCell(e.Target), strconv.Itoa(e.Status), e.Result, csvCell(e.Detail), csvCell(e.Changes), csvCell(e.IP), e.RequestID})
 	}
 	cw.Flush()
+}
+
+// utf8BOM starts a CSV file so Excel reads it as UTF-8 (Persian text).
+const utf8BOM = "\ufeff"
+
+// csvCell keeps a spreadsheet from running a cell as a formula: text that
+// came from outside (a buyer's contact, a username, a note) and starts with
+// = + - @ or a control character gets a leading apostrophe (OWASP CSV injection).
+func csvCell(v string) string {
+	if v != "" && strings.ContainsRune("=+-@\t\r", rune(v[0])) {
+		return "'" + v
+	}
+	return v
 }
 
 // newRequestID is a short id that ties an audit line to its answer.

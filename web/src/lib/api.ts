@@ -849,6 +849,18 @@ export interface BillingSummary {
   stats: { todayCount: number; todayTotal: number; monthCount: number; monthTotal: number; review: number };
 }
 
+/** What the sales filters select, summed on the server (not just the page on screen). */
+export interface OrderTotals {
+  count: number;
+  paid: number;
+  /** money that came in: paid orders not paid from a wallet */
+  received: number;
+  /** paid from reseller wallets: credit already counted when it was topped up */
+  fromWallets: number;
+  /** paid but not applied yet */
+  undelivered: number;
+}
+
 export interface WalletTx { id: number; adminId: number; amount: number; balance: number; orderId: number; note: string; at: number }
 
 export interface WalletInfo {

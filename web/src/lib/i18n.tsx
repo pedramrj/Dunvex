@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useMemo, useState, type ReactNode
 import { domainsEn, domainsFa } from "./i18n-domains";
 import { passkeysEn, passkeysFa } from "./i18n-passkeys";
 import { analyticsEn, analyticsFa } from "./i18n-analytics";
+import { salesEn, salesFa } from "./i18n-sales";
 
 export type Lang = "fa" | "en";
 
@@ -9,6 +10,7 @@ const fa = {
   ...domainsFa,
   ...passkeysFa,
   ...analyticsFa,
+  ...salesFa,
   brand: "دانوکس",
   overview: "نمای کلی",
   users: "کاربران",
@@ -1423,6 +1425,7 @@ const en: Dict = {
   ...domainsEn,
   ...passkeysEn,
   ...analyticsEn,
+  ...salesEn,
   brand: "Dunvex",
   overview: "Overview",
   users: "Users",

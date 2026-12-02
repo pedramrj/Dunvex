@@ -100,6 +100,8 @@ func (s *Server) apiMux() http.Handler {
 	h("PUT /billing/plans/{id}", A, s.savePlan)
 	h("DELETE /billing/plans/{id}", A, s.deletePlan)
 	h("GET /billing/orders", R, s.listOrders)
+	h("GET /billing/orders/totals", R, s.orderTotals)
+	h("GET /billing/orders/export", R, s.exportOrders)
 	h("POST /billing/orders", A, s.recordSale)
 	h("POST /billing/orders/{id}/approve", A, s.approveOrder)
 	h("POST /billing/orders/{id}/reject", A, s.rejectOrder)
@@ -109,6 +111,7 @@ func (s *Server) apiMux() http.Handler {
 	h("GET /billing/wallets/{id}", O, s.walletHistory)
 	h("POST /billing/wallets/{id}", O, s.adjustWallet)
 	h("GET /wallet", R, s.myWallet)
+	h("GET /wallet/history", R, s.myWalletHistory)
 	h("POST /wallet/topup", R, s.topUp)
 
 	h("GET /presets", A, func(w http.ResponseWriter, r *http.Request) { writeJSON(w, 200, protocol.All()) })

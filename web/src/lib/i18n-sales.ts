@@ -1,0 +1,48 @@
+// The sales and wallet history's words, kept apart from i18n.tsx (which
+// spreads them into both dictionaries); English must have every Persian key.
+
+export const salesFa = {
+  shSearch: "کد سفارش، خریدار، پلن یا شمارهٔ پیگیری",
+  shPeriodAll: "همهٔ زمان‌ها",
+  shPeriodToday: "امروز",
+  shPeriod7: "۷ روز",
+  shPeriod30: "۳۰ روز",
+  shPeriodMonth: "ماه",
+  shPrevMonth: "ماه قبل",
+  shNextMonth: "ماه بعد",
+  shCount: "{n} سفارش",
+  shPaid: "{n} پرداخت‌شده",
+  shReceived: "دریافتی",
+  shFromWallets: "از کیف پول نماینده‌ها",
+  shUndelivered: "{n} پرداخت‌شده هنوز اعمال نشده",
+  shExportPage: "خروجی همین صفحه ({n})",
+  shExportAll: "خروجی همهٔ {n} مورد",
+  shExportHint: "«همین صفحه» فقط ردیف‌های بازشده را می‌دهد؛ «همه» تمام سفارش‌های این فیلتر را از سرور می‌گیرد.",
+  shStale: "به‌روز نشد ({err})؛ آنچه می‌بینید آخرین داده‌ای است که رسید.",
+  shRetry: "دوباره",
+  shNoMatch: "سفارشی با این فیلتر نیست",
+  shWalletCsv: "خروجی کامل گردش حساب",
+};
+
+export const salesEn: Record<keyof typeof salesFa, string> = {
+  shSearch: "Order code, buyer, plan or payment reference",
+  shPeriodAll: "All time",
+  shPeriodToday: "Today",
+  shPeriod7: "7 days",
+  shPeriod30: "30 days",
+  shPeriodMonth: "Month",
+  shPrevMonth: "Previous month",
+  shNextMonth: "Next month",
+  shCount: "{n} orders",
+  shPaid: "{n} paid",
+  shReceived: "Received",
+  shFromWallets: "From reseller wallets",
+  shUndelivered: "{n} paid but not applied yet",
+  shExportPage: "Export this page ({n})",
+  shExportAll: "Export all {n}",
+  shExportHint: "“This page” saves only the rows loaded on screen; “all” takes every order these filters select from the server.",
+  shStale: "Could not refresh ({err}); what you see is the last data that arrived.",
+  shRetry: "Retry",
+  shNoMatch: "No orders match these filters",
+  shWalletCsv: "Export every transaction",
+};

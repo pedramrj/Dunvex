@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 	"time"
 )
@@ -451,11 +452,18 @@ type OrderFilter struct {
 	AdminID int64  // only this admin's top-ups (resellers)
 	Kind    string
 	Method  string
+	Query   string // in the code, contact, plan, payment reference, note, user or reseller name
+	From    int64  // when it happened (paid, else created) at or after this (Unix seconds; 0 = no bound)
+	To      int64  // ... and before this
+	Before  int64  // id cursor: orders older than this one (0 = from the newest)
 	Limit   int
 }
 
-// Orders lists orders, newest first.
-func (s *Store) Orders(f OrderFilter) ([]*Order, error) {
+// orderWhen is the moment an order counts for: when it was paid, else when it was made.
+const orderWhen = `(CASE WHEN paid_at>0 THEN paid_at ELSE created_at END)`
+
+// where turns the filter into SQL conditions (without the cursor).
+func (f OrderFilter) where() (string, []any) {
 	var where []string
 	var args []any
 	switch f.Status {
@@ -474,27 +482,89 @@ func (s *Store) Orders(f OrderFilter) ([]*Order, error) {
 	if f.Method != "" {
 		where, args = append(where, `method=?`), append(args, f.Method)
 	}
-	q := `SELECT ` + orderCols + ` FROM orders`
-	if len(where) > 0 {
-		q += ` WHERE ` + strings.Join(where, ` AND `)
+	if f.From > 0 {
+		where, args = append(where, orderWhen+`>=?`), append(args, f.From)
 	}
+	if f.To > 0 {
+		where, args = append(where, orderWhen+`<?`), append(args, f.To)
+	}
+	if q := strings.TrimSpace(f.Query); q != "" {
+		like := "%" + strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(q) + "%"
+		where = append(where, `(code ILIKE ? OR contact ILIKE ? OR plan_name ILIKE ? OR pay_ref ILIKE ? OR note ILIKE ?
+			OR user_id IN (SELECT id FROM users WHERE name ILIKE ?) OR admin_id IN (SELECT id FROM admins WHERE username ILIKE ?))`)
+		args = append(args, like, like, like, like, like, like, like)
+	}
+	if len(where) == 0 {
+		return "", nil
+	}
+	return ` WHERE ` + strings.Join(where, ` AND `), args
+}
+
+// Orders lists orders, newest first, a page at a time (Before is the cursor).
+func (s *Store) Orders(f OrderFilter) ([]*Order, error) {
 	if f.Limit <= 0 || f.Limit > 1000 {
 		f.Limit = 200
 	}
-	rows, err := s.DB.Query(q+` ORDER BY id DESC LIMIT ?`, append(args, f.Limit)...)
+	out := []*Order{}
+	err := s.EachOrder(f, func(o *Order) error { out = append(out, o); return nil })
+	return out, err
+}
+
+// EachOrder walks the orders a filter selects, newest first; a Limit of 0
+// walks them all (an export).
+func (s *Store) EachOrder(f OrderFilter, fn func(*Order) error) error {
+	where, args := f.where()
+	if f.Before > 0 {
+		if where == "" {
+			where = ` WHERE id<?`
+		} else {
+			where += ` AND id<?`
+		}
+		args = append(args, f.Before)
+	}
+	q := `SELECT ` + orderCols + ` FROM orders` + where + ` ORDER BY id DESC`
+	if f.Limit > 0 {
+		q, args = q+` LIMIT ?`, append(args, f.Limit)
+	}
+	rows, err := s.DB.Query(q, args...)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	defer rows.Close()
-	out := []*Order{}
 	for rows.Next() {
 		o, err := scanOrder(rows)
 		if err != nil {
-			return nil, err
+			return err
 		}
-		out = append(out, o)
+		if err := fn(o); err != nil {
+			return err
+		}
 	}
-	return out, rows.Err()
+	return rows.Err()
+}
+
+// OrderTotals sums what a filter selects, for reconciling against the bank
+// and the gateways: every matching order, the paid ones, the money they
+// brought in, and what reseller wallets paid (credit, not new money).
+type OrderTotals struct {
+	Count       int   `json:"count"`
+	Paid        int   `json:"paid"`
+	Received    int64 `json:"received"`
+	FromWallets int64 `json:"fromWallets"`
+	Undelivered int   `json:"undelivered"` // paid but not in place yet
+}
+
+// OrderTotals sums the orders a filter selects (the cursor and limit are ignored).
+func (s *Store) OrderTotals(f OrderFilter) (OrderTotals, error) {
+	where, args := f.where()
+	var t OrderTotals
+	err := s.DB.QueryRow(`SELECT COUNT(*),
+		COUNT(*) FILTER (WHERE status='paid'),
+		COALESCE(SUM(amount) FILTER (WHERE status='paid' AND method<>'wallet'),0),
+		COALESCE(SUM(amount) FILTER (WHERE status='paid' AND method='wallet'),0),
+		COUNT(*) FILTER (WHERE status='paid' AND done_at=0)
+		FROM orders`+where, args...).Scan(&t.Count, &t.Paid, &t.Received, &t.FromWallets, &t.Undelivered)
+	return t, err
 }
 
 // CryptoAmountTaken reports whether a USDT order still waiting for its
@@ -585,12 +655,20 @@ func (s *Store) Balance(adminID int64) int64 {
 	return b
 }
 
-// WalletTxs lists an admin's wallet lines, newest first.
-func (s *Store) WalletTxs(adminID int64, limit int) ([]*WalletTx, error) {
-	if limit <= 0 || limit > 1000 {
+// WalletTxs lists an admin's wallet lines, newest first, a page at a time:
+// lines older than before (0 = from the newest); a limit below 0 lists them all.
+func (s *Store) WalletTxs(adminID, before int64, limit int) ([]*WalletTx, error) {
+	if limit == 0 || limit > 1000 {
 		limit = 200
 	}
-	rows, err := s.DB.Query(`SELECT id,admin_id,amount,balance,order_id,note,at FROM wallet_tx WHERE admin_id=? ORDER BY id DESC LIMIT ?`, adminID, limit)
+	if before <= 0 {
+		before = math.MaxInt64
+	}
+	q, args := `SELECT id,admin_id,amount,balance,order_id,note,at FROM wallet_tx WHERE admin_id=? AND id<? ORDER BY id DESC`, []any{adminID, before}
+	if limit > 0 {
+		q, args = q+` LIMIT ?`, append(args, limit)
+	}
+	rows, err := s.DB.Query(q, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -602,6 +680,26 @@ func (s *Store) WalletTxs(adminID int64, limit int) ([]*WalletTx, error) {
 			return nil, err
 		}
 		out = append(out, t)
+	}
+	return out, rows.Err()
+}
+
+// UserNames maps every user's id to their name (exports name the buyer of
+// each order without a lookup per line).
+func (s *Store) UserNames() (map[int64]string, error) {
+	rows, err := s.DB.Query(`SELECT id,name FROM users`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int64]string{}
+	for rows.Next() {
+		var id int64
+		var name string
+		if err := rows.Scan(&id, &name); err != nil {
+			return nil, err
+		}
+		out[id] = name
 	}
 	return out, rows.Err()
 }
