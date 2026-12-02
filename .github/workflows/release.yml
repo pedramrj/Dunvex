@@ -10,10 +10,19 @@ on:
 permissions:
   contents: write
 jobs:
+  # every check of ci.yml on the exact commit of the tag: nothing is published unless they all pass
+  checks:
+    uses: ./.github/workflows/ci.yml
+    with:
+      ref: ${{ github.event.inputs.tag || github.ref }}
   release:
+    needs: checks
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          # a manual run builds the tag it names, not the branch it was started from
+          ref: ${{ github.event.inputs.tag || github.ref }}
       - uses: actions/setup-node@v4
         with:
           node-version: 22

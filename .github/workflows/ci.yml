@@ -3,11 +3,22 @@ on:
   push:
     branches: [main]
   pull_request:
+  # the release workflow runs every check on the exact commit it is about to publish
+  workflow_call:
+    inputs:
+      ref:
+        description: "The commit, tag or branch to check"
+        type: string
+        required: false
+        default: ""
+# separate jobs: one failing check never hides (skips) the others, and a release needs them all
 jobs:
   test:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -16,9 +27,41 @@ jobs:
           go-version: "1.26"
       - run: cd web && npm ci && npm run build
       - run: go vet ./... && go test ./...
-      # data races are bugs (and often security bugs): the race detector over everything
+  race:
+    # data races are bugs (and often security bugs): the race detector over everything
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.26"
+      - run: cd web && npm ci && npm run build
       - run: go test -race ./...
+  security:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.26"
+      - run: cd web && npm ci && npm run build
       # known vulnerabilities in the code paths Dunvex actually calls
       - run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
       - run: cd web && npm audit --omit=dev --audit-level=high
+  installer:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
       - run: bash -n install.sh
