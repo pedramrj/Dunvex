@@ -19,8 +19,10 @@ import { Rack } from "../components/Rack";
 
 // the live map and its world data load only when the widget is on screen
 const EarthCard = lazy(() => import("../components/Earth").then((m) => ({ default: m.EarthCard })));
+// the live scene (map, globe, equipment, quality): the overview's first screen
+const Scene = lazy(() => import("../components/scene/Scene"));
 
-const widgetKey: Record<Widget, Key> = { pulse: "anWeekPulse", live: "liveTraffic", health: "serverHealth", kpis: "kpis", map: "liveMap", network: "network", configs: "configHealth", usage: "usageHistory", top: "topUsers", cores: "cores", events: "recentEvents" };
+const widgetKey: Record<Widget, Key> = { scene: "scLive", pulse: "anWeekPulse", live: "liveTraffic", health: "serverHealth", kpis: "kpis", map: "liveMap", network: "network", configs: "configHealth", usage: "usageHistory", top: "topUsers", cores: "cores", events: "recentEvents" };
 
 export function OverviewPage() {
   const { t, lang, n, pc, sep } = useI18n();
@@ -87,7 +89,12 @@ export function OverviewPage() {
       )}
 
       <div className="flex flex-col gap-[var(--gap)]">
-        <div className="grid gap-[var(--gap)] xl:grid-cols-12" style={rowOrder(["live", "health"])}>
+        {show("scene") && (
+          <div style={order("scene")}>
+            <Suspense fallback={<Skeleton className="h-[860px]" />}><Scene d={d} admin={isAdmin} /></Suspense>
+          </div>
+        )}
+        {(show("live") || show("health")) && <div className="grid gap-[var(--gap)] xl:grid-cols-12" style={rowOrder(["live", "health"])}>
           {show("live") && (
             <Panel className="xl:col-span-8 overflow-hidden" icon={<Activity className="size-4" />} title={t("liveTraffic")} sub={t("liveSub")}
               action={<span className="inline-flex items-center gap-2 text-[11.5px] font-semibold text-online tracking-wider"><Dot color="var(--ok)" pulse size={7} />LIVE</span>}>
@@ -122,7 +129,7 @@ export function OverviewPage() {
               </dl>
             </Panel>
           )}
-        </div>
+        </div>}
 
         {show("kpis") && (
           <div style={order("kpis")}><Rack d={d} server={server} /></div>

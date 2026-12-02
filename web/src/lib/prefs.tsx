@@ -6,8 +6,12 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 export type Theme = "navy" | "oled" | "light" | "system";
 export type Density = "compact" | "comfortable" | "spacious";
 export type FaFont = "estedad" | "vazirmatn";
-export type Widget = "pulse" | "live" | "health" | "kpis" | "map" | "network" | "configs" | "usage" | "top" | "cores" | "events";
-export const allWidgets: Widget[] = ["kpis", "pulse", "live", "health", "map", "network", "configs", "usage", "top", "cores", "events"];
+export type Widget = "scene" | "pulse" | "live" | "health" | "kpis" | "map" | "network" | "configs" | "usage" | "top" | "cores" | "events";
+export const allWidgets: Widget[] = ["scene", "pulse", "kpis", "network", "configs", "usage", "top", "cores", "live", "health", "map", "events"];
+/** what the scene shows itself: off in a layout saved before it, still there to turn back on */
+const inScene: Widget[] = ["live", "health", "map", "events"];
+/** mission control's layout: the network, the day's work, or a showcase for a big screen */
+export type MissionPreset = "network" | "daily" | "show";
 /** the widgets before the list was remembered: any other one is new to a saved layout */
 const firstWidgets: Widget[] = ["kpis", "live", "health", "network", "usage", "top", "cores", "events"];
 
@@ -24,6 +28,7 @@ export interface Prefs {
   focus: boolean; // focus mode: no sidebar or top bar
   quiet: boolean; // no toast for incoming alerts
   widgets: Widget[]; // overview widgets in order (hidden ones are left out)
+  mission: MissionPreset;
   widgetsKnown: Widget[]; // the widgets that existed when the layout was saved
   lastRead: number; // last notification id the admin has seen
   sheetWidth: number;
@@ -41,8 +46,9 @@ const defaults: Prefs = {
   present: false,
   focus: false,
   quiet: false,
-  widgets: allWidgets,
+  widgets: allWidgets.filter((w) => !inScene.includes(w)),
   widgetsKnown: allWidgets,
+  mission: "network",
   lastRead: 0,
   sheetWidth: 640,
   intro: "session",
@@ -59,6 +65,7 @@ function load(): Prefs {
       if (!p.fontV) { p.font = "vazirmatn"; p.fontV = 2; }
       // a widget added since the layout was saved shows up after its neighbour
       const known = p.widgetsKnown ?? firstWidgets;
+      if (!known.includes("scene")) p.widgets = p.widgets.filter((w) => !inScene.includes(w));
       for (const w of allWidgets.filter((x) => !known.includes(x))) {
         const before = allWidgets.slice(0, allWidgets.indexOf(w)).reverse().find((x) => p.widgets.includes(x));
         const list = p.widgets.filter((x) => x !== w);

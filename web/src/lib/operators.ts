@@ -24,5 +24,5 @@ export function operatorName(asn: number | undefined, org: string | undefined, l
   const k = asn ? OPS[asn] : undefined;
   if (k) return lang === "fa" ? k[0] : k[1];
   if (!org) return "";
-  return org.replace(/\b(Private Joint Stock|Public Joint Stock|Joint Stock|Company|Co\.?|Ltd\.?|LLC|Inc\.?|PJSC|JSC|GmbH|S\.?A\.?|Corporation|Limited)\b/gi, "").replace(/\(\s*\)/g, "").replace(/[,\s(]+$/, "").replace(/\s{2,}/g, " ").trim();
+  return org.replace(/\b(Private Joint Stock|Public Joint Stock|Joint Stock|Company|Co\.?|Ltd\.?|LLC|Inc\.?|PJSC|JSC|GmbH|S\.?A\.?|Corporation|Limited)\b/gi, "").replace(/\(\s*\)/g, "").replace(/[,.\s(]+$/, "").replace(/\s{2,}/g, " ").trim();
 }
