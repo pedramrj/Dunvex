@@ -16,7 +16,7 @@ import (
 // (with the orders it came from), parisa the same plan in its last two days
 // and last tenth of data. Built only with -tags devseed; once per panel.
 func seedShowcase(s *Server) {
-	const key = "dev_seed_showcase_v2"
+	const key = "dev_seed_showcase_v3"
 	if s.St.GetSetting(key, "") != "" {
 		return
 	}
@@ -80,7 +80,13 @@ func seedShowcase(s *Server) {
 		if err := tx.Commit(); err != nil {
 			continue
 		}
+		// a member from before the first order
+		first := start.Add(-time.Duration((c.withOrders-1)*31) * 24 * time.Hour).Add(-2 * time.Hour)
+		s.St.DB.Exec(`UPDATE users SET created_at=? WHERE id=? AND created_at>?`, first.Add(-3*24*time.Hour).Unix(), u.ID, first.Unix())
 		if plan == nil {
+			continue
+		}
+		if have, _ := s.St.Orders(store.OrderFilter{UserID: u.ID, Status: store.OrderPaid, Limit: 1}); len(have) > 0 {
 			continue
 		}
 		for k := 0; k < c.withOrders; k++ {

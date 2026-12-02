@@ -150,6 +150,7 @@ type pageDevice struct {
 	CC      string `json:"cc"`   // for the country's name, written by the page
 	Org     string `json:"org"`
 	ASN     uint32 `json:"asn"`
+	Net     string `json:"net"`     // the network by its everyday name
 	Servers string `json:"servers"` // "Frankfurt · Tehran relay"
 	Addr    string `json:"addr"`    // shortened: 5.120.×.×
 	Ago     string `json:"ago"`     // "۲ دقیقه پیش"
@@ -175,7 +176,7 @@ func pageDevices(views []deviceView, now time.Time, l pageLang) []pageDevice {
 			p.City, p.CC = l.cityName(d.Place.City), d.Place.CC // "" on the Persian page when the city has no Persian name: the page names the country
 		}
 		if d.Net != nil {
-			p.Org, p.ASN = d.Net.Org, d.Net.ASN
+			p.Org, p.ASN, p.Net = d.Net.Org, d.Net.ASN, operatorName(d.Net.ASN, d.Net.Org, l)
 		}
 		out = append(out, p)
 	}
