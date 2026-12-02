@@ -3,8 +3,10 @@ package server
 import (
 	"bytes"
 	"compress/gzip"
+	"crypto/sha256"
 	_ "embed"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"html/template"
@@ -75,6 +77,8 @@ func (s *Server) serveSub(w http.ResponseWriter, r *http.Request, rest string) {
 		writeJSON(w, 200, s.view(r, u, s.Mgr.OnlineUsers(60)))
 	case "conf":
 		s.confFile(w, r, u, now)
+	case "qr":
+		s.subQR(w, r, u, now)
 	case "live":
 		s.subLive(w, r, u)
 	case "support":
@@ -437,6 +441,39 @@ func (s *Server) confFile(w http.ResponseWriter, r *http.Request, u *store.User,
 	http.NotFound(w, r)
 }
 
+// qrKey names a line by a hash of its link, the same however the page orders
+// its lines (they follow the visitor's network): 8 hex characters, so the link
+// itself never goes into a URL.
+func qrKey(link string) string {
+	sum := sha256.Sum256([]byte(link))
+	return hex.EncodeToString(sum[:4])
+}
+
+// subQR draws one line's QR code when its card is opened on the page, so the
+// page does not carry a code for every line (each is a few kilobytes and most
+// are never opened). Nothing while the subscription is cut: the page then
+// shows no lines either.
+func (s *Server) subQR(w http.ResponseWriter, r *http.Request, u *store.User, now int64) {
+	h := r.URL.Query().Get("h")
+	if len(h) != 8 || s.cutReason(u, now) != "" {
+		http.NotFound(w, r)
+		return
+	}
+	for _, c := range s.configsFor(u) {
+		if qrKey(c.Link) != h {
+			continue
+		}
+		svg := c.QR // a file's code is made with it (its private key stays out of URLs)
+		if c.File == "" {
+			svg = QRSVG(c.Link)
+		}
+		w.Header().Set("Content-Type", "image/svg+xml")
+		w.Write([]byte(svg))
+		return
+	}
+	http.NotFound(w, r)
+}
+
 // ---------------------------------------------------------------- user page
 
 type appLink struct {
@@ -508,8 +545,9 @@ func (s *Server) subPage(w http.ResponseWriter, r *http.Request, u *store.User) 
 		for i := range lines {
 			c := entries[i]
 			ln := &lines[i]
+			ln.QRKey = qrKey(c.Link)
 			if c.File != "" {
-				ln.File, ln.QR = c.File, template.HTML(c.QR)
+				ln.File = c.File
 				ln.Download = sub + "/conf?i=" + fmt.Sprint(c.InboundID)
 				if c.RelayID != 0 {
 					ln.Download += "&r=" + fmt.Sprint(c.RelayID)
@@ -525,7 +563,6 @@ func (s *Server) subPage(w http.ResponseWriter, r *http.Request, u *store.User) 
 					ln.Hint += l.t("slipByHand")
 				}
 			}
-			ln.QR = template.HTML(QRSVG(c.Link))
 		}
 	}
 	data := map[string]any{
@@ -572,8 +609,7 @@ func (s *Server) subPage(w http.ResponseWriter, r *http.Request, u *store.User) 
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("X-Frame-Options", "DENY")
 	w.Header().Set("Vary", "Accept-Encoding")
-	// the QR codes make the page large; compressed it is about a fifth, which
-	// matters on slow mobile networks
+	// compressed, the page is about a fifth: it matters on slow mobile networks
 	if strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
 		w.Header().Set("Content-Encoding", "gzip")
 		zw := gzip.NewWriter(w)
