@@ -79,7 +79,6 @@ type pageLine struct {
 	Link, File     string
 	Download, Hint string
 	Note           string
-	QRKey          string // a hash of its link: the page asks for the QR code by it when the card opens
 }
 
 // routeMap is the map of the visitor's own routes: the servers their lines

@@ -3,13 +3,12 @@ package server
 import (
 	"bytes"
 	"compress/gzip"
-	"crypto/sha256"
 	_ "embed"
 	"encoding/base64"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"html/template"
+	"io"
 	"net/http"
 	"net/url"
 	"strings"
@@ -441,37 +440,34 @@ func (s *Server) confFile(w http.ResponseWriter, r *http.Request, u *store.User,
 	http.NotFound(w, r)
 }
 
-// qrKey names a line by a hash of its link, the same however the page orders
-// its lines (they follow the visitor's network): 8 hex characters, so the link
-// itself never goes into a URL.
-func qrKey(link string) string {
-	sum := sha256.Sum256([]byte(link))
-	return hex.EncodeToString(sum[:4])
-}
+// qrMax is the longest text the page asks a code for: a link or a .conf file
+// is far shorter, and a QR code holds under 3 KB.
+const qrMax = 8 << 10
 
-// subQR draws one line's QR code when its card is opened on the page, so the
-// page does not carry a code for every line (each is a few kilobytes and most
-// are never opened). Nothing while the subscription is cut: the page then
-// shows no lines either.
+// subQR draws the QR code of a line's text when its card is opened on the
+// page, so the page does not carry a code for every line (each is a few
+// kilobytes and most are never opened). The page posts the very text the card
+// shows (a link, or a .conf file with its private key: in the body, never in
+// the URL), so the code always matches it, even when the server's lines have
+// changed since the page was drawn. Nothing while the subscription is cut:
+// the page then shows no lines either.
 func (s *Server) subQR(w http.ResponseWriter, r *http.Request, u *store.User, now int64) {
-	h := r.URL.Query().Get("h")
-	if len(h) != 8 || s.cutReason(u, now) != "" {
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", http.MethodPost)
+		http.Error(w, "post the text", http.StatusMethodNotAllowed)
+		return
+	}
+	if s.cutReason(u, now) != "" {
 		http.NotFound(w, r)
 		return
 	}
-	for _, c := range s.configsFor(u) {
-		if qrKey(c.Link) != h {
-			continue
-		}
-		svg := c.QR // a file's code is made with it (its private key stays out of URLs)
-		if c.File == "" {
-			svg = QRSVG(c.Link)
-		}
-		w.Header().Set("Content-Type", "image/svg+xml")
-		w.Write([]byte(svg))
+	text, err := io.ReadAll(http.MaxBytesReader(w, r.Body, qrMax))
+	if err != nil || len(text) == 0 {
+		http.Error(w, "no text, or too long", http.StatusBadRequest)
 		return
 	}
-	http.NotFound(w, r)
+	w.Header().Set("Content-Type", "image/svg+xml")
+	w.Write([]byte(QRSVG(string(text))))
 }
 
 // ---------------------------------------------------------------- user page
@@ -545,7 +541,6 @@ func (s *Server) subPage(w http.ResponseWriter, r *http.Request, u *store.User) 
 		for i := range lines {
 			c := entries[i]
 			ln := &lines[i]
-			ln.QRKey = qrKey(c.Link)
 			if c.File != "" {
 				ln.File = c.File
 				ln.Download = sub + "/conf?i=" + fmt.Sprint(c.InboundID)

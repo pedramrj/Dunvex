@@ -472,7 +472,7 @@ html.mo .led.live.boot{animation:boot .7s steps(1,end) .38s both,pulse 2.4s ease
           {{if .File}}<textarea class="copy" id="c{{.I}}" readonly rows="7">{{.Link}}</textarea><p class="hint">{{$.T.amneziaHint}}</p>
           {{else}}<div class="subrow"><input class="copy" id="c{{.I}}" readonly value="{{.Link}}" aria-label="{{.Name}}"></div>
           {{if .Hint}}<p class="hint">{{.Hint}}</p>{{end}}{{if .Note}}<textarea class="copy" readonly rows="4" style="white-space:pre-wrap;word-break:break-all">{{.Note}}</textarea>{{end}}{{end}}
-          <div class="qr" data-qr="{{.QRKey}}"></div>
+          <div class="qr" data-qr></div>
         </div>
       </article>{{end}}
     </div>
@@ -762,13 +762,14 @@ var drawConns=(function(){
   cards.forEach(function(c){var b=c.querySelector('.lsel'),i=+c.dataset.i;
     b.addEventListener('click',function(){select(SEL&&SEL.line===i?null:{line:i,srv:+c.dataset.srv,rly:+c.dataset.rly})});
     var cp=c.querySelector('[data-copy]');if(cp)cp.addEventListener('click',function(){copyTo(document.getElementById(cp.dataset.copy).value,cp)});
-    var mo=c.querySelector('[data-more]'),panel=document.getElementById(mo.dataset.more),lab=mo.querySelector('span'),q=panel.querySelector('.qr[data-qr]');
+    var mo=c.querySelector('[data-more]'),panel=document.getElementById(mo.dataset.more),lab=mo.querySelector('span'),q=panel.querySelector('.qr[data-qr]'),src=document.getElementById('c'+c.dataset.i);
     mo.addEventListener('click',function(){var open=panel.hidden;panel.hidden=!open;mo.setAttribute('aria-expanded',open);lab.textContent=open?TX.hide:TX.details;
-      if(open&&q&&(!q.firstChild||q.querySelector('.qrfail')))loadQR(q)})});
-  // a line's QR code comes when its card is first opened (the page does not carry them all)
+      if(open&&q&&src&&(!q.firstChild||q.querySelector('.qrfail')))loadQR(q,src.value)})});
+  // a line's QR code comes when its card is first opened (the page does not carry them all): the page
+  // posts the text the card shows, so the code always matches it
   var qbase=(function(){var p=location.pathname;try{p=new URL({{.Sub}}).pathname}catch(_){}return p.replace(/\/+$/,'')+'/'})();
-  function loadQR(q){q.textContent='';q.setAttribute('aria-busy','true');
-    fetch(qbase+'qr?h='+encodeURIComponent(q.dataset.qr),{credentials:'same-origin',cache:'no-store'})
+  function loadQR(q,text){q.textContent='';q.setAttribute('aria-busy','true');
+    fetch(qbase+'qr',{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'text/plain;charset=utf-8'},body:text})
       .then(function(r){if(!r.ok)throw 0;return r.text()}).then(function(t){if(t.lastIndexOf('<svg',0)!==0)throw 0;q.innerHTML=t})
       .catch(function(){var p=document.createElement('p');p.className='qrfail';p.textContent=TX.qrFail;q.appendChild(p)})
       .then(function(){q.removeAttribute('aria-busy')})}

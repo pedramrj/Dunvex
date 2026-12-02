@@ -1,6 +1,7 @@
 package server
 
 import (
+	"html"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -17,10 +18,10 @@ import (
 	"github.com/pedramrj/dunvex/internal/util"
 )
 
-// The page carries no line's QR code; each comes from the qr address by the
-// hash of its link when its card is opened, and only while the subscription
-// is on.
-func TestSubscriptionQRByKey(t *testing.T) {
+// The page carries no line's QR code; a card that is opened posts the text it
+// shows to the qr address and gets that text's code, and only while the
+// subscription is on.
+func TestSubscriptionQROnDemand(t *testing.T) {
 	dir := t.TempDir()
 	st, err := store.Open(pgtest.DSN(t))
 	if err != nil {
@@ -41,8 +42,8 @@ func TestSubscriptionQRByKey(t *testing.T) {
 		st.CreateInbound(&store.Inbound{Preset: id, Port: p.DefaultPort, Enabled: true, Params: protocol.Defaults(p, nil, "")})
 	}
 
-	get := func(path string, hdr ...string) (int, http.Header, string) {
-		req, _ := http.NewRequest("GET", ts.URL+path, nil)
+	do := func(method, path, body string, hdr ...string) (int, http.Header, string) {
+		req, _ := http.NewRequest(method, ts.URL+path, strings.NewReader(body))
 		for i := 0; i+1 < len(hdr); i += 2 {
 			req.Header.Set(hdr[i], hdr[i+1])
 		}
@@ -54,39 +55,56 @@ func TestSubscriptionQRByKey(t *testing.T) {
 		b, _ := io.ReadAll(res.Body)
 		return res.StatusCode, res.Header, string(b)
 	}
+	const qr = "/sub/sara-token-0123456789/qr"
 
-	_, _, page := get("/sub/sara-token-0123456789", "Accept", "text/html", "User-Agent", "Mozilla/5.0")
-	keys := regexp.MustCompile(`data-qr="([0-9a-f]{8})"`).FindAllStringSubmatch(page, -1)
-	if len(keys) != 2 {
-		t.Fatalf("want a QR key on each of the 2 lines, got %d", len(keys))
+	_, _, page := do("GET", "/sub/sara-token-0123456789", "", "Accept", "text/html", "User-Agent", "Mozilla/5.0")
+	if n := strings.Count(page, `<div class="qr" data-qr></div>`); n != 2 {
+		t.Fatalf("want an empty QR place on each of the 2 lines, got %d", n)
 	}
 	// the subscription link's own code is the only one drawn into the page
 	if n := strings.Count(page, `viewBox="-2 -2 `); n != 1 {
 		t.Fatalf("the page carries %d QR codes, want only the subscription's", n)
 	}
 
-	for _, k := range keys {
-		code, h, svg := get("/sub/sara-token-0123456789/qr?h=" + k[1])
-		if code != 200 || h.Get("Content-Type") != "image/svg+xml" || !strings.HasPrefix(svg, "<svg") || !strings.Contains(svg, `viewBox="-2 -2 `) {
-			t.Fatalf("qr %s: %d %q %.60s", k[1], code, h.Get("Content-Type"), svg)
+	// what each card shows: a link in an input, a .conf file in a textarea
+	var texts []string
+	for _, m := range regexp.MustCompile(`<input class="copy" id="c\d+" readonly value="([^"]*)"`).FindAllStringSubmatch(page, -1) {
+		texts = append(texts, html.UnescapeString(m[1]))
+	}
+	for _, m := range regexp.MustCompile(`(?s)<textarea class="copy" id="c\d+" readonly rows="7">(.*?)</textarea>`).FindAllStringSubmatch(page, -1) {
+		texts = append(texts, html.UnescapeString(m[1]))
+	}
+	if len(texts) != 2 || !strings.HasPrefix(texts[0], "vless://") || !strings.HasPrefix(texts[1], "[Interface]") {
+		t.Fatalf("the cards' texts: %d %q", len(texts), texts)
+	}
+	for _, text := range texts {
+		code, h, svg := do("POST", qr, text, "Content-Type", "text/plain;charset=utf-8")
+		if code != 200 || h.Get("Content-Type") != "image/svg+xml" || svg != QRSVG(text) || !strings.Contains(svg, `viewBox="-2 -2 `) {
+			t.Fatalf("qr of %.20q: %d %q %.60s", text, code, h.Get("Content-Type"), svg)
 		}
 		if h.Get("Cache-Control") != "no-store" {
-			t.Errorf("qr %s may be cached: %q", k[1], h.Get("Cache-Control"))
+			t.Errorf("a code may be cached: %q", h.Get("Cache-Control"))
 		}
 	}
-	for _, bad := range []string{"", "?h=00000000", "?h=abc", "?h=" + keys[0][1] + "0"} {
-		if code, _, _ := get("/sub/sara-token-0123456789/qr" + bad); code != 404 {
-			t.Errorf("qr%s: %d, want 404", bad, code)
-		}
+
+	// asked the wrong way
+	if code, _, _ := do("GET", qr, ""); code != 405 {
+		t.Errorf("GET: %d, want 405", code)
 	}
-	if code, _, _ := get("/sub/not-a-token-012345/qr?h=" + keys[0][1]); code == 200 {
+	if code, _, _ := do("POST", qr, ""); code != 400 {
+		t.Errorf("no text: %d, want 400", code)
+	}
+	if code, _, _ := do("POST", qr, strings.Repeat("x", qrMax+1)); code != 400 {
+		t.Errorf("too long: %d, want 400", code)
+	}
+	if code, _, _ := do("POST", "/sub/not-a-token-012345/qr", texts[0]); code == 200 {
 		t.Error("a QR code for an unknown token")
 	}
 
 	// a subscription that is switched off shows no lines, and gives no codes
 	sara.Enabled = false
 	st.UpdateUser(sara)
-	if code, _, _ := get("/sub/sara-token-0123456789/qr?h=" + keys[0][1]); code != 404 {
+	if code, _, _ := do("POST", qr, texts[0]); code != 404 {
 		t.Errorf("a switched-off subscription gave a QR code: %d", code)
 	}
 }
