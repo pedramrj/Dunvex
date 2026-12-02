@@ -70,6 +70,8 @@ func (s *Server) apiMux() http.Handler {
 	h("GET /network/clients", A, s.clients)
 	h("GET /network/users", R, s.usersMap)
 	h("GET /network/operators", R, s.operatorsView)
+	h("GET /network/replay", A, s.replayList)
+	h("GET /network/replay/{t}", A, s.replayAt)
 
 	h("GET /nodes", A, s.listNodes)
 	h("POST /nodes", O, s.createNode)

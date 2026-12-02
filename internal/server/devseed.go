@@ -52,6 +52,7 @@ func seedBridgeRelay(s *Server) {
 	seedHistory(s)
 	seedShowcase(s)
 	seedIran(s, id)
+	go func() { time.Sleep(25 * time.Second); seedSnapshots(s) }() // once the sample devices are online
 	for {
 		s.hub().setSeedStatus(id)
 		for _, n := range mustNodes(s) {

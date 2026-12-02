@@ -73,6 +73,7 @@ type mapServer struct {
 	Online  bool         `json:"online"`
 	Place   *geoip.Place `json:"place,omitempty"`
 	Network string       `json:"network,omitempty"`
+	ASN     uint32       `json:"asn,omitempty"` // the network's number (a relay's own operator, for the quality table)
 	ip      string
 }
 
@@ -119,7 +120,7 @@ func (s *Server) mapServers() []mapServer {
 		if w := s.locate(net.ParseIP(out[i].ip)); w.Place != nil {
 			out[i].Place = w.Place
 			if w.Net != nil {
-				out[i].Network = w.Net.Org
+				out[i].Network, out[i].ASN = w.Net.Org, w.Net.ASN
 			}
 		}
 	}
@@ -175,6 +176,11 @@ func (s *Server) usersMap(w http.ResponseWriter, r *http.Request) {
 		fail(w, 500, err.Error())
 		return
 	}
+	writeJSON(w, 200, s.buildUserMap(users))
+}
+
+// buildUserMap is the live map of these users' devices.
+func (s *Server) buildUserMap(users []*store.User) userMap {
 	ids := map[string]int64{}
 	for _, u := range users {
 		ids[u.Name] = u.ID
@@ -231,7 +237,7 @@ func (s *Server) usersMap(w http.ResponseWriter, r *http.Request) {
 		}
 		return out.Places[i].City < out.Places[j].City
 	})
-	writeJSON(w, 200, out)
+	return out
 }
 
 // deviceView is one address of a user, with where it is and what it reached.

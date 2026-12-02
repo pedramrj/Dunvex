@@ -3,6 +3,7 @@
 package server
 
 import (
+	"encoding/json"
 	"fmt"
 	"math"
 	mrand "math/rand"
@@ -99,4 +100,62 @@ func seedShowcase(s *Server) {
 		}
 	}
 	s.St.SetSetting(key, fmt.Sprint(now.Unix()))
+}
+
+// seedSnapshots gives the replay two days of hourly pictures, drawn from the
+// network as it is now with the day's rhythm, and the sample relay down for
+// a few hours of the night before (a route that went and came back). Dev
+// builds only; once, while there are none.
+func seedSnapshots(s *Server) {
+	if pts, _ := s.St.Snapshots(0); len(pts) > 0 {
+		return
+	}
+	users, err := s.St.Users()
+	if err != nil {
+		return
+	}
+	now := time.Now().Truncate(time.Hour)
+	um := s.buildUserMap(users)
+	base := snapshotOf(um, now.Unix())
+	relays := map[int64]bool{}
+	for _, sv := range um.Servers {
+		relays[sv.ID] = sv.Role == "relay"
+	}
+	if base.Devices == 0 {
+		return
+	}
+	rng := mrand.New(mrand.NewSource(21))
+	for h := 48; h >= 1; h-- {
+		at := now.Add(-time.Duration(h) * time.Hour)
+		local := at.UTC().Add(210 * time.Minute).Hour()
+		f := 0.25 + 0.75*math.Pow(math.Max(0, math.Sin(float64(local-7)/24*2*math.Pi)), 1.3) + 0.3*math.Exp(-math.Pow(float64(local-22), 2)/6)
+		snap := netSnap{T: at.Unix(), Servers: []snapServer{}, Places: []snapPlace{}}
+		for _, sv := range base.Servers {
+			on := sv.Online
+			if h >= 27 && h <= 30 && relays[sv.ID] {
+				on = false // the night the relay's way out was cut
+			}
+			snap.Servers = append(snap.Servers, snapServer{ID: sv.ID, Online: on})
+		}
+		for _, p := range base.Places {
+			np := p
+			np.Groups = nil
+			for _, g := range p.Groups {
+				k := int(math.Round(float64(g.N) * f * (0.7 + 0.6*rng.Float64())))
+				if k > 0 {
+					g.N = k
+					np.Groups = append(np.Groups, g)
+					snap.Devices += k
+				}
+			}
+			if len(np.Groups) > 0 {
+				np.Users = max(1, int(math.Round(float64(p.Users)*f)))
+				snap.Users += np.Users
+				snap.Places = append(snap.Places, np)
+			}
+		}
+		if b, err := json.Marshal(snap); err == nil {
+			s.St.SaveSnapshot(snap.T, snap.Users, snap.Devices, string(b))
+		}
+	}
 }

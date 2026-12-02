@@ -87,6 +87,7 @@ func (s *Server) SeriesMinute() error {
 	if e := s.St.RecordOnline(now, len(s.Mgr.OnlineUsers(60)), devices); err == nil {
 		err = e
 	}
+	s.snapshotTick(now) // the replay's picture of the hour, once an hour
 	s.filterMu.Lock()
 	hits := s.filterHits
 	s.filterHits = nil
