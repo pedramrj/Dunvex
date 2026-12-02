@@ -200,6 +200,7 @@ var pageText = map[string][2]string{
 	"rankGood":     {"پیشنهاد برای شبکهٔ شما", "Recommended on your network"},
 	"rankWeak":     {"روی شبکهٔ شما ضعیف بوده", "Weak on your network lately"},
 	"details":      {"QR و جزئیات", "QR and details"},
+	"qrFail":       {"کد QR بارگذاری نشد؛ دوباره باز کنید.", "The QR code did not load; open it again."},
 	"hide":         {"بستن", "Close"},
 	"findLine":     {"جستجوی خط", "Find a line"},
 	"shownOf":      {"از", "of"},

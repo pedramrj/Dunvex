@@ -148,6 +148,8 @@ textarea.copy{display:block;height:auto;padding:10px 12px;resize:vertical;white-
 .qrbox{display:grid;place-items:center;padding:14px;border-radius:16px;background:#0b0c0e;border:1px solid var(--line)}
 .qr{width:220px;background:#fff;border-radius:16px;padding:10px}
 .qr svg{width:100%;height:auto;display:block}
+.qr[data-qr]:empty{aspect-ratio:1}
+.qr .qrfail{margin:0;padding:28px 8px;text-align:center;font:500 13px/1.7 var(--ui);color:#3a3d44}
 .renew{display:flex;align-items:center;gap:14px;margin-top:12px;padding-bottom:14px}
 .renew b{display:block;font-weight:600}
 .renew .meta{font-size:13.5px;color:var(--ink3)}
@@ -470,7 +472,7 @@ html.mo .led.live.boot{animation:boot .7s steps(1,end) .38s both,pulse 2.4s ease
           {{if .File}}<textarea class="copy" id="c{{.I}}" readonly rows="7">{{.Link}}</textarea><p class="hint">{{$.T.amneziaHint}}</p>
           {{else}}<div class="subrow"><input class="copy" id="c{{.I}}" readonly value="{{.Link}}" aria-label="{{.Name}}"></div>
           {{if .Hint}}<p class="hint">{{.Hint}}</p>{{end}}{{if .Note}}<textarea class="copy" readonly rows="4" style="white-space:pre-wrap;word-break:break-all">{{.Note}}</textarea>{{end}}{{end}}
-          <div class="qr">{{.QR}}</div>
+          <div class="qr" data-qr="{{.QRKey}}"></div>
         </div>
       </article>{{end}}
     </div>
@@ -544,7 +546,7 @@ html.mo .led.live.boot{animation:boot .7s steps(1,end) .38s both,pulse 2.4s ease
 </div>
 <script>
 var L={{.L}},FA=L==='fa',R={{.Routes}},C={{.Chart}},DEV={{.Devices}},GET={{.AppGet}},STORE={ios:{{.T.storeIos}},android:{{.T.storeAndroid}},desk:{{.T.storeDesk}}};
-var TX={copy:{{.T.copy}},copied:{{.T.copied}},details:{{.T.details}},hide:{{.T.hide}},all:{{.T.all}},direct:{{.T.direct}},relay:{{.T.pathRelay}},cdn:{{.T.pathCDN}},
+var TX={copy:{{.T.copy}},copied:{{.T.copied}},details:{{.T.details}},hide:{{.T.hide}},qrFail:{{.T.qrFail}},all:{{.T.all}},direct:{{.T.direct}},relay:{{.T.pathRelay}},cdn:{{.T.pathCDN}},
   country:{{.T.country}},find:{{.T.findLine}},showAll:{{.T.showAll}},of:{{.T.shownOf}},upd:{{.T.upd}},stale:{{.T.stale}},avg:{{.T.avgDay}},timeEnds:{{.T.timeEnds}},dataEnds:{{.T.dataEnds}},
   dataLasts:{{.T.dataLasts}},used:{{.T.used}},none:{{.T.connsNone}},server:{{.T.server}},unknown:{{.T.unknownPlace}},hourly:{{.T.usageHourly}},noRange:{{.T.noUseRange}},
   runsOut:{{.T.rwShort}},fcast:{{.T.fcast}},pace:{{.T.paceLbl}},dataOut:{{.T.dataOut}},
@@ -760,8 +762,16 @@ var drawConns=(function(){
   cards.forEach(function(c){var b=c.querySelector('.lsel'),i=+c.dataset.i;
     b.addEventListener('click',function(){select(SEL&&SEL.line===i?null:{line:i,srv:+c.dataset.srv,rly:+c.dataset.rly})});
     var cp=c.querySelector('[data-copy]');if(cp)cp.addEventListener('click',function(){copyTo(document.getElementById(cp.dataset.copy).value,cp)});
-    var mo=c.querySelector('[data-more]'),panel=document.getElementById(mo.dataset.more),lab=mo.querySelector('span');
-    mo.addEventListener('click',function(){var open=panel.hidden;panel.hidden=!open;mo.setAttribute('aria-expanded',open);lab.textContent=open?TX.hide:TX.details})});
+    var mo=c.querySelector('[data-more]'),panel=document.getElementById(mo.dataset.more),lab=mo.querySelector('span'),q=panel.querySelector('.qr[data-qr]');
+    mo.addEventListener('click',function(){var open=panel.hidden;panel.hidden=!open;mo.setAttribute('aria-expanded',open);lab.textContent=open?TX.hide:TX.details;
+      if(open&&q&&(!q.firstChild||q.querySelector('.qrfail')))loadQR(q)})});
+  // a line's QR code comes when its card is first opened (the page does not carry them all)
+  var qbase=(function(){var p=location.pathname;try{p=new URL({{.Sub}}).pathname}catch(_){}return p.replace(/\/+$/,'')+'/'})();
+  function loadQR(q){q.textContent='';q.setAttribute('aria-busy','true');
+    fetch(qbase+'qr?h='+encodeURIComponent(q.dataset.qr),{credentials:'same-origin',cache:'no-store'})
+      .then(function(r){if(!r.ok)throw 0;return r.text()}).then(function(t){if(t.lastIndexOf('<svg',0)!==0)throw 0;q.innerHTML=t})
+      .catch(function(){var p=document.createElement('p');p.className='qrfail';p.textContent=TX.qrFail;q.appendChild(p)})
+      .then(function(){q.removeAttribute('aria-busy')})}
   listeners.push(function(s){cards.forEach(function(c){var i=+c.dataset.i,srv=+c.dataset.srv;c.classList.toggle('sel',!!s&&s.line===i);c.querySelector('.lsel').setAttribute('aria-pressed',!!s&&s.line===i);
     c.classList.toggle('hot',!!s&&s.line==null&&srv>=0&&(s.srv===srv||(s.devSrv||[]).indexOf(srv)>=0))})});
 })();
