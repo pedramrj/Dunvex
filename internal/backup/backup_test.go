@@ -127,14 +127,15 @@ func TestService(t *testing.T) {
 
 	// by hand: kept here only
 	r := s.Make(ReasonManual, false)
-	if r.Error != "" || !strings.HasPrefix(r.File, "dunvex-203.0.113.7-") || !strings.HasSuffix(r.File, ".dump") || len(sent) != 0 || !r.OK() {
+	if r.Error != "" || !strings.HasPrefix(r.File, "dunvex-203.0.113.7-") || !strings.HasSuffix(r.File, ".tar") || len(sent) != 0 || !r.OK() {
 		t.Fatalf("manual: %+v", r)
 	}
 	data, _ := os.ReadFile(s.Path(r.File))
-	db, err := Open(data, "")
+	up, err := Unpack(data, "")
 	if err != nil {
 		t.Fatal(err)
 	}
+	db := up.DB
 	restored := filepath.Join(dir, "restored"+Ext(db))
 	os.WriteFile(restored, db, 0o600)
 	st2, err := store.Open(pgtest.DSN(t))
@@ -158,7 +159,7 @@ func TestService(t *testing.T) {
 	st.SetSetting(KeyS3Secret, "SK")
 	time.Sleep(1100 * time.Millisecond) // a new second: a new file name
 	r = s.Make(ReasonSchedule, true)
-	if r.Error != "" || !r.Encrypted || !strings.HasSuffix(r.File, ".dump.enc") || r.Telegram != "ok" || r.S3 != "ok" {
+	if r.Error != "" || !r.Encrypted || !strings.HasSuffix(r.File, ".tar.enc") || r.Telegram != "ok" || r.S3 != "ok" {
 		t.Fatalf("scheduled: %+v", r)
 	}
 	if len(sent) != 1 || !strings.Contains(sent[0], "🔒") || !strings.Contains(sent[0], "203.0.113.7") {
@@ -168,7 +169,7 @@ func TestService(t *testing.T) {
 	if obj == nil || !Encrypted(obj) {
 		t.Fatalf("bucket: %v", bucket.objs)
 	}
-	if _, err := Open(obj, "s3cret pass"); err != nil {
+	if _, err := Unpack(obj, "s3cret pass"); err != nil {
 		t.Fatal("the copy in the bucket does not open", err)
 	}
 

@@ -203,6 +203,19 @@ func Unpack(data []byte, pass string) (*Unpacked, error) {
 // always restored, the replaced one kept beside it; other certificates and the
 // media are added only where nothing is in their place, so a newer certificate
 // or receipt on this server is never overwritten.
+// FreeName is base+ext, or base-2+ext, base-3+ext and so on when that one is
+// taken, so two copies kept in the same second never overwrite each other.
+func FreeName(base, ext string) string {
+	p := base + ext
+	for i := 2; i < 1000; i++ {
+		if _, err := os.Stat(p); errors.Is(err, fs.ErrNotExist) {
+			return p
+		}
+		p = fmt.Sprintf("%s-%d%s", base, i, ext)
+	}
+	return p
+}
+
 func RestoreFiles(files map[string][]byte, dirs map[string]string, now time.Time) error {
 	stamp := now.Format("20060102-150405")
 	for name, b := range files {
@@ -220,7 +233,7 @@ func RestoreFiles(files map[string][]byte, dirs map[string]string, now time.Time
 			if !identity || bytes.Equal(cur, b) {
 				continue
 			}
-			if err := os.WriteFile(target+".before-restore-"+stamp, cur, 0o600); err != nil {
+			if err := os.WriteFile(FreeName(target+".before-restore-"+stamp, ""), cur, 0o600); err != nil {
 				return fmt.Errorf("keeping the current %s: %v", name, err)
 			}
 		}

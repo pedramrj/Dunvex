@@ -96,3 +96,27 @@ func TestRestoreFiles(t *testing.T) {
 		t.Error("a file outside its folder was written")
 	}
 }
+
+// Copies kept in the same second get names of their own instead of
+// overwriting one another (two restores in a row, say).
+func TestFreeName(t *testing.T) {
+	base := filepath.Join(t.TempDir(), "before-restore-20261202-162725")
+	want := []string{base + ".dump", base + "-2.dump", base + "-3.dump"}
+	for _, w := range want {
+		got := FreeName(base, ".dump")
+		if got != w {
+			t.Fatalf("FreeName = %s, want %s", got, w)
+		}
+		if err := os.WriteFile(got, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !Valid(filepath.Base(want[1])) {
+		t.Fatalf("%s is not a valid backup name", filepath.Base(want[1]))
+	}
+	keep := filepath.Join(filepath.Dir(base), "panel-client.key.before-restore-20261202-162725")
+	os.WriteFile(keep, []byte("first"), 0o600)
+	if got := FreeName(keep, ""); got != keep+"-2" {
+		t.Fatalf("a kept identity would be overwritten: %s", got)
+	}
+}
