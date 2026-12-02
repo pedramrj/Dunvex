@@ -8,7 +8,6 @@ package server
 import (
 	"fmt"
 	"math"
-	"sort"
 	"strings"
 	"time"
 
@@ -147,13 +146,14 @@ func (s *Server) pageUsage(u *store.User, now time.Time, l pageLang) pageUsage {
 
 // pageDevice is one place this user is connected from, for their own page.
 type pageDevice struct {
-	City    string // "Tehran"
-	CC      string // for the country name and flag, drawn by the page
-	Org     string
-	ASN     uint32
-	Servers string // "Frankfurt · Tehran relay"
-	Addr    string // shortened: 5.120.×.×
-	Ago     string // "۲ دقیقه پیش"
+	City    string `json:"city"` // "Tehran"
+	CC      string `json:"cc"`   // for the country's name, written by the page
+	Org     string `json:"org"`
+	ASN     uint32 `json:"asn"`
+	Servers string `json:"servers"` // "Frankfurt · Tehran relay"
+	Addr    string `json:"addr"`    // shortened: 5.120.×.×
+	Ago     string `json:"ago"`     // "۲ دقیقه پیش"
+	Online  bool   `json:"online"`  // seen in the last 90 seconds
 }
 
 func faAgo(sec int64) string {
@@ -170,7 +170,7 @@ func faAgo(sec int64) string {
 func pageDevices(views []deviceView, now time.Time, l pageLang) []pageDevice {
 	out := []pageDevice{}
 	for _, d := range views {
-		p := pageDevice{Addr: maskIP(d.IP), Ago: l.ago(now.Unix() - d.LastSeen), Servers: strings.Join(d.Servers, " · ")}
+		p := pageDevice{Addr: maskIP(d.IP), Ago: l.ago(now.Unix() - d.LastSeen), Servers: strings.Join(d.Servers, " · "), Online: d.Online}
 		if d.Place != nil {
 			p.City, p.CC = d.Place.City, d.Place.CC
 		}
@@ -179,12 +179,25 @@ func pageDevices(views []deviceView, now time.Time, l pageLang) []pageDevice {
 		}
 		out = append(out, p)
 	}
-	sort.SliceStable(out, func(i, j int) bool { return out[i].City < out[j].City })
-	return out
+	return out // in the order of views (sortedViews), which the map's devices point into
 }
 
 // pageFacts adds the figures in the page's language and the extra sections.
 func (s *Server) pageFacts(data map[string]any, u *store.User, now time.Time, l pageLang) {
+	s.pageFigures(data, u, l)
+	data["Usage"] = s.pageUsage(u, now, l)
+	views := sortedViews(s.deviceViews(u))
+	data["Devices"] = pageDevices(views, now, l)
+	data["views"] = views
+	data["DevLimitTx"] = ""
+	if u.IPLimit > 0 {
+		data["DevLimitTx"] = l.num(u.IPLimit)
+	}
+	data["DevCountTx"] = l.num(len(s.Mgr.Devices(u.Name)))
+}
+
+// pageFigures are the plate's figures in the page's language.
+func (s *Server) pageFigures(data map[string]any, u *store.User, l pageLang) {
 	data["UsedTx"] = l.bytes(u.Used())
 	data["LimitTx"] = l.t("unlimited")
 	data["LeftTx"] = l.t("unlimited")
@@ -202,16 +215,19 @@ func (s *Server) pageFacts(data map[string]any, u *store.User, now time.Time, l 
 	if u.ExpireAt > 0 {
 		data["ExpireTx"] = l.date(time.Unix(u.ExpireAt, 0))
 	}
+	data["DaysTx"] = ""
 	if d, ok := data["Days"].(string); ok {
 		data["DaysTx"] = l.num(d)
 	}
-	data["Usage"] = s.pageUsage(u, now, l)
-	views := s.deviceViews(u)
-	data["Devices"] = pageDevices(views, now, l)
-	data["Map"] = s.pageMapFor(views)
-	data["DevLimitTx"] = ""
-	if u.IPLimit > 0 {
-		data["DevLimitTx"] = l.num(u.IPLimit)
+	data["LeftNum"], data["LeftUnit"] = splitFigure(data["LeftTx"].(string))
+}
+
+// splitFigure parts "۹٫۴ گیگ" into the number and its unit, so the unit can
+// sit small beside it; a word ("نامحدود") stays whole.
+func splitFigure(s string) (num, unit string) {
+	i := strings.LastIndex(s, " ")
+	if i < 0 || !strings.ContainsAny(s[:i], "0123456789۰۱۲۳۴۵۶۷۸۹") {
+		return s, ""
 	}
-	data["DevCountTx"] = l.num(len(s.Mgr.Devices(u.Name)))
+	return s[:i], s[i+1:]
 }

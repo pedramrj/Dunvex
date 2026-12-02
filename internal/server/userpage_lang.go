@@ -169,6 +169,57 @@ var pageText = map[string][2]string{
 	"supRate":      {"پیام‌های زیادی فرستادید؛ کمی بعد دوباره بنویسید.", "Too many messages; write again a little later."},
 	"supLong":      {"پیام طولانی است؛ کوتاه‌ترش کنید.", "The message is too long; make it shorter."},
 	"supFail":      {"پیام فرستاده نشد؛ اتصال را بررسی کنید و دوباره بفرستید.", "The message was not sent; check the connection and send it again."},
+	"myRoutes":     {"مسیرهای من", "My routes"},
+	"upd":          {"به‌روز", "Updated"},
+	"stale":        {"پاسخی از سرور نیامد؛ آخرین داده", "No answer from the server; last data"},
+	"mapEmptyT":    {"هنوز از هیچ دستگاهی وصل نشده‌اید", "No device is connected yet"},
+	"mapEmptyB":    {"سرورهای شما روی نقشه‌اند. بعد از اتصال، مسیرتان همین‌جا روشن می‌شود.", "Your servers are on the map. Once you connect, your route lights up right here."},
+	"toGuide":      {"راهنمای اتصال", "How to connect"},
+	"lgServers":    {"سرور", "Server"},
+	"lgRelay":      {"رله", "Relay"},
+	"lgPlaces":     {"مکان شما", "Your place"},
+	"usage":        {"مصرف", "Usage"},
+	"r24":          {"۲۴ ساعت", "24 hours"},
+	"r7":           {"۷ روز", "7 days"},
+	"r30":          {"۳۰ روز", "30 days"},
+	"avgDay":       {"میانگین روزانه", "A day on average"},
+	"timeEnds":     {"پایان زمان", "Time ends"},
+	"dataEnds":     {"پایان حجم با این روند", "Data ends at this pace"},
+	"dataLasts":    {"حجم تا پایان زمان کافی است", "The data lasts to the end"},
+	"noUsage":      {"هنوز مصرفی ثبت نشده است.", "No use recorded yet."},
+	"conns":        {"اتصال‌های من", "My connections"},
+	"connsNone":    {"الان هیچ دستگاهی وصل نیست.", "No device is connected right now."},
+	"lines":        {"خطوط اتصال", "Lines"},
+	"linesSub":     {"هر خط یک مسیر به یکی از سرورهاست. با انتخاب هر خط، سرورش روی نقشه روشن می‌شود.", "Each line is one route to one of the servers. Pick a line to light its server on the map."},
+	"all":          {"همه", "All"},
+	"direct":       {"مستقیم", "Direct"},
+	"viaRelay":     {"از راه رلهٔ", "Through relay"},
+	"viaCDN":       {"از راه CDN", "Through the CDN"},
+	"pathRelay":    {"رله", "Relay"},
+	"pathCDN":      {"CDN", "CDN"},
+	"rankGood":     {"پیشنهاد برای شبکهٔ شما", "Recommended on your network"},
+	"rankWeak":     {"روی شبکهٔ شما ضعیف بوده", "Weak on your network lately"},
+	"details":      {"QR و جزئیات", "QR and details"},
+	"hide":         {"بستن", "Close"},
+	"findLine":     {"جستجوی خط", "Find a line"},
+	"shownOf":      {"از", "of"},
+	"noLine":       {"خطی با این انتخاب نیست.", "No line matches."},
+	"showAll":      {"نمایش همهٔ %d خط", "Show all %d lines"},
+	"fam_reality":  {"Reality", "Reality"},
+	"fam_cdn":      {"CDN", "CDN"},
+	"fam_udp":      {"UDP", "UDP"},
+	"fam_classic":  {"کلاسیک", "Classic"},
+	"country":      {"کشور", "Country"},
+	"plan":         {"پلن", "Plan"},
+	"since":        {"عضو از", "Member since"},
+	"timeLabel":    {"زمان", "Time"},
+	"dataLabel":    {"حجم", "Data"},
+	"noTimeLimit":  {"بدون محدودیت زمانی", "No time limit"},
+	"copied":       {"کپی شد", "Copied"},
+	"orders":       {"تمدید و سفارش‌ها", "Renewals and orders"},
+	"myPlate":      {"اشتراک من", "My subscription"},
+	"rangeLabel":   {"بازهٔ نمودار", "Chart range"},
+	"filters":      {"فیلتر خطوط", "Filter lines"},
 	"otherLang":    {"EN", "فا"},
 	"otherHref":    {"?lang=en", "?lang=fa"},
 	"otherName":    {"English", "فارسی"},
@@ -202,64 +253,4 @@ type mapPoint struct {
 	Name string  `json:"name"`
 }
 
-// pageMap is the user's own connections for the map: where each device is and
-// which servers it reached.
-type pageMap struct {
-	Land    string     `json:"land"` // the 2.5° land mask, hex
-	W       int        `json:"w"`
-	H       int        `json:"h"`
-	Devices []mapDev   `json:"devices"`
-	Servers []mapPoint `json:"servers"`
-}
-
-type mapDev struct {
-	mapPoint
-	Servers []int `json:"servers"` // indexes into Servers
-}
-
 func round1(v float64) float64 { return math.Round(v*10) / 10 }
-
-// pageMapFor places this user's devices and the servers they reached. It is
-// nil when no device has a known place.
-func (s *Server) pageMapFor(views []deviceView) *pageMap {
-	var m pageMap
-	idx, seen := map[int64]int{}, map[string]bool{}
-	var servers []mapServer
-	for _, d := range views {
-		if d.Place == nil || (d.Place.Lat == 0 && d.Place.Lon == 0) {
-			continue
-		}
-		if servers == nil {
-			servers = s.mapServers()
-		}
-		dev := mapDev{mapPoint: mapPoint{round1(d.Place.Lat), round1(d.Place.Lon), d.Place.City}, Servers: []int{}}
-		for _, id := range d.Via {
-			for _, sv := range servers {
-				if sv.ID != id || sv.Place == nil {
-					continue
-				}
-				i, ok := idx[id]
-				if !ok {
-					i = len(m.Servers)
-					idx[id] = i
-					m.Servers = append(m.Servers, mapPoint{round1(sv.Place.Lat), round1(sv.Place.Lon), sv.Name})
-				}
-				dev.Servers = append(dev.Servers, i)
-			}
-		}
-		key := fmt.Sprint(dev.Lat, dev.Lon, dev.Servers)
-		if seen[key] {
-			continue // two devices in one city on the same servers are one route
-		}
-		seen[key] = true
-		m.Devices = append(m.Devices, dev)
-	}
-	if len(m.Devices) == 0 {
-		return nil
-	}
-	if m.Servers == nil {
-		m.Servers = []mapPoint{}
-	}
-	m.Land, m.W, m.H = landMaskHex, landMaskW, landMaskH
-	return &m
-}
