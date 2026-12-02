@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { ArrowRightLeft, CircleArrowUp, Cpu, Globe, HardDrive, LayoutGrid, List, MemoryStick, Network, Pencil, Plus, Power, RefreshCw, Server, Settings2, ShieldCheck, Trash2, TriangleAlert, Users as UsersIcon } from "lucide-react";
+import { ArrowRightLeft, CircleArrowUp, Cpu, Globe, HardDrive, LayoutGrid, Link2, List, MemoryStick, Network, Pencil, Plus, Power, RefreshCw, Server, Settings2, ShieldCheck, Trash2, TriangleAlert, Users as UsersIcon } from "lucide-react";
 import { api, type BridgeCarrierPref, type BridgeSettings, type CarrierStat, type Geo, type NodeView, type Overview, type RelayStat, type ServerVersion, type Versions } from "../lib/api";
 import { ago, bytes, cx, date, duration, speed } from "../lib/format";
 import { useI18n } from "../lib/i18n";
@@ -281,6 +281,7 @@ function NodeCard({ node: x, ver, latest, servers, owner, onChange, iran, onRese
         <div className="ms-auto flex flex-wrap items-center gap-1.5">
           {isRelay && <Badge color="var(--color-violet)">{t("relayTo")} <bdi dir="ltr">{x.relayTarget ? x.targetName : t("thisServer")}</bdi>{x.relayMode === "reverse" ? ` · ${t("relayModeReverse")}` : x.relayMode === "bridge" ? ` · ${t("relayModeBridge")}` : ""}</Badge>}
           <Badge color={st.c}><Dot color={st.c} size={6} pulse={x.online} />{t(st.k)}</Badge>
+          {x.link && <span title={t("nodeLinkedHint")}><Badge color="var(--color-cyan)" icon={<Link2 className="size-3.5" />}>{t("nodeLinked")}</Badge></span>}
           {owner && (
             <>
               {isRelay && <IconButton label={t("relaySettings")} onClick={() => setRelaySet(true)}><Settings2 className="size-4" /></IconButton>}
@@ -674,54 +675,124 @@ function BridgeConsole({ carriers }: { carriers: CarrierStat[] }) {
   );
 }
 
-/** Two steps: install the node with one command, paste its token. */
+interface NodeJoin { id: string; command: string; commandIran: string; expires: number }
+
+/**
+ * Adding a server: the panel gives one install command with a join code, and
+ * the server installs and joins by itself through its link to the panel (no
+ * port to open, behind any firewall); the dialog waits for it. A server
+ * installed already is still added with its token.
+ */
 function AddServerDialog({ open, servers, onClose, onDone }: { open: boolean; servers: NodeView[]; onClose: () => void; onDone: () => void }) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const toast = useToast();
+  const [mode, setMode] = useState<"join" | "token">("join");
   const [name, setName] = useState("");
   const [token, setToken] = useState("");
   const [role, setRole] = useState<"server" | "relay">("server");
   const [rf, setRf] = useState<RelayForm>(relayForm());
   const [domain, setDomain] = useState("");
   const [busy, setBusy] = useState(false);
-  useEffect(() => { if (open) { setName(""); setToken(""); setRole("server"); setRf(relayForm()); setDomain(""); } }, [open]);
+  const [join, setJoin] = useState<NodeJoin | null>(null);
+  const [state, setState] = useState<"waiting" | "joined" | "expired">("waiting");
+  useEffect(() => { if (open) { setMode("join"); setName(""); setToken(""); setRole("server"); setRf(relayForm()); setDomain(""); setJoin(null); setState("waiting"); } }, [open]);
+  // while the command waits for its server, ask how it goes
+  useEffect(() => {
+    if (!open || !join || state !== "waiting") return;
+    const id = setInterval(() => {
+      api<{ state: "waiting" | "joined" | "expired" }>(`nodes/joins/${join.id}`).then((x) => {
+        if (x.state === "joined") { setState("joined"); toast(t("serverAdded")); onDone(); }
+        else if (x.state === "expired") setState("expired");
+      }).catch(() => {});
+    }, 2000);
+    return () => clearInterval(id);
+  }, [open, join, state]); // eslint-disable-line react-hooks/exhaustive-deps
+  const described = () => (role === "relay" ? { role, ...relayBody(rf) } : { domain: domain.trim() });
+  const make = () => {
+    setBusy(true);
+    api<NodeJoin>("nodes/joins", { body: { name: name.trim(), ...described() } })
+      .then((j) => { setJoin(j); setState("waiting"); })
+      .catch((e) => toast(e.message, "error"))
+      .finally(() => setBusy(false));
+  };
   const add = () => {
     setBusy(true);
-    const relay = role === "relay" ? { role, ...relayBody(rf) } : { domain: domain.trim() };
-    api<NodeView>("nodes", { body: { name: name.trim(), token: token.trim(), ...relay } })
+    api<NodeView>("nodes", { body: { name: name.trim(), token: token.trim(), ...described() } })
       .then((x) => { x.paired ? toast(t("serverAdded")) : toast(x.error || t("nodePairing"), "error"); onDone(); })
       .catch((e) => toast(e.message, "error"))
       .finally(() => setBusy(false));
   };
+  // closing takes a waiting code back, so it cannot be used later
+  const close = () => {
+    if (join && state === "waiting") api(`nodes/joins/${join.id}`, { method: "DELETE" }).catch(() => {});
+    onClose();
+  };
+  const until = join ? new Intl.DateTimeFormat(lang === "fa" ? "fa-IR" : "en-GB", { hour: "2-digit", minute: "2-digit", day: "numeric", month: "short" }).format(new Date(join.expires * 1000)) : "";
+  const footer = mode === "token"
+    ? <><Button variant="quiet" onClick={close}>{t("cancel")}</Button>
+      <Button variant="primary" icon={<Plus className="size-4" />} loading={busy} disabled={!name.trim() || !token.trim().startsWith("dvxnode1.")} onClick={add}>{t("addServer")}</Button></>
+    : join
+      ? <><Button variant="quiet" onClick={close}>{t("close")}</Button>
+        {state === "expired" && <Button variant="primary" icon={<RefreshCw className="size-4" />} loading={busy} onClick={make}>{t("joinNew")}</Button>}</>
+      : <><Button variant="quiet" onClick={close}>{t("cancel")}</Button>
+        <Button variant="primary" icon={<Plus className="size-4" />} loading={busy} disabled={!name.trim()} onClick={make}>{t("joinMake")}</Button></>;
   return (
-    <Dialog open={open} onClose={onClose} wide title={t("addServer")}
-      footer={<><Button variant="quiet" onClick={onClose}>{t("cancel")}</Button>
-        <Button variant="primary" icon={<Plus className="size-4" />} loading={busy} disabled={!name.trim() || !token.trim().startsWith("dvxnode1.")} onClick={add}>{t("addServer")}</Button></>}>
+    <Dialog open={open} onClose={close} wide title={t("addServer")} footer={footer}>
       <div className="flex flex-col gap-4 mt-1">
-        <div>
-          <Label>1 · {t("addServerStep1")}</Label>
-          <CopyField value={INSTALL_NODE} sensitive={false} />
-          {role === "relay" && <>
-            <p className="text-[12.5px] text-ink3 leading-6 mt-2 mb-1.5">{t("addServerIranRelay")}</p>
-            <CopyField value={INSTALL_NODE_IRAN} sensitive={false} />
-          </>}
-        </div>
-        <div>
-          <Label>2 · {t("addServerStep2")}</Label>
-          <Textarea value={token} onChange={(e) => setToken(e.target.value)} rows={3} dir="ltr" className="mono text-[12px]" placeholder="dvxnode1.…" spellCheck={false} />
-        </div>
-        <label><Label>{t("serverName")}</Label><Input value={name} maxLength={32} placeholder={role === "relay" ? "Tehran" : "Frankfurt"} onChange={(e) => setName(e.target.value)} dir="auto" /></label>
-        <div>
-          <Segmented value={role} onChange={setRole} options={[{ value: "server", label: t("roleServer") }, { value: "relay", label: t("roleRelay") }]} />
-          <p className="text-[12.5px] text-ink3 mt-2">{role === "relay" ? t("roleRelayHint") : t("roleServerHint")}</p>
-        </div>
-        {role === "relay" && <RelayFields servers={servers} f={rf} set={setRf} />}
-        {role === "server" && (
-          <label>
-            <Label>{t("nodeDomain")} <span className="text-ink3 font-normal">· {t("optional")}</span></Label>
-            <Input dir="ltr" className="mono" value={domain} placeholder="de.example.com" onChange={(e) => setDomain(e.target.value)} />
-            <span className="block text-[12.5px] text-ink3 leading-6 mt-1.5">{t("nodeDomainHint")}</span>
-          </label>
+        {/* what the server will be: asked first, fixed once its command is made */}
+        {!join && (
+          <>
+            <label><Label>{t("serverName")}</Label><Input value={name} maxLength={32} placeholder={role === "relay" ? "Tehran" : "Frankfurt"} onChange={(e) => setName(e.target.value)} dir="auto" /></label>
+            <div>
+              <Segmented value={role} onChange={setRole} options={[{ value: "server", label: t("roleServer") }, { value: "relay", label: t("roleRelay") }]} />
+              <p className="text-[12.5px] text-ink3 mt-2">{role === "relay" ? t("roleRelayHint") : t("roleServerHint")}</p>
+            </div>
+            {role === "relay" && <RelayFields servers={servers} f={rf} set={setRf} />}
+            {role === "server" && (
+              <label>
+                <Label>{t("nodeDomain")} <span className="text-ink3 font-normal">· {t("optional")}</span></Label>
+                <Input dir="ltr" className="mono" value={domain} placeholder="de.example.com" onChange={(e) => setDomain(e.target.value)} />
+                <span className="block text-[12.5px] text-ink3 leading-6 mt-1.5">{t("nodeDomainHint")}</span>
+              </label>
+            )}
+          </>
+        )}
+
+        {mode === "join" && join && (
+          <div className="flex flex-col gap-3">
+            <p className="text-[13.5px] leading-7 text-ink2"><bdi>{name.trim()}</bdi> · {t("joinIntro")}</p>
+            <CopyField value={join.command} sensitive />
+            {role === "relay" && <>
+              <p className="text-[12.5px] text-ink3 leading-6">{t("addServerIranRelay")}</p>
+              <CopyField value={join.commandIran} sensitive />
+            </>}
+            {state === "expired"
+              ? <p className="inline-flex items-center gap-2 text-[13px] text-bad"><span className="led rd" />{t("joinExpired")}</p>
+              : <p className="inline-flex items-center gap-2 text-[13px] text-ink2" role="status"><span className="led on live" />{t("joinWaiting")} <span className="text-ink3">· {t("joinExpires").replace("{time}", until)}</span></p>}
+          </div>
+        )}
+
+        {mode === "token" && (
+          <>
+            <div>
+              <Label>1 · {t("addServerStep1")}</Label>
+              <CopyField value={INSTALL_NODE} sensitive={false} />
+              {role === "relay" && <>
+                <p className="text-[12.5px] text-ink3 leading-6 mt-2 mb-1.5">{t("addServerIranRelay")}</p>
+                <CopyField value={INSTALL_NODE_IRAN} sensitive={false} />
+              </>}
+            </div>
+            <div>
+              <Label>2 · {t("addServerStep2")}</Label>
+              <Textarea value={token} onChange={(e) => setToken(e.target.value)} rows={3} dir="ltr" className="mono text-[12px]" placeholder="dvxnode1.…" spellCheck={false} />
+            </div>
+          </>
+        )}
+
+        {!join && (
+          <button type="button" className="self-start text-[13px] text-primary2 hover:underline" onClick={() => setMode(mode === "join" ? "token" : "join")}>
+            {mode === "join" ? t("joinByToken") : t("joinByCommand")}
+          </button>
         )}
         <p className="text-[12px] text-ink3 inline-flex items-start gap-1.5"><ShieldCheck className="size-4 shrink-0 text-primary2" />{t("nodeSecure")}</p>
       </div>

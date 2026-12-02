@@ -121,9 +121,20 @@ func (h *nodeHub) client(n *store.Node) (*node.Client, error) {
 	if c := h.clients[n.ID]; c != nil && c.Addr == addr && c.Fingerprint == n.Fingerprint {
 		return c, nil
 	}
-	c := node.NewClient(addr, n.Fingerprint, cert)
+	c := node.NewClientVia(addr, n.Fingerprint, cert, h.s.linkDialer(n.Fingerprint)) // its link while it is up
 	h.clients[n.ID] = c
 	return c, nil
+}
+
+// closeIdle drops a node's kept connections (its link came or went: the next
+// call takes the way that works now).
+func (h *nodeHub) closeIdle(id int64) {
+	h.mu.Lock()
+	c := h.clients[id]
+	h.mu.Unlock()
+	if c != nil {
+		c.CloseIdle()
+	}
 }
 
 func (h *nodeHub) state(id int64) *nodeLive {
@@ -222,12 +233,13 @@ func (s *Server) desired(n *store.Node) node.State {
 				WGPrivate: u.WGPrivate, WGPublic: u.WGPublic, WGIndex: u.WGIndex, Tags: tags})
 		}
 	}
+	st.Link = s.panelLink() // where its link goes, so the panel reaches it through any firewall
 	return st
 }
 
 func stateHash(st node.State) string {
 	// counters change all the time and say nothing about what to serve
-	clean := node.State{Users: st.Users, Settings: st.Settings, Forwards: st.Forwards, Tunnel: st.Tunnel, Tunnels: st.Tunnels, BridgeServer: st.BridgeServer, Bridges: st.Bridges, Domain: st.Domain, ACMEEmail: st.ACMEEmail, Probe: st.Probe}
+	clean := node.State{Users: st.Users, Settings: st.Settings, Forwards: st.Forwards, Tunnel: st.Tunnel, Tunnels: st.Tunnels, BridgeServer: st.BridgeServer, Bridges: st.Bridges, Domain: st.Domain, ACMEEmail: st.ACMEEmail, Probe: st.Probe, Link: st.Link}
 	for _, in := range st.Inbounds {
 		c := *in
 		c.Up, c.Down = 0, 0
@@ -440,6 +452,7 @@ type nodeView struct {
 	// (agent, tunnel, Bridge carriers), so are not carried through it
 	RelayConflicts []relayConflict `json:"relayConflicts,omitempty"`
 	Paired         bool            `json:"paired"`
+	Link           bool            `json:"link"` // its link to the panel is up (it works through any firewall)
 	Online         bool            `json:"online"`
 	Error          string          `json:"error"`
 	LastTry        int64           `json:"lastTry"`
@@ -454,7 +467,8 @@ type nodeView struct {
 
 func (s *Server) viewNode(n *store.Node, inbounds []*store.Inbound) nodeView {
 	l := s.hub().snapshot(n.ID)
-	v := nodeView{Node: n, Paired: n.Paired(), Error: l.Error, LastTry: l.LastTry, Status: l.Status, RateUp: l.RateUp, RateDown: l.RateDown}
+	v := nodeView{Node: n, Paired: n.Paired(), Error: l.Error, LastTry: l.LastTry, Status: l.Status, RateUp: l.RateUp, RateDown: l.RateDown,
+		Link: s.links().session(n.Fingerprint) != nil}
 	v.Online = n.Enabled && l.Status != nil && l.Fails < nodeOffline && time.Now().Unix()-l.LastOK < 60
 	if l.Status != nil {
 		v.Update = s.updateFor(l.Status)
@@ -523,31 +537,63 @@ func (s *Server) listNodes(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, out)
 }
 
-func (s *Server) createNode(w http.ResponseWriter, r *http.Request) {
-	var in struct {
-		Name        string                `json:"name"`
-		Token       string                `json:"token"`
-		Role        string                `json:"role"`
-		RelayTarget int64                 `json:"relayTarget"`
-		RelayOnly   bool                  `json:"relayOnly"`
-		RelayShift  int                   `json:"relayShift"`
-		RelayMode   string                `json:"relayMode"`
-		RelayPort   int                   `json:"relayPort"`
-		Bridge      *store.BridgeSettings `json:"bridge"`
-		Domain      string                `json:"domain"`
+// nodeInput is a new server as an admin describes it, added by its token or
+// joining by itself (nodelink.go).
+type nodeInput struct {
+	Name        string                `json:"name"`
+	Token       string                `json:"token"`
+	Role        string                `json:"role"`
+	RelayTarget int64                 `json:"relayTarget"`
+	RelayOnly   bool                  `json:"relayOnly"`
+	RelayShift  int                   `json:"relayShift"`
+	RelayMode   string                `json:"relayMode"`
+	RelayPort   int                   `json:"relayPort"`
+	Bridge      *store.BridgeSettings `json:"bridge"`
+	Domain      string                `json:"domain"`
+}
+
+// newNodeFrom checks in and makes the server it describes, without what its
+// token or its join gives (address, agent port, certificate).
+func (s *Server) newNodeFrom(in nodeInput) (*store.Node, string) {
+	name := strings.TrimSpace(in.Name)
+	domain, msg := cleanNodeDomain(in.Domain, in.Role == store.RoleRelay)
+	if msg != "" {
+		return nil, msg
 	}
+	if name == "" || len([]rune(name)) > 32 {
+		return nil, "give the server a name of up to 32 characters"
+	}
+	n := &store.Node{Name: name, Enabled: true, Role: store.RoleServer, Domain: domain}
+	if in.Role == store.RoleRelay {
+		if msg := s.checkRelayTarget(0, in.RelayTarget); msg != "" {
+			return nil, msg
+		}
+		if in.RelayShift < -60000 || in.RelayShift > 60000 {
+			return nil, "the port shift is between -60000 and 60000"
+		}
+		n.Role, n.RelayTarget, n.RelayOnly, n.RelayShift = store.RoleRelay, in.RelayTarget, in.RelayOnly, in.RelayShift
+		if msg := setRelayMode(n, in.RelayMode, in.RelayPort); msg != "" {
+			return nil, msg
+		}
+		if n.IsBridge() && in.Bridge != nil {
+			n.SetBridge(*in.Bridge)
+		}
+		if msg := checkBridge(n); msg != "" {
+			return nil, msg
+		}
+	}
+	return n, ""
+}
+
+func (s *Server) createNode(w http.ResponseWriter, r *http.Request) {
+	var in nodeInput
 	if err := readJSON(r, &in); err != nil {
 		fail(w, 400, "bad request")
 		return
 	}
-	in.Name = strings.TrimSpace(in.Name)
-	domain, msg := cleanNodeDomain(in.Domain, in.Role == store.RoleRelay)
+	n, msg := s.newNodeFrom(in)
 	if msg != "" {
 		fail(w, 400, msg)
-		return
-	}
-	if in.Name == "" || len([]rune(in.Name)) > 32 {
-		fail(w, 400, "give the server a name of up to 32 characters")
 		return
 	}
 	tok, err := node.ParseToken(in.Token)
@@ -558,35 +604,13 @@ func (s *Server) createNode(w http.ResponseWriter, r *http.Request) {
 	host, port, _ := net.SplitHostPort(tok.Addr)
 	p, _ := strconv.Atoi(port)
 	list, _ := s.St.Nodes()
-	for _, n := range list {
-		if n.Fingerprint == tok.Fingerprint {
-			fail(w, 400, "this server is already added as "+n.Name)
+	for _, other := range list {
+		if other.Fingerprint == tok.Fingerprint {
+			fail(w, 400, "this server is already added as "+other.Name)
 			return
 		}
 	}
-	n := &store.Node{Name: in.Name, Address: host, AgentPort: p, Fingerprint: tok.Fingerprint, Secret: tok.Secret, Enabled: true, Role: store.RoleServer, Domain: domain}
-	if in.Role == store.RoleRelay {
-		if msg := s.checkRelayTarget(0, in.RelayTarget); msg != "" {
-			fail(w, 400, msg)
-			return
-		}
-		if in.RelayShift < -60000 || in.RelayShift > 60000 {
-			fail(w, 400, "the port shift is between -60000 and 60000")
-			return
-		}
-		n.Role, n.RelayTarget, n.RelayOnly, n.RelayShift = store.RoleRelay, in.RelayTarget, in.RelayOnly, in.RelayShift
-		if msg := setRelayMode(n, in.RelayMode, in.RelayPort); msg != "" {
-			fail(w, 400, msg)
-			return
-		}
-		if n.IsBridge() && in.Bridge != nil {
-			n.SetBridge(*in.Bridge)
-		}
-		if msg := checkBridge(n); msg != "" {
-			fail(w, 400, msg)
-			return
-		}
-	}
+	n.Address, n.AgentPort, n.Fingerprint, n.Secret = host, p, tok.Fingerprint, tok.Secret
 	if err := s.St.CreateNode(n); err != nil {
 		fail(w, 400, err.Error())
 		return

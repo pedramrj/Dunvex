@@ -84,6 +84,10 @@ type Server struct {
 	nodeOnce sync.Once
 	nodes    *nodeHub // other servers (see hub)
 
+	linksOnce sync.Once
+	nodeLinks *nodeLinks // the links nodes keep open to the panel (nodelink.go)
+	joinMu    sync.Mutex // the waiting join codes
+
 	Backups    *backup.Service // automatic backups (made on first use when nil; see backups.go)
 	backupOnce sync.Once
 
@@ -283,6 +287,8 @@ func (s *Server) Handler() http.Handler {
 		panel, sub := s.PanelPath(), s.SubPath()
 		p := r.URL.Path
 		switch {
+		case p == panel+"api/node-link":
+			s.nodeLink(w, r) // a node's link: no admin behind it, so not in the API's guard
 		case strings.HasPrefix(p, panel+"api/"):
 			r2 := r.Clone(r.Context())
 			r2.URL.Path = "/" + strings.TrimPrefix(p, panel+"api/")

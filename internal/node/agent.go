@@ -127,6 +127,7 @@ func (a *Agent) Handler() http.Handler {
 	mux.HandleFunc("POST /stats", a.paired(a.stats))
 	mux.HandleFunc("POST /release", a.paired(a.release))
 	mux.HandleFunc("POST /update", a.paired(a.update))
+	mux.HandleFunc("GET /join", a.paired(a.join)) // a server joining through its link: its code
 	return mux
 }
 
@@ -256,6 +257,7 @@ func (a *Agent) state(w http.ResponseWriter, r *http.Request) {
 
 // Apply stores a state and reloads the cores.
 func (a *Agent) Apply(s State) error {
+	a.useLink(s.Link) // where the panel is: the link dials it (the join code is spent)
 	for _, in := range s.Inbounds {
 		in.NodeID = 0 // on the node itself every inbound is local
 		p := protocol.Get(in.Preset)

@@ -160,6 +160,9 @@ type State struct {
 	// the node's own domain: it gets a Let's Encrypt certificate for it
 	Domain    string `json:"domain,omitempty"`
 	ACMEEmail string `json:"acmeEmail,omitempty"`
+	// where the panel is: the node keeps a link open to it, so the panel
+	// reaches the node whatever its data centre lets in
+	Link *Link `json:"link,omitempty"`
 }
 
 // Status is the node's health, as the panel shows it.
