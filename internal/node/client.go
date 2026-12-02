@@ -27,6 +27,12 @@ type Client struct {
 // NewClient prepares a client that presents the panel's certificate and accepts
 // only the node certificate with the pinned fingerprint.
 func NewClient(addr, fingerprint string, panel tls.Certificate) *Client {
+	return NewClientVia(addr, fingerprint, panel, nil)
+}
+
+// NewClientVia is NewClient with its own way to open a connection to the
+// node (through the node's link to the panel, when it has one); nil dials addr.
+func NewClientVia(addr, fingerprint string, panel tls.Certificate, dial func(ctx context.Context, network, addr string) (net.Conn, error)) *Client {
 	cfg := &tls.Config{
 		Certificates:       []tls.Certificate{panel},
 		MinVersion:         tls.VersionTLS13,
@@ -40,8 +46,19 @@ func NewClient(addr, fingerprint string, panel tls.Certificate) *Client {
 	}
 	return &Client{Addr: addr, Fingerprint: fingerprint, hc: &http.Client{
 		Timeout:   30 * time.Second,
-		Transport: &http.Transport{TLSClientConfig: cfg, ForceAttemptHTTP2: true, MaxIdleConns: 4, IdleConnTimeout: 90 * time.Second},
+		Transport: &http.Transport{TLSClientConfig: cfg, ForceAttemptHTTP2: true, MaxIdleConns: 4, IdleConnTimeout: 90 * time.Second, DialContext: dial},
 	}}
+}
+
+// CloseIdle drops the connections kept for reuse (after the node's link came
+// or went, so the next call takes the way that works now).
+func (c *Client) CloseIdle() { c.hc.CloseIdleConnections() }
+
+// Join asks a joining node for its one-time code and its address.
+func (c *Client) Join(ctx context.Context) (JoinReply, error) {
+	var out JoinReply
+	err := c.call(ctx, http.MethodGet, "/join", nil, nil, &out)
+	return out, err
 }
 
 func (c *Client) call(ctx context.Context, method, path string, body any, header map[string]string, out any) error {

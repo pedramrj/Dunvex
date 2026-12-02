@@ -1,15 +1,33 @@
 # Other servers (nodes)
 
-One panel runs protocols on several servers. On another server run the node installer:
+One panel runs protocols on several servers. Under **Servers › Add server**, name the server and press **Make the
+install command**; run that one command on the new server:
 
 ```bash
-bash <(curl -Ls https://raw.githubusercontent.com/pedramrj/Dunvex/main/install.sh) node
+bash <(curl -Ls https://raw.githubusercontent.com/pedramrj/Dunvex/main/install.sh) node dvxjoin1.…
 ```
 
-and paste the token it prints under **Servers › Add server**. Each protocol then runs on the server you pick; users
-get one subscription with every server, and their usage, devices and limits are counted in one place. The panel and
-its nodes talk over mutual TLS with pinned certificates. A node can also be a relay in front of another server: see
-[RELAY.md](RELAY.md).
+The server installs and adds itself: the dialog sees it arrive. Each protocol then runs on the server you pick; users
+get one subscription with every server, and their usage, devices and limits are counted in one place. A node can also
+be a relay in front of another server: see [RELAY.md](RELAY.md).
+
+## Through any firewall: the node's link (v1.44)
+
+The panel used to reach each node on its agent port (62050), so a data centre whose firewall let only web ports in
+(many do, and Iranian ones from abroad as a rule) left the panel waiting until "pairing failed ... context deadline
+exceeded". Now every node keeps a **link** open to the panel: it dials out, to the address admins open the panel at
+(and the panel server's own IP first, past a CDN), and the panel sends all its calls through that connection. Outgoing
+connections are what every data centre lets through, so no port has to be open on a node, and a node behind NAT works
+too. The agent port still answers when it can be reached; the link is used while it is up.
+
+The link only carries bytes. Inside it every call is the same mutual TLS as before, both certificates pinned: the node
+answers only its panel's certificate, the panel accepts only the node's. A join code is good once, for 24 hours (closing
+the dialog takes it back); the panel keeps only its hash, and a joining server shows its code only inside a stream the
+panel's pinned certificate opened, so someone in the middle of the link learns nothing. The panel logs every server that
+joins, with where it came from. A server card shows **Linked** while its link is up.
+
+Servers added the old way (`… install.sh node`, then the token under *Add with a token*) learn the panel's address with
+the panel's next push and open their link too, once they run v1.44.
 
 ## A domain and a real certificate (v1.18)
 

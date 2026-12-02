@@ -1,0 +1,151 @@
+package server
+
+import (
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/pedramrj/dunvex/internal/engine"
+	"github.com/pedramrj/dunvex/internal/node"
+	"github.com/pedramrj/dunvex/internal/pgtest"
+	"github.com/pedramrj/dunvex/internal/protocol"
+	"github.com/pedramrj/dunvex/internal/store"
+	"github.com/pedramrj/dunvex/internal/sysinfo"
+)
+
+func eventually(t *testing.T, within time.Duration, ok func() bool) bool {
+	t.Helper()
+	for end := time.Now().Add(within); time.Now().Before(end); time.Sleep(100 * time.Millisecond) {
+		if ok() {
+			return true
+		}
+	}
+	return ok()
+}
+
+// a node that joins with j through its link alone: its own port never listens
+func joiningNode(t *testing.T, j node.Join, host string) (fp string, st *store.Store, stop func()) {
+	t.Helper()
+	nst, err := store.Open(pgtest.DSN(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	agent := &node.Agent{Version: "test", St: nst, Sys: sysinfo.NewSampler(), Env: func() protocol.Env { return protocol.Env{Host: host} }}
+	agent.Mgr = engine.NewManager(nst, filepath.Join(dir, "bin"), filepath.Join(dir, "run"), agent.Env)
+	if _, err := node.Init(nst, filepath.Join(dir, "certs"), host, node.DefaultPort, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := node.JoinWith(nst, j); err != nil {
+		t.Fatal(err)
+	}
+	cert, fp, err := node.LoadOrCreateCert(filepath.Join(dir, "certs"), "agent", "dunvex-node")
+	if err != nil {
+		t.Fatal(err)
+	}
+	hs := &http.Server{Handler: agent.Handler(), TLSConfig: agent.TLSConfig(cert)}
+	done := make(chan struct{})
+	go agent.RunLink(done, hs, fp)
+	return fp, nst, func() { close(done); nst.Close() }
+}
+
+// A server joins with the one-line command the panel gives: it dials the
+// panel, the panel adds it as the admin described it and reaches it through
+// its link alone, and the code works once.
+func TestNodeJoinsThroughItsLink(t *testing.T) {
+	dir := t.TempDir()
+	st, err := store.Open(pgtest.DSN(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	hash, _ := HashPassword("owner-pass-1")
+	st.UpsertAdmin("boss", hash)
+	srv := &Server{Home: dir, Version: "test", St: st, Sys: sysinfo.NewSampler()}
+	srv.Mgr = engine.NewManager(st, dir, filepath.Join(dir, "run"), func() protocol.Env { return protocol.Env{Host: "127.0.0.1"} })
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+	_, port, _ := net.SplitHostPort(ts.Listener.Addr().String())
+	st.SetSetting("panel_port", port) // the panel's own port, here a test server's
+	owner := newClient(t, ts.URL)
+	owner.do("POST", "/login", map[string]string{"username": "boss", "password": "owner-pass-1"})
+
+	if code, _ := owner.do("POST", "/nodes/joins", map[string]any{"name": ""}); code != 400 {
+		t.Fatalf("a join for a server with no name: %d", code)
+	}
+	code, out := owner.do("POST", "/nodes/joins", map[string]any{"name": "Falkenstein"})
+	if code != 200 {
+		t.Fatalf("make a join: %d %v", code, out)
+	}
+	cmd, _ := out["command"].(string)
+	if !strings.HasPrefix(cmd, installNode+" dvxjoin1.") || !strings.HasPrefix(out["commandIran"].(string), "DUNVEX_NODE_PORT=2096 "+installNode) {
+		t.Fatalf("the install command: %v", out)
+	}
+	j, err := node.ParseJoin(strings.TrimPrefix(cmd, installNode+" "))
+	if err != nil || j.URL != ts.URL+"/dunvex/api/node-link" {
+		t.Fatalf("the join: %+v %v", j, err)
+	}
+	if strings.Contains(st.GetSetting(keyJoins, ""), j.Code) {
+		t.Fatal("the panel keeps the code itself, not only its hash")
+	}
+	id := out["id"].(string)
+	if _, js := owner.do("GET", "/nodes/joins/"+id, nil); js["state"] != "waiting" {
+		t.Fatalf("before the server comes: %v", js)
+	}
+
+	// nothing but a node gets the link
+	res, err := http.Get(ts.URL + "/dunvex/api/node-link")
+	if err != nil || res.StatusCode != 404 {
+		t.Fatalf("a plain request to the link: %v %v", res.Status, err)
+	}
+
+	fp, nst, stop := joiningNode(t, j, "198.51.100.7")
+	defer stop()
+	var added *store.Node
+	if !eventually(t, 20*time.Second, func() bool { added, _ = srv.nodeByFingerprint(fp); return added != nil }) {
+		t.Fatal("the panel did not add the joining server")
+	}
+	if added.Name != "Falkenstein" || added.Address != "198.51.100.7" || added.AgentPort != node.DefaultPort || !added.Paired() || !added.Enabled {
+		t.Fatalf("the server added: %+v", added)
+	}
+	if _, js := owner.do("GET", "/nodes/joins/"+id, nil); js["state"] != "joined" {
+		t.Fatalf("after the server came: %v", js)
+	}
+	// the panel reaches it through the link, and its first push spends the code
+	if !eventually(t, 20*time.Second, func() bool { l, _ := node.LoadLink(nst); return l.Code == "" && l.URL == j.URL }) {
+		l, _ := node.LoadLink(nst)
+		t.Fatalf("the panel's push did not arrive through the link: %+v %v", l, srv.hub().snapshot(added.ID).Error)
+	}
+	if v := srv.viewNode(added, nil); !v.Link {
+		t.Fatal("the server's view does not say it is linked")
+	}
+
+	// the code is spent: another server bringing it is not added
+	fp2, _, stop2 := joiningNode(t, j, "198.51.100.8")
+	defer stop2()
+	// and a wrong code is refused while another join waits
+	_, out2 := owner.do("POST", "/nodes/joins", map[string]any{"name": "Helsinki"})
+	cmd2, _ := out2["command"].(string)
+	j2, _ := node.ParseJoin(strings.TrimPrefix(cmd2, installNode+" "))
+	j2.Code = strings.Repeat("w", 40)
+	fp3, _, stop3 := joiningNode(t, j2, "198.51.100.9")
+	defer stop3()
+	time.Sleep(3 * time.Second)
+	for _, f := range []string{fp2, fp3} {
+		if n, _ := srv.nodeByFingerprint(f); n != nil {
+			t.Fatalf("a server was added with a spent or wrong code: %+v", n)
+		}
+	}
+
+	// closing the dialog takes a waiting code back
+	if code, _ := owner.do("DELETE", "/nodes/joins/"+out2["id"].(string), nil); code != 200 {
+		t.Fatalf("cancel: %d", code)
+	}
+	if _, js := owner.do("GET", "/nodes/joins/"+out2["id"].(string), nil); js["state"] != "expired" {
+		t.Fatalf("a cancelled join: %v", js)
+	}
+}

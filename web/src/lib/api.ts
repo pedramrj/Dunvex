@@ -653,6 +653,7 @@ export interface NodeView {
   lastSeen: number;
   createdAt: number;
   paired: boolean;
+  link?: boolean; // it keeps its own link to the panel (works behind any firewall)
   online: boolean;
   error: string;
   lastTry: number;

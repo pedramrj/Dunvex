@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -47,6 +48,7 @@ func nodeCmd(home string, args []string) error {
 	fmt.Print(`Dunvex node: run protocols for a panel on another server.
 
   dunvex node init [--port 62050] [--host IP] [--no-cores]   prepare this server and print its token
+  dunvex node init --join CODE                               join the panel this code came from, through any firewall
   dunvex node serve                                           run the node (systemd does this)
   dunvex node token                                           show the token again (until a panel pairs)
   dunvex node reset                                           forget the panel and make a new token
@@ -74,6 +76,21 @@ func nodeHost(st *store.Store) string {
 	return "127.0.0.1"
 }
 
+// printJoin says what happens next on a server joining its panel by itself.
+func printJoin(j node.Join) {
+	host := j.URL
+	if u, err := url.Parse(j.URL); err == nil {
+		host = u.Hostname()
+	}
+	fmt.Println()
+	fmt.Println("  ╭──────────────── Dunvex node ────────────────╮")
+	fmt.Println("    Panel:    ", host)
+	fmt.Println("    Joining:   this server adds itself to the panel,")
+	fmt.Println("               through any firewall: watch Servers")
+	fmt.Println("  ╰──────────────────────────────────────────────╯")
+	fmt.Println()
+}
+
 func printToken(tok node.Token) {
 	fmt.Println()
 	fmt.Println("  ╭──────────────── Dunvex node ────────────────╮")
@@ -89,7 +106,16 @@ func nodeInit(home string, args []string) error {
 	port := fs.Int("port", 0, "agent port (62050 when 0)")
 	host := fs.String("host", "", "address the panel reaches this server at (public IP when empty)")
 	noCores := fs.Bool("no-cores", false, "skip downloading Xray and sing-box")
+	joinCode := fs.String("join", "", "join the panel this code came from (Servers › Add server): the server adds itself, through any firewall")
 	fs.Parse(args)
+	var join node.Join
+	if *joinCode != "" {
+		j, err := node.ParseJoin(*joinCode) // before the downloads: a bad code fails at once
+		if err != nil {
+			return err
+		}
+		join = j
+	}
 	st, err := openStore(home)
 	if err != nil {
 		return err
@@ -147,6 +173,13 @@ func nodeInit(home string, args []string) error {
 	if err != nil {
 		return err
 	}
+	if join.URL != "" {
+		if err := node.JoinWith(st, join); err != nil {
+			return err
+		}
+		printJoin(join)
+		return nil
+	}
 	if node.Paired(st) {
 		fmt.Println("This node is already paired with a panel. To pair it with another one: dunvex node reset")
 		return nil
@@ -191,7 +224,7 @@ func nodeServe(home string) error {
 		return errors.New("this server is not a node yet: dunvex node init")
 	}
 	certDir := filepath.Join(home, "certs")
-	cert, _, err := node.LoadOrCreateCert(certDir, "agent", "dunvex-node")
+	cert, fp, err := node.LoadOrCreateCert(certDir, "agent", "dunvex-node")
 	if err != nil {
 		return err
 	}
@@ -225,6 +258,7 @@ func nodeServe(home string) error {
 	addr := os.Getenv("DUNVEX_LISTEN") + ":" + strconv.Itoa(nodePort(st))
 	hs := &http.Server{Addr: addr, Handler: agent.Handler(), TLSConfig: agent.TLSConfig(cert),
 		ReadHeaderTimeout: 15 * time.Second, IdleTimeout: 120 * time.Second}
+	go agent.RunLink(stopMgr, hs, fp) // the link to the panel, so it reaches this server through any firewall
 	go func() {
 		paired := "waiting for a panel to pair (dunvex node token)"
 		if node.Paired(st) {

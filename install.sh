@@ -537,10 +537,30 @@ finale_node() {
   printf '  %s⟩%s crafted by Pedram  ·  github.com/%s\n\n' "$C2" "$R" "$REPO"
 }
 
+# finale_join: a node that joins its panel by itself (install.sh node <join code>)
+finale_join() {
+  printf '\n'
+  {
+    echo "PANEL|joining by itself, through any firewall"
+    echo "NEXT|panel › Servers: it shows up in a moment"
+    echo "VERSION|Dunvex $TAG"
+  } | box "$G" "▓▓ NODE READY ▓▓  joining its panel"
+  printf '\n  %s⟩%s crafted by Pedram  ·  github.com/%s\n\n' "$C2" "$R" "$REPO"
+}
+
 do_node() { # a server that runs protocols for a panel elsewhere
+  # a join code from the panel (Servers › Add server): the server adds itself
+  # through its link, so no port has to be open to it
+  local join="${1:-${DUNVEX_JOIN:-}}"
+  case "$join" in ''|dvxjoin1.*) ;; *) die "That is not a join code from the panel (it starts with dvxjoin1.)." ;; esac
   if installed; then
     grep -qs ' node serve' "$UNIT" || die "This server runs a Dunvex panel. A node needs a server of its own."
     do_update
+    if [ -n "$join" ]; then
+      DUNVEX_HOME="$HOME_DIR" "$BIN" node init --no-cores --join "$join" >/dev/null || die "The join code was not accepted (see above)."
+      systemctl restart dunvex
+      finale_join
+    fi
     return
   fi
   MODE=node
@@ -563,13 +583,14 @@ do_node() { # a server that runs protocols for a panel elsewhere
   local port="${DUNVEX_NODE_PORT:-62050}" args=()
   args+=(--port "$port")
   [ -n "${DUNVEX_NODE_HOST:-}" ] && args+=(--host "$DUNVEX_NODE_HOST")
+  [ -n "$join" ] && args+=(--join "$join")
   export DUNVEX_HOME="$HOME_DIR"
   TASK_NOTE="xray + sing-box + agent certificate" task CORES "cores and agent" bash -c "umask 077; '$BIN' node init ${args[*]} > '$HOME_DIR/node-info.txt'"
   chmod 600 "$HOME_DIR/node-info.txt"
   TASK_NOTE="bbr · fq · fast open" task TUNE "network tuning" tune_network
   TASK_NOTE="$port agent · 443 · tcp + udp" task SHIELD "firewall" open_firewall "$port" 443
   TASK_NOTE="systemd · dunvex.service" task SERVICE "start service" bash -c "$(declare -f write_unit wait_active); UNIT='$UNIT' HOME_DIR='$HOME_DIR' BIN='$BIN' RUN='node serve'; write_unit && systemctl enable --now dunvex && wait_active"
-  finale_node
+  if [ -n "$join" ]; then finale_join; else finale_node; fi
 }
 
 do_update() {
@@ -627,7 +648,7 @@ do_uninstall() {
 case "${1:-install}" in
   install) do_install ;;
   update) do_update ;;
-  node) do_node ;;
+  node) do_node "${2:-}" ;;
   uninstall) do_uninstall ;;
   *) die "Usage: install.sh [install|node|update|uninstall]" ;;
 esac

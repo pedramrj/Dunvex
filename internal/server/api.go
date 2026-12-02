@@ -75,6 +75,9 @@ func (s *Server) apiMux() http.Handler {
 
 	h("GET /nodes", A, s.listNodes)
 	h("POST /nodes", O, s.createNode)
+	h("POST /nodes/joins", O, s.createJoin)        // a one-line install that adds the server by itself
+	h("GET /nodes/joins/{id}", O, s.joinState)     // waiting, joined or expired
+	h("DELETE /nodes/joins/{id}", O, s.cancelJoin) // take the code back
 	h("PUT /nodes/{id}", O, s.updateNode)
 	h("DELETE /nodes/{id}", O, s.deleteNode)
 	h("POST /nodes/{id}/sync", A, s.syncNodeNow)

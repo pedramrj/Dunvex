@@ -97,6 +97,9 @@ func (s *Server) guard(role string, sessionOnly bool, h handler) http.Handler {
 			deny(http.StatusForbidden, "missing request header")
 			return
 		}
+		if sid != "" {
+			s.notePanelHost(r) // where admins open the panel: every node's link goes there
+		}
 		ctx := context.WithValue(r.Context(), ctxKey{}, a)
 		r = r.WithContext(context.WithValue(ctx, sessionKey{}, sid))
 		if !write {
