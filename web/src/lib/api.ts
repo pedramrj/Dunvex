@@ -436,6 +436,71 @@ export interface HealthReport {
   summary: { total: number; ok: number; fail: number; skip: number };
 }
 
+/** One config as one relay inside Iran last tried it (GET /iran). */
+export interface IranResult {
+  relayId: number;
+  relay: string; // the relay's name
+  inboundId: number;
+  preset: string;
+  server?: string; // the node the config runs on; empty = this server
+  addr: string; // host:port the apps dial
+  sni?: string;
+  name: string; // as in the users' apps
+  via?: "cdn";
+  status: "ok" | "reset" | "timeout" | "refused" | "error" | "skip";
+  stage?: "tcp" | "tls" | "after"; // where it failed
+  connectMs?: number;
+  tlsMs?: number;
+  error?: string;
+  checkedAt: number;
+  since: number; // when it went from getting through to not, or back
+  lastOk?: number;
+}
+
+/** A relay that runs the check from Iran. */
+export interface IranRelay {
+  id: number;
+  name: string;
+  online: boolean;
+  needsUpdate: boolean; // online but reports no rounds (an older version)
+  at: number; // its last round
+  running: boolean;
+  cut: boolean; // reaches nothing abroad: its own way out is cut
+  tested: number;
+  ok: number;
+  blocked: number;
+}
+
+/** How much a server's address has carried since it changed. */
+export interface Wear {
+  serverId: number; // 0 = this server
+  server: string; // empty = this server
+  ip: string;
+  since: number;
+  bytes: number;
+  partial: boolean; // counted since Dunvex began keeping it, not since the address came
+  alerted: boolean;
+  prevIp?: string;
+  prevSince?: number;
+  prevBytes?: number;
+  days: number;
+  dataPct: number;
+  timePct: number;
+  pct: number;
+  level: "fresh" | "worn" | "past";
+  reality: boolean;
+}
+
+export interface IranView {
+  every: number; // minutes between rounds; 0 = off
+  configs: number; // configs the relays try
+  relays: IranRelay[];
+  results: IranResult[];
+  wear: Wear[];
+  wearGB: number;
+  wearDays: number;
+}
+
 export interface Inbound {
   id: number;
   preset: string;

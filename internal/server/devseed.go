@@ -50,6 +50,7 @@ func seedBridgeRelay(s *Server) {
 	}
 	seededBridgeID = id
 	seedHistory(s)
+	seedIran(s, id)
 	for {
 		s.hub().setSeedStatus(id)
 		for _, n := range mustNodes(s) {
@@ -82,6 +83,7 @@ func (h *nodeHub) setSeedStatus(id int64) {
 			{Name: "tls-cdn", Up: false, RTTMs: -1, LossPct: 100, LastErr: "the relay refused the connection (throttled by the ISP)", LastFail: now - 120},
 		}},
 		CoreErrors: map[string]string{}, InboundErrors: map[int64]string{},
+		Probe: &relay.ProbeReport{At: now - 240, Results: []relay.ProbeResult{}}, // its rounds are seeded in seedIran
 	}
 	l := h.state(id)
 	h.mu.Lock()
@@ -106,4 +108,63 @@ func (h *nodeHub) setSeedServer(id int64, name string) {
 	l.Status, l.Error, l.Fails, l.LastOK, l.LastTry = st, "", 0, now, now
 	l.RateUp, l.RateDown = int64(900_000/k+now%40_000), int64(9_000_000/k+now%400_000)
 	h.mu.Unlock()
+}
+
+// seedIran gives the sample relay two rounds of the check from Iran (a few
+// configs blocked since the last one) and the servers' addresses some wear,
+// once, for screenshots.
+func seedIran(s *Server, relayID int64) {
+	n, err := s.St.NodeByID(relayID)
+	if err != nil {
+		return
+	}
+	if rows, _ := s.St.ProbesOf(relayID); len(rows) == 0 {
+		now := time.Now().Unix()
+		var before, after []relay.ProbeResult
+		for i, it := range s.iranTargets() {
+			ok := relay.ProbeResult{InboundID: it.InboundID, Addr: it.Addr, SNI: it.SNI, Status: relay.ProbeOK, ConnectMS: 38 + i*3}
+			if it.SNI != "" {
+				ok.TLSMS = 52 + i*4
+			}
+			r := ok
+			switch {
+			case i == 1 && it.SNI != "":
+				r.Status, r.Stage, r.Error = relay.ProbeReset, relay.StageAfter, "reset right after the TLS handshake"
+			case i == 3:
+				r = relay.ProbeResult{InboundID: it.InboundID, Addr: it.Addr, SNI: it.SNI, Status: relay.ProbeTimeout, Stage: relay.StageTCP, Error: "no answer to the connection"}
+			}
+			before, after = append(before, ok), append(after, r)
+		}
+		s.ingestProbe(n, &relay.ProbeReport{At: now - 26*3600, Results: before})
+		s.ingestProbe(n, &relay.ProbeReport{At: now - 4*60, Results: after})
+	}
+	s.wearTick()
+	gb := int64(1 << 30)
+	if w, err := s.St.WearOf(0); err == nil && w.Bytes == 0 {
+		inbounds, _ := s.St.Inbounds()
+		for _, in := range inbounds {
+			if in.NodeID == 0 {
+				s.St.AddTraffic(time.Now(), nil, map[int64]store.Traffic{in.ID: {Up: 3 * gb, Down: 36 * gb}})
+				break
+			}
+		}
+	}
+	for _, x := range mustNodes(s) {
+		if x.IsRelay() {
+			continue
+		}
+		if w, err := s.St.WearOf(x.ID); err == nil && w.Bytes == 0 {
+			inbounds, _ := s.St.Inbounds()
+			for _, in := range inbounds {
+				if in.NodeID == x.ID {
+					down := int64(48)
+					if x.Name == "Helsinki" {
+						down = 9
+					}
+					s.St.AddNodeTraffic(x.ID, x.StatsSeq+1, time.Now(), nil, map[int64]store.Traffic{in.ID: {Up: 4 * gb, Down: down * gb}})
+					break
+				}
+			}
+		}
+	}
 }

@@ -283,6 +283,13 @@ func (s *Store) DeleteNode(id int64) error {
 	if _, err := tx.Exec(`DELETE FROM nodes WHERE id=?`, id); err != nil {
 		return err
 	}
+	// what was measured from it (a relay) and about its address
+	if _, err := tx.Exec(`DELETE FROM iran_probes WHERE relay_id=?`, id); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`DELETE FROM ip_wear WHERE server_id=?`, id); err != nil {
+		return err
+	}
 	return tx.Commit()
 }
 
@@ -315,6 +322,9 @@ func (s *Store) AddNodeTraffic(nodeID, seq int64, now time.Time, users map[int64
 		return false, nil
 	}
 	if err := addTraffic(tx, now, users, inbounds); err != nil {
+		return false, err
+	}
+	if err := addWear(tx, nodeID, inbounds); err != nil { // the node's address
 		return false, err
 	}
 	if err := tx.Commit(); err != nil {

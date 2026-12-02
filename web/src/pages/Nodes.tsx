@@ -10,6 +10,9 @@ import { PageHead, useSession } from "../App";
 import { ErrText } from "../components/ErrText";
 import { NameState, ServerNamesDialog } from "../components/ServerNames";
 import { Cells } from "../components/Rack";
+import { BlockedFromIran, IranPanel, WearBox } from "../components/IranSignals";
+import { useIran } from "../lib/iran";
+import type { IranView } from "../lib/api";
 
 const INSTALL_NODE = "bash <(curl -Ls https://raw.githubusercontent.com/pedramrj/Dunvex/main/install.sh) node";
 /** The node installer with the agent on a port Iranian datacenters let in from abroad. */
@@ -30,6 +33,7 @@ export function NodesPage() {
   const [vers, setVers] = useState<Versions | null>(null);
   const [selfBusy, setSelfBusy] = useState(false);
   const toast = useToast();
+  const iran = useIran(); // seen from Iran, and each address's wear
   const loadVersions = useCallback((check = false) => api<Versions>("versions" + (check ? "?check=1" : "")).then(setVers).catch(() => {}), []);
   const loadNodes = useCallback(() => { loadVersions(); return api<NodeView[]>("nodes").then(setNodes).catch(() => setNodes([])); }, [loadVersions]);
   useEffect(() => {
@@ -92,6 +96,8 @@ export function NodesPage() {
           {owner && self.can === "panel" && <Button size="sm" variant="primary" loading={selfBusy} onClick={updateSelf}>{t("nodeUpdate")}</Button>}
         </div>
       )}
+      {iran.view && <BlockedFromIran results={iran.view.results} server="" />}
+      {iran.view && <WearBox w={iran.view.wear.find((w) => w.serverId === 0)} gb={iran.view.wearGB} days={iran.view.wearDays} owner={owner} onReset={iran.resetWear} />}
       <Rings cpu={s.cpu} mem={pct(s.memUsed, s.memTotal)} disk={pct(s.diskUsed, s.diskTotal)} />
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mb-5">
         <KV label={t("uptime")}>{duration(s.uptime, lang)}</KV>
@@ -132,7 +138,7 @@ export function NodesPage() {
       {mode === "grid" ? (
         <div className="grid gap-[var(--gap)] xl:grid-cols-2">
           {local}
-          {(nodes ?? []).map((x) => <NodeCard key={x.id} node={x} ver={verOf(x.id)} latest={vers?.latest} servers={servers} owner={owner} onChange={loadNodes} />)}
+          {(nodes ?? []).map((x) => <NodeCard key={x.id} node={x} ver={verOf(x.id)} latest={vers?.latest} servers={servers} owner={owner} onChange={loadNodes} iran={iran.view} onResetWear={iran.resetWear} />)}
         </div>
       ) : (
         <div className="glass rounded-[18px] overflow-x-auto">
@@ -168,6 +174,12 @@ export function NodesPage() {
               })}
             </tbody>
           </table>
+        </div>
+      )}
+      {iran.view && (
+        <div className="mt-[var(--gap)]">
+          <IranPanel view={iran.view} busy={iran.busy} owner={owner} onCheck={iran.check} onSave={iran.save} />
+          <p className="mt-2 max-w-3xl text-[12px] text-ink3 leading-relaxed">{t("wearIntro")}</p>
         </div>
       )}
       <div className="mt-4 max-w-3xl flex flex-col gap-1.5 text-[12.5px] text-ink3">
@@ -232,7 +244,10 @@ function VersionStrip({ vers, onCheck }: { vers: Versions; onCheck: () => Promis
   );
 }
 
-function NodeCard({ node: x, ver, latest, servers, owner, onChange }: { node: NodeView; ver?: ServerVersion; latest?: string; servers: NodeView[]; owner: boolean; onChange: () => void }) {
+function NodeCard({ node: x, ver, latest, servers, owner, onChange, iran, onResetWear }: {
+  node: NodeView; ver?: ServerVersion; latest?: string; servers: NodeView[]; owner: boolean; onChange: () => void;
+  iran: IranView | null; onResetWear: (id: number) => Promise<unknown>;
+}) {
   const { t, lang, n } = useI18n();
   const toast = useToast();
   const [busy, setBusy] = useState("");
@@ -320,6 +335,9 @@ function NodeCard({ node: x, ver, latest, servers, owner, onChange }: { node: No
           <span className="min-w-0">{t("nodeCertError")} <bdi dir="ltr" className="break-words text-ink2">{ns.certError}</bdi></span>
         </div>
       )}
+      {iran && !isRelay && <BlockedFromIran results={iran.results} server={x.name} />}
+      {iran && !isRelay && <WearBox w={iran.wear.find((w) => w.serverId === x.id)} gb={iran.wearGB} days={iran.wearDays} owner={owner} onReset={onResetWear} />}
+      {iran && isRelay && <RelayIranLine iran={iran} id={x.id} />}
       {ns ? (
         <>
           <Rings cpu={ns.cpu} mem={pct(ns.memUsed, ns.memTotal)} disk={pct(ns.diskUsed, ns.diskTotal)} />
@@ -381,6 +399,23 @@ function NodeCard({ node: x, ver, latest, servers, owner, onChange }: { node: No
         onDone={() => { setRelaySet(false); onChange(); }} />}
       {domainSet && <ServerNamesDialog open node={x} onClose={() => setDomainSet(false)} onDone={() => { setDomainSet(false); onChange(); }} />}
     </Panel>
+  );
+}
+
+/** A relay's last round of the check from Iran, in one line. */
+function RelayIranLine({ iran, id }: { iran: IranView; id: number }) {
+  const { t, lang, n, sep } = useI18n();
+  const r = iran.relays.find((x) => x.id === id);
+  if (!r || iran.every === 0) return null;
+  return (
+    <div className={cx("mb-4 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-xl border px-3 py-2 text-[12.5px]", r.cut || r.needsUpdate ? "border-warn/40 bg-warn/[.07]" : "border-hair bg-fg/[.02]")}>
+      <ShieldCheck className="size-4 text-primary2 shrink-0" />
+      <span className="font-semibold">{t("iranTitle")}</span>
+      {r.needsUpdate ? <span className="text-warn">{t("iranNeedsUpdate")}</span>
+        : r.cut ? <span className="text-warn basis-full">{t("iranCut")}</span>
+        : r.at ? <span className="text-ink2">{t("iranRelayLine").replace("{ok}", n(r.ok)).replace("{n}", n(r.tested))}{sep}{t("iranLast").replace("{ago}", ago(r.at, lang))}</span>
+        : <span className="text-ink3">{t("iranNotYet")}</span>}
+    </div>
   );
 }
 

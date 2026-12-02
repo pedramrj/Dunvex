@@ -3,6 +3,8 @@ import { AlertTriangle, ChevronDown, CircleCheck, CircleSlash, CircleX, Globe2, 
 import { api, type Field, type Group, type HealthResult, type Inbound, type NodeView, type Preset } from "../lib/api";
 import { ago, bytes, cx, groupColor, groups } from "../lib/format";
 import { msColor, useHealth, worstByInbound } from "../lib/health";
+import { iranByInbound, useIran } from "../lib/iran";
+import { IranBadge } from "../components/IranSignals";
 import { useI18n, type Key } from "../lib/i18n";
 import { Badge, Button, ConfirmButton, Empty, Input, Label, SectionTitle, Select, Sheet, Skeleton, Toggle, useToast } from "../components/ui";
 import { PageHead, navigate } from "../App";
@@ -31,6 +33,10 @@ export function ProtocolsPage({ arg }: { arg?: string }) {
   const checking = !!health.report?.running || asked;
   const checkNow = () => { setAsked(true); health.check().catch((e) => toast(e.message, "error")).finally(() => setAsked(false)); };
   const byId = useMemo(() => Object.fromEntries(presets.map((p) => [p.id, p])), [presets]);
+  // what the relays inside Iran see of each config
+  const iran = useIran();
+  const fromIran = useMemo(() => iranByInbound(iran.view), [iran.view]);
+  const canCheckIran = !!iran.view && iran.view.every > 0 && iran.view.relays.some((r) => r.online);
 
   const adding = arg?.startsWith("add");
   const addGroup = (arg?.split("-")[1] as Group | undefined) || undefined;
@@ -55,6 +61,12 @@ export function ProtocolsPage({ arg }: { arg?: string }) {
           </span>
         )}
         action={<>
+          {inbounds && inbounds.length > 0 && canCheckIran && (
+            <Button icon={<Globe2 className={cx("size-4", iran.busy && "animate-pulse")} />} disabled={iran.busy} onClick={() => iran.check().catch((e) => toast(e.message, "error"))}
+              title={t("iranIntro")}>
+              {iran.busy ? t("iranChecking") : t("iranCheck")}
+            </Button>
+          )}
           {inbounds && inbounds.length > 0 && (
             <Button icon={<RefreshCw className={cx("size-4", checking && "animate-spin")} />} disabled={checking} onClick={checkNow}
               title={health.report?.at ? t("healthChecked").replace("{ago}", ago(health.report.at, lang)) : undefined}>
@@ -112,6 +124,7 @@ export function ProtocolsPage({ arg }: { arg?: string }) {
                               </Badge>
                             )}
                             {i.enabled && worst[i.id] && <HealthBadge r={worst[i.id]} />}
+                            {i.enabled && fromIran[i.id] && <IranBadge s={fromIran[i.id]} />}
                           </div>
                           {i.enabled && !i.error && worst[i.id]?.status === "fail" && worst[i.id].error && (
                             <ErrText raw={worst[i.id].error!} compact className="-mt-1 text-[12px] text-bad/90" />

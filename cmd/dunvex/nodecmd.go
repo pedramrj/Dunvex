@@ -208,7 +208,8 @@ func nodeServe(home string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	restart := false
-	agent := &node.Agent{Version: Version, St: st, Mgr: mgr, Sys: sys, Env: env, Relay: rl, Tunnels: tunnels, CertDir: certDir,
+	prober := relay.NewProber() // "seen from Iran": idle until the panel sends a relay its targets
+	agent := &node.Agent{Version: Version, St: st, Mgr: mgr, Sys: sys, Env: env, Relay: rl, Tunnels: tunnels, Prober: prober, CertDir: certDir,
 		Restart: func() { restart = true; stop() }} // systemd starts the new binary (Restart=always)
 	agent.RestoreForwards()
 
@@ -216,6 +217,7 @@ func nodeServe(home string) error {
 	mgrDone := make(chan struct{})
 	go func() { mgr.Run(stopMgr); close(mgrDone) }()
 	go agent.RunCerts(stopMgr)
+	go prober.Run(stopMgr)
 
 	addr := os.Getenv("DUNVEX_LISTEN") + ":" + strconv.Itoa(nodePort(st))
 	hs := &http.Server{Addr: addr, Handler: agent.Handler(), TLSConfig: agent.TLSConfig(cert),

@@ -200,7 +200,10 @@ Dunvex is built and owned by **Pedram**. One binary, one database file, and one 
 - [x] Filtering in Iran, late 2026 ([IRAN-2026.md](IRAN-2026.md)): Reality that steals this server's own name (passes
       SNI-to-DNS consistency checks), Hysteria2 port hopping (nft/iptables), VayDNS, a warning for CDN configs without
       ECH; race detector, govulncheck and npm audit in CI (v1.42)
-- [ ] A "seen from Iran" check from the relay inside Iran, and IP wear (traffic per address since it last changed)
+- [x] Two signals from Iran ([IRAN-2026.md](IRAN-2026.md)): a "seen from Iran" check (every relay tries each config
+      abroad from its own network, TCP and the TLS handshake with the config's name, with no user keys; "blocked from
+      Iran since …" on Protocols and Servers, an event when a config goes from reachable to blocked) and IP wear
+      (traffic per server address since it last changed, against ~50 GB / ~4 days, with the hint to move users)
 - [x] Versions on the Servers page: "not up to date" beside every server (this one too) against the newest release,
       a count in the menu, and one button that updates this server and then every other by itself (v1.40.1)
 - [ ] A Dunvex app (Android first): the Bridge carriers down to the phone, plus a whitelisted-WebRTC carrier

@@ -9,6 +9,9 @@ and port, the protocol, the keys and the server's routing. A protocol that is "r
 wrong public address, a closed firewall port, a changed key, a Reality camouflage site that stopped answering, a CDN
 setting. The check finds those.
 
+This check runs from the server itself, outside the filter. To see the configs the way a network inside Iran sees
+them, the relays run their own check: "seen from Iran" in [IRAN-2026.md](IRAN-2026.md).
+
 ## What is tested
 
 The check builds the same configs a user's subscription has: every protocol that is on, on this server and on every
