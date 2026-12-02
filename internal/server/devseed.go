@@ -50,6 +50,7 @@ func seedBridgeRelay(s *Server) {
 	}
 	seededBridgeID = id
 	seedHistory(s)
+	seedShowcase(s)
 	seedIran(s, id)
 	for {
 		s.hub().setSeedStatus(id)

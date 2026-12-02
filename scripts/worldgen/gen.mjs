@@ -2,6 +2,7 @@
 // paths in a Natural Earth projection, from Natural Earth (public domain) via
 // world-atlas. Run once from a folder with the three packages installed:
 //   npm i d3-geo topojson-client world-atlas && node gen.mjs > ../../web/src/lib/world.ts
+// then copy the paths for the Go server (the subscription page map): node gopaths.mjs
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { feature, mesh } from "topojson-client";

@@ -225,39 +225,45 @@ func (s *Server) ispRanks(asn uint32, cc string, now time.Time) (map[pathKey]pat
 // private one (a subscription updated through the VPN itself); then from the
 // newest address the user's devices were seen at.
 func (s *Server) clientNet(r *http.Request, u *store.User) (uint32, string) {
+	asn, cc, _ := s.clientNetName(r, u)
+	return asn, cc
+}
+
+// clientNetName is clientNet with the operator's name as the network data has it.
+func (s *Server) clientNetName(r *http.Request, u *store.User) (uint32, string, string) {
 	own := s.ownAddrs()
-	try := func(ip net.IP) (uint32, string, bool) {
+	try := func(ip net.IP) (uint32, string, string, bool) {
 		if !usableIP(ip, own) {
-			return 0, "", false
+			return 0, "", "", false
 		}
 		w := s.locate(ip)
 		var asn uint32
-		cc := ""
+		cc, org := "", ""
 		if w.Net != nil {
-			asn = w.Net.ASN
+			asn, org = w.Net.ASN, w.Net.Org
 		}
 		if w.Place != nil {
 			cc = w.Place.CC
 		}
-		return asn, cc, asn > 0 || cc != ""
+		return asn, cc, org, asn > 0 || cc != ""
 	}
 	if r != nil {
 		ip := net.ParseIP(clientIP(r))
 		if ip != nil && cdn.IsCloudflare(ip) {
 			ip = net.ParseIP(strings.TrimSpace(r.Header.Get("CF-Connecting-IP")))
 		}
-		if asn, cc, ok := try(ip); ok {
-			return asn, cc
+		if asn, cc, org, ok := try(ip); ok {
+			return asn, cc, org
 		}
 	}
 	if u != nil && s.Mgr != nil {
 		for _, d := range s.Mgr.Devices(u.Name) { // newest first
-			if asn, cc, ok := try(net.ParseIP(d.IP)); ok {
-				return asn, cc
+			if asn, cc, org, ok := try(net.ParseIP(d.IP)); ok {
+				return asn, cc, org
 			}
 		}
 	}
-	return 0, ""
+	return 0, "", ""
 }
 
 // ispOrder returns the order to list n configs in for a user on asn/cc: the
