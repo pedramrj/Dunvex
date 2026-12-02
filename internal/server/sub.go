@@ -114,6 +114,16 @@ func statusLine(u *store.User, now int64) string {
 	return fmt.Sprintf("📊 %s · ⏳ %s days", data, days)
 }
 
+// subHost is the host of the subscription address users renew at ("" when
+// it cannot be told), kept reachable by a profile that refuses everything else.
+func (s *Server) subHost(r *http.Request) string {
+	u, err := url.Parse(s.PublicBase(r))
+	if err != nil {
+		return ""
+	}
+	return u.Hostname()
+}
+
 func blockedReason(u *store.User, now int64) string {
 	switch u.Status(now) {
 	case store.StatusLimited:
@@ -249,18 +259,26 @@ func (s *Server) clashProfile(r *http.Request, u *store.User, now int64) []byte 
 	if len(proxies) == 0 {
 		b.WriteString("  []\n")
 	}
-	group := func(name, typ string, extra string) {
-		list, _ := json.Marshal(names)
-		if len(names) == 0 {
-			list = []byte(`["DIRECT"]`)
-		}
-		fmt.Fprintf(&b, "  - {\"name\":%q,\"type\":%q,\"proxies\":%s%s}\n", name, typ, list, extra)
-	}
 	b.WriteString("proxy-groups:\n")
-	sel, _ := json.Marshal(append([]string{"⚡ Auto"}, names...))
-	fmt.Fprintf(&b, "  - {\"name\":\"🚀 Dunvex\",\"type\":\"select\",\"proxies\":%s}\n", sel)
-	group("⚡ Auto", "url-test", `,"url":"https://www.gstatic.com/generate_204","interval":300,"tolerance":50`)
+	if len(names) == 0 {
+		// no config this account can use: traffic is refused, never sent straight
+		// from the device as if the VPN were on; the group's name says why
+		reason := s.cutReason(u, now)
+		if reason == "" {
+			reason = "⛔ No config for this app"
+		}
+		fmt.Fprintf(&b, "  - {\"name\":\"🚀 Dunvex\",\"type\":\"select\",\"proxies\":[%q]}\n", reason)
+		fmt.Fprintf(&b, "  - {\"name\":%q,\"type\":\"select\",\"proxies\":[\"REJECT\"]}\n", reason)
+	} else {
+		list, _ := json.Marshal(names)
+		sel, _ := json.Marshal(append([]string{"⚡ Auto"}, names...))
+		fmt.Fprintf(&b, "  - {\"name\":\"🚀 Dunvex\",\"type\":\"select\",\"proxies\":%s}\n", sel)
+		fmt.Fprintf(&b, "  - {\"name\":\"⚡ Auto\",\"type\":\"url-test\",\"proxies\":%s,\"url\":\"https://www.gstatic.com/generate_204\",\"interval\":300,\"tolerance\":50}\n", list)
+	}
 	b.WriteString("rules:\n  - GEOIP,private,DIRECT,no-resolve\n")
+	if host := s.subHost(r); host != "" && len(names) == 0 {
+		b.WriteString("  - DOMAIN," + host + ",DIRECT\n") // the renewal page stays reachable
+	}
 	if ir := s.iranDirect(); ir != nil {
 		// Iranian sites go straight from the device
 		for _, r := range ir.clashRules() {
@@ -323,13 +341,14 @@ func (s *Server) singboxProfile(r *http.Request, u *store.User, now int64) []byt
 			}
 		}
 	}
-	if len(tags) == 0 {
-		tags = []string{"direct"}
+	blocked := len(tags) == 0 // no config this account can use: refuse traffic, never send it straight
+	var all []obj
+	if !blocked {
+		all = append([]obj{
+			{"type": "selector", "tag": "proxy", "outbounds": append([]string{"auto"}, tags...), "default": "auto"},
+			{"type": "urltest", "tag": "auto", "outbounds": tags, "url": "https://www.gstatic.com/generate_204", "interval": "5m"},
+		}, outbounds...)
 	}
-	all := append([]obj{
-		{"type": "selector", "tag": "proxy", "outbounds": append([]string{"auto"}, tags...), "default": "auto"},
-		{"type": "urltest", "tag": "auto", "outbounds": tags, "url": "https://www.gstatic.com/generate_204", "interval": "5m"},
-	}, outbounds...)
 	all = append(all, obj{"type": "direct", "tag": "direct"})
 	dns := obj{
 		"servers": []obj{
@@ -356,6 +375,21 @@ func (s *Server) singboxProfile(r *http.Request, u *store.User, now int64) []byt
 			rules = append(rules, obj{"ip_cidr": ir.cidr4, "outbound": "direct"})
 		}
 	}
+	final := "proxy"
+	if blocked {
+		if host := s.subHost(r); host != "" {
+			rules = append(rules, obj{"domain": []string{host}, "outbound": "direct"}) // the renewal page stays reachable
+		}
+		rules = append(rules, obj{"network": []string{"tcp", "udp"}, "action": "reject"})
+		final = "direct" // never reached: the rule above refuses everything else
+		// no proxy to send DNS through: the device's own resolver, for the exceptions above
+		// (its rules, such as Iranian names on the device, use that resolver already)
+		nd := obj{"servers": []obj{{"type": "local", "tag": "local"}}, "final": "local"}
+		if dr, ok := dns["rules"]; ok {
+			nd["rules"] = dr
+		}
+		dns = nd
+	}
 	cfg := obj{
 		"log": obj{"level": "warn"},
 		"dns": dns,
@@ -366,7 +400,7 @@ func (s *Server) singboxProfile(r *http.Request, u *store.User, now int64) []byt
 		"outbounds": all,
 		"route": obj{
 			"rules":                   rules,
-			"final":                   "proxy",
+			"final":                   final,
 			"auto_detect_interface":   true,
 			"default_domain_resolver": "local",
 		},
