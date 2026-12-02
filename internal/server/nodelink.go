@@ -248,12 +248,15 @@ func (s *Server) nodeByFingerprint(fp string) (*store.Node, error) {
 // nodeJoin is a join code waiting for its server: the server it will be (as
 // the admin described it), until it comes or the code expires.
 type nodeJoin struct {
-	ID      string     `json:"id"`
-	Hash    string     `json:"hash"` // SHA-256 of the code; the code itself is only in the command
-	Node    store.Node `json:"node"` // name, role, relay settings, domain
-	Created int64      `json:"created"`
-	Expires int64      `json:"expires"`
-	NodeID  int64      `json:"nodeId,omitempty"` // the server that joined with it
+	ID   string     `json:"id"`
+	Hash string     `json:"hash"` // SHA-256 of the code; the code itself is only in the command
+	Node store.Node `json:"node"` // name, role, relay settings, domain
+	// a Bridge relay's carriers, which store.Node keeps out of JSON (its keys
+	// and a relay's tunnel secret are made when it joins, never kept here)
+	Bridge  string `json:"bridge,omitempty"`
+	Created int64  `json:"created"`
+	Expires int64  `json:"expires"`
+	NodeID  int64  `json:"nodeId,omitempty"` // the server that joined with it
 }
 
 func (s *Server) loadJoins() []nodeJoin {
@@ -314,6 +317,15 @@ func (s *Server) finishJoin(rep node.JoinReply, fp, remote string) (*store.Node,
 			n = *old
 		} else {
 			n.Fingerprint, n.Secret, n.Enabled = fp, "", true // pinned by the join: nothing left to pair
+			// what JSON could not carry: a Bridge relay's carriers, and the
+			// secrets a reverse or Bridge relay needs, made now
+			n.BridgeJSON = j.Bridge
+			if n.Reverse() && n.RelaySecret == "" {
+				n.RelaySecret = util.RandomString(32)
+			}
+			if err := ensureBridgeKeys(&n); err != nil {
+				return nil, err
+			}
 			n.Address, n.AgentPort = strings.TrimSpace(rep.Host), rep.Port
 			if n.Address == "" || strings.ContainsAny(n.Address, " /") {
 				n.Address = remote
@@ -377,7 +389,7 @@ func (s *Server) createJoin(w http.ResponseWriter, r *http.Request) {
 	code := util.RandomString(40)
 	j := node.Join{URL: linkURL, Dial: dial, Panel: node.Fingerprint(cert.Certificate[0]), Code: code}
 	now := time.Now()
-	nj := nodeJoin{ID: util.RandomLower(12), Hash: hashCode(code), Node: *n, Created: now.Unix(), Expires: now.Add(joinTTL).Unix()}
+	nj := nodeJoin{ID: util.RandomLower(12), Hash: hashCode(code), Node: *n, Bridge: n.BridgeJSON, Created: now.Unix(), Expires: now.Add(joinTTL).Unix()}
 	s.joinMu.Lock()
 	s.saveJoins(append(s.loadJoins(), nj))
 	s.joinMu.Unlock()
