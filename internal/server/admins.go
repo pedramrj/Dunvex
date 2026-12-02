@@ -39,40 +39,72 @@ func (s *Server) needSession(role string, h handler) http.Handler { return s.gua
 
 func (s *Server) guard(role string, sessionOnly bool, h handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// every change, and every refused attempt, goes into the audit trail
+		write := r.Method != http.MethodGet && r.Method != http.MethodHead
+		reqID, body := "", ""
+		if write {
+			reqID = newRequestID()
+			w.Header().Set("X-Request-Id", reqID)
+			body = auditBody(r)
+		}
 		a, sid := s.cookieAdmin(r)
 		var key *store.APIKey
 		if a == nil {
 			a, key = s.keyAdmin(r)
 		}
+		deny := func(code int, msg string) {
+			fail(w, code, msg)
+			if write || code == http.StatusForbidden {
+				s.audit(r, a, key, code, strings.TrimSuffix(msg+" · "+body, " · "), "", "", reqID)
+			}
+		}
 		if a == nil {
-			fail(w, http.StatusUnauthorized, "login required")
+			deny(http.StatusUnauthorized, "login required")
 			return
 		}
 		if !a.Can(role) {
-			fail(w, http.StatusForbidden, "your role cannot do this")
+			deny(http.StatusForbidden, "your role cannot do this")
 			return
 		}
 		if key != nil {
 			if sessionOnly {
-				fail(w, http.StatusForbidden, "this needs a person signed in to the panel; API keys cannot do it")
+				deny(http.StatusForbidden, "this needs a person signed in to the panel; API keys cannot do it")
 				return
 			}
 			// a key works the panel, but cannot change who may sign in
 			// (a restore would replace the admins too)
 			if strings.HasPrefix(r.URL.Path, "/account") || r.URL.Path == "/logout" || strings.HasPrefix(r.URL.Path, "/admins") || r.URL.Path == "/restore" {
-				fail(w, http.StatusForbidden, "API keys cannot manage accounts, sessions, keys or restores")
+				deny(http.StatusForbidden, "API keys cannot manage accounts, sessions, keys or restores")
 				return
 			}
 			if key.ReadOnly && r.Method != http.MethodGet {
-				fail(w, http.StatusForbidden, "this API key is read-only")
+				deny(http.StatusForbidden, "this API key is read-only")
 				return
 			}
 		} else if r.Method != http.MethodGet && r.Header.Get("X-Dunvex") != "1" {
-			fail(w, http.StatusForbidden, "missing request header")
+			deny(http.StatusForbidden, "missing request header")
 			return
 		}
 		ctx := context.WithValue(r.Context(), ctxKey{}, a)
-		h(w, r.WithContext(context.WithValue(ctx, sessionKey{}, sid)))
+		r = r.WithContext(context.WithValue(ctx, sessionKey{}, sid))
+		if !write {
+			h(w, r)
+			return
+		}
+		target, changed := s.auditTarget(r)
+		aw := &auditWriter{ResponseWriter: w}
+		h(aw, r)
+		status := aw.status
+		if status == 0 {
+			status = http.StatusOK
+		}
+		detail, changes := body, ""
+		if status >= 400 {
+			detail = strings.TrimSuffix(strings.TrimSpace(string(aw.head))+" · "+body, " · ")
+		} else if changed != nil {
+			changes = changed()
+		}
+		s.audit(r, a, key, status, detail, target, changes, reqID)
 	})
 }
 

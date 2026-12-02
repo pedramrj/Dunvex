@@ -7,6 +7,7 @@ import { Avatar, Badge, Button, EventMsg, Panel, StatCard, Num } from "../compon
 import { PageHead, navigate, roleColor, roleKey, useSession } from "../App";
 import { ApiKeysPanel, SessionsPanel } from "./Access";
 import { PasskeysPanel } from "../components/Passkeys";
+import { AuditPanel } from "../components/AuditPanel";
 
 /** Security centre: sign-ins, failures, two-step login and roles, from real events. */
 export function SecurityPage() {
@@ -78,6 +79,7 @@ export function SecurityPage() {
         </div>
         <SessionsPanel className="xl:col-span-7" me={me.admin.username} />
         <ApiKeysPanel className="xl:col-span-5" me={me.admin.username} />
+        {owner && <AuditPanel className="xl:col-span-12" />}
       </div>
     </div>
   );
