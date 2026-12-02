@@ -50,7 +50,24 @@ func tunnel(t *testing.T, tag string) string {
 	return c.LocalAddr().String()
 }
 
+// hang bounds a wait for an answer, which ends it: the whole suite stalls a
+// test for seconds, so it is generous.
+const hang = time.Minute
+
+// ask sends q and returns the answer (nil if none came within hang).
 func ask(t *testing.T, mux string, q []byte) []byte {
+	t.Helper()
+	return askWithin(t, mux, q, hang)
+}
+
+// askNone sends q, which should get no reply at all, and returns any reply
+// that comes within two seconds.
+func askNone(t *testing.T, mux string, q []byte) []byte {
+	t.Helper()
+	return askWithin(t, mux, q, 2*time.Second)
+}
+
+func askWithin(t *testing.T, mux string, q []byte, wait time.Duration) []byte {
 	t.Helper()
 	c, err := net.Dial("udp", mux)
 	if err != nil {
@@ -58,7 +75,7 @@ func ask(t *testing.T, mux string, q []byte) []byte {
 	}
 	defer c.Close()
 	c.Write(q)
-	c.SetReadDeadline(time.Now().Add(2 * time.Second))
+	c.SetReadDeadline(time.Now().Add(wait))
 	buf := make([]byte, 2048)
 	n, err := c.Read(buf)
 	if err != nil {
@@ -102,10 +119,10 @@ func TestRoutesByZone(t *testing.T) {
 	// answers and junk get no reply at all (nothing to reflect)
 	a := query(9, "a.t.example.com")
 	a[2] |= 0x80
-	if r := ask(t, addr, a); r != nil {
+	if r := askNone(t, addr, a); r != nil {
 		t.Fatalf("an answer was forwarded: %x", r)
 	}
-	if r := ask(t, addr, []byte("hello")); r != nil {
+	if r := askNone(t, addr, []byte("hello")); r != nil {
 		t.Fatalf("junk got a reply: %x", r)
 	}
 	zones, refused := m.Stats()
@@ -146,7 +163,7 @@ func TestSameIDFromTwoClients(t *testing.T) {
 	conns[0].Write(query(42, "one.t.example.com"))
 	conns[1].Write(query(42, "two.t.example.com"))
 	for i, want := range []string{"one", "two"} {
-		conns[i].SetReadDeadline(time.Now().Add(2 * time.Second))
+		conns[i].SetReadDeadline(time.Now().Add(hang))
 		buf := make([]byte, 512)
 		n, err := conns[i].Read(buf)
 		if err != nil || !bytes.Contains(buf[:n], []byte(want)) || binary.BigEndian.Uint16(buf) != 42 {

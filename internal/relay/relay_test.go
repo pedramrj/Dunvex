@@ -3,6 +3,7 @@ package relay
 import (
 	"bytes"
 	"io"
+	"math/rand/v2"
 	"net"
 	"strconv"
 	"strings"
@@ -10,22 +11,41 @@ import (
 	"time"
 )
 
-// freePort finds a port free for both TCP and UDP.
+// hang bounds a wait that ends on an event (an answer, a link, a counter):
+// the whole suite stalls a test for seconds, so it is generous.
+const hang = time.Minute
+
+// within polls cond until it holds or hang has passed.
+func within(cond func() bool) bool {
+	for end := time.Now().Add(hang); !cond(); time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(end) {
+			return false
+		}
+	}
+	return true
+}
+
+// freePort finds a port free for both TCP and UDP. It tries random ports:
+// Windows hands out each protocol's ephemeral ports in runs, and reserves
+// blocks of a hundred ports for the other protocol (Hyper-V), so the ports
+// the system picks can be taken for UDP a hundred and more in a row.
 func freePort(t *testing.T) int {
 	t.Helper()
-	for i := 0; i < 50; i++ {
-		l, err := net.Listen("tcp", "127.0.0.1:0")
-		if err != nil {
-			t.Fatal(err)
+	var err error
+	for i := 0; i < 200; i++ {
+		p := 20000 + rand.IntN(40000)
+		var l net.Listener
+		if l, err = net.Listen("tcp", "127.0.0.1:"+strconv.Itoa(p)); err != nil {
+			continue
 		}
-		p := l.Addr().(*net.TCPAddr).Port
+		u, uerr := net.ListenUDP("udp", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: p})
 		l.Close()
-		if u, err := net.ListenUDP("udp", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: p}); err == nil {
+		if err = uerr; err == nil {
 			u.Close()
 			return p
 		}
 	}
-	t.Fatal("no free port")
+	t.Fatalf("no free port: %v", err)
 	return 0
 }
 
@@ -109,7 +129,7 @@ func TestForwardTCPAndUDP(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		u.SetDeadline(time.Now().Add(3 * time.Second))
+		u.SetDeadline(time.Now().Add(hang))
 		u.Write([]byte("ping-" + who))
 		buf := make([]byte, 100)
 		n, err := u.Read(buf)
@@ -118,8 +138,12 @@ func TestForwardTCPAndUDP(t *testing.T) {
 			t.Fatalf("UDP %s: %q %v", who, buf[:n], err)
 		}
 	}
-	time.Sleep(100 * time.Millisecond)
-	s := stat(r, port)
+	// the relay counts a little after the client got its answer
+	var s Stat
+	within(func() bool {
+		s = stat(r, port)
+		return s.Up >= 100000+12 && s.Down >= 100005+20 && s.Conns == 2
+	})
 	if s.Up < 100000+12 || s.Down < 100005+20 {
 		t.Errorf("counted up %d down %d", s.Up, s.Down)
 	}

@@ -46,6 +46,15 @@ func (w *firstWrite) Write(b []byte) (int, error) {
 	return 0, errors.New("the ClientHello is all the test needs")
 }
 
+// hang bounds the tests' waits, each of which ends on an event (a delivery,
+// an EOF, an answer): three times the longest stall seen with the whole suite
+// running (20s).
+const hang = time.Minute
+
+// stretch gives a router's own waits for a ClientHello and for a dial the
+// same bound. Call it before Serve.
+func stretch(r *Router) { r.helloWait, r.dialWait = hang, hang }
+
 func TestServerName(t *testing.T) {
 	rec := clientHello(t, "www.microsoft.com")
 	if got := ServerName(rec[5:]); got != "www.microsoft.com" {
@@ -62,6 +71,7 @@ func TestRouting(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer r.Close()
+	stretch(r)
 	go r.Serve()
 
 	// a protocol backend that records what it receives
@@ -97,7 +107,7 @@ func TestRouting(t *testing.T) {
 		if !strings.HasPrefix(s, "PROXY TCP4 127.0.0.1 127.0.0.1 ") || !strings.HasSuffix(s, "\x16") {
 			t.Fatalf("backend got %q", s)
 		}
-	case <-time.After(3 * time.Second):
+	case <-time.After(hang):
 		t.Fatal("the protocol backend got nothing")
 	}
 	c.Close()
@@ -120,6 +130,7 @@ func TestPanelTLS(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer r.Close()
+	stretch(r)
 	go r.Serve()
 	r.SetRoutes(map[string]Target{"www.microsoft.com": {Addr: "127.0.0.1:1"}})
 
@@ -133,7 +144,7 @@ func TestPanelTLS(t *testing.T) {
 	go panel.ServeTLS(r.PanelListener(), "", "")
 	defer panel.Close()
 
-	cl := &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{ServerName: "panel.test", InsecureSkipVerify: true}}, Timeout: 5 * time.Second}
+	cl := &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{ServerName: "panel.test", InsecureSkipVerify: true}}, Timeout: hang}
 	res, err := cl.Get("https://" + r.Addr().String() + "/")
 	if err != nil {
 		t.Fatal(err)
@@ -152,6 +163,7 @@ func TestRawRouteAndClientOf(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer r.Close()
+	stretch(r)
 	go r.Serve()
 	back, _ := net.Listen("tcp", "127.0.0.1:0")
 	defer back.Close()
@@ -186,7 +198,7 @@ func TestRawRouteAndClientOf(t *testing.T) {
 		if ip := r.ClientOf(s.from); ip != "127.0.0.1" {
 			t.Fatalf("ClientOf(%s) = %q", s.from, ip)
 		}
-	case <-time.After(3 * time.Second):
+	case <-time.After(hang):
 		t.Fatal("the backend got nothing")
 	}
 	if r.ClientOf("127.0.0.1:1") != "" {
@@ -203,6 +215,7 @@ func TestFallback(t *testing.T) {
 			t.Fatal(err)
 		}
 		r.PanelTLS = panelTLS
+		stretch(r)
 		go r.Serve()
 		back, _ := net.Listen("tcp", "127.0.0.1:0")
 		hit := make(chan bool, 1)
@@ -236,7 +249,7 @@ func TestFallback(t *testing.T) {
 			if !panelTLS {
 				t.Error("with a plain-HTTP panel, unknown TLS should reach the fallback")
 			}
-		case <-time.After(3 * time.Second):
+		case <-time.After(hang):
 			t.Fatal("nobody got the connection")
 		}
 		c.Close()
@@ -267,6 +280,7 @@ func TestFragmentedHello(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer r.Close()
+	stretch(r)
 	go r.Serve()
 	type delivery struct {
 		to string
@@ -280,8 +294,8 @@ func TestFragmentedHello(t *testing.T) {
 			if err != nil {
 				return
 			}
-			c.SetReadDeadline(time.Now().Add(3 * time.Second))
-			b, _ := io.ReadAll(c)
+			c.SetReadDeadline(time.Now().Add(hang))
+			b, _ := io.ReadAll(c) // to the client's EOF, which the router passes on
 			got <- delivery{name, b}
 			c.Close()
 			l.Close()
@@ -318,7 +332,7 @@ func TestFragmentedHello(t *testing.T) {
 		if d.to != "right" || string(d.b) != string(frag) {
 			t.Fatalf("the %s backend got %d bytes, want the right one with %d", d.to, len(d.b), len(frag))
 		}
-	case <-time.After(5 * time.Second):
+	case <-time.After(hang):
 		t.Fatal("nothing reached a backend")
 	}
 	c.Close()
@@ -379,17 +393,12 @@ func TestValidAuthRandom(t *testing.T) {
 // A route with a key: hellos that prove it reach the protocol, every other one
 // goes to the name's real site, byte for byte; without a decoy it is dropped.
 func TestAuthKeyRoute(t *testing.T) {
-	// Every wait below ends on an event (an EOF, a delivery); its timeout only
-	// bounds a hang, three times the longest stall seen with the whole suite
-	// running (20s). The router's own waits for a ClientHello and a dial get
-	// the same bound.
-	const hang = time.Minute
 	r, err := Listen("127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer r.Close()
-	r.helloWait, r.dialWait = hang, hang
+	stretch(r)
 	go r.Serve()
 	type delivery struct {
 		to string

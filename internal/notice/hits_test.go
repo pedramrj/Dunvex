@@ -9,6 +9,11 @@ import (
 // Real page views count, by kind and site; previews and non-page requests do
 // not; saved counts come back after a restart.
 func TestHits(t *testing.T) {
+	// the counts live in the package: start from none, as a test run run
+	// again (go test -count) would otherwise see the last run's and the pages'
+	hits.Lock()
+	hits.days, hits.hosts, hits.dirty = map[hitKey]int64{}, map[hostKey]int64{}, false
+	hits.Unlock()
 	h := Handler(Blocked, func() Brand { return Brand{Title: "Dunvex"} })
 	get := func(url, accept string) {
 		r := httptest.NewRequest(http.MethodGet, url, nil)
