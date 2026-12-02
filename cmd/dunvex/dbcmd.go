@@ -20,6 +20,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/pedramrj/dunvex/internal/backup"
 	"github.com/pedramrj/dunvex/internal/pglocal"
 	"github.com/pedramrj/dunvex/internal/store"
 	"github.com/pedramrj/dunvex/internal/util"
@@ -526,6 +527,40 @@ func dbRestore(home, file string) error {
 		return fmt.Errorf("no restore: the safety copy failed: %w", err)
 	}
 	fmt.Println("• A copy of the database as it is now:", safety)
+	// a bundle (or an encrypted backup): its database, and the identity nodes
+	// pin, certificates and media put back first (the passphrase from
+	// DUNVEX_BACKUP_PASSPHRASE, else the one this panel keeps)
+	raw, err := os.ReadFile(file)
+	if err != nil {
+		return err
+	}
+	if backup.IsBundle(raw) || backup.Encrypted(raw) {
+		pass := os.Getenv("DUNVEX_BACKUP_PASSPHRASE")
+		if pass == "" {
+			pass = st.GetSetting(backup.KeyPassphrase, "")
+		}
+		up, err := backup.Unpack(raw, pass)
+		if err != nil {
+			if errors.Is(err, backup.ErrPassphrase) {
+				return errors.New("this backup is encrypted: set DUNVEX_BACKUP_PASSPHRASE to its passphrase and try again")
+			}
+			return err
+		}
+		dirs := map[string]string{backup.DirCerts: filepath.Join(home, "certs"), backup.DirReceipts: filepath.Join(home, "receipts"),
+			backup.DirSupport: filepath.Join(home, "support")}
+		if err := backup.RestoreFiles(up.Files, dirs, time.Now()); err != nil {
+			return fmt.Errorf("no restore: %w", err)
+		}
+		if up.Manifest != nil {
+			fmt.Printf("• Files of the backup put back: %d (the panel's identity, certificates, receipts and photos)\n", len(up.Files))
+		}
+		tmp := filepath.Join(filepath.Dir(safety), "restore-cli"+backup.Ext(up.DB))
+		if err := os.WriteFile(tmp, up.DB, 0o600); err != nil {
+			return err
+		}
+		defer os.Remove(tmp)
+		file = tmp
+	}
 	was := serviceActive(home)
 	if was {
 		serviceDo("stop")

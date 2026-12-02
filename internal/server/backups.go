@@ -24,6 +24,8 @@ type FileSender interface {
 func (s *Server) backups() *backup.Service {
 	s.backupOnce.Do(func() {
 		s.Backups = &backup.Service{St: s.St, Dir: s.BackupDir(), Name: func() string { return s.Env().Host },
+			// a full backup also carries the identity nodes pin, the certificates and the media
+			Dirs: map[string]string{backup.DirCerts: s.CertDir(), backup.DirReceipts: s.ReceiptDir(), backup.DirSupport: s.SupportDir()},
 			Telegram: func(name string, data []byte, caption string) (int, error) {
 				fs, ok := s.Bot.(FileSender)
 				if !ok || s.Bot == nil {
@@ -226,14 +228,20 @@ func (s *Server) restoreStored(w http.ResponseWriter, r *http.Request) {
 	s.restoreFrom(w, r, data, in.Passphrase, name)
 }
 
-// restoreFrom opens a backup (plain, gzipped or encrypted: the passphrase
-// given, else the saved one), keeps a safety copy of the database, and
-// swaps it in at a restart.
+// restoreFiles puts a bundle's files back (backup.RestoreFiles).
+func (s *Server) restoreFiles(files map[string][]byte) error {
+	return backup.RestoreFiles(files, map[string]string{backup.DirCerts: s.CertDir(), backup.DirReceipts: s.ReceiptDir(), backup.DirSupport: s.SupportDir()}, time.Now())
+}
+
+// restoreFrom opens a backup (a bundle, or a database alone: plain, gzipped
+// or encrypted, with the passphrase given, else the saved one), keeps a safety
+// copy of the database, puts a bundle's files back, and swaps the database in
+// at a restart.
 func (s *Server) restoreFrom(w http.ResponseWriter, r *http.Request, data []byte, pass, from string) {
 	if pass == "" {
 		pass = s.St.GetSetting(backup.KeyPassphrase, "")
 	}
-	db, err := backup.Open(data, pass)
+	up, err := backup.Unpack(data, pass)
 	if err != nil {
 		code := 400
 		if errors.Is(err, backup.ErrPassphrase) {
@@ -243,6 +251,7 @@ func (s *Server) restoreFrom(w http.ResponseWriter, r *http.Request, data []byte
 		fail(w, code, err.Error())
 		return
 	}
+	db := up.DB
 	ensureDir(s.BackupDir())
 	tmp := filepath.Join(s.BackupDir(), "restore-upload"+backup.Ext(db))
 	if err := os.WriteFile(tmp, db, 0o600); err != nil {
@@ -254,6 +263,12 @@ func (s *Server) restoreFrom(w http.ResponseWriter, r *http.Request, data []byte
 	if err := s.St.Backup(safety); err != nil {
 		os.Remove(tmp)
 		fail(w, 500, "no restore: the safety copy of the current database failed: "+err.Error())
+		return
+	}
+	// a bundle's files: the identity nodes pin, certificates, media
+	if err := s.restoreFiles(up.Files); err != nil {
+		os.Remove(tmp)
+		fail(w, 500, "no restore: "+err.Error())
 		return
 	}
 	if err := os.WriteFile(filepath.Join(s.Home, "restore.pending"), []byte(tmp), 0o600); err != nil {

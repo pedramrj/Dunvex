@@ -4,6 +4,23 @@ A backup is the panel's database: users and their usage, protocols and their key
 sales and the bot. Certificates are not in it: a new server gets its own again. With a backup, a lost server costs
 only the time to install Dunvex on a new one and restore.
 
+## What a backup holds (v1.43)
+
+A backup is a **bundle**: a plain tar (`tar -tf dunvex-….tar` lists it) with `manifest.json` (each file's size and
+SHA-256), `database.dump` (pg_dump), `certs/` (the panel's identity that paired nodes pin, and its certificates),
+`receipts/` (payment receipts) and `support/` (photos sent to support). With a passphrase the whole bundle is
+encrypted (`.tar.enc`). Restoring one on a **new server** gives it back control of the nodes (they pin the old
+identity) and the media, not only the rows.
+
+- On restore the identity is always put back (the replaced one is kept as `panel-client.*.before-restore-<time>`);
+  other certificates and media are added only where nothing is in their place, so a newer certificate or receipt is
+  never overwritten. A bundle whose files do not match its manifest is refused.
+- Telegram takes files up to 50 MB: a bigger bundle goes there **without its media** (the caption says so); the full
+  copy stays on the server and in the bucket.
+- From SSH: `dunvex db restore <file>` takes bundles too; for an encrypted one set
+  `DUNVEX_BACKUP_PASSPHRASE=…` first.
+- Older database-only backups (`.dump`, `.db`, `.db.gz`) still restore as before.
+
 ## Automatic backups
 
 **Settings › Backup**. By default Dunvex takes a backup **every 6 hours** (1, 2, 3, 6, 12 or 24, or only by hand) and

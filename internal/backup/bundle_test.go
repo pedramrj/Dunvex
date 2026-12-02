@@ -1,0 +1,98 @@
+package backup
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/pedramrj/dunvex/internal/store"
+)
+
+func dumpBytes() []byte { return append(append([]byte{}, store.DumpMagic...), []byte("…rows…")...) }
+
+// A bundle carries the database and the folders, checked on the way back.
+func TestBundleRoundTrip(t *testing.T) {
+	src := t.TempDir()
+	certs, receipts := filepath.Join(src, "certs"), filepath.Join(src, "receipts")
+	os.MkdirAll(certs, 0o700)
+	os.MkdirAll(filepath.Join(receipts, "2026"), 0o700)
+	os.WriteFile(filepath.Join(certs, "panel-client.crt"), []byte("CERT-A"), 0o600)
+	os.WriteFile(filepath.Join(certs, "panel-client.key"), []byte("KEY-A"), 0o600)
+	os.WriteFile(filepath.Join(receipts, "2026", "r1.jpg"), []byte("JPEG"), 0o600)
+	dirs := map[string]string{DirCerts: certs, DirReceipts: receipts, DirSupport: filepath.Join(src, "support")} // support: none yet
+	db := dumpBytes()
+
+	for _, pass := range []string{"", "a long passphrase"} {
+		b, man, err := makeBundle(db, dirs, true, "vpn.example.com", time.Unix(1_800_000_000, 0))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !IsBundle(b) || len(man.Files) != 4 || man.MediaSkipped {
+			t.Fatalf("bundle: %v %+v", IsBundle(b), man)
+		}
+		if pass != "" {
+			b, _ = Encrypt(b, pass)
+		}
+		up, err := Unpack(b, pass)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(up.DB) != string(db) || string(up.Files["certs/panel-client.key"]) != "KEY-A" || string(up.Files["receipts/2026/r1.jpg"]) != "JPEG" {
+			t.Errorf("unpacked (%q): %v", pass, up.Files)
+		}
+	}
+	// one changed byte is refused
+	b, _, _ := makeBundle(db, dirs, true, "", time.Now())
+	i := strings.Index(string(b), "KEY-A")
+	b[i] = 'X'
+	if _, err := Unpack(b, ""); err == nil || !strings.Contains(err.Error(), "does not match") {
+		t.Errorf("a damaged bundle: %v", err)
+	}
+	// the small copy (for Telegram) has no media
+	small, man, _ := makeBundle(db, dirs, false, "", time.Now())
+	up, _ := Unpack(small, "")
+	if !man.MediaSkipped || up.Files["receipts/2026/r1.jpg"] != nil || up.Files["certs/panel-client.crt"] == nil {
+		t.Errorf("small copy: %+v", man)
+	}
+	// an older, database-only backup still opens
+	if up, err := Unpack(gz(db), ""); err != nil || up.Manifest != nil || string(up.DB) != string(db) {
+		t.Errorf("database-only: %v", err)
+	}
+}
+
+// Restoring files: the identity is put back (the replaced one kept), nothing
+// newer is overwritten, and nothing leaves its folder.
+func TestRestoreFiles(t *testing.T) {
+	dst := t.TempDir()
+	certs, receipts := filepath.Join(dst, "certs"), filepath.Join(dst, "receipts")
+	os.MkdirAll(certs, 0o700)
+	os.MkdirAll(receipts, 0o700)
+	os.WriteFile(filepath.Join(certs, "panel-client.crt"), []byte("CERT-NEW-SERVER"), 0o600)
+	os.WriteFile(filepath.Join(certs, "vpn.example.com.crt"), []byte("RENEWED"), 0o600)
+	os.WriteFile(filepath.Join(receipts, "r1.jpg"), []byte("KEEP"), 0o600)
+	dirs := map[string]string{DirCerts: certs, DirReceipts: receipts}
+	files := map[string][]byte{
+		"certs/panel-client.crt":    []byte("CERT-A"),
+		"certs/vpn.example.com.crt": []byte("OLDER"),
+		"receipts/r1.jpg":           []byte("FROM-BACKUP"),
+		"receipts/r2.jpg":           []byte("R2"),
+	}
+	if err := RestoreFiles(files, dirs, time.Unix(1_800_000_000, 0)); err != nil {
+		t.Fatal(err)
+	}
+	read := func(p string) string { b, _ := os.ReadFile(p); return string(b) }
+	if read(filepath.Join(certs, "panel-client.crt")) != "CERT-A" {
+		t.Error("the identity was not restored")
+	}
+	if kept, _ := filepath.Glob(filepath.Join(certs, "panel-client.crt.before-restore-*")); len(kept) != 1 || read(kept[0]) != "CERT-NEW-SERVER" {
+		t.Errorf("the replaced identity should be kept: %v", kept)
+	}
+	if read(filepath.Join(certs, "vpn.example.com.crt")) != "RENEWED" || read(filepath.Join(receipts, "r1.jpg")) != "KEEP" || read(filepath.Join(receipts, "r2.jpg")) != "R2" {
+		t.Error("a newer file was overwritten, or a missing one not added")
+	}
+	if err := RestoreFiles(map[string][]byte{"receipts/../../escape": []byte("x")}, dirs, time.Now()); err == nil {
+		t.Error("a file outside its folder was written")
+	}
+}

@@ -165,7 +165,7 @@ function Stored({ info, reload }: { info: BackupInfo; reload: () => void }) {
         {offsiteOn && <Button size="sm" icon={<Send className="size-4" />} loading={busy === "off"} disabled={!!busy} onClick={() => make(true)}>{t("bkNowOffsite")}</Button>}
         <Button size="sm" icon={<Upload className="size-4" />} onClick={() => file.current?.click()}>{t("bkUpload")}</Button>
       </div>
-      <input ref={file} type="file" accept=".db,.gz,.enc" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) upload(f); }} />
+      <input ref={file} type="file" accept=".tar,.dump,.db,.gz,.enc" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) upload(f); }} />
       {info.files.length === 0 ? (
         <p className="text-[13px] text-ink3 py-6 text-center">{t("bkNone")}</p>
       ) : (

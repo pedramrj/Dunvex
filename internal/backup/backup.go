@@ -92,8 +92,23 @@ type Service struct {
 	// Telegram sends a file to the bot's admins and says to how many (nil: no bot).
 	Telegram func(name string, data []byte, caption string) (int, error)
 
+	// Dirs are the folders a full backup carries, by their name in the bundle
+	// (DirCerts, DirReceipts, DirSupport) → their path on disk.
+	Dirs map[string]string
+
 	mu    sync.Mutex // one backup at a time
 	ready time.Time  // no scheduled backup before this
+	small []byte     // this backup without media, when the full one is too big for Telegram
+}
+
+// telegramMax is the largest file a bot may send.
+const telegramMax = 49 << 20
+
+func (s *Service) dirs() map[string]string {
+	if s.Dirs == nil {
+		return map[string]string{}
+	}
+	return s.Dirs
 }
 
 func (s *Service) setting(k, def string) string { return s.St.GetSetting(k, def) }
@@ -145,23 +160,40 @@ func (s *Service) Make(reason string, offsite bool) Run {
 		run.Error = err.Error()
 		return run
 	}
-	data, err := s.snapshot()
+	db, err := s.snapshot()
 	if err != nil {
 		run.Error = "copying the database: " + err.Error()
 		return run
 	}
-	name := "dunvex-" // pg_dump's custom format is compressed already
+	// a bundle: the database, the panel's identity and certificates, the media
+	data, _, err := makeBundle(db, s.dirs(), true, s.server(), time.Unix(run.At, 0))
+	if err != nil {
+		run.Error = "packing the backup: " + err.Error()
+		return run
+	}
+	name := "dunvex-"
 	if srv := s.server(); srv != "" {
 		name += srv + "-"
 	}
-	name += time.Unix(run.At, 0).Format("20060102-150405") + ".dump"
-	if pass := s.setting(KeyPassphrase, ""); pass != "" {
+	name += time.Unix(run.At, 0).Format("20060102-150405") + ".tar"
+	pass := s.setting(KeyPassphrase, "")
+	if pass != "" {
 		if data, err = Encrypt(data, pass); err != nil {
 			run.Error = err.Error()
 			return run
 		}
 		name += ".enc"
 		run.Encrypted = true
+	}
+	// Telegram takes files up to 50 MB: a bigger bundle goes there without its media
+	s.small = nil
+	if len(data) > telegramMax {
+		if small, _, err := makeBundle(db, s.dirs(), false, s.server(), time.Unix(run.At, 0)); err == nil {
+			if pass != "" {
+				small, _ = Encrypt(small, pass)
+			}
+			s.small = small
+		}
 	}
 	path := filepath.Join(s.Dir, name)
 	if err := os.WriteFile(path, data, 0o600); err != nil {
@@ -186,7 +218,12 @@ func (s *Service) offsite(run *Run, name string, data []byte) {
 		caption += " · 🔒"
 	}
 	if s.setting(KeyTelegram, "true") == "true" && s.Telegram != nil {
-		if _, err := s.Telegram(name, data, caption); errors.Is(err, ErrNoTelegram) {
+		tg := data
+		if s.small != nil {
+			tg = s.small
+			caption += " · without receipts and photos (too big for Telegram; the full copy is on the server and in the bucket)"
+		}
+		if _, err := s.Telegram(name, tg, caption); errors.Is(err, ErrNoTelegram) {
 			// no bot: nothing was due there
 		} else if err != nil {
 			run.Telegram = err.Error()
@@ -265,8 +302,9 @@ func (s *Service) List() []File {
 	return out
 }
 
-// .dump: pg_dump (PostgreSQL); .db and .db.gz: SQLite, from before PostgreSQL
-var validName = regexp.MustCompile(`^(dunvex|before-restore)-[a-zA-Z0-9.-]*\.(dump|db(\.gz)?)(\.enc)?$`)
+// .tar: a full bundle (bundle.go); .dump: pg_dump (PostgreSQL) alone; .db and
+// .db.gz: SQLite, from before PostgreSQL
+var validName = regexp.MustCompile(`^(dunvex|before-restore)-[a-zA-Z0-9.-]*\.(tar|dump|db(\.gz)?)(\.enc)?$`)
 
 // Valid says whether name is a backup file of this folder (and safe to open).
 func Valid(name string) bool {
@@ -403,27 +441,36 @@ func Encrypt(data []byte, pass string) ([]byte, error) {
 // Encrypted says whether data is an encrypted backup.
 func Encrypted(data []byte) bool { return bytes.HasPrefix(data, encMagic) }
 
+// decrypt opens an encrypted backup with pass (others come back as they are).
+func decrypt(data []byte, pass string) ([]byte, error) {
+	if !Encrypted(data) {
+		return data, nil
+	}
+	if pass == "" || len(data) < len(encMagic)+16+12+16 {
+		return nil, ErrPassphrase
+	}
+	salt := data[len(encMagic) : len(encMagic)+16]
+	key, err := scrypt.Key([]byte(pass), salt, 1<<15, 8, 1, 32)
+	if err != nil {
+		return nil, err
+	}
+	block, _ := aes.NewCipher(key)
+	g, _ := cipher.NewGCM(block)
+	rest := data[len(encMagic)+16:]
+	plain, err := g.Open(nil, rest[:g.NonceSize()], rest[g.NonceSize():], encMagic)
+	if err != nil {
+		return nil, ErrPassphrase
+	}
+	return plain, nil
+}
+
 // Open turns a backup in any of its forms (plain, gzipped, encrypted) back
 // into the file a restore loads, checking that it is one: a pg_dump file, or a
 // SQLite file from before PostgreSQL (store.RestoreFile takes both).
 func Open(data []byte, pass string) ([]byte, error) {
-	if Encrypted(data) {
-		if pass == "" || len(data) < len(encMagic)+16+12+16 {
-			return nil, ErrPassphrase
-		}
-		salt := data[len(encMagic) : len(encMagic)+16]
-		key, err := scrypt.Key([]byte(pass), salt, 1<<15, 8, 1, 32)
-		if err != nil {
-			return nil, err
-		}
-		block, _ := aes.NewCipher(key)
-		g, _ := cipher.NewGCM(block)
-		rest := data[len(encMagic)+16:]
-		plain, err := g.Open(nil, rest[:g.NonceSize()], rest[g.NonceSize():], encMagic)
-		if err != nil {
-			return nil, ErrPassphrase
-		}
-		data = plain
+	data, err := decrypt(data, pass)
+	if err != nil {
+		return nil, err
 	}
 	if len(data) > 2 && data[0] == 0x1f && data[1] == 0x8b {
 		r, err := gzip.NewReader(bytes.NewReader(data))

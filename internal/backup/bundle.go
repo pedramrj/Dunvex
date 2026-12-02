@@ -1,0 +1,235 @@
+package backup
+
+import (
+	"archive/tar"
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+)
+
+// A full backup is a bundle: a plain tar (`tar -tf` lists it) with
+//
+//	manifest.json   what is in it, each file's size and SHA-256
+//	database.dump   the database (pg_dump)
+//	certs/…         the panel's identity that paired nodes pin, and its certificates
+//	receipts/…      the shop's payment receipts
+//	support/…       photos sent to support
+//
+// so a restore on a new server gets back control of the nodes and the media
+// too, not only the rows. It is encrypted as a whole when a passphrase is set.
+
+// BundleFormat is the bundle layout's version.
+const BundleFormat = 1
+
+// Manifest describes a bundle.
+type Manifest struct {
+	Format       int          `json:"format"`
+	Created      int64        `json:"created"`
+	Server       string       `json:"server,omitempty"`
+	Files        []BundleFile `json:"files"`
+	MediaSkipped bool         `json:"mediaSkipped,omitempty"` // receipts and photos left out (a copy small enough for Telegram)
+}
+
+// BundleFile is one file of a bundle.
+type BundleFile struct {
+	Path   string `json:"path"`
+	Size   int64  `json:"size"`
+	SHA256 string `json:"sha256"`
+}
+
+// Folder kinds of a bundle.
+const (
+	DirCerts    = "certs"
+	DirReceipts = "receipts"
+	DirSupport  = "support"
+)
+
+// isMedia reports whether a folder holds media (left out of a small copy).
+func isMedia(dir string) bool { return dir == DirReceipts || dir == DirSupport }
+
+// IsBundle reports whether data (decrypted) is a bundle.
+func IsBundle(data []byte) bool { return len(data) > 262 && string(data[257:262]) == "ustar" }
+
+// makeBundle packs the database and the folders (name → path on disk).
+func makeBundle(db []byte, dirs map[string]string, media bool, server string, now time.Time) ([]byte, Manifest, error) {
+	type entry struct {
+		name string
+		data []byte
+	}
+	entries := []entry{{"database.dump", db}}
+	names := make([]string, 0, len(dirs))
+	for n := range dirs {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	skipped := false
+	for _, n := range names {
+		if isMedia(n) && !media {
+			skipped = true
+			continue
+		}
+		root := dirs[n]
+		err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+			if err != nil {
+				if errors.Is(err, fs.ErrNotExist) {
+					return nil // a folder nothing was put in yet
+				}
+				return err
+			}
+			if !d.Type().IsRegular() {
+				return nil // folders are made on restore; links are never followed
+			}
+			rel, err := filepath.Rel(root, p)
+			if err != nil {
+				return err
+			}
+			b, err := os.ReadFile(p)
+			if err != nil {
+				return err
+			}
+			entries = append(entries, entry{path.Join(n, filepath.ToSlash(rel)), b})
+			return nil
+		})
+		if err != nil {
+			return nil, Manifest{}, fmt.Errorf("reading %s: %v", n, err)
+		}
+	}
+	man := Manifest{Format: BundleFormat, Created: now.Unix(), Server: server, MediaSkipped: skipped}
+	for _, e := range entries {
+		sum := sha256.Sum256(e.data)
+		man.Files = append(man.Files, BundleFile{Path: e.name, Size: int64(len(e.data)), SHA256: hex.EncodeToString(sum[:])})
+	}
+	mj, _ := json.MarshalIndent(man, "", "  ")
+	var buf bytes.Buffer
+	tw := tar.NewWriter(&buf)
+	for _, e := range append([]entry{{"manifest.json", mj}}, entries...) {
+		if err := tw.WriteHeader(&tar.Header{Name: e.name, Mode: 0o600, Size: int64(len(e.data)), ModTime: now, Format: tar.FormatUSTAR}); err != nil {
+			return nil, Manifest{}, err
+		}
+		if _, err := tw.Write(e.data); err != nil {
+			return nil, Manifest{}, err
+		}
+	}
+	if err := tw.Close(); err != nil {
+		return nil, Manifest{}, err
+	}
+	return buf.Bytes(), man, nil
+}
+
+// Unpacked is a backup ready to restore.
+type Unpacked struct {
+	DB       []byte            // what store.RestoreFile loads
+	Files    map[string][]byte // a bundle's other files, by path in it (checked against the manifest)
+	Manifest *Manifest         // nil for a database-only backup
+}
+
+// Unpack opens a backup in any of its forms: a bundle, or a database-only
+// file (plain, gzipped, encrypted). A bundle's files are checked against its
+// manifest; a damaged or unknown one is refused.
+func Unpack(data []byte, pass string) (*Unpacked, error) {
+	plain, err := decrypt(data, pass)
+	if err != nil {
+		return nil, err
+	}
+	if !IsBundle(plain) {
+		db, err := Open(plain, "")
+		if err != nil {
+			return nil, err
+		}
+		return &Unpacked{DB: db}, nil
+	}
+	tr := tar.NewReader(bytes.NewReader(plain))
+	files := map[string][]byte{}
+	var man *Manifest
+	for {
+		h, err := tr.Next()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return nil, fmt.Errorf("the backup is damaged: %v", err)
+		}
+		if h.Typeflag != tar.TypeReg {
+			continue
+		}
+		name := path.Clean(h.Name)
+		if strings.HasPrefix(name, "/") || strings.HasPrefix(name, "..") || strings.Contains(name, "/../") {
+			return nil, fmt.Errorf("the backup has a file outside its folders: %s", h.Name)
+		}
+		b, err := io.ReadAll(io.LimitReader(tr, 2<<30))
+		if err != nil {
+			return nil, fmt.Errorf("the backup is damaged: %v", err)
+		}
+		if name == "manifest.json" {
+			man = &Manifest{}
+			if err := json.Unmarshal(b, man); err != nil {
+				return nil, fmt.Errorf("the backup's manifest is damaged: %v", err)
+			}
+			continue
+		}
+		files[name] = b
+	}
+	if man == nil || man.Format > BundleFormat {
+		return nil, errors.New("this backup was made by a newer Dunvex, or is not a Dunvex backup")
+	}
+	for _, f := range man.Files {
+		b, ok := files[f.Path]
+		sum := sha256.Sum256(b)
+		if !ok || int64(len(b)) != f.Size || hex.EncodeToString(sum[:]) != f.SHA256 {
+			return nil, fmt.Errorf("the backup is damaged: %s does not match its manifest", f.Path)
+		}
+	}
+	db, err := Open(files["database.dump"], "")
+	if err != nil {
+		return nil, err
+	}
+	delete(files, "database.dump")
+	return &Unpacked{DB: db, Files: files, Manifest: man}, nil
+}
+
+// RestoreFiles puts a bundle's files back into their folders (name in the
+// bundle → path on disk). The panel's identity (what paired nodes pin) is
+// always restored, the replaced one kept beside it; other certificates and the
+// media are added only where nothing is in their place, so a newer certificate
+// or receipt on this server is never overwritten.
+func RestoreFiles(files map[string][]byte, dirs map[string]string, now time.Time) error {
+	stamp := now.Format("20060102-150405")
+	for name, b := range files {
+		top, rest, ok := strings.Cut(name, "/")
+		root := dirs[top]
+		if !ok || root == "" || rest == "" {
+			continue // not something this version restores
+		}
+		target := filepath.Join(root, filepath.FromSlash(rest))
+		if rel, err := filepath.Rel(root, target); err != nil || strings.HasPrefix(rel, "..") {
+			return fmt.Errorf("the backup has a file outside its folders: %s", name)
+		}
+		identity := top == DirCerts && strings.HasPrefix(path.Base(name), "panel-client.")
+		if cur, err := os.ReadFile(target); err == nil {
+			if !identity || bytes.Equal(cur, b) {
+				continue
+			}
+			if err := os.WriteFile(target+".before-restore-"+stamp, cur, 0o600); err != nil {
+				return fmt.Errorf("keeping the current %s: %v", name, err)
+			}
+		}
+		if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
+			return err
+		}
+		if err := os.WriteFile(target, b, 0o600); err != nil {
+			return fmt.Errorf("writing %s: %v", name, err)
+		}
+	}
+	return nil
+}
