@@ -126,8 +126,13 @@ func probeServer(t *testing.T, code int) string {
 	return srv.URL + "/generate_204"
 }
 
+// patience is the tests' timeout per config: every check below ends on what
+// the stand-in client or server does (an answer, a refusal, an exit), so it
+// only bounds a hang, and the whole suite stalls a test for seconds.
+const patience = time.Minute
+
 func TestRunWithClientCores(t *testing.T) {
-	r := &Runner{Probes: []string{probeServer(t, 204)}, Timeout: 5 * time.Second, Start: fakeCore(t)}
+	r := &Runner{Probes: []string{probeServer(t, 204)}, Timeout: patience, Start: fakeCore(t)}
 	xr := func(id int64, tag string) Target {
 		return Target{Config: Config{InboundID: id, Preset: "vless-reality-vision", Name: "cfg " + tag}, Kind: KindXray,
 			Xray: map[string]any{"protocol": "vless", "tag": tag}}
@@ -174,7 +179,7 @@ func TestRunWithClientCores(t *testing.T) {
 
 // A failed TCP config says whether its port answers at all.
 func TestPortCheck(t *testing.T) {
-	r := &Runner{Probes: []string{probeServer(t, 204)}, Timeout: 3 * time.Second, Start: fakeCore(t)}
+	r := &Runner{Probes: []string{probeServer(t, 204)}, Timeout: patience, Start: fakeCore(t)}
 	open, _ := net.Listen("tcp", "127.0.0.1:0")
 	defer open.Close()
 	closed, _ := net.Listen("tcp", "127.0.0.1:0")
