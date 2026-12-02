@@ -15,6 +15,8 @@ const OPS: Record<number, [string, string]> = {
   42337: ["رسپینا", "Respina"],
   25184: ["افرانت", "Afranet"],
   24631: ["فن‌آوا", "Fanava"],
+  202468: ["ابر آروان", "ArvanCloud"],
+  56402: ["های‌وب", "HiWeb"],
 };
 
 /** A network's everyday name, or its registry name shortened. */
@@ -22,5 +24,5 @@ export function operatorName(asn: number | undefined, org: string | undefined, l
   const k = asn ? OPS[asn] : undefined;
   if (k) return lang === "fa" ? k[0] : k[1];
   if (!org) return "";
-  return org.replace(/\b(Company|Co\.?|Ltd\.?|LLC|Inc\.?|PJSC|JSC|GmbH|S\.?A\.?|Corporation|Limited)\b/gi, "").replace(/[,\s]+$/, "").replace(/\s{2,}/g, " ").trim();
+  return org.replace(/\b(Private Joint Stock|Public Joint Stock|Joint Stock|Company|Co\.?|Ltd\.?|LLC|Inc\.?|PJSC|JSC|GmbH|S\.?A\.?|Corporation|Limited)\b/gi, "").replace(/\(\s*\)/g, "").replace(/[,\s(]+$/, "").replace(/\s{2,}/g, " ").trim();
 }

@@ -15,6 +15,7 @@ import (
 	"math"
 	"net/http"
 	"net/url"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -63,6 +64,7 @@ func pageEnding(u *store.User, now int64) bool {
 type pageLine struct {
 	I              int    // its place in the list (element ids)
 	Name           string // as the apps show it
+	NameWrap       string // the same, each " · " kept with the word after it
 	Proto          string // the preset's name ("VLESS Reality")
 	Group          string // reality | cdn | udp | classic
 	Net            string // TCP or UDP
@@ -226,7 +228,7 @@ func (s *Server) pageLines(r *http.Request, u *store.User, entries []ConfigEntry
 	}
 	out := make([]pageLine, 0, len(entries))
 	for i, c := range entries {
-		ln := pageLine{I: i, Name: c.Name, Link: c.Link, Note: c.Note, CDN: c.Via != "", Srv: -1, Rly: -1}
+		ln := pageLine{I: i, Name: c.Name, NameWrap: strings.ReplaceAll(c.Name, " · ", " ·\u00a0"), Link: c.Link, Note: c.Note, CDN: c.Via != "", Srv: -1, Rly: -1}
 		if p := protocol.Get(c.Preset); p != nil {
 			ln.Proto, ln.Group, ln.Net = p.Name, p.Group, strings.ToUpper(p.Network)
 			ln.Desc = p.Desc
@@ -335,10 +337,7 @@ func (s *Server) rankReasons(r *http.Request, u *store.User, l pageLang) (map[pa
 	where := ""
 	switch scope {
 	case "operator":
-		where = operatorFa[asn]
-		if l.en || where == "" {
-			where = org
-		}
+		where = operatorName(asn, org, l)
 		if where == "" {
 			where = l.t("yourNet")
 		}
@@ -363,10 +362,32 @@ func (s *Server) rankReasons(r *http.Request, u *store.User, l pageLang) (map[pa
 	}
 }
 
-// operatorFa are Iran's networks by the names people call them.
-var operatorFa = map[uint32]string{44244: "ایرانسل", 197207: "همراه اول", 58224: "مخابرات", 57218: "رایتل", 31549: "شاتل",
-	16322: "پارس‌آنلاین", 43754: "آسیاتک", 12880: "زیرساخت", 48159: "زیرساخت", 50810: "مبین‌نت", 49100: "پیشگامان",
-	42337: "رسپینا", 25184: "افرانت", 24631: "فن‌آوا"}
+// operatorNames are the networks most visitors connect from, by the names
+// people call them (Persian, English); web/src/lib/operators.ts keeps the same list.
+var operatorNames = map[uint32][2]string{
+	44244: {"ایرانسل", "Irancell"}, 197207: {"همراه اول", "MCI"}, 58224: {"مخابرات", "TCI"}, 57218: {"رایتل", "RighTel"},
+	31549: {"شاتل", "Shatel"}, 16322: {"پارس‌آنلاین", "ParsOnline"}, 43754: {"آسیاتک", "Asiatech"}, 12880: {"زیرساخت", "ITC"},
+	48159: {"زیرساخت", "TIC"}, 50810: {"مبین‌نت", "Mobinnet"}, 49100: {"پیشگامان", "Pishgaman"}, 42337: {"رسپینا", "Respina"},
+	25184: {"افرانت", "Afranet"}, 24631: {"فن‌آوا", "Fanava"}, 202468: {"ابر آروان", "ArvanCloud"}, 56402: {"های‌وب", "HiWeb"},
+}
+
+// orgSuffix is what registry names add that people never say.
+var orgSuffix = regexp.MustCompile(`(?i)\b(private joint stock|public joint stock|joint stock|company|co|ltd|llc|inc|pjsc|jsc|gmbh|corporation|limited|s\.?a)\b\.?`)
+
+// operatorName is a network's everyday name, or its registry name without
+// the company words and empty brackets ("Noyan Abr Arvan Co. ( Private Joint
+// Stock)" is "Noyan Abr Arvan").
+func operatorName(asn uint32, org string, l pageLang) string {
+	if n, ok := operatorNames[asn]; ok {
+		if l.en {
+			return n[1]
+		}
+		return n[0]
+	}
+	s := orgSuffix.ReplaceAllString(org, "")
+	s = strings.NewReplacer("()", "", "( )", "", "(  )", "").Replace(strings.Join(strings.Fields(s), " "))
+	return strings.Trim(strings.Join(strings.Fields(s), " "), " ,.-(")
+}
 
 // pageChart is the usage chart's data: the last 24 hours and 30 days, with
 // what is left and when the time ends (the page draws the forecast).
@@ -450,7 +471,21 @@ type pagePlate struct {
 }
 
 func (s *Server) pagePlateFor(u *store.User, v userView, l pageLang) pagePlate {
-	p := pagePlate{Since: l.date(time.Unix(u.CreatedAt, 0)), TimePct: -1}
+	// a member since their first paid order if that came first (an account
+	// moved here keeps the payments it had)
+	since := u.CreatedAt
+	if paid, err := s.St.Orders(store.OrderFilter{UserID: u.ID, Status: store.OrderPaid, Limit: 500}); err == nil {
+		for _, o := range paid {
+			at := o.CreatedAt
+			if o.PaidAt > 0 && o.PaidAt < at {
+				at = o.PaidAt
+			}
+			if at > 0 && at < since {
+				since = at
+			}
+		}
+	}
+	p := pagePlate{Since: l.date(time.Unix(since, 0)), TimePct: -1}
 	total := u.DurationDays
 	if list, err := s.St.Orders(store.OrderFilter{UserID: u.ID, Status: store.OrderPaid, Limit: 1}); err == nil && len(list) > 0 {
 		o := list[0]

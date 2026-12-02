@@ -83,7 +83,7 @@ html.mo .led.live{animation:pulse 2.4s ease-in-out infinite}
   .r2{grid-template-columns:minmax(0,1.25fr) minmax(380px,.75fr);align-items:stretch}
   .r3 .guidecard{position:sticky;top:16px}
   .r3{grid-template-columns:minmax(0,1.5fr) minmax(380px,.6fr)}
-  .r4{grid-template-columns:repeat(auto-fit,minmax(380px,1fr))}
+  .r4{grid-template-columns:repeat(auto-fit,minmax(380px,1fr));align-items:stretch}
 }
 @media (min-width:720px) and (max-width:1099px){.page{max-width:820px}}
 @media (max-width:1099px){.r3 .guidecard{order:-1}}
@@ -129,8 +129,12 @@ html.mo .segs.boot i.l{animation:cellOn .5s var(--ease) both;animation-delay:cal
 @keyframes cellOn{from{opacity:.38;box-shadow:none}}
 .rail{display:flex;align-items:center;gap:10px;margin-top:10px}
 .rail span{font-size:13px;color:var(--ink2);white-space:nowrap}
-.pl-renew{display:flex;align-items:center;gap:10px;margin-top:14px;padding-top:12px;border-top:1px solid rgba(255,255,255,.08);font-weight:600;font-size:14.5px;color:var(--ink);text-decoration:none}
-.pl-renew:hover{text-decoration:underline;text-underline-offset:4px}
+.pl-renew{display:flex;align-items:center;gap:10px;margin-top:14px;padding-top:12px;border-top:1px solid rgba(255,255,255,.08);font-weight:600;font-size:14.5px;color:var(--ink);text-decoration:none;transition:color .15s}
+.pl-renew svg{width:16px;height:16px;margin-inline-start:auto;flex:none;color:var(--ink2);transition:transform .2s var(--ease),color .15s}
+[dir=ltr] .pl-renew svg{transform:scaleX(-1)}
+.pl-renew:hover{color:#fff}
+.pl-renew:hover svg{color:#fff;transform:translateX(-3px)}
+[dir=ltr] .pl-renew:hover svg{transform:scaleX(-1) translateX(-3px)}
 .pl-facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px 18px;margin:18px 0 0;padding-top:14px;border-top:1px solid rgba(255,255,255,.07)}
 .pl-facts div{min-width:0}
 .pl-facts dt{font-size:13px;color:var(--ink3)}
@@ -174,7 +178,16 @@ textarea.copy{display:block;height:auto;padding:10px 12px;resize:vertical;white-
 #usage{display:flex;flex-direction:column}
 .chart{position:relative;margin-top:14px;height:220px;flex:1 1 220px;min-height:220px}
 .chart svg{display:block;width:100%;height:100%;overflow:visible}
-.chart .bar-r{fill:color-mix(in oklab,var(--acc) 78%,#0b0c0e);transition:fill .15s}
+.chart .bar-r{fill:color-mix(in oklab,var(--acc) 72%,#0b0c0e);transition:fill .15s}
+.chart .ghost{fill:color-mix(in oklab,var(--acc) 10%,transparent);stroke:color-mix(in oklab,var(--acc) 60%,transparent);stroke-width:1;stroke-dasharray:3 3}
+.chart .ghost.out{fill:none;stroke:color-mix(in oklab,var(--red) 55%,transparent)}
+.chart .pace{stroke:#5b5f68;stroke-width:1;stroke-dasharray:4 4}
+.chart .outline{stroke:var(--amb);stroke-width:1.5}
+.chart .cap,.chart .val,.chart .note{font:500 13px var(--ui)}
+.chart .cap{fill:var(--ink3)}
+.chart .val{fill:var(--ink)}
+.chart .note{fill:var(--amb)}
+.chart .ax.fut{fill:#7d796f}
 .chart .bar-r.today{fill:var(--acc)}
 .chart .bar-r.hot{fill:#e9edf5}
 .chart .grid{stroke:rgba(255,255,255,.06);stroke-width:1}
@@ -192,9 +205,16 @@ textarea.copy{display:block;height:auto;padding:10px 12px;resize:vertical;white-
 .dcells i{width:10px;height:7px;border-radius:2px;background:#24272d}
 .dcells i.l{background:var(--grn);box-shadow:0 0 6px rgba(58,212,138,.5)}
 .uf.warn dd{color:var(--amb)}
-.runway{position:relative;height:6px;margin-top:12px;border-radius:6px;background:#1d2025;direction:ltr}
-.runway i{position:absolute;inset-block:0;left:0;border-radius:6px;background:linear-gradient(90deg,var(--acc),color-mix(in oklab,var(--acc) 50%,#fff))}
-.runway b{position:absolute;top:-4px;width:2px;height:14px;background:var(--amb);border-radius:2px}
+/* the runway: one cell per day left in the plan (or a few days a cell), lit for the days the data lasts at this pace */
+.runway{margin-top:14px}
+.rw-top{display:flex;align-items:center;gap:8px;font-size:14px}
+.rw-top b{font-weight:600}
+.rw-cells{display:flex;gap:3px;margin-top:10px}
+.rw-cells i{flex:1;height:8px;border-radius:2px;background:#202329}
+.rw-cells i.l{background:var(--acc)}
+.rw-cells i.x{background:color-mix(in oklab,var(--red) 24%,#16171b)}
+.rw-cells i.mk{box-shadow:0 0 0 1.5px var(--amb)}
+.rw-ends{display:flex;justify-content:space-between;margin-top:6px;font-size:13px;color:var(--ink3)}
 
 /* ---- my connections ---- */
 .orbit{display:block;width:100%;height:auto;margin-top:6px;direction:ltr}
@@ -243,7 +263,7 @@ textarea.copy{display:block;height:auto;padding:10px 12px;resize:vertical;white-
 .line[hidden]{display:none}
 .lsel{display:flex;flex-direction:column;gap:6px;padding:14px 14px 10px;border:0;background:transparent;color:inherit;font:inherit;text-align:start;cursor:pointer;border-radius:16px 16px 0 0}
 .lt{display:flex;align-items:baseline;gap:8px;min-width:0}
-.lt b{font:600 15.5px/1.45 var(--ui);overflow-wrap:anywhere;min-width:0}
+.lt b{font:600 15.5px/1.45 var(--ui);overflow-wrap:anywhere;min-width:0;text-wrap:balance}
 .ltag{font:500 12px/1 var(--mono);color:var(--ink3);direction:ltr;unicode-bidi:isolate;white-space:nowrap}
 .lproto{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--ink2)}
 .lproto > span:first-child{direction:ltr;unicode-bidi:isolate}
@@ -332,7 +352,7 @@ textarea.copy{display:block;height:auto;padding:10px 12px;resize:vertical;white-
 .sup .m small{display:block;margin-top:3px;font-size:13px;color:var(--ink3)}
 .sup .m img{display:block;max-width:100%;border-radius:10px;margin-top:6px}
 .supf{display:flex;gap:8px;align-items:flex-end;margin-top:12px}
-.supf textarea{flex:1;min-width:0;resize:vertical;min-height:48px;max-height:200px;font:inherit;color:var(--ink);background:#0a0b0d;border:1px solid #202228;border-radius:12px;padding:10px 12px;box-shadow:inset 0 2px 6px rgba(0,0,0,.7)}
+.supf textarea{flex:1;min-width:0;resize:none;overflow:hidden;min-height:48px;max-height:200px;font:inherit;color:var(--ink);background:#0a0b0d;border:1px solid #202228;border-radius:12px;padding:10px 12px;box-shadow:inset 0 2px 6px rgba(0,0,0,.7)}
 .supf textarea::placeholder{color:var(--ink3)}
 .supf textarea:focus{outline:none;border-color:var(--acc);box-shadow:inset 0 2px 6px rgba(0,0,0,.7),0 0 0 3px color-mix(in oklab,var(--acc) 22%,transparent)}
 .supe{color:var(--red);font-size:13.5px;margin:8px 0 0}
@@ -354,6 +374,7 @@ html.mo .led.live.boot{animation:boot .7s steps(1,end) .38s both,pulse 2.4s ease
   <symbol id="i-qr" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="4" width="6" height="6" rx="1.2"/><rect x="14" y="4" width="6" height="6" rx="1.2"/><rect x="4" y="14" width="6" height="6" rx="1.2"/></g><path d="M14 14h2.5v2.5H14zM17.5 17.5H20V20h-2.5zM14 18.5h2v1.5h-2zM18.5 14H20v2h-1.5z" fill="currentColor"/></symbol>
   <symbol id="i-add" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
   <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.2 4.2L19 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24"><path d="M14.5 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
   <symbol id="i-dl" viewBox="0 0 24 24"><path d="M12 4v11m0 0l-4.5-4.5M12 15l4.5-4.5M5 19.5h14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></symbol>
 </svg>
 <div class="page">
@@ -385,10 +406,10 @@ html.mo .led.live.boot{animation:boot .7s steps(1,end) .38s both,pulse 2.4s ease
         <div><dt>{{.T.since}}</dt><dd>{{.Plate.Since}}</dd></div>
         {{if .DevLimitTx}}<div><dt>{{.T.devAtOnce}}</dt><dd>{{.DevLimitTx}}</dd></div>{{end}}
       </dl>
-      {{if .Renew}}{{if or (eq .State.Code "ending") (eq .State.Code "expired") (eq .State.Code "limited")}}<a class="pl-renew" href="{{safeURL .Renew}}"><span class="led am"></span>{{if eq .State.Code "ending"}}{{.T.renewEnding}}{{else}}{{.T.renew}}{{end}}</a>{{end}}{{end}}
+      {{if .Renew}}{{if or (eq .State.Code "ending") (eq .State.Code "expired") (eq .State.Code "limited")}}<a class="pl-renew" href="{{safeURL .Renew}}"><span class="led am"></span>{{if eq .State.Code "ending"}}{{.T.renewEnding}}{{else}}{{.T.renew}}{{end}}<svg aria-hidden="true"><use href="#i-chev"/></svg></a>{{end}}{{end}}
     </section>
     <div class="acts rise" style="--i:1">
-      <a class="btn p" id="quickAdd" href="#connect"><svg aria-hidden="true"><use href="#i-add"/></svg>{{.T.addTo}} <bdi id="quickApp">Hiddify</bdi></a>
+      <a class="btn p" id="quickAdd" href="#connect"><svg aria-hidden="true"><use href="#i-add"/></svg><span>{{.T.addTo}} <bdi id="quickApp">Hiddify</bdi></span></a>
       <button class="btn" type="button" id="copySub" aria-label="{{.T.copy}} {{.T.subLink}}"><svg aria-hidden="true"><use href="#i-copy"/></svg><span>{{.T.copy}}</span></button>
       <button class="btn" type="button" id="qrSub" aria-expanded="false" aria-controls="qrPanel" aria-label="{{.T.showQR}}"><svg aria-hidden="true"><use href="#i-qr"/></svg></button>
     </div>
@@ -410,7 +431,11 @@ html.mo .led.live.boot{animation:boot .7s steps(1,end) .38s both,pulse 2.4s ease
       <div class="seg3" role="group" aria-label="{{.T.rangeLabel}}"><button type="button" data-r="24" aria-pressed="false">{{.T.r24}}</button><button type="button" data-r="7" aria-pressed="true">{{.T.r7}}</button><button type="button" data-r="30" aria-pressed="false">{{.T.r30}}</button></div></div>
     <div class="chart" id="chart"><svg id="chartSvg" aria-hidden="true"></svg><div class="tip" id="tip"></div><p class="empty" id="noUse" hidden><span></span></p></div>
     <dl class="ufacts" id="ufacts"></dl>
-    <div class="runway" id="runway" hidden><i></i><b></b></div>
+    <div class="runway" id="runway" hidden>
+      <div class="rw-top"><span class="led" id="rwLed"></span><b id="rwWord"></b></div>
+      <div class="rw-cells" id="rwCells" aria-hidden="true"></div>
+      <div class="rw-ends"><span>{{.T.rwToday}}</span><span id="rwEnd"></span></div>
+    </div>
   </section>
 
   <section class="mach" id="conns" aria-labelledby="connsH">
@@ -423,13 +448,13 @@ html.mo .led.live.boot{animation:boot .7s steps(1,end) .38s both,pulse 2.4s ease
 
 <div class="rw r3">
   {{if .Lines}}<section class="gallery" id="lines" aria-labelledby="linesH">
-    <div class="mhead"><h2 id="linesH">{{.T.lines}}</h2><span class="sp"></span><span class="ss">{{len .Lines}} LINES</span></div>
+    <div class="mhead"><h2 id="linesH">{{.T.lines}}</h2></div>
     <p class="hint" style="margin-top:4px">{{.T.linesSub}}</p>
     <div class="fbar" id="fbar" role="group" aria-label="{{.T.filters}}"></div>
     <div class="lgrid" id="lgrid">{{range .Lines}}
       <article class="line" data-i="{{.I}}" data-g="{{.Group}}" data-path="{{if .Relay}}relay{{else}}direct{{end}}" data-cc="{{.CC}}" data-srv="{{.Srv}}" data-rly="{{.Rly}}" data-q="{{.Name}} {{.Proto}} {{.Server}} {{.Relay}} {{.Tag}}">
         <button class="lsel" type="button" aria-pressed="false">
-          <span class="lt"><b><bdi>{{.Name}}</bdi></b>{{if .Tag}}<span class="ltag">{{.Tag}}</span>{{end}}</span>
+          <span class="lt"><b><bdi>{{.NameWrap}}</bdi></b>{{if .Tag}}<span class="ltag">{{.Tag}}</span>{{end}}</span>
           <span class="lproto"><span>{{.Proto}}{{if .Net}} · {{.Net}}{{end}}</span>{{if .Group}}<span class="fam{{if eq .Group "classic"}}{{if eq $.L "fa"}} fa{{end}}{{end}}">{{index $.T (printf "fam_%s" .Group)}}</span>{{end}}</span>
           <span class="ls"><bdi>{{if .Server}}{{.Server}}{{else}}{{$.Title}}{{end}}</bdi> <span class="cc" data-cc="{{.CC}}"></span></span>
           <span class="lp">{{if .Relay}}{{$.T.viaRelay}} <bdi>{{.Relay}}</bdi>{{else if .CDN}}{{$.T.viaCDN}}{{else}}{{$.T.direct}}{{end}}</span>
@@ -453,7 +478,7 @@ html.mo .led.live.boot{animation:boot .7s steps(1,end) .38s both,pulse 2.4s ease
   </section>{{end}}
 
   <section class="mach guidecard" id="connect" aria-labelledby="connectH">
-    <div class="mhead"><h2 id="connectH">{{.T.connect}}</h2><span class="sp"></span><span class="ss" id="osTag">AUTO</span></div>
+    <div class="mhead"><h2 id="connectH">{{.T.connect}}</h2></div>
     <div class="tabs" role="tablist">
       <button role="tab" type="button" data-os="ios" aria-selected="false">iPhone</button>
       <button role="tab" type="button" data-os="android" aria-selected="false">Android</button>
@@ -462,7 +487,7 @@ html.mo .led.live.boot{animation:boot .7s steps(1,end) .38s both,pulse 2.4s ease
     <div class="guide" id="guide" data-os="phone">
       <svg class="mock" id="mock" viewBox="0 0 160 200" role="button" tabindex="0" aria-label="{{.T.replay}}">
         <g class="fr-phone"><rect x="24" y="2" width="112" height="196" rx="20" fill="#0b0c0e" stroke="#2a2d33"/><rect x="30" y="8" width="100" height="184" rx="15" fill="#111216"/><rect x="68" y="13" width="24" height="5" rx="2.5" fill="#1d1f24"/></g>
-        <g class="fr-desk"><rect x="4" y="34" width="152" height="128" rx="10" fill="#0b0c0e" stroke="#2a2d33"/><rect x="9" y="50" width="142" height="107" rx="5" fill="#111216"/><circle cx="14" cy="42" r="2" fill="#ff4f5e"/><circle cx="21" cy="42" r="2" fill="#ffb23f"/><circle cx="28" cy="42" r="2" fill="#3ad48a"/></g>
+        <g class="fr-desk"><rect x="4" y="34" width="152" height="128" rx="10" fill="#0b0c0e" stroke="#2a2d33"/><rect x="9" y="50" width="142" height="107" rx="5" fill="#111216"/><rect x="10" y="40.5" width="26" height="3" rx="1.5" fill="#2a2d33"/></g>
         <g class="g sA">
           <circle cx="80" cy="98" r="24" fill="none" stroke="#202329" stroke-width="3"/>
           <circle class="g ring" cx="80" cy="98" r="24" fill="none" stroke="var(--acc)" stroke-width="3" stroke-linecap="round" stroke-dasharray="151" stroke-dashoffset="151"/>
@@ -489,7 +514,7 @@ html.mo .led.live.boot{animation:boot .7s steps(1,end) .38s both,pulse 2.4s ease
       </svg>
       <div>
         <div class="step"><i class="bar2 g b1"></i><span class="k g k1">{{if eq .L "fa"}}۱{{else}}1{{end}}</span><div><b>{{.T.step1A}} <bdi id="appName">Hiddify</bdi> {{.T.step1B}}</b><small id="appStore">{{.T.storePhone}}</small><a class="btn sm get" id="appGet" href="#" target="_blank" rel="noopener" hidden><svg aria-hidden="true"><use href="#i-dl"/></svg><span>{{.T.getApp}}</span></a></div></div>
-        <div class="step"><i class="bar2 g b2"></i><span class="k g k2">{{if eq .L "fa"}}۲{{else}}2{{end}}</span><div><b>{{.T.step2}}</b><a class="btn p" id="appAdd" href="#" style="margin-top:10px;width:100%">{{.T.addTo}} <bdi id="appName2">Hiddify</bdi></a></div></div>
+        <div class="step"><i class="bar2 g b2"></i><span class="k g k2">{{if eq .L "fa"}}۲{{else}}2{{end}}</span><div><b>{{.T.step2}}</b><a class="btn p" id="appAdd" href="#" style="margin-top:10px;width:100%"><span>{{.T.addTo}} <bdi id="appName2">Hiddify</bdi></span></a></div></div>
         <div class="step"><i class="bar2 g b3"></i><span class="k g k3">{{if eq .L "fa"}}۳{{else}}3{{end}}</span><div><b>{{.T.step3}}</b><small>{{.T.otherApp}}</small><div class="others" id="others"></div></div></div>
       </div>
     </div>
@@ -521,6 +546,7 @@ var L={{.L}},FA=L==='fa',R={{.Routes}},C={{.Chart}},DEV={{.Devices}},GET={{.AppG
 var TX={copy:{{.T.copy}},copied:{{.T.copied}},details:{{.T.details}},hide:{{.T.hide}},all:{{.T.all}},direct:{{.T.direct}},relay:{{.T.pathRelay}},cdn:{{.T.pathCDN}},
   country:{{.T.country}},find:{{.T.findLine}},showAll:{{.T.showAll}},of:{{.T.shownOf}},upd:{{.T.upd}},stale:{{.T.stale}},avg:{{.T.avgDay}},timeEnds:{{.T.timeEnds}},dataEnds:{{.T.dataEnds}},
   dataLasts:{{.T.dataLasts}},used:{{.T.used}},none:{{.T.connsNone}},server:{{.T.server}},unknown:{{.T.unknownPlace}},hourly:{{.T.usageHourly}},noRange:{{.T.noUseRange}},
+  runsOut:{{.T.rwShort}},fcast:{{.T.fcast}},pace:{{.T.paceLbl}},dataOut:{{.T.dataOut}},
   fam:{reality:{{.T.fam_reality}},cdn:{{.T.fam_cdn}},udp:{{.T.fam_udp}},classic:{{.T.fam_classic}}}};
 var MO=document.documentElement.className.indexOf('mo')>=0,FAD='۰۱۲۳۴۵۶۷۸۹';
 var dg=function(s){s=String(s);return FA?s.replace(/[0-9]/g,function(d){return FAD[d]}).replace('.','٫'):s};
@@ -535,8 +561,6 @@ var ease=bez(.23,1,.32,1);
 function inView(el,on,th){if(!('IntersectionObserver' in window)){on(true);return}new IntersectionObserver(function(es){es.forEach(function(e){on(e.isIntersecting)})},{threshold:th||0}).observe(el)}
 var dn=null;try{dn=new Intl.DisplayNames([L],{type:'region'})}catch(_){}
 function country(cc){try{return cc&&dn?dn.of(cc):''}catch(_){return''}}
-var OPS={44244:'ایرانسل',197207:'همراه اول',58224:'مخابرات',57218:'رایتل',31549:'شاتل',16322:'پارس‌آنلاین',43754:'آسیاتک',12880:'زیرساخت',50810:'مبین‌نت',49100:'پیشگامان',42337:'رسپینا',25184:'افرانت',24631:'فن‌آوا',48159:'زیرساخت'};
-function opName(d){return(FA&&OPS[d.asn])||d.org||''}
 document.querySelectorAll('.cc').forEach(function(e){var n=country(e.getAttribute('data-cc'));if(n)e.textContent='· '+n});
 
 // the shared selection: a device, a line or a server lights the same route everywhere
@@ -589,7 +613,6 @@ function meter(s,n,warn){if(!s)return;var p=+s.getAttribute('data-pct'),lit=Math
     var o=document.getElementById('others');o.textContent='';list.slice(1).forEach(function(a){var x=document.createElement('a');x.href=a.url;x.textContent=a.name;o.appendChild(x)});
     if(replay&&seen)play()}
   var ua=navigator.userAgent||'',os=/iPhone|iPad|iPod/i.test(ua)?'ios':/Android/i.test(ua)?'android':'desk';
-  document.getElementById('osTag').textContent=os==='ios'?'IPHONE':os==='android'?'ANDROID':'DESKTOP';
   document.querySelectorAll('.tabs button').forEach(function(b){b.addEventListener('click',function(){show(b.getAttribute('data-os'),true)})});
   show(os,false);
   var sub=document.getElementById('sub');
@@ -608,36 +631,62 @@ function meter(s,n,warn){if(!s)return;var p=+s.getAttribute('data-pct'),lit=Math
     else{var n=range,st=30-n;for(var j=st;j<30;j++){var t=C.ds+j*86400,d=new Date(t*1e3);out.push({v:C.d[j],t:t,lab:fDay.format(d),ax:n===7?true:(j-st)%5===0,axl:n===7?((box.clientWidth||600)<560?fWn:fWd).format(d):fDay.format(d)})}}return out}
   function el(n,a){var e=document.createElementNS(NS,n);for(var k in a)e.setAttribute(k,a[k]);return e}
   var ever=C.d.some(function(v){return v>0})||C.h.some(function(v){return v>0});
-  function draw(){var pts=data(),W=box.clientWidth||600,H=box.clientHeight||220,pb=28,pt=6,max=0;pts.forEach(function(p){max=Math.max(max,p.v)});
+  // text in the chart, set right to left on the Persian page so a figure and its unit keep their order
+  function tx(x,y,str,cls,anchor){var t=el('text',{x:x,y:y,'text-anchor':anchor||'middle','class':cls});if(FA)t.setAttribute('direction','rtl');t.textContent=str;svg.appendChild(t);return t}
+  function draw(){var pts=data(),W=box.clientWidth||600,H=box.clientHeight||220,pb=28,pt=26,max=0,now=Date.now()/1e3;
+    pts.forEach(function(p){max=Math.max(max,p.v)});
     var nu=document.getElementById('noUse');nu.hidden=max>0;nu.querySelector('span').textContent=ever?TX.noRange:TX.hourly;
+    // the week view looks ahead too: the pace carried to the plan's end (at most a week), the day the data would run out
+    var fut=[];if(range===7&&max>0&&C.avg>0&&C.left>=0){var ahead=Math.min(7,C.exp>now?Math.ceil((C.exp-now)/86400):7),run=C.left/C.avg;
+      for(var f=1;f<=ahead;f++){var tf=C.ds+(29+f)*86400,df=new Date(tf*1e3);fut.push({v:C.avg,t:tf,fut:true,out:f>run,ax:true,axl:((box.clientWidth||600)<560?fWn:fWd).format(df)})}}
+    var all=pts.concat(fut);all.forEach(function(p){max=Math.max(max,p.v)});
     svg.setAttribute('viewBox','0 0 '+W+' '+H);svg.textContent='';
-    var ch=H-pb-pt,g=el('g');[0,.5,1].forEach(function(f){g.appendChild(el('line',{x1:0,x2:W,y1:pt+ch*(1-f)+.5,y2:pt+ch*(1-f)+.5,'class':'grid'}))});svg.appendChild(g);
-    // each bar centred in its slot, no wider than a finger (a week's seven slots are wide)
-    var n=pts.length,gap=n>24?3:n>8?4:10,sw=Math.max(2,(W-gap*(n-1))/n),bw=Math.min(sw,n<=7?44:n<=24?20:sw),rtl=!FA?false:true;
-    pts.forEach(function(p,i){var x=(rtl?W-(i+1)*sw-i*gap:i*(sw+gap))+(sw-bw)/2,h=max?Math.max(p.v?2:0,ch*p.v/max):0;
-      var r=el('rect',{x:x,y:pt+ch-h,width:bw,height:h,rx:Math.min(4,bw/2),'class':'bar-r'+(i===n-1?' today':'')});r.dataset.i=i;
-      if(MO&&swept&&!drawn[range]){r.style.transformOrigin='0 '+(pt+ch)+'px';r.style.transform='scaleY(0)';r.style.transition='transform .7s cubic-bezier(.23,1,.32,1) '+(i*(500/n))+'ms';(function(r){requestAnimationFrame(function(){requestAnimationFrame(function(){r.style.transform='scaleY(1)'})})})(r)}
+    // the hairline grid; with nothing recorded only its floor, so the note reads clean
+    var ch=H-pb-pt,g=el('g');(max>0?[0,.5,1]:[0]).forEach(function(f){g.appendChild(el('line',{x1:0,x2:W,y1:pt+ch*(1-f)+.5,y2:pt+ch*(1-f)+.5,'class':'grid'}))});svg.appendChild(g);
+    var rtl=FA,n=all.length,gap=n>24?3:n>8?6:10,sw=Math.max(2,(W-gap*(n-1))/n),bw=Math.min(sw,n<=14?12:n<=24?8:6);
+    var xOf=function(i){return(rtl?W-(i+1)*sw-i*gap:i*(sw+gap))+(sw-bw)/2};
+    if(max>0)tx(rtl?W-2:2,pt-10,fb(max),'cap','start');
+    // the pace: the average day of the last week, carried across
+    if(range!==24&&C.avg>0&&max>0){var py=pt+ch-ch*C.avg/max;svg.appendChild(el('line',{x1:0,x2:W,y1:py+.5,y2:py+.5,'class':'pace'}))}
+    var outAt=-1;
+    all.forEach(function(p,i){var x=xOf(i),h=max?Math.max(p.v?2:0,ch*p.v/max):0;
+      var r=el('rect',{x:x,y:pt+ch-h,width:bw,height:h,rx:Math.min(4,bw/2),'class':p.fut?'ghost'+(p.out?' out':''):'bar-r'+(i===pts.length-1?' today':'')});r.dataset.i=i;
+      if(!p.fut&&MO&&swept&&!drawn[range]){r.style.transformOrigin='0 '+(pt+ch)+'px';r.style.transform='scaleY(0)';r.style.transition='transform .7s cubic-bezier(.23,1,.32,1) '+(i*(500/n))+'ms';(function(r){requestAnimationFrame(function(){requestAnimationFrame(function(){r.style.transform='scaleY(1)'})})})(r)}
       svg.appendChild(r);
-      if(p.ax){var t=el('text',{x:x+bw/2,y:H-7,'text-anchor':'middle','class':'ax'});t.textContent=range===24?p.lab:p.axl;svg.appendChild(t)}});
-    drawn[range]=true;svg._pts=pts;svg._geo={W:W,bw:sw,gap:gap,rtl:rtl,n:n}}
+      if(p.fut&&p.out&&outAt<0)outAt=i;
+      // weekday names while a slot has room for them, their initials when it does not
+      if(p.ax)tx(x+bw/2,H-7,range===24?p.lab:range===7?(sw+gap<64?fWn:fWd).format(new Date(p.t*1e3)):p.axl,'ax'+(p.fut?' fut':''))});
+    // today's figure over its mark
+    var ti=pts.length-1,tv=pts[ti]?pts[ti].v:0;if(tv>0){var tth=ch*tv/max;tx(xOf(ti)+bw/2,Math.max(pt-10,pt+ch-tth-8),fb(tv),'val')}
+    // where the data would run out, between the last day it lasts and the first it does not
+    if(outAt>=0){var lx=rtl?xOf(outAt)+bw+(sw-bw)/2+gap/2:xOf(outAt)-(sw-bw)/2-gap/2;svg.appendChild(el('line',{x1:lx,x2:lx,y1:pt-4,y2:pt+ch,'class':'outline'}));tx(lx+(rtl?-6:6),pt-10,TX.dataOut,'note',rtl?'start':'start')}
+    drawn[range]=true;svg._pts=all;svg._geo={W:W,bw:sw,gap:gap,rtl:rtl,n:n}}
   function hover(e){var pts=svg._pts,g=svg._geo;if(!pts)return;var r=box.getBoundingClientRect(),x=e.clientX-r.left,i=Math.floor(x/(g.bw+g.gap));if(g.rtl)i=g.n-1-i;
     if(i<0||i>=pts.length){tip.classList.remove('on');return}var p=pts[i];
-    svg.querySelectorAll('.bar-r').forEach(function(b){b.classList.toggle('hot',+b.dataset.i===i)});
-    tip.innerHTML='';var b=document.createElement('b');b.textContent=fb(p.v);tip.appendChild(b);tip.appendChild(document.createTextNode(' · '+(range===24?p.lab:fDay.format(new Date(p.t*1e3)))));
+    svg.querySelectorAll('.bar-r,.ghost').forEach(function(b){b.classList.toggle('hot',+b.dataset.i===i)});
+    tip.innerHTML='';var b=document.createElement('b');b.textContent=(p.fut?'~ ':'')+fb(p.v);tip.appendChild(b);
+    tip.appendChild(document.createTextNode(' · '+(range===24?p.lab:fDay.format(new Date(p.t*1e3)))+(p.fut?' · '+TX.fcast:'')));
     var cx=(g.rtl?g.W-(i+.5)*(g.bw+g.gap):(i+.5)*(g.bw+g.gap));tip.style.left=Math.max(60,Math.min(g.W-60,cx))+'px';tip.classList.add('on')}
-  box.addEventListener('pointermove',hover);box.addEventListener('pointerleave',function(){tip.classList.remove('on');svg.querySelectorAll('.bar-r').forEach(function(b){b.classList.remove('hot')})});
+  box.addEventListener('pointermove',hover);box.addEventListener('pointerleave',function(){tip.classList.remove('on');svg.querySelectorAll('.bar-r,.ghost').forEach(function(b){b.classList.remove('hot')})});
   document.querySelectorAll('.seg3 button').forEach(function(b){b.addEventListener('click',function(){range=+b.getAttribute('data-r');document.querySelectorAll('.seg3 button').forEach(function(x){x.setAttribute('aria-pressed',x===b)});draw()})});
-  // facts: the day average, when time ends, and when data would end at this pace (two separate things)
-  function facts(){uf.textContent='';var now=Date.now()/1e3;
-    function add(label,val,warn,pill){var d=document.createElement('div');d.className='uf'+(warn?' warn':'');var dt=document.createElement('dt');dt.textContent=label;var dd=document.createElement('dd');var v=document.createElement('span');v.textContent=val;dd.appendChild(v);
+  // facts: the day average (with the change against the week before) and when the time ends
+  function facts(){uf.textContent='';
+    function add(label,val,pill){var d=document.createElement('div');d.className='uf';var dt=document.createElement('dt');dt.textContent=label;var dd=document.createElement('dd');var v=document.createElement('span');v.textContent=val;dd.appendChild(v);
       if(pill){var pl=document.createElement('span');pl.className='pill';pl.textContent=pill;dd.appendChild(pl)}d.appendChild(dt);d.appendChild(dd);uf.appendChild(d)}
-    // this week against the week before, as a change (use is neither good nor bad: the pill stays neutral)
+    // use is neither good nor bad: the change stays neutral
     var wk=0,pw=0;for(var i=23;i<30;i++)wk+=C.d[i];for(var j=16;j<23;j++)pw+=C.d[j];
-    var ch=pw>0&&wk>0?Math.round((wk-pw)*100/pw):null,pill=ch==null||ch===0?'':(ch>0?'+':'−')+dg(Math.abs(ch))+'%';
-    if(C.avg>0)add(TX.avg,fb(C.avg),false,pill);
+    var chg=pw>0&&wk>0?Math.round((wk-pw)*100/pw):null,pill=chg==null||chg===0?'':(chg>0?'+':'−')+dg(Math.abs(chg))+'%';
+    if(C.avg>0)add(TX.avg,fb(C.avg),pill);
     if(C.exp>0)add(TX.timeEnds,fDay.format(new Date(C.exp*1e3)));
-    if(C.left>=0&&C.avg>0){var at=now+C.left/C.avg*86400;if(C.exp>0&&at>=C.exp)add(TX.dataEnds,TX.dataLasts);else add(TX.dataEnds,fDay.format(new Date(at*1e3)),C.exp>0)}
-    if(C.left>=0&&C.avg>0&&C.exp>now){var span=C.exp-now,run=Math.min(1,(C.left/C.avg*86400)/span);rw.hidden=false;rw.querySelector('i').style.width=(run*100).toFixed(1)+'%';rw.querySelector('b').style.left='calc('+(run*100).toFixed(1)+'% - 1px)';rw.querySelector('b').hidden=run>=1}}
+    runway()}
+  // the runway: the plan's days left as cells, lit for the days the data lasts at this pace, with its word
+  function runway(){var now=Date.now()/1e3;if(!(C.left>=0&&C.avg>0&&C.exp>now)){rw.hidden=true;return}
+    var days=Math.max(1,Math.ceil((C.exp-now)/86400)),lasts=C.left/C.avg,n=Math.min(30,days),per=days/n,enough=lasts>=days,lit=enough?n:Math.min(n,Math.floor(lasts/per));
+    var cells=document.getElementById('rwCells');cells.textContent='';
+    for(var i=0;i<n;i++){var c=document.createElement('i');c.className=i<lit?'l':'x';if(!enough&&i===lit)c.className+=' mk';cells.appendChild(c)}
+    document.getElementById('rwLed').className='led '+(enough?'on':'am');
+    document.getElementById('rwWord').textContent=enough?TX.dataLasts:TX.runsOut.replace('{date}',fDay.format(new Date((now+lasts*86400)*1e3)));
+    document.getElementById('rwEnd').textContent=fDay.format(new Date(C.exp*1e3));rw.hidden=false}
   facts();
   draw();drawn={};inView(box,function(v){if(v&&!swept){swept=true;draw()}},.2);
   if('ResizeObserver' in window)new ResizeObserver(function(){if(svg._pts)draw()}).observe(box);
@@ -662,7 +711,10 @@ var drawConns=(function(){
       var led=document.createElement('span');led.className='led '+(d.online?'on':'dim');b.appendChild(led);
       var mid=document.createElement('div'),bb=document.createElement('b'),bd=document.createElement('bdi'),cn=country(d.cc);bd.textContent=d.city||cn||TX.unknown;bb.appendChild(bd);mid.appendChild(bb);
       if(cn&&d.city)mid.appendChild(document.createTextNode(' · '+cn));
-      var sm=document.createElement('small');sm.textContent=[opName(d),d.servers?TX.server+' '+d.servers:''].filter(Boolean).join(' · ');mid.appendChild(sm);b.appendChild(mid);
+      // the network and the server on lines of their own, each isolated, so a Latin name cannot run into the other
+      if(d.net){var sm=document.createElement('small'),ob=document.createElement('bdi');ob.textContent=d.net;sm.appendChild(ob);mid.appendChild(sm)}
+      if(d.servers){var s2=document.createElement('small'),sb=document.createElement('bdi');s2.appendChild(document.createTextNode(TX.server+' '));sb.textContent=d.servers;s2.appendChild(sb);mid.appendChild(s2)}
+      b.appendChild(mid);
       var r=document.createElement('div');r.className='r';r.textContent=d.ago;var ad=document.createElement('div');ad.className='ad';ad.textContent=d.addr;r.appendChild(ad);b.appendChild(r);
       b.addEventListener('click',function(){select(SEL&&SEL.dev===i?null:{dev:i})});list.appendChild(b)});
     mark(SEL)}
@@ -747,7 +799,7 @@ var mapApi=(function(){
   // a label beside its point, on the first side where it covers no other label
   function label(g,text,px0,py0,color,place){if(!text)return;var fa=AR.test(text);
     g.font=fa?'500 13px "DVX Text",system-ui,sans-serif':'500 11px "DVX Mono",ui-monospace,monospace';g.textBaseline='middle';g.direction=fa?'rtl':'ltr';
-    var tx=fa?text:text.toUpperCase(),w=g.measureText(tx).width+12,h=fa?22:19;
+    var tx=text,w=g.measureText(tx).width+12,h=fa?22:19;
     var tries=[[px0+13,py0-h/2],[px0-13-w,py0-h/2],[px0-w/2,py0+11],[px0-w/2,py0-11-h],[px0+13,py0+8],[px0-13-w,py0-h-8]],pick=null;
     for(var t=0;t<tries.length;t++){var bx=Math.max(4,Math.min(cw-w-4,tries[t][0])),by=Math.max(4,Math.min(ch-h-4,tries[t][1]));
       if(!boxes.some(function(b){return bx<b[0]+b[2]&&bx+w>b[0]&&by<b[1]+b[3]&&by+h>b[1]})){pick=[bx,by];break}if(!pick)pick=[bx,by]}
@@ -828,9 +880,11 @@ listeners.unshift(function(s){if(s&&s.dev!=null&&mapApi){var d=(window.__lastDev
     e.preventDefault();var t=ta.value.trim();if(!t||busy)return;busy=true;err.textContent='';
     fetch(base+'support',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({text:t})})
       .then(function(r){return r.json().then(function(j){return{ok:r.ok,j:j}})})
-      .then(function(x){if(x.ok){ta.value='';last=-1;return load()}err.textContent=T[x.j&&x.j.code]||T.fail})
+      .then(function(x){if(x.ok){ta.value='';grow();last=-1;return load()}err.textContent=T[x.j&&x.j.code]||T.fail})
       .catch(function(){err.textContent=T.fail}).then(function(){busy=false})});
   ta.addEventListener('keydown',function(e){if(e.key==='Enter'&&(e.ctrlKey||e.metaKey))form.requestSubmit()});
+  function grow(){ta.style.height='auto';var h=ta.scrollHeight+2;ta.style.height=Math.min(h,200)+'px';ta.style.overflowY=h>200?'auto':'hidden'}
+  ta.addEventListener('input',grow);
   load();setInterval(function(){if(!document.hidden)load()},15000);
 })();
 {{end}}

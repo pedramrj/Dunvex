@@ -118,3 +118,25 @@ func TestCityName(t *testing.T) {
 		t.Errorf("the English page keeps the data's name: %q", got)
 	}
 }
+
+func TestOperatorName(t *testing.T) {
+	fa, en := pageLang{}, pageLang{en: true}
+	cases := []struct {
+		asn  uint32
+		org  string
+		l    pageLang
+		want string
+	}{
+		{44244, "Iran Cell Service and Communication Company", fa, "ایرانسل"},
+		{44244, "", en, "Irancell"},
+		{202468, "Noyan Abr Arvan Co. ( Private Joint Stock)", fa, "ابر آروان"},
+		{1, "Noyan Abr Arvan Co. ( Private Joint Stock)", fa, "Noyan Abr Arvan"},
+		{2, "Example Networks Ltd.", en, "Example Networks"},
+		{3, "", fa, ""},
+	}
+	for _, c := range cases {
+		if got := operatorName(c.asn, c.org, c.l); got != c.want {
+			t.Errorf("operatorName(%d, %q) = %q, want %q", c.asn, c.org, got, c.want)
+		}
+	}
+}
