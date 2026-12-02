@@ -63,7 +63,10 @@ and install it offline with `DUNVEX_BINARY=/root/dunvex bash install.sh`.
 - **Users**: data limit, expiry, start-on-first-connection, daily/weekly/monthly reset, per-protocol access, bulk actions.
 - **Live changes**: adding, limiting or renewing a user reaches Xray at once, without disconnecting anyone else.
 - **Device limit**: set how many devices may connect at once; the panel shows each user's connected addresses.
-- **Admins**: owner, admin and reseller roles (resellers manage only their own users, within a user and data quota), two-step login (TOTP) and **passkeys** (a fingerprint, face, phone or security key
+- **Admins**: owner, admin and reseller roles (resellers manage only their own users, within a user and data quota), and two team
+  roles with a scope: **Support** (the Support inbox, reading users) and **Finance** (Sales: orders, receipts, wallets,
+  exports). Sensitive actions (a restore, changing admins, an API key, turning off two-step login, moving a wallet,
+  deleting users in bulk) ask for the password again after ten minutes. Two-step login (TOTP) and **passkeys** (a fingerprint, face, phone or security key
   instead of a password; the panel opened by a domain on HTTPS).
 - **Sessions and API keys**: see every signed-in browser and sign it out from anywhere; API keys (read-only or full,
   with expiry) for scripts and bots. See [docs/API.md](docs/API.md).

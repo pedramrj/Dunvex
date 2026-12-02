@@ -37,8 +37,16 @@ Who may write: users whose Telegram is linked to their subscription (the bot lin
   closed one. **Delete** removes its messages and photos (the user's subscription stays).
 - Opening a conversation marks it read and gives the person 👨‍💻. The page refreshes itself every few seconds.
 
-**Who sees what.** The owner and admins see every conversation. A reseller sees only the conversations of their own
+**Who sees what.** The owner, admins and the Support team role see every conversation. A reseller sees only the conversations of their own
 users (as for broadcast), and never a guest's. When a user moves to another reseller, their conversation moves too.
+
+## From the subscription page
+
+While support is on, every user's subscription page has a **Talk to support** box: the person writes there with no
+Telegram at all, and the conversation lands in the same inbox, marked *Subscription page*. Your answer shows on their
+page (without your name), with the same seen marks. These conversations need no bot: you can answer them from the
+panel even when the bot is not set up. The settings' message length and hourly limit apply, and each subscription
+reads only its own conversation and pictures.
 
 ## From Telegram
 

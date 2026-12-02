@@ -371,6 +371,8 @@ function AdminSheet({ admin, onClose, onDone }: { admin?: Admin; onClose: () => 
     { value: "owner", label: t("owner"), hint: "ownerHint" },
     { value: "admin", label: t("adminRole"), hint: "adminHint" },
     { value: "reseller", label: t("reseller"), hint: "resellerHint" },
+    { value: "support", label: t("supportRole"), hint: "supportRoleHint" },
+    { value: "finance", label: t("financeRole"), hint: "financeRoleHint" },
   ];
   return (
     <Sheet open onClose={onClose} title={admin ? t("edit") : t("newAdmin")} sub={admin ? <span dir="ltr">{admin.username}</span> : undefined}

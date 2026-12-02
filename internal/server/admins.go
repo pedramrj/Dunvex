@@ -62,8 +62,20 @@ func (s *Server) guard(role string, sessionOnly bool, h handler) http.Handler {
 			deny(http.StatusUnauthorized, "login required")
 			return
 		}
-		if !a.Can(role) {
+		if a.Scoped() {
+			if !scopeAllows(a.Role, r.Pattern) {
+				deny(http.StatusForbidden, "your role cannot do this")
+				return
+			}
+		} else if !a.Can(role) {
 			deny(http.StatusForbidden, "your role cannot do this")
+			return
+		}
+		// a sensitive action wants the password typed again lately (not for API keys,
+		// which cannot reach these routes at all or are refused them below)
+		if key == nil && sensitive[r.Pattern] && !s.stepUpFresh(sid) {
+			needStepUp(w)
+			s.audit(r, a, nil, http.StatusForbidden, "password confirmation needed", "", "", reqID)
 			return
 		}
 		if key != nil {
@@ -230,7 +242,7 @@ func (in *adminInput) apply(a *store.Admin) error {
 	}
 	if in.Role != nil {
 		switch *in.Role {
-		case store.RoleOwner, store.RoleAdmin, store.RoleReseller:
+		case store.RoleOwner, store.RoleAdmin, store.RoleReseller, store.RoleSupport, store.RoleFinance:
 			a.Role = *in.Role
 		default:
 			return fmt.Errorf("unknown role")

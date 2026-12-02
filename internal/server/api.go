@@ -53,6 +53,7 @@ func (s *Server) apiMux() http.Handler {
 	h("GET /account/keys", R, s.listKeys)
 	h("POST /account/keys", R, s.createKey)
 	h("DELETE /account/keys/{id}", R, s.deleteKey)
+	h("POST /account/step-up", R, s.stepUp)
 
 	h("GET /overview", R, s.overview)
 	h("GET /status", R, s.status)
@@ -753,6 +754,11 @@ func (s *Server) bulkUsers(w http.ResponseWriter, r *http.Request) {
 	}
 	if (in.Action == "tag" || in.Action == "untag") && store.NormalizeTag(in.Tag) == "" {
 		fail(w, 400, "write the tag")
+		return
+	}
+	// deleting several users at once is sensitive: a signed-in person confirms the password first
+	if in.Action == "delete" && len(in.IDs) > 1 && sessionOf(r) != "" && !s.stepUpFresh(sessionOf(r)) {
+		needStepUp(w)
 		return
 	}
 	n := 0

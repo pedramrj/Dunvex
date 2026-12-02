@@ -61,6 +61,7 @@ type Server struct {
 	Bill     *billing.Service // the shop (made on first use when nil)
 	billOnce sync.Once
 	hits     map[string][]time.Time // shop rate limits (under limMu)
+	steps    stepUps                // sessions that confirmed the password lately
 
 	limMu       sync.Mutex
 	fails       map[string][]time.Time
@@ -420,6 +421,7 @@ func (s *Server) issueSession(w http.ResponseWriter, r *http.Request, a *store.A
 	s.St.PruneSessions(now.Unix())
 	s.St.CreateSession(&store.Session{ID: sid, AdminID: a.ID, IP: clientIP(r), Agent: agentOf(r),
 		CreatedAt: now.Unix(), LastSeen: now.Unix(), ExpiresAt: exp})
+	s.stepUpMark(sid) // signing in confirms who you are for the next minutes
 	payload := fmt.Sprintf("%d.%d.%s.%s", a.ID, exp, pwStamp(a.PasswordHash), sid)
 	val := base64.RawURLEncoding.EncodeToString([]byte(payload)) + "." + s.sign(payload)
 	http.SetCookie(w, &http.Cookie{Name: cookieName, Value: val, Path: s.PanelPath(), HttpOnly: true,

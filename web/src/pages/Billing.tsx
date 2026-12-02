@@ -52,12 +52,12 @@ export function BillingPage() {
         { id: "orders", label: t("ordersTab"), count: s.review || undefined },
         { id: "plans", label: t("plansTab") },
         ...(owner ? [{ id: "payments" as Tab, label: t("paymentsTab") }] : []),
-        ...(owner && sum.settings.wallet ? [{ id: "wallets" as Tab, label: t("walletsTab") }] : []),
+        ...((owner || me.admin.role === "finance") && sum.settings.wallet ? [{ id: "wallets" as Tab, label: t("walletsTab") }] : []),
       ]} />
       {tab === "orders" && <Orders currency={cur} onChange={load} />}
-      {tab === "plans" && <Plans currency={cur} wallet={sum.settings.wallet} />}
+      {tab === "plans" && <Plans currency={cur} wallet={sum.settings.wallet} editable={me.admin.role !== "finance"} />}
       {tab === "payments" && owner && <Payments initial={sum.settings} onSaved={load} />}
-      {tab === "wallets" && owner && <Wallets currency={cur} />}
+      {tab === "wallets" && (owner || me.admin.role === "finance") && <Wallets currency={cur} />}
     </>
   );
 }
@@ -244,7 +244,7 @@ function OrderSheet({ order: o, currency, onClose, onDone }: { order: Order; cur
 
 const emptyPlan: Plan = { id: 0, name: "", note: "", price: 0, dataLimit: 0, days: 30, ipLimit: 0, inboundIds: [], startOnFirstUse: true, enabled: true, sort: 0, createdAt: 0 };
 
-function Plans({ currency, wallet }: { currency: string; wallet: boolean }) {
+function Plans({ currency, wallet, editable = true }: { currency: string; wallet: boolean; editable?: boolean }) {
   const { t, lang, n } = useI18n();
   const toast = useToast();
   const [list, setList] = useState<Plan[] | null>(null);
@@ -256,10 +256,10 @@ function Plans({ currency, wallet }: { currency: string; wallet: boolean }) {
   if (!list) return err ? <ErrorState message={err} onRetry={load} /> : <Skeleton className="h-40" />;
   return (
     <>
-      <div className="flex justify-end mb-3"><Button variant="primary" icon={<Plus className="size-4" />} onClick={() => setEdit({ ...emptyPlan })}>{t("newPlan")}</Button></div>
+      {editable && <div className="flex justify-end mb-3"><Button variant="primary" icon={<Plus className="size-4" />} onClick={() => setEdit({ ...emptyPlan })}>{t("newPlan")}</Button></div>}
       {list.length === 0 ? (
         <Panel><Empty icon={<ShoppingBag className="size-6" />} title={t("noPlans")} hint={t("noPlansHint")}
-          action={<Button variant="primary" icon={<Plus className="size-4" />} onClick={() => setEdit({ ...emptyPlan })}>{t("newPlan")}</Button>} /></Panel>
+          action={editable ? <Button variant="primary" icon={<Plus className="size-4" />} onClick={() => setEdit({ ...emptyPlan })}>{t("newPlan")}</Button> : undefined} /></Panel>
       ) : (
         <div className="grid gap-[var(--gap)] sm:grid-cols-2 xl:grid-cols-3">
           {list.map((p) => (
@@ -280,8 +280,8 @@ function Plans({ currency, wallet }: { currency: string; wallet: boolean }) {
               {wallet && <div className="text-[12.5px] text-ink3 mt-2">{t("resellerPrice")}: <span className="num">{n(p.resellerPrice ?? p.price)}</span></div>}
               {p.note && <div className="text-[12.5px] text-ink3 mt-2 line-clamp-2">{p.note}</div>}
               <div className="flex gap-1 mt-3 -mb-1">
-                <IconButton label={t("edit")} onClick={() => setEdit({ ...p })}><Pencil className="size-4" /></IconButton>
-                <ConfirmButton icon={<Trash2 className="size-4" />} onConfirm={() => del(p)}>{t("delete")}</ConfirmButton>
+                {editable && <IconButton label={t("edit")} onClick={() => setEdit({ ...p })}><Pencil className="size-4" /></IconButton>}
+                {editable && <ConfirmButton icon={<Trash2 className="size-4" />} onConfirm={() => del(p)}>{t("delete")}</ConfirmButton>}
               </div>
             </Panel>
           ))}

@@ -18,6 +18,7 @@ import { Logo, Wordmark } from "./components/Logo";
 import { Intro, introDue } from "./components/Intro";
 import { Login } from "./pages/Login";
 import { ConnectionBar, Unreachable } from "./components/Connection";
+import { StepUp } from "./components/StepUp";
 import { OverviewPage } from "./pages/Overview";
 import { UsersPage } from "./pages/Users";
 import { ProtocolsPage } from "./pages/Protocols";
@@ -85,11 +86,15 @@ export const navItems: NavItem[] = [
 const SessionCtx = createContext<{ me: Me; reload: () => void; status: StatusInfo | null; events: Event[]; unread: number; markRead: () => void }>(null as any);
 export const useSession = () => useContext(SessionCtx);
 export const can = (role: Role | undefined, need: Role) => {
-  const rank: Record<Role, number> = { reseller: 1, admin: 2, owner: 3 };
+  // team roles rank as a reseller for what everyone has (account, appearance) and reach their own pages below
+  const rank: Record<Role, number> = { reseller: 1, support: 1, finance: 1, admin: 2, owner: 3 };
   return rank[role ?? "reseller"] >= rank[need];
 };
-export const roleKey: Record<Role, Key> = { owner: "owner", admin: "adminRole", reseller: "reseller" };
-export const roleColor: Record<Role, string> = { owner: "var(--warn)", admin: "var(--primary2)", reseller: "var(--color-violet)" };
+/** Team roles with a scope: they see only their pages, and the server lets them reach only their routes. */
+export const scoped = (role?: Role) => role === "support" || role === "finance";
+const scopedPages: Partial<Record<Role, Page[]>> = { support: ["support", "users", "settings"], finance: ["sales", "settings"] };
+export const roleKey: Record<Role, Key> = { owner: "owner", admin: "adminRole", reseller: "reseller", support: "supportRole", finance: "financeRole" };
+export const roleColor: Record<Role, string> = { owner: "var(--warn)", admin: "var(--primary2)", reseller: "var(--color-violet)", support: "var(--color-cdn)", finance: "var(--ok)" };
 
 export default function App() {
   const { prefs } = usePrefs();
@@ -198,8 +203,9 @@ function Shell({ me, reload, onOut }: { me: Me; reload: () => void; onOut: () =>
   useHotkey("j", useCallback(() => set("focus", !prefs.focus), [prefs.focus, set]));
 
   // the wallet is the resellers' own; owners and admins see every wallet under Sales
-  const items = navItems.filter((x) => can(role, x.need) && (x.page !== "wallet" || role === "reseller"));
-  const page: Page = route.page === "mission" && isAdmin ? "mission" : items.some((x) => x.page === route.page) ? route.page : "overview";
+  const items = navItems.filter((x) => (scoped(role) ? scopedPages[role]?.includes(x.page) : can(role, x.need)) && (x.page !== "wallet" || role === "reseller"));
+  const home: Page = items.some((x) => x.page === "overview") ? "overview" : items[0]?.page ?? "settings";
+  const page: Page = route.page === "mission" && isAdmin ? "mission" : items.some((x) => x.page === route.page) ? route.page : home;
   const logout = () => api("logout", { method: "POST" }).finally(onOut);
   const ctx = { me, reload, status, events, unread, markRead };
 
@@ -223,6 +229,7 @@ function Shell({ me, reload, onOut }: { me: Me; reload: () => void; onOut: () =>
 
         <div className="min-w-0 flex flex-col">
           <ConnectionBar />
+          <StepUp totp={me.admin.totp} />
           {!focus && <Topbar page={page} arg={route.arg} me={me} status={status} events={events} unread={unread} markRead={markRead} onPalette={() => setPalette(true)} onLogout={logout} onMenu={() => setMobileNav(true)} />}
           <main id="main" tabIndex={-1} className="outline-none min-w-0 flex-1 px-4 sm:px-6 lg:px-8 pt-5 md:pt-6 pb-28 md:pb-12 max-w-[1560px] w-full mx-auto">
             <div key={page} className="rise">
@@ -557,7 +564,8 @@ function CommandPalette({ items, onClose, onLogout }: { items: NavItem[]; onClos
   const cmds = useMemo<Cmd[]>(() => {
     const out: Cmd[] = items.map((x) => ({ id: "p-" + x.page, label: t(x.key), icon: <x.icon className="size-4" />, group: t("pagesGroup"), run: () => navigate(x.page) }));
     const admin = items.some((x) => x.page === "protocols");
-    out.push({ id: "a-new", label: t("newUser"), icon: <UserPlus className="size-4" />, group: t("actionsGroup"), run: () => navigate("users", "new") });
+    // team roles (no Overview among their pages) do not make users
+    if (items.some((x) => x.page === "overview")) out.push({ id: "a-new", label: t("newUser"), icon: <UserPlus className="size-4" />, group: t("actionsGroup"), run: () => navigate("users", "new") });
     if (admin) {
       out.push(
         { id: "a-proto", label: t("addProtocol"), icon: <Plus className="size-4" />, group: t("actionsGroup"), run: () => navigate("protocols", "add") },

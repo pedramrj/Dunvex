@@ -12,7 +12,7 @@ import {  Avatar, Badge, Button, Chip, ChipSelect, ConfirmButton, CopyField, Dia
   Skeleton, StatusBadge, Tabs, Toggle, useToast, ContextMenu, useConfirm, type MenuItem, EventMsg } from "../components/ui";
 import { UsageChart } from "../components/charts";
 import { ShareSheet } from "../components/ShareSheet";
-import { PageHead, can, eventMeta, navigate, useSession } from "../App";
+import { PageHead, can, eventMeta, navigate, scoped, useSession } from "../App";
 
 type Filter = "" | "online" | Status;
 type SortKey = "created" | "name" | "status" | "usage" | "expiry" | "devices" | "speed";
@@ -50,6 +50,7 @@ export function UsersPage({ arg }: { arg?: string }) {
   const [filtersOpen, setFiltersOpen] = useState(false); // phones: the bar folds away
   const [shared, setShared] = useState<User[] | null>(null); // the users just made, with their links
   const isAdmin = can(me.admin.role, "admin");
+  const viewOnly = scoped(me.admin.role); // Support reads users; it cannot change them
 
   const [loadErr, setLoadErr] = useState("");
   const load = useCallback(() => {
@@ -172,10 +173,12 @@ export function UsersPage({ arg }: { arg?: string }) {
   };
   const one = (_u: User, path: string, method = "POST", body: unknown = {}) =>
     api(path, { method, body }).then(() => { toast(t("saved")); load(); }).catch((e) => toast(e.message, "error"));
-  const rowMenu = (u: User): MenuItem[] => [
+  const viewMenu = (u: User): MenuItem[] => [
     { label: t("open"), icon: <Pencil />, onClick: () => navigate("users", String(u.id)) },
     { label: t("copyLink"), icon: <Copy />, onClick: () => copyText(u.subUrl).then(() => toast(t("copied"))) },
     { label: "QR", icon: <QrCode />, onClick: () => setQr(u) },
+  ];
+  const rowMenu = (u: User): MenuItem[] => viewOnly ? viewMenu(u) : [...viewMenu(u),
     { divider: true, label: "" },
     { label: `${t("extend")} ${n(30)} ${t("days")}`, icon: <CalendarPlus />, onClick: () => api("users/bulk", { body: { ids: [u.id], action: "extend", days: 30 } }).then(() => { toast(t("saved")); load(); }) },
     { label: t("resetUsage"), icon: <RotateCcw />, onClick: () => one(u, `users/${u.id}/reset`) },
@@ -212,7 +215,7 @@ export function UsersPage({ arg }: { arg?: string }) {
         }
         action={<>
           <Button icon={<Download className="size-4" />} disabled={!users?.length} onClick={() => users && exportUsers(users)}>{t("usExport")}</Button>
-          <Button variant="primary" icon={<UserPlus className="size-4" />} onClick={() => navigate("users", "new")}>{t("newUser")}</Button>
+          {!viewOnly && <Button variant="primary" icon={<UserPlus className="size-4" />} onClick={() => navigate("users", "new")}>{t("newUser")}</Button>}
         </>}
       />
 
@@ -272,7 +275,7 @@ export function UsersPage({ arg }: { arg?: string }) {
         </>;
       })()}
 
-      {sel.size > 0 && (
+      {sel.size > 0 && !viewOnly && (
         <div className="rise sticky top-16 md:top-4 z-20 mb-3 flex flex-wrap items-center gap-2 rounded-2xl glass-strong px-3 py-2.5 shadow-[0_18px_40px_-16px_rgba(0,0,0,.8)]">
           <Badge color="var(--color-cdn)" className="h-7">{n(sel.size)} {t("selected")}</Badge>
           {selHidden > 0 && (
@@ -298,7 +301,7 @@ export function UsersPage({ arg }: { arg?: string }) {
         <div className="flex flex-col gap-2">{[0, 1, 2, 3, 4].map((i) => <Skeleton key={i} className="h-16" />)}</div>
       ) : users.length === 0 ? (
         <div className="glass rounded-[20px]">
-          <Empty icon={<UsersIcon className="size-7" />} title={t("emptyUsers")} hint={t("emptyUsersHint")} action={<Button variant="primary" icon={<UserPlus className="size-4" />} onClick={() => navigate("users", "new")}>{t("newUser")}</Button>} />
+          <Empty icon={<UsersIcon className="size-7" />} title={t("emptyUsers")} hint={viewOnly ? undefined : t("emptyUsersHint")} action={viewOnly ? undefined : <Button variant="primary" icon={<UserPlus className="size-4" />} onClick={() => navigate("users", "new")}>{t("newUser")}</Button>} />
         </div>
       ) : list.length === 0 ? (
         <div className="glass rounded-[20px]"><Empty icon={<Search className="size-7" />} title={t("noMatch")}
@@ -306,9 +309,9 @@ export function UsersPage({ arg }: { arg?: string }) {
       ) : (
         <div className="glass edge rounded-[20px] overflow-hidden">
           <div className="hidden lg:grid grid-cols-[32px_minmax(200px,1.6fr)_124px_minmax(180px,1.4fr)_84px_176px] items-center gap-3 px-5 h-12 text-[12px] text-ink3 font-medium border-b border-hair bg-fg/[.015]">
-            <input type="checkbox" aria-label={t("all")} className="accent-[var(--primary)] size-4 cursor-pointer"
+            {viewOnly ? <span /> : <input type="checkbox" aria-label={t("all")} className="accent-[var(--primary)] size-4 cursor-pointer"
               checked={list.length > 0 && selShown === list.length} aria-checked={selShown > 0 && selShown < list.length ? "mixed" : undefined}
-              ref={(el) => { if (el) el.indeterminate = selShown > 0 && selShown < list.length; }} onChange={toggleShown} />
+              ref={(el) => { if (el) el.indeterminate = selShown > 0 && selShown < list.length; }} onChange={toggleShown} />}
             <Sh k="name">{t("name")}</Sh>
             <Sh k="expiry">{t("ends")}</Sh>
             <Sh k="usage">{t("usage")}</Sh>
@@ -318,7 +321,7 @@ export function UsersPage({ arg }: { arg?: string }) {
           <div role="list">
             {list.map((u) => (
               <ContextMenu key={u.id} items={rowMenu(u)}>
-                <UserRow u={u} checked={sel.has(u.id)} activeTags={tagSel} onTag={toggleTag}
+                <UserRow u={u} checked={sel.has(u.id)} activeTags={tagSel} onTag={toggleTag} viewOnly={viewOnly}
                   onCheck={(v) => setSel((s) => { const x = new Set(s); v ? x.add(u.id) : x.delete(u.id); return x; })}
                   onQr={() => setQr(u)} onCopy={() => copyText(u.subUrl).then(() => toast(t("copied")))} />
               </ContextMenu>
@@ -411,15 +414,15 @@ function ExpiryCell({ u }: { u: User }) {
   );
 }
 
-function UserRow({ u, checked, onCheck, onQr, onCopy, onTag, activeTags }: {
-  u: User; checked: boolean; onCheck: (v: boolean) => void; onQr: () => void; onCopy: () => void; onTag?: (tag: string) => void; activeTags?: string[];
+function UserRow({ u, checked, onCheck, onQr, onCopy, onTag, activeTags, viewOnly }: {
+  u: User; checked: boolean; onCheck: (v: boolean) => void; onQr: () => void; onCopy: () => void; onTag?: (tag: string) => void; activeTags?: string[]; viewOnly?: boolean;
 }) {
   const { t, lang, n, pc } = useI18n();
   const pct = u.dataLimit > 0 ? (u.used / u.dataLimit) * 100 : 0;
   return (
     <div role="listitem" style={{ contentVisibility: "auto", containIntrinsicSize: "0 var(--row)" }} className={cx("border-b border-hair transition-colors", checked ? "bg-primary/[.08]" : "hover:bg-fg/[.025]")}>
       <div className="grid grid-cols-[28px_1fr_auto] lg:grid-cols-[32px_minmax(200px,1.6fr)_124px_minmax(180px,1.4fr)_84px_176px] items-center gap-x-3 gap-y-2.5 px-4 lg:px-5 py-3.5">
-        <input type="checkbox" aria-label={u.name} className="accent-[var(--primary)] size-4 cursor-pointer" checked={checked} onChange={(e) => onCheck(e.target.checked)} />
+        {viewOnly ? <span /> : <input type="checkbox" aria-label={u.name} className="accent-[var(--primary)] size-4 cursor-pointer" checked={checked} onChange={(e) => onCheck(e.target.checked)} />}
         <div className="min-w-0">
           <a href={`#/users/${u.id}`} className="min-w-0 flex items-center gap-3 group">
             <Avatar name={u.name} size={38} online={u.online} />
@@ -804,7 +807,7 @@ function UserDetail({ u, onClose, onChanged, tagSuggest }: { u: User; onClose: (
   const [plans, setPlans] = useState<Plan[]>([]);
   const [renew, setRenew] = useState(false);
   useEffect(() => {
-    api<Plan[]>("billing/plans").then((ps) => setPlans(can(me.admin.role, "admin") ? ps : ps.filter((p) => p.enabled))).catch(() => {});
+    if (!scoped(me.admin.role)) api<Plan[]>("billing/plans").then((ps) => setPlans(can(me.admin.role, "admin") ? ps : ps.filter((p) => p.enabled))).catch(() => {});
   }, [me.admin.role]);
   useEffect(() => {
     api<{ subUrl: string; configs: ConfigEntry[] }>(`users/${u.id}/configs`).then(setCfg).catch(() => {});
@@ -830,7 +833,7 @@ function UserDetail({ u, onClose, onChanged, tagSuggest }: { u: User; onClose: (
 
   return (
     <Sheet open onClose={onClose} wide title={<span className="inline-flex items-center gap-3"><Avatar name={cur.name} size={34} online={cur.online} /><span dir="ltr">{cur.name}</span></span>}
-      footer={
+      footer={scoped(me.admin.role) ? undefined :
         <div className="flex flex-wrap gap-2 w-full">
           <Button size="sm" icon={<Pencil className="size-4" />} onClick={() => setEdit(true)}>{t("edit")}</Button>
           {plans.length > 0 && <Button size="sm" variant="soft" icon={<CalendarPlus className="size-4" />} onClick={() => setRenew(true)}>{t("renewWithPlan")}</Button>}

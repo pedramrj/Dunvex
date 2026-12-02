@@ -19,7 +19,8 @@ Make a key in the panel under **Security › API keys**. It is shown once; copy 
 curl -H "Authorization: Bearer dvx_…" http://203.0.113.10:443/kzqpagpimgim/api/users
 ```
 
-- A key acts as the admin who made it, with that admin's role (owner, admin or reseller).
+- A key acts as the admin who made it, with that admin's role (owner, admin, reseller, or the scope of a Support or
+  Finance team member).
 - A **read-only** key can only use `GET`.
 - No key can manage accounts, sessions, other keys or admins, or restore a backup. Those need a
   person signed in to the panel.

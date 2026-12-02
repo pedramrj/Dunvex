@@ -245,7 +245,14 @@ const (
 	RoleOwner    = "owner"    // everything
 	RoleAdmin    = "admin"    // users and protocols, no server settings
 	RoleReseller = "reseller" // only the users they created, within a quota
+	// team roles with a scope: they see every user, but reach only their part
+	RoleSupport = "support" // the Support inbox, and reading users
+	RoleFinance = "finance" // Sales (orders, receipts, wallets, exports), and reading users
 )
+
+// Scoped says whether the admin has a team role, allowed route by route
+// instead of by rank.
+func (a *Admin) Scoped() bool { return a.Role == RoleSupport || a.Role == RoleFinance }
 
 // Admin is a panel administrator.
 type Admin struct {
@@ -265,7 +272,8 @@ type Admin struct {
 	FreeChanges bool `json:"freeChanges"`
 }
 
-// Can reports whether the admin's role reaches the given role.
+// Can reports whether the admin's role reaches the given role (a scoped role
+// reaches none: its routes are listed one by one).
 func (a *Admin) Can(role string) bool {
 	rank := map[string]int{RoleReseller: 1, RoleAdmin: 2, RoleOwner: 3}
 	return rank[a.Role] >= rank[role]

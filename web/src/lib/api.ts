@@ -23,11 +23,16 @@ export class ApiError extends Error {
 import { markDown, markOk, NO_ANSWER, unavailable } from "./conn";
 
 let onUnauthorized: () => void = () => {};
+let onStepUp: (() => Promise<boolean>) | null = null;
+/** Asks the person to confirm their password for a sensitive action; true when they did. */
+export function setStepUpHandler(fn: (() => Promise<boolean>) | null) {
+  onStepUp = fn;
+}
 export function setUnauthorizedHandler(fn: () => void) {
   onUnauthorized = fn;
 }
 
-export async function api<T = unknown>(path: string, opts: { method?: string; body?: unknown; form?: FormData } = {}): Promise<T> {
+export async function api<T = unknown>(path: string, opts: { method?: string; body?: unknown; form?: FormData; again?: boolean } = {}): Promise<T> {
   const method = opts.method ?? (opts.body !== undefined || opts.form ? "POST" : "GET");
   const headers: Record<string, string> = { "X-Dunvex": "1" };
   let body: BodyInit | undefined;
@@ -46,7 +51,8 @@ export async function api<T = unknown>(path: string, opts: { method?: string; bo
   }
   if (unavailable(res.status)) markDown(res.status + " " + res.statusText);
   else markOk();
-  if (res.status === 401 && !path.startsWith("login")) onUnauthorized(); // a refused sign-in is no lost session
+  // a refused sign-in, or a wrong password when confirming, is no lost session
+  if (res.status === 401 && !path.startsWith("login") && !path.startsWith("account/step-up")) onUnauthorized();
   const text = await res.text();
   let data: any = null;
   try {
@@ -54,6 +60,8 @@ export async function api<T = unknown>(path: string, opts: { method?: string; bo
   } catch {
     data = text;
   }
+  // a sensitive action: confirm the password, then the same request once more
+  if (res.status === 403 && data?.code === "step_up" && onStepUp && !opts.again && (await onStepUp())) return api<T>(path, { ...opts, again: true });
   if (!res.ok) throw new ApiError(res.status, (data && data.error) || res.statusText, data);
   return data as T;
 }
@@ -104,7 +112,8 @@ export interface TagCount {
   count: number;
 }
 
-export type Role = "owner" | "admin" | "reseller";
+/** support and finance are team roles with a scope: the Support inbox, or Sales (both read users). */
+export type Role = "owner" | "admin" | "reseller" | "support" | "finance";
 
 /** A signed-in browser of an admin. */
 export interface AdminSession {
