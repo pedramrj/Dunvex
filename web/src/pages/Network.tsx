@@ -276,7 +276,7 @@ function Topology({ d, server, onPick }: { d: Overview; server: string; onPick: 
             <circle cx={f.x} cy={f.y} r={24} fill="var(--surface)" stroke={f.color} strokeWidth={2.5} filter="url(#topo-glow)" opacity={f.list.length ? 1 : 0.5} />
             <Icon x={f.x - 10} y={f.y - 10} width={20} height={20} color={f.color} strokeWidth={2} aria-hidden />
             <circle cx={f.x + 18} cy={f.y - 18} r={10} fill={f.color} stroke="var(--surface)" strokeWidth={2} />
-            <text x={f.x + 18} y={f.y - 14} textAnchor="middle" fill="#0b1324" fontSize={11} fontWeight={800} style={{ fontFamily: "DVX Geist, sans-serif" }}>{n(f.list.length)}</text>
+            <text x={f.x + 18} y={f.y - 14} textAnchor="middle" fill="#08090b" fontSize={11} fontWeight={800} style={{ fontFamily: "DVX Geist, sans-serif" }}>{n(f.list.length)}</text>
             {(() => {
               const ly = f.y < cy0 ? f.y + 48 : f.y - 38;
               const w = t(f.label).length * 7 + 22;
