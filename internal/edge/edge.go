@@ -57,6 +57,10 @@ type Router struct {
 
 	pmu   sync.Mutex
 	peers map[string]peer // loopback address we dialed from -> the client behind it
+
+	// how long a client has to send its ClientHello and a protocol to take
+	// the router's dial; Listen sets them, a test on a busy machine stretches them
+	helloWait, dialWait time.Duration
 }
 
 type peer struct {
@@ -70,7 +74,8 @@ func Listen(addr string) (*Router, error) {
 	if err != nil {
 		return nil, err
 	}
-	r := &Router{ln: ln, routes: map[string]Target{}, closed: make(chan struct{}), peers: map[string]peer{}}
+	r := &Router{ln: ln, routes: map[string]Target{}, closed: make(chan struct{}), peers: map[string]peer{},
+		helloWait: 10 * time.Second, dialWait: 5 * time.Second}
 	r.panel = &chanListener{ch: make(chan net.Conn, 64), addr: ln.Addr(), closed: r.closed, done: make(chan struct{})}
 	return r, nil
 }
@@ -170,7 +175,7 @@ func (r *Router) Close() error {
 
 func (r *Router) handle(c net.Conn) {
 	br := bufio.NewReaderSize(c, 16<<10)
-	c.SetReadDeadline(time.Now().Add(10 * time.Second))
+	c.SetReadDeadline(time.Now().Add(r.helloWait))
 	sni, isTLS := "", false
 	var random []byte
 	if hdr, err := br.Peek(5); err == nil && hdr[0] == 0x16 && hdr[1] == 0x03 {
@@ -219,7 +224,7 @@ func (r *Router) handle(c net.Conn) {
 // pipe connects the client to a protocol.
 func (r *Router) pipe(c net.Conn, br *bufio.Reader, target Target) {
 	defer c.Close()
-	t, err := net.DialTimeout("tcp", target.Addr, 5*time.Second)
+	t, err := net.DialTimeout("tcp", target.Addr, r.dialWait)
 	if err != nil {
 		return
 	}
