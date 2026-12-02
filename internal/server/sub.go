@@ -75,6 +75,8 @@ func (s *Server) serveSub(w http.ResponseWriter, r *http.Request, rest string) {
 		writeJSON(w, 200, s.view(r, u, s.Mgr.OnlineUsers(60)))
 	case "conf":
 		s.confFile(w, r, u, now)
+	case "live":
+		s.subLive(w, r, u)
 	case "support":
 		s.webSupport(w, r, u)
 	case "support-photo":
@@ -476,41 +478,44 @@ func (s *Server) subPage(w http.ResponseWriter, r *http.Request, u *store.User) 
 	if u.ExpireAt > 0 {
 		expire = time.Unix(u.ExpireAt, 0).Format("2006-01-02")
 	}
-	type cfg struct {
-		Name, Link string
-		QR         template.HTML
-		File       string // a .conf: shown as text with a download button
-		Download   string
-		Hint, Note string // how to add it, and what to type in by hand (DNS tunnels)
-	}
-	var cfgs []cfg
+	// the lines: one card per config (none while the subscription is cut, but the
+	// map still shows where its lines would go)
+	var entries []ConfigEntry
 	if s.cutReason(u, now) == "" {
-		for _, c := range s.orderedConfigs(r, u) {
+		entries = s.orderedConfigs(r, u)
+	}
+	node, want := s.lineNodes(entries)
+	if len(entries) == 0 {
+		_, want = s.lineNodes(s.configsFor(u))
+	}
+	fill := func(lines []pageLine) {
+		for i := range lines {
+			c := entries[i]
+			ln := &lines[i]
 			if c.File != "" {
-				dl := sub + "/conf?i=" + fmt.Sprint(c.InboundID)
+				ln.File, ln.QR = c.File, template.HTML(c.QR)
+				ln.Download = sub + "/conf?i=" + fmt.Sprint(c.InboundID)
 				if c.RelayID != 0 {
-					dl += "&r=" + fmt.Sprint(c.RelayID)
+					ln.Download += "&r=" + fmt.Sprint(c.RelayID)
 				}
-				cfgs = append(cfgs, cfg{c.Name, c.Link, template.HTML(c.QR), c.File, dl, "", ""})
 				continue
 			}
-			hint := ""
 			switch {
 			case strings.HasPrefix(c.Link, "ssh://"):
-				hint = l.t("sshHint")
+				ln.Hint = l.t("sshHint")
 			case strings.HasPrefix(c.Link, "slipnet://"):
-				hint = l.t("slipHint")
+				ln.Hint = l.t("slipHint")
 				if c.Note != "" {
-					hint += l.t("slipByHand")
+					ln.Hint += l.t("slipByHand")
 				}
 			}
-			cfgs = append(cfgs, cfg{c.Name, c.Link, template.HTML(QRSVG(c.Link)), "", "", hint, c.Note})
+			ln.QR = template.HTML(QRSVG(c.Link))
 		}
 	}
 	data := map[string]any{
 		"Title": title, "User": u, "View": v, "Sub": sub, "SubQR": template.HTML(QRSVG(sub)),
 		"Used": util.HumanBytes(u.Used()), "Limit": limitText(u.DataLimit), "Pct": fmt.Sprintf("%.1f", pct),
-		"Expire": expire, "Reason": pageReason(u, now, l), "Configs": cfgs, "Apps": appLinks(sub, title),
+		"Expire": expire, "Reason": pageReason(u, now, l), "Apps": appLinks(sub, title),
 		"Support": s.St.GetSetting("support_url", ""), "Announce": s.St.GetSetting("announce", ""),
 		"Days": daysText(v.DaysLeft), "Pending": v.Status == store.StatusPending,
 		"FontBase": s.SubPath() + "_font/", "RingColor": template.CSS(ringColor(pct)), "PctCSS": template.CSS(fmt.Sprintf("%.1f", pct)),
@@ -521,6 +526,15 @@ func (s *Server) subPage(w http.ResponseWriter, r *http.Request, u *store.User) 
 		data["Paused"] = l.num(time.Unix(u.PausedUntil, 0).Format("15:04"))
 	}
 	s.pageFacts(data, u, time.Unix(now, 0), l)
+	routes, srvIdx := s.pageRoutes(data["views"].([]deviceView), want)
+	delete(data, "views")
+	lines := s.pageLines(r, u, entries, node, srvIdx, l)
+	fill(lines)
+	data["Lines"], data["Routes"] = lines, routes
+	data["State"] = s.pageStateOf(u, v, now, l)
+	data["Plate"] = s.pagePlateFor(u, v, l)
+	data["Chart"] = s.pageChartFor(u, time.Unix(now, 0))
+	data["Orders"] = s.pageOrders(r, u, l)
 	if billing.LoadSettings(s.St).Shop {
 		if plans, _ := s.St.Plans(true); len(plans) > 0 {
 			data["Renew"] = s.ShopPath() + "?renew=" + u.SubToken

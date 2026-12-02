@@ -2,6 +2,7 @@ package server
 
 import (
 	"compress/gzip"
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -81,26 +82,30 @@ func TestUserPageLanguage(t *testing.T) {
 	}
 }
 
-// TestPageMap: the map carries places rounded to the city and server names,
-// never an address, and joins devices in one city on the same servers.
+// TestPageMap: the routes map carries places rounded to the city and server
+// names, never an address; each device keeps its place in the page's list,
+// and the servers the visitor's lines reach are there before any connection.
 func TestPageMap(t *testing.T) {
-	srv := &Server{srvCache: []mapServer{{ID: 0, Name: "Frankfurt", Place: &geoip.Place{Lat: 50.11, Lon: 8.68}, ip: "198.51.100.7"}}, srvAt: time.Now()}
+	srv := &Server{srvCache: []mapServer{{ID: 0, Name: "Frankfurt", Place: &geoip.Place{Lat: 50.11, Lon: 8.68, CC: "DE"}, ip: "198.51.100.7"}}, srvAt: time.Now()}
 	views := []deviceView{
 		{Device: engine.Device{IP: "5.120.33.7", Via: []int64{0}}, where: where{Place: &geoip.Place{City: "Tehran", Lat: 35.6892, Lon: 51.389}}},
 		{Device: engine.Device{IP: "5.120.33.8", Via: []int64{0}}, where: where{Place: &geoip.Place{City: "Tehran", Lat: 35.6892, Lon: 51.389}}},
 		{Device: engine.Device{IP: "10.0.0.1"}}, // no place: not on the map
 	}
-	m := srv.pageMapFor(views)
-	if m == nil || len(m.Devices) != 1 || len(m.Servers) != 1 {
+	m, idx := srv.pageRoutes(views, []int64{0})
+	if len(m.Devices) != 2 || len(m.Servers) != 1 || idx[0] != 0 {
 		t.Fatalf("map: %+v", m)
 	}
-	if d := m.Devices[0]; d.Lat != 35.7 || d.Lon != 51.4 || d.Name != "Tehran" || len(d.Servers) != 1 {
+	if d := m.Devices[1]; d.Lat != 35.7 || d.Lon != 51.4 || d.Name != "Tehran" || d.I != 1 || len(d.Servers) != 1 {
 		t.Errorf("device: %+v", d)
 	}
-	if s := m.Servers[0]; s.Name != "Frankfurt" || s.Lat != 50.1 {
+	if s := m.Servers[0]; s.Name != "Frankfurt" || s.Lat != 50.1 || s.CC != "DE" {
 		t.Errorf("server: %+v", s)
 	}
-	if srv.pageMapFor(views[2:]) != nil {
-		t.Error("a map with no placed device")
+	if b, _ := json.Marshal(m); strings.Contains(string(b), "5.120") || strings.Contains(string(b), "198.51") {
+		t.Errorf("an address reached the map: %s", b)
+	}
+	if empty, _ := srv.pageRoutes(nil, []int64{0}); len(empty.Devices) != 0 || len(empty.Servers) != 1 {
+		t.Errorf("before any connection the map should still show the server: %+v", empty)
 	}
 }

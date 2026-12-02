@@ -450,6 +450,7 @@ func durable(tx *sql.Tx) error {
 type OrderFilter struct {
 	Status  string // "" = all; "open" = pending and review
 	AdminID int64  // only this admin's top-ups (resellers)
+	UserID  int64  // only orders for this user (their own page)
 	Kind    string
 	Method  string
 	Query   string // in the code, contact, plan, payment reference, note, user or reseller name
@@ -475,6 +476,9 @@ func (f OrderFilter) where() (string, []any) {
 	}
 	if f.AdminID != 0 {
 		where, args = append(where, `admin_id=?`), append(args, f.AdminID)
+	}
+	if f.UserID != 0 {
+		where, args = append(where, `user_id=?`), append(args, f.UserID)
 	}
 	if f.Kind != "" {
 		where, args = append(where, `kind=?`), append(args, f.Kind)
