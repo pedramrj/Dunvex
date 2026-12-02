@@ -10,6 +10,7 @@ import { cx, regionName } from "../lib/format";
 import { operatorName } from "../lib/operators";
 import { BORDERS, LAND, WORLD, toXY } from "../lib/world";
 import { navigate } from "../App";
+import { usePrefs } from "../lib/prefs";
 
 const W = WORLD.w, H = WORLD.h;
 export const SERVER_COLORS = ["#3d8bff", "#24cfd2", "#a48bff", "#3ad48a", "#ff8fb1", "#f2c94c", "#7fd1ff"];
@@ -21,19 +22,24 @@ export const serverColor = (servers: MapServer[], id: number) => {
 type View = { k: number; x: number; y: number };
 const FULL: View = { k: 1, x: 0, y: 0 };
 
+/** The view's height in map units at zoom k, for a box of shape a (height / width; the world's own is H / W). */
+const vh = (k: number, a = H / W) => (W / k) * a;
+/** The least zoom at which a box of shape a stays inside the world. */
+const kMin = (a = H / W) => Math.max(1, (W * a) / H);
+
 /** Fits a view around points (in map units), with some air. */
-function fit(pts: [number, number][], maxK = 6): View {
-  if (!pts.length) return FULL;
+function fit(pts: [number, number][], maxK = 6, a = H / W): View {
+  if (!pts.length) return clamp(FULL, a);
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
   for (const [x, y] of pts) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
   const pad = 40;
-  const k = Math.max(1, Math.min(maxK, W / (x1 - x0 + 2 * pad), H / (y1 - y0 + 2 * pad)));
+  const k = Math.max(kMin(a), Math.min(maxK, W / (x1 - x0 + 2 * pad), (W * a) / (y1 - y0 + 2 * pad)));
   const cx_ = (x0 + x1) / 2, cy = (y0 + y1) / 2;
-  return clamp({ k, x: cx_ - W / k / 2, y: cy - H / k / 2 });
+  return clamp({ k, x: cx_ - W / k / 2, y: cy - vh(k, a) / 2 }, a);
 }
-function clamp(v: View): View {
-  const k = Math.max(1, Math.min(8, v.k));
-  return { k, x: Math.max(0, Math.min(W - W / k, v.x)), y: Math.max(0, Math.min(H - H / k, v.y)) };
+function clamp(v: View, a = H / W): View {
+  const k = Math.max(kMin(a), Math.min(8, v.k));
+  return { k, x: Math.max(0, Math.min(W - W / k, v.x)), y: Math.max(0, Math.min(H - vh(k, a), v.y)) };
 }
 
 /** An arc from a place to a server, bowed up in proportion to its length. */
@@ -48,19 +54,47 @@ interface Props {
   data: UserMap | null;
   /** only this user's places (the user drawer) */
   focusUser?: number;
-  /** highlight: a place key, a server id ("s:3") or a user ("u:12") */
+  /** highlight: a place key, a server id ("s:3"), a user ("u:12") or a network ("op:44244") */
   hl?: string | null;
   setHl?: (h: string | null) => void;
   height?: number | string;
   compact?: boolean;
+  /** move the view to whatever is highlighted (the live scene, where other views select too) */
+  follow?: boolean;
+  /** fill the box at its own shape (framing the network's region) instead of the whole world letterboxed */
+  fill?: boolean;
 }
 
-export function Earth({ data, focusUser, hl, setHl, height = 520, compact }: Props) {
+export function Earth({ data, focusUser, hl, setHl, height = 520, compact, follow, fill }: Props) {
   const { t, lang, n, sep } = useI18n();
-  const [view, setView] = useState<View>(FULL);
+  const { prefs } = usePrefs();
+  const [view, setViewState] = useState<View>(FULL);
+  const viewRef = useRef<View>(FULL);
+  const tween = useRef(0);
+  const setView = (v: View | ((v: View) => View)) => {
+    cancelAnimationFrame(tween.current);
+    setViewState((old) => { const nv = typeof v === "function" ? v(old) : v; viewRef.current = nv; return nv; });
+  };
   const [tip, setTip] = useState<{ x: number; y: number; p: MapPlace } | null>(null);
   const box = useRef<HTMLDivElement>(null);
   const drag = useRef<{ px: number; py: number; v: View } | null>(null);
+  // the box's shape, in fill mode (no taller than square, so a narrow box still shows a region)
+  const [aspect, setAspect] = useState(H / W);
+  const [boxW, setBoxW] = useState(W);
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const on = () => {
+      const r = el.getBoundingClientRect();
+      if (r.width <= 0 || r.height <= 0) return;
+      setBoxW(r.width);
+      if (fill) setAspect(Math.min(1, Math.max(H / W, r.height / r.width)));
+    };
+    on();
+    const ro = new ResizeObserver(on);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [fill]);
 
   const servers = data?.servers ?? [];
   const pinOf = useMemo(() => {
@@ -113,13 +147,50 @@ export function Earth({ data, focusUser, hl, setHl, height = 520, compact }: Pro
     if (focusUser == null || !data) return;
     const pts: [number, number][] = places.map((p) => toXY(p.lon, p.lat));
     for (const p of places) for (const d of p.devices) for (const s of d.via) { const pin = pinOf.get(s); if (pin) pts.push(pin); }
-    setView(fit(pts, 5));
+    setView(fit(pts, 5, aspect));
   }, [focusUser, data]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (!follow || !data) return;
+    const pts: [number, number][] = [];
+    const addPlace = (p: MapPlace) => { pts.push(toXY(p.lon, p.lat)); for (const d of p.devices) for (const s of [...d.via, ...(d.relay ? [d.relay] : [])]) { const pin = pinOf.get(s); if (pin) pts.push(pin); } };
+    if (hl?.startsWith("s:")) {
+      const id = +hl.slice(2), pin = pinOf.get(id);
+      if (pin) pts.push(pin);
+      for (const p of places) if (p.devices.some((d) => d.via.includes(id) || d.relay === id)) pts.push(toXY(p.lon, p.lat));
+    } else if (hl?.startsWith("u:")) {
+      for (const p of places) if (p.devices.some((d) => d.uid === +hl.slice(2))) addPlace(p);
+    } else if (hl?.startsWith("op:")) {
+      for (const p of places) if (p.devices.some((d) => d.asn === +hl.slice(3))) addPlace(p);
+    } else if (hl) {
+      const p = places.find((x) => placeKey(x) === hl);
+      if (p) addPlace(p);
+    }
+    // nothing chosen: in fill mode the whole network (every server and place), else the world
+    if (!pts.length && fill) {
+      for (const p of places) pts.push(toXY(p.lon, p.lat));
+      for (const pin of pinOf.values()) pts.push(pin);
+    }
+    const to = pts.length ? fit(pts, hl ? 4 : 3, aspect) : clamp(FULL, aspect);
+    const reduced = prefs.motion === "reduced" || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    if (reduced) { setView(to); return; }
+    const from = viewRef.current, t0 = performance.now(), dur = 700;
+    const step = (now: number) => {
+      const k = Math.min(1, (now - t0) / dur), e = 1 - Math.pow(1 - k, 3);
+      const v = { k: from.k + (to.k - from.k) * e, x: from.x + (to.x - from.x) * e, y: from.y + (to.y - from.y) * e };
+      viewRef.current = v;
+      setViewState(v);
+      if (k < 1) tween.current = requestAnimationFrame(step);
+    };
+    cancelAnimationFrame(tween.current);
+    tween.current = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(tween.current);
+  }, [hl, follow, data === null, aspect]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const zoomAt = (factor: number, fx = 0.5, fy = 0.5) => setView((v) => {
     const k = Math.max(1, Math.min(8, v.k * factor));
-    const wx = v.x + (W / v.k) * fx, wy = v.y + (H / v.k) * fy;
-    return clamp({ k, x: wx - (W / k) * fx, y: wy - (H / k) * fy });
+    const wx = v.x + (W / v.k) * fx, wy = v.y + vh(v.k, aspect) * fy;
+    return clamp({ k, x: wx - (W / k) * fx, y: wy - vh(k, aspect) * fy }, aspect);
   });
   useEffect(() => {
     const el = box.current;
@@ -133,8 +204,9 @@ export function Earth({ data, focusUser, hl, setHl, height = 520, compact }: Pro
     return () => el.removeEventListener("wheel", wheel);
   }, []);
 
-  const k = view.k, s = 1 / k; // labels and lights keep their screen size
-  const isHl = (place: string, uids: number[], sids: number[]) => !hl || hl === place || (hl.startsWith("u:") && uids.includes(+hl.slice(2))) || (hl.startsWith("s:") && sids.includes(+hl.slice(2)));
+  // labels and lights keep their screen size: s is map units per screen pixel
+  const k = view.k, s = W / k / Math.max(240, boxW);
+  const isHl = (place: string, uids: number[], sids: number[], asns: number[] = []) => !hl || hl === place || (hl.startsWith("u:") && uids.includes(+hl.slice(2))) || (hl.startsWith("s:") && sids.includes(+hl.slice(2))) || (hl.startsWith("op:") && asns.includes(+hl.slice(3)));
   const maxDev = Math.max(1, ...places.map((p) => p.devices.length));
 
   return (
@@ -144,11 +216,11 @@ export function Earth({ data, focusUser, hl, setHl, height = 520, compact }: Pro
         const d = drag.current, el = box.current;
         if (!d || !el) return;
         const r = el.getBoundingClientRect();
-        setView(clamp({ k: d.v.k, x: d.v.x - ((e.clientX - d.px) / r.width) * (W / d.v.k), y: d.v.y - ((e.clientY - d.py) / r.height) * (H / d.v.k) }));
+        setView(clamp({ k: d.v.k, x: d.v.x - ((e.clientX - d.px) / r.width) * (W / d.v.k), y: d.v.y - ((e.clientY - d.py) / r.height) * vh(d.v.k, aspect) }, aspect));
       }}
       onPointerUp={() => { drag.current = null; }}
       onDoubleClick={(e) => { const r = box.current!.getBoundingClientRect(); zoomAt(1.8, (e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height); }}>
-      <svg viewBox={`${view.x} ${view.y} ${W / k} ${H / k}`} preserveAspectRatio="xMidYMid meet" className="w-full h-full block" role="img" aria-label={t("liveMap")}>
+      <svg viewBox={`${view.x} ${view.y} ${W / k} ${vh(k, aspect)}`} preserveAspectRatio="xMidYMid meet" className="w-full h-full block" role="img" aria-label={t("liveMap")}>
         <defs>
           <radialGradient id="earthGlow" cx="50%" cy="45%" r="60%"><stop offset="0" stopColor="#12161d" /><stop offset="1" stopColor="#07080a" /></radialGradient>
           <filter id="earthSoft" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="2.2" /></filter>
@@ -163,7 +235,9 @@ export function Earth({ data, focusUser, hl, setHl, height = 520, compact }: Pro
         {/* arcs, then the packets riding them */}
         <g fill="none">
           {arcs.map((a) => {
-            const on = isHl(a.place, [], [a.server]) || (hl?.startsWith("u:") && places.find((p) => placeKey(p) === a.place)?.devices.some((d) => d.uid === +hl.slice(2) && d.via.includes(a.server)));
+            const pl = hl && !a.trunk ? places.find((p) => placeKey(p) === a.place) : undefined;
+            const on = isHl(a.place, [], [a.server]) || (hl?.startsWith("u:") && pl?.devices.some((d) => d.uid === +hl.slice(2) && (d.via.includes(a.server) || d.relay === a.server)))
+              || (hl?.startsWith("op:") && pl?.devices.some((d) => d.asn === +hl.slice(3) && (d.via.includes(a.server) || d.relay === a.server)));
             return (
               <g key={a.key} opacity={on ? 1 : 0.12} style={{ transition: "opacity .3s" }}>
                 <path d={a.d} stroke={a.color} strokeWidth={a.w} strokeOpacity={a.idle ? 0.3 : 0.45} vectorEffect="non-scaling-stroke" className="earth-arc"
@@ -178,7 +252,9 @@ export function Earth({ data, focusUser, hl, setHl, height = 520, compact }: Pro
         {places.map((p) => {
           const [x, y] = toXY(p.lon, p.lat), key = placeKey(p);
           const r = (2.2 + 4.5 * Math.sqrt(p.devices.length / maxDev)) * s;
-          const on = isHl(key, p.devices.map((d) => d.uid), p.devices.flatMap((d) => d.via));
+          const on = isHl(key, p.devices.map((d) => d.uid), p.devices.flatMap((d) => (d.relay ? [...d.via, d.relay] : d.via)), p.devices.map((d) => d.asn ?? 0));
+          // the name sits right of its dot, or left of it where the view's edge leaves it no room
+          const name = p.city || regionName(p.cc, lang), right = x + r + 2 * s + name.length * 6.2 * s <= view.x + W / k - 4 * s;
           return (
             <g key={key} opacity={on ? 1 : 0.25} style={{ transition: "opacity .3s", cursor: "pointer" }}
               onPointerEnter={(e) => { const b = box.current!.getBoundingClientRect(); setTip({ x: e.clientX - b.left, y: e.clientY - b.top, p }); }}
@@ -187,7 +263,7 @@ export function Earth({ data, focusUser, hl, setHl, height = 520, compact }: Pro
               <circle cx={x} cy={y} r={r * 2.4} fill="#ffb23f" opacity={0.18} filter="url(#earthSoft)" />
               <circle cx={x} cy={y} r={r} fill="#ffb23f" stroke="#08090b" strokeWidth={0.8} vectorEffect="non-scaling-stroke" className="earth-place" />
               {(k > 2.2 || p.devices.length >= Math.max(2, maxDev * 0.4)) && !compact && (
-                <text x={x + r + 2 * s} y={y + 3.5 * s} fontSize={10.5 * s} fill="#ece9e2" stroke="#08090b" strokeWidth={2.6 * s} paintOrder="stroke" style={{ direction: "ltr" }}>{p.city || regionName(p.cc, lang)}</text>
+                <text x={right ? x + r + 2 * s : x - r - 2 * s} y={y + 3.5 * s} textAnchor={right ? "start" : "end"} fontSize={10.5 * s} fill="#ece9e2" stroke="#08090b" strokeWidth={2.6 * s} paintOrder="stroke" style={{ direction: "ltr" }}>{name}</text>
               )}
             </g>
           );
@@ -222,7 +298,7 @@ export function Earth({ data, focusUser, hl, setHl, height = 520, compact }: Pro
       <div className="absolute bottom-3 [inset-inline-start:12px] flex flex-col gap-1.5">
         <button className="btn-ico" aria-label={t("mapZoomIn")} onClick={() => zoomAt(1.5)}><Plus className="size-4" /></button>
         <button className="btn-ico" aria-label={t("mapZoomOut")} onClick={() => zoomAt(1 / 1.5)}><Minus className="size-4" /></button>
-        <button className="btn-ico" aria-label={t("mapReset")} onClick={() => setView(FULL)}><RotateCcw className="size-4" /></button>
+        <button className="btn-ico" aria-label={t("mapReset")} onClick={() => setView(clamp(FULL, aspect))}><RotateCcw className="size-4" /></button>
       </div>
       {!data && <div className="absolute inset-0 grid place-items-center text-ink3 text-[13px]"><span className="earth-scan">{t("mapLoading")}</span></div>}
     </div>

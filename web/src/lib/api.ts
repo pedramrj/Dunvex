@@ -913,7 +913,7 @@ export interface DeviceInfo {
   online: boolean; // seen in the last 90 seconds
 }
 /** GET /network/users: servers and the places users connect from, never addresses. */
-export interface MapServer { id: number; name: string; role: string; target?: number; online: boolean; place?: GeoPlace; network?: string }
+export interface MapServer { id: number; name: string; role: string; target?: number; online: boolean; place?: GeoPlace; network?: string; asn?: number }
 export interface MapDevice { user: string; uid: number; via: number[]; relay?: number; last: number; asn?: number; org?: string }
 export interface MapPlace extends GeoPlace { precise: boolean; devices: MapDevice[] }
 /** GET /network/operators: how each protocol and path did on each operator this week. */

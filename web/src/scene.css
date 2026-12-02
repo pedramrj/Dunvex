@@ -1,0 +1,109 @@
+/* The live scene (components/scene): the overview's first screen and mission control. */
+
+/* the stage in the middle, the selected server's resources at the start side, quality at the end */
+.scene-grid { display: grid; gap: var(--gap); grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 768px) {
+  .scene-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .scene-stage { grid-column: 1 / -1; }
+}
+@media (min-width: 1280px) {
+  .scene-grid { grid-template-columns: minmax(236px, 272px) minmax(0, 1fr) minmax(248px, 292px); }
+  .scene-res { grid-column: 1; grid-row: 1; }
+  .scene-stage { grid-column: 2; grid-row: 1; }
+  .scene-q { grid-column: 3; grid-row: 1; }
+}
+
+/* six readouts in one rail, split by hairlines */
+.scene-rail { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); margin: 0; overflow: hidden; }
+.scene-rail > div { padding: 14px 16px; border-bottom: 1px solid var(--border); }
+.scene-rail > div:nth-child(odd) { border-inline-end: 1px solid var(--border); }
+.scene-rail > div:nth-last-child(-n + 2) { border-bottom: 0; }
+.scene-rail dd { margin: 0; }
+.scene-fig { font-size: 26px; line-height: 1.1; }
+@media (min-width: 768px) {
+  .scene-rail { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .scene-rail > div { border-inline-end: 1px solid var(--border); border-bottom: 1px solid var(--border); }
+  .scene-rail > div:nth-child(3n) { border-inline-end: 0; }
+  .scene-rail > div:nth-last-child(-n + 3) { border-bottom: 0; }
+}
+@media (min-width: 1280px) {
+  .scene-rail { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .scene-rail > div { border-bottom: 0; border-inline-end: 1px solid var(--border); }
+  .scene-rail > div:nth-child(3n) { border-inline-end: 1px solid var(--border); }
+  .scene-rail > div:last-child { border-inline-end: 0; }
+}
+.scene-rail.is-big > div { padding: 18px 22px; }
+.scene-rail.is-big .scene-fig { font-size: clamp(30px, 2.6vw, 46px); }
+
+/* the equipment rack: brushed units, relays hung under their server on a trunk */
+.gear { position: absolute; inset: 0; overflow: auto; padding: 14px 16px 18px; overscroll-behavior: contain; }
+.gear-sub { font-size: 13px; color: var(--text3); margin: 0 0 12px; line-height: 1.7; }
+.gear-rack { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.gear-slot { position: relative; }
+.gear-slot.is-relay { padding-inline-start: 30px; }
+.gear-slot.is-relay::before,
+.gear-slot.is-relay::after { content: ""; position: absolute; inset-inline-start: 12px; background: color-mix(in oklab, var(--c) 60%, transparent); border-radius: 2px; }
+.gear-slot.is-relay::before { top: -9px; bottom: 50%; width: 2px; }
+.gear-slot.is-relay::after { top: 50%; width: 14px; height: 2px; }
+.gear-slot.is-relay.is-flow::before { background: linear-gradient(180deg, color-mix(in oklab, var(--c) 30%, transparent), var(--c), color-mix(in oklab, var(--c) 30%, transparent)) 0 0 / 100% 200%; }
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion="reduced"]) .gear-slot.is-relay.is-flow::before { animation: gear-trunk 1.6s linear infinite; }
+}
+@keyframes gear-trunk { to { background-position: 0 -200%; } }
+.gear-unit {
+  width: 100%; display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) auto; align-items: center; gap: 18px;
+  padding: 12px 16px; border-radius: 12px; text-align: start; color: var(--text);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.05), rgba(0, 0, 0, 0.28)), var(--metal) 0 0 / 320px 160px repeat, #17191d;
+  border: 1px solid var(--border2); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 10px 22px -16px rgba(0, 0, 0, 0.9);
+  transition: border-color 0.2s cubic-bezier(0.23, 1, 0.32, 1), box-shadow 0.2s cubic-bezier(0.23, 1, 0.32, 1);
+}
+.gear-unit:hover { border-color: color-mix(in oklab, var(--c) 45%, var(--border2)); }
+.gear-unit.on { border-color: color-mix(in oklab, var(--c) 80%, transparent); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 0 0 1px color-mix(in oklab, var(--c) 40%, transparent); }
+.gear-unit.off { opacity: 0.62; }
+.gear-id { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.gear-id b { font-weight: 600; font-size: 14px; }
+.gear-meta { font-size: 13px; color: #a3a096; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gear-meters { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.gear-meter { display: grid; grid-template-columns: 38px minmax(0, 1fr) 36px; align-items: center; gap: 8px; }
+.gear-io { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; font-size: 13px; white-space: nowrap; }
+@media (max-width: 767px) {
+  .gear-unit { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .gear-io { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
+}
+:root[data-theme="light"] .gear-unit { color: #ece9e2; }
+
+/* the quality table */
+.qm-wrap { overflow: auto; border: 1px solid var(--border); border-radius: 14px; max-height: min(62vh, 560px); }
+.qm { border-collapse: separate; border-spacing: 0; min-width: 100%; font-size: 13px; }
+.qm th, .qm td { border-bottom: 1px solid var(--border); padding: 0; text-align: center; }
+.qm thead th { position: sticky; top: 0; z-index: 2; background: var(--surface2); padding: 10px 12px; font-weight: 600; white-space: nowrap; }
+.qm tbody th { position: sticky; inset-inline-start: 0; z-index: 1; background: var(--surface); padding: 10px 14px; text-align: start; font-weight: 600; white-space: nowrap; border-inline-end: 1px solid var(--border); }
+.qm .qm-corner { inset-inline-start: 0; z-index: 3; text-align: start; border-inline-end: 1px solid var(--border); }
+.qm tbody tr:last-child > * { border-bottom: 0; }
+.qm tr.is-sel th { background: color-mix(in oklab, var(--primary2) 10%, var(--surface)); }
+.qm-sub { display: block; font-weight: 400; color: var(--text3); font-size: 12.5px; }
+.qm-btn { width: 100%; min-width: 118px; min-height: 52px; padding: 8px 10px; display: grid; place-items: center; border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; transition: background-color 0.15s; }
+.qm-btn:hover { background: color-mix(in oklab, var(--fg) 4%, transparent); }
+.qm-btn.on { background: color-mix(in oklab, var(--primary2) 16%, transparent); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--primary2) 50%, transparent); }
+.qm-cell { display: flex; flex-direction: column; align-items: center; gap: 3px; }
+.qm-week { font-size: 12.5px; color: var(--text3); }
+.qm-none { color: var(--text3); }
+.qm-detail { margin-top: 14px; padding: 14px 16px; border-radius: 14px; border: 1px solid var(--border2); background: color-mix(in oklab, var(--fg) 2.5%, transparent); }
+
+/* the replay strip at the foot of the stage */
+.replay-strip { display: flex; align-items: center; gap: 12px; padding: 10px 14px; border-top: 1px solid var(--border); }
+.replay-strip.is-empty { justify-content: center; }
+.replay-track { position: relative; flex: 1; min-width: 0; height: 34px; display: flex; align-items: flex-end; gap: 1px; cursor: pointer; touch-action: none; border-radius: 6px; }
+.replay-track:focus-visible { outline: 2px solid var(--primary2); outline-offset: 2px; }
+.replay-track i { flex: 1; min-width: 1px; border-radius: 1px; background: color-mix(in oklab, var(--text3) 38%, transparent); }
+.replay-track i.on { background: var(--warn); box-shadow: 0 0 0 1px color-mix(in oklab, var(--warn) 60%, transparent); }
+.replay-track:hover i { background: color-mix(in oklab, var(--text3) 55%, transparent); }
+.replay-track:hover i.on { background: var(--warn); }
+
+/* the traffic split: one bar of shares, then the list */
+.flow-bar { display: flex; gap: 2px; height: 14px; border-radius: 4px; overflow: hidden; }
+.flow-seg { min-width: 3px; border: 0; padding: 0; cursor: pointer; transition: opacity 0.2s, filter 0.2s; }
+.flow-seg.is-dim { opacity: 0.32; }
+.flow-seg.on { filter: brightness(1.15); }
+.flow-list { display: grid; gap: 2px 18px; grid-template-columns: minmax(0, 1fr); margin: 0; padding: 0; list-style: none; }
+@media (min-width: 1024px) { .flow-list { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
