@@ -47,8 +47,12 @@ func rst(c net.Conn) {
 	c.Close()
 }
 
+// quick is a prober for the test servers, which answer, close or reset at
+// once: every wait ends on what the server does, and the timeouts only bound
+// a hang (the whole suite stalls a test for seconds). The tests of a timeout
+// set their own.
 func quick() *Prober {
-	return &Prober{Connect: 5 * time.Second, Handshake: 700 * time.Millisecond, After: 700 * time.Millisecond}
+	return &Prober{Connect: time.Minute, Handshake: time.Minute, After: time.Minute}
 }
 
 func TestProbeTLSThatGetsThrough(t *testing.T) {
@@ -95,8 +99,8 @@ func TestProbeQuietCloseAfterHandshakeIsOK(t *testing.T) {
 			}
 			c.Close()
 		})
-		// the server's close ends every wait: the timeouts only bound a hang
-		p := &Prober{Dial: slowReads, Connect: 10 * time.Second, Handshake: 10 * time.Second, After: 10 * time.Second}
+		p := quick()
+		p.Dial = slowReads
 		if r := p.Probe(context.Background(), ProbeTarget{Network: "tcp", Addr: addr, SNI: "a.example"}); r.Status != ProbeOK {
 			t.Fatalf("close_notify %v: got %+v", notify, r)
 		}
@@ -142,8 +146,10 @@ func TestProbeHandshakeTimeout(t *testing.T) {
 		time.Sleep(3 * time.Second)
 		c.Close()
 	})
+	p := quick()
+	p.Handshake = 700 * time.Millisecond
 	begin := time.Now()
-	r := quick().Probe(context.Background(), ProbeTarget{Network: "tcp", Addr: addr, SNI: "dropped.example"})
+	r := p.Probe(context.Background(), ProbeTarget{Network: "tcp", Addr: addr, SNI: "dropped.example"})
 	if r.Status != ProbeTimeout || r.Stage != StageTLS || r.ConnectMS <= 0 {
 		t.Fatalf("got %+v", r)
 	}
