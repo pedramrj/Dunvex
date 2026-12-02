@@ -1,15 +1,103 @@
 {
-  "name": "Dunvex night map",
-  "mode": "operate",
-  "tokens": {
-    "color": {
-      "ground": "#0a1224", "rail": "#0c1630", "panel": "#101b36", "panel2": "#152443",
-      "hair": "#223154", "hair2": "#2c3d64", "ink": "#eef1f6", "ink2": "#aab6cf", "ink3": "#8593b2",
-      "lineReality": "#f0474f", "lineCdn": "#4c8dff", "lineUdp": "#f2a93b", "lineClassic": "#34b37a",
-      "online": "#3ddc97", "warn": "#f2a93b", "bad": "#ff5d73"
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-02T15:30:00Z",
+  "title": "Design System: Dunvex Signal Console",
+  "extensions": {
+    "colorMeta": {
+      "surface": {
+        "role": "neutral",
+        "displayName": "Anodized Graphite",
+        "tonalRamp": ["#060708", "#07080a", "#08090b", "#0a0b0d", "#0c0d10", "#0f1013", "#111216", "#121317", "#15161a", "#16181c", "#17191d", "#1b1d22", "#1d2025", "#202329", "#22252b", "#25282e", "#2a2c31", "#2a2d33", "#2c2f36", "#2d3138", "#3a3d44", "#3a3e46", "#3d4149", "#4a4e57", "#4b4f57", "#5b5f68"]
+      },
+      "text": {
+        "role": "neutral",
+        "displayName": "Warm Ink",
+        "tonalRamp": ["#7d796f", "#8a867d", "#9d998f", "#a3a096", "#aaa69c", "#b4b0a6", "#c9c5bc", "#d6d3cb", "#d9d6ce", "#ece9e2"]
+      },
+      "platinum": {
+        "role": "neutral",
+        "displayName": "Platinum",
+        "tonalRamp": ["#6c6f76", "#8e95a1", "#9a9da4", "#cdd2da", "#d9dce2", "#e3e5ea", "#e6e8ec", "#e9edf5"]
+      },
+      "action": { "role": "primary", "displayName": "Console Blue", "tonalRamp": ["#2a5fd8", "#2f6af0", "#3d8bff"] },
+      "ok": { "role": "state", "displayName": "LED Green" },
+      "warn": { "role": "state", "displayName": "LED Amber" },
+      "bad": { "role": "state", "displayName": "LED Red" },
+      "pause": { "role": "state", "displayName": "Pause Violet" },
+      "light-bg": { "role": "neutral", "displayName": "Aluminium", "tonalRamp": ["#e6e7ea", "#eeeff1", "#efeff1", "#f7f7f8", "#ffffff", "#dcdde1", "#c8cad0"] }
     },
-    "font": { "sans": "Dunvex Sans (Vazirmatn + Fira Sans)" },
-    "radius": { "control": "12px", "panel": "16px", "pill": "999px" }
+    "typographyMeta": {
+      "title": { "displayName": "Title", "purpose": "Page titles and section heads; Estedad in Persian, Geist in Latin." },
+      "figure": { "displayName": "Figure", "purpose": "Readouts: large and light, the unit small beside them." },
+      "figure-plate": { "displayName": "Plate figure", "purpose": "The remaining data on the membership plate, the page's largest number." },
+      "body": { "displayName": "Text", "purpose": "Persian text in Vazirmatn, Latin in Geist; never below 13px in Persian." },
+      "label": { "displayName": "Label", "purpose": "Labels and notes, 13px." },
+      "printed": { "displayName": "Printed label", "purpose": "Mono capitals tracked 0.14em, Latin only, only where they carry information." },
+      "mono": { "displayName": "Technical", "purpose": "Ports, addresses, AS numbers, keys, hosts; left to right." }
+    },
+    "shadows": [
+      { "name": "lux-shadow", "value": "0 1px 0 rgba(0,0,0,0.65), 0 24px 48px -30px rgba(0,0,0,0.95)", "purpose": "The one offset shadow under every machined panel." },
+      { "name": "lux-lift", "value": "0 1px 0 rgba(0,0,0,0.65), 0 30px 60px -28px rgba(0,0,0,1)", "purpose": "Things that open, on hover." },
+      { "name": "plate", "value": "0 0 0 1px rgba(0,0,0,0.9), 0 34px 64px -34px rgba(0,0,0,0.98), 0 12px 26px -14px rgba(0,0,0,0.85)", "purpose": "The membership plate resting on the page." },
+      { "name": "led-on", "value": "0 0 0 2px rgba(58,212,138,0.16), 0 0 8px rgba(58,212,138,0.55)", "purpose": "A lit LED: the world's only glow, always beside its word." }
+    ],
+    "motion": [
+      { "name": "ease", "value": "cubic-bezier(0.23, 1, 0.32, 1)", "purpose": "Every entrance and state change." },
+      { "name": "micro", "value": "120-160ms", "purpose": "Presses, hovers, toggles." },
+      { "name": "panel", "value": "200-250ms", "purpose": "Drawers, sheets, view switches." },
+      { "name": "map-draw", "value": "1.4s once", "purpose": "Routes draw once, then packets ride them." },
+      { "name": "globe-turn", "value": "3°/s", "purpose": "The globe's slow turn while nothing is selected; none under reduced motion." }
+    ],
+    "breakpoints": [
+      { "name": "phone", "value": "390px" },
+      { "name": "md", "value": "768px" },
+      { "name": "page-rows", "value": "1100px" },
+      { "name": "scene", "value": "1280px" }
+    ]
   },
-  "source": "web/src/styles.css (@theme)"
+  "components": [
+    {
+      "name": "Machined panel",
+      "kind": "card",
+      "refersTo": "panel",
+      "description": "Every module: a two-stop body, a platinum hairline along the top, one offset shadow.",
+      "html": "<section class=\"ds-mach\"><h3>منابع</h3><p>سرور اصلی</p></section>",
+      "css": ".ds-mach{position:relative;background:linear-gradient(180deg,#15161a,#101114);border:1px solid #22252b;border-radius:16px;padding:16px;color:#ece9e2;font:14px/1.7 system-ui,sans-serif;box-shadow:inset 0 1px 0 rgba(255,255,255,.055),0 1px 0 rgba(0,0,0,.65),0 24px 48px -30px rgba(0,0,0,.95)}.ds-mach::before{content:'';position:absolute;top:-1px;left:16%;right:16%;height:1px;background:linear-gradient(90deg,transparent,rgba(205,210,218,.5) 30%,rgba(205,210,218,.5) 70%,transparent)}.ds-mach h3{margin:0;font-weight:600;font-size:15px}.ds-mach p{margin:4px 0 0;color:#8a867d;font-size:13px}"
+    },
+    {
+      "name": "LED with its word",
+      "kind": "chip",
+      "description": "State is a light and a word, never a light alone.",
+      "html": "<span class=\"ds-state\"><i></i>آنلاین</span>",
+      "css": ".ds-state{display:inline-flex;align-items:center;gap:8px;color:#aaa69c;font:14px system-ui,sans-serif}.ds-state i{width:8px;height:8px;border-radius:50%;background:#3ad48a;box-shadow:0 0 0 2px rgba(58,212,138,.16),0 0 8px rgba(58,212,138,.55)}"
+    },
+    {
+      "name": "Segment meter",
+      "kind": "custom",
+      "description": "A share as lit cells: 10 for CPU, memory and disk, 20 for remaining data.",
+      "html": "<span class=\"ds-cells\"><i class=\"l\"></i><i class=\"l\"></i><i class=\"l\"></i><i class=\"l\"></i><i></i><i></i><i></i><i></i><i></i><i></i></span>",
+      "css": ".ds-cells{display:flex;gap:2px;direction:ltr;width:160px}.ds-cells i{flex:1;height:7px;border-radius:1.5px;background:rgba(138,134,125,.2)}.ds-cells i.l{background:#3ad48a;box-shadow:0 0 6px rgba(58,212,138,.55)}"
+    },
+    {
+      "name": "Primary button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "The one accent: what you press.",
+      "html": "<button class=\"ds-btn\">افزودن به Hiddify</button>",
+      "css": ".ds-btn{height:44px;padding:0 16px;border-radius:10px;border:1px solid #2f6af0;background:linear-gradient(180deg,#5c8df4,#2f6af0);color:#fff;font:600 14.5px system-ui,sans-serif;box-shadow:inset 0 1px 0 rgba(255,255,255,.24),0 8px 18px -12px rgba(0,0,0,.9);cursor:pointer}.ds-btn:active{transform:scale(.97)}"
+    }
+  ],
+  "narrative": {
+    "northStar": "The network as one live instrument",
+    "overview": "Signal Console draws a VPN panel like a precision studio console: anodized graphite, machined panels with a platinum top light, LEDs that always carry a word, segment meters, one action blue, and the owner's brushed-platinum DV mark unchanged. The operator's live scene and the customer's membership plate carry the brand at full strength, in one family: the same brushed graphite, lights and server colours.",
+    "keyCharacteristics": ["Anodized graphite with warm ink", "Platinum top light on machined panels", "LEDs that always carry a word", "Segment meters for every share", "One action blue", "Real materials as rasters, never CSS imitations", "One selection lit across every view"],
+    "rules": [
+      { "name": "One accent", "body": "Blue means pressable or selected; nothing decorative is blue.", "section": "colors" },
+      { "name": "A light always speaks", "body": "No LED, cell or coloured dot without its word beside it.", "section": "colors" },
+      { "name": "Persian at 13px or more", "body": "Persian text is never below 13px; Latin printed labels may be smaller.", "section": "typography" },
+      { "name": "Material is real", "body": "Metal is the brushed raster and its chamfer; light over it is light, never a CSS bevel.", "section": "elevation" }
+    ],
+    "dos": ["Do take every number and place from the server", "Do stop all motion under reduced motion and off screen", "Do blur secrets in presentation mode and the showcase"],
+    "donts": ["Don't fill text with gradients", "Don't put kickers above titles or nest cards", "Don't print labels that repeat what the screen says", "Don't draw a route or flow the data does not record"]
+  }
 }
