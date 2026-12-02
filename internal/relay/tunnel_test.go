@@ -33,13 +33,9 @@ func selfCert(t *testing.T) (tls.Certificate, string) {
 
 func waitLinks(t *testing.T, r *Relay, want int) {
 	t.Helper()
-	for i := 0; i < 100; i++ {
-		if s := r.TunnelStat(); s != nil && s.Links == want {
-			return
-		}
-		time.Sleep(50 * time.Millisecond)
+	if !within(func() bool { s := r.TunnelStat(); return s != nil && s.Links == want }) {
+		t.Fatalf("links: %+v, want %d", r.TunnelStat(), want)
 	}
-	t.Fatalf("links: %+v, want %d", r.TunnelStat(), want)
 }
 
 func echoVia(t *testing.T, port int, msg string) string {
@@ -49,7 +45,7 @@ func echoVia(t *testing.T, port int, msg string) string {
 		return "dial: " + err.Error()
 	}
 	defer c.Close()
-	c.SetDeadline(time.Now().Add(3 * time.Second))
+	c.SetDeadline(time.Now().Add(hang))
 	c.Write([]byte(msg))
 	c.(*net.TCPConn).CloseWrite()
 	b, _ := io.ReadAll(c)
@@ -87,7 +83,7 @@ func TestReverseTunnel(t *testing.T) {
 		t.Errorf("TCP through the tunnel: %d bytes", len(got))
 	}
 	u, _ := net.Dial("udp", "127.0.0.1:"+strconv.Itoa(listen))
-	u.SetDeadline(time.Now().Add(3 * time.Second))
+	u.SetDeadline(time.Now().Add(hang))
 	u.Write([]byte("quic"))
 	buf := make([]byte, 64)
 	n, err := u.Read(buf)
@@ -102,22 +98,10 @@ func TestReverseTunnel(t *testing.T) {
 	// the relay comes back after a restart; the server's links follow
 	r.ApplyTunnel(nil)
 	r.ApplyTunnel(&TunnelServer{Port: tunnelPort, Secret: "s3cret-s3cret-s3cret"})
-	waitLinksFor(t, r, Links, 8*time.Second)
+	waitLinks(t, r, Links)
 	if got := echoVia(t, listen, "again"); got != "echo:again" {
 		t.Errorf("after the relay restarted: %q", got)
 	}
-}
-
-func waitLinksFor(t *testing.T, r *Relay, want int, d time.Duration) {
-	t.Helper()
-	end := time.Now().Add(d)
-	for time.Now().Before(end) {
-		if s := r.TunnelStat(); s != nil && s.Links == want {
-			return
-		}
-		time.Sleep(100 * time.Millisecond)
-	}
-	t.Fatalf("links: %+v, want %d", r.TunnelStat(), want)
 }
 
 func TestTunnelRefusals(t *testing.T) {
@@ -144,12 +128,7 @@ func TestTunnelRefusals(t *testing.T) {
 		tun := NewTunnels("")
 		tun.Apply([]TunnelClient{c.cl})
 		var st []ClientStat
-		for i := 0; i < 60; i++ {
-			if st = tun.Stats(); len(st) == 1 && st[0].Error != "" {
-				break
-			}
-			time.Sleep(50 * time.Millisecond)
-		}
+		within(func() bool { st = tun.Stats(); return len(st) == 1 && st[0].Error != "" })
 		if len(st) != 1 || st[0].Links != 0 || !strings.Contains(st[0].Error, c.err) {
 			t.Errorf("%s: %+v", c.name, st)
 		}
