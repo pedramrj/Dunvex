@@ -233,17 +233,10 @@ func (p *Prober) Probe(ctx context.Context, t ProbeTarget) ProbeResult {
 		r.Status, r.Error = ProbeSkip, "UDP: the relay tests TCP connections only"
 		return r
 	}
-	dial := p.Dial
-	if dial == nil {
-		d := &net.Dialer{}
-		dial = d.DialContext
-	}
 
 	// the TCP connection: an address or port the filter blocks ends here
-	cctx, cancel := context.WithTimeout(ctx, dur(p.Connect, probeConnect))
 	begin := time.Now()
-	conn, err := dial(cctx, "tcp", t.Addr)
-	cancel()
+	conn, err := p.dial(ctx, t.Addr)
 	if err != nil {
 		r.Status, r.Stage, r.Error = classify(err, StageTCP)
 		return r
@@ -255,14 +248,10 @@ func (p *Prober) Probe(ctx context.Context, t ProbeTarget) ProbeResult {
 		return r
 	}
 
-	// the TLS handshake with the config's name, as the app starts it. The
-	// certificate is not checked: Reality answers with the borrowed site's,
-	// and only what the filter does matters here.
-	tc := tls.Client(conn, &tls.Config{ServerName: t.SNI, InsecureSkipVerify: true, MinVersion: tls.VersionTLS12,
-		NextProtos: []string{"h2", "http/1.1"}})
+	// the TLS handshake with the config's name, as the app starts it
 	begin = time.Now()
-	conn.SetDeadline(begin.Add(dur(p.Handshake, probeTLS)))
-	if err := tc.HandshakeContext(ctx); err != nil {
+	tc, err := p.handshake(ctx, conn, t.SNI)
+	if err != nil {
 		var alert tls.AlertError
 		if errors.As(err, &alert) || strings.Contains(err.Error(), "remote error: tls:") {
 			// the server itself answered (an alert): the name got through the filter
@@ -281,12 +270,57 @@ func (p *Prober) Probe(ctx context.Context, t ProbeTarget) ProbeResult {
 	tc.Write([]byte("GET / HTTP/1.1\r\nHost: " + t.SNI + "\r\nUser-Agent: Mozilla/5.0\r\nAccept: */*\r\n\r\n"))
 	buf := make([]byte, 512)
 	_, err = tc.Read(buf)
-	if err != nil && isReset(err) {
+	if err != nil && isReset(err) && !p.closesByItself(ctx, t) {
 		r.Status, r.Stage, r.Error = ProbeReset, StageAfter, "reset right after the TLS handshake"
 		return r
 	}
 	r.Status = ProbeOK
 	return r
+}
+
+// closesByItself takes a second look when the request was reset. A server
+// that closes right after the handshake, without reading, causes that reset
+// itself: its TCP stack resets a request that reaches the closed socket, or
+// that is still unread at the close (the reset then replaces the FIN), and
+// Windows drops what the relay had not read before a reset, close_notify and
+// FIN included. So a second connection sends nothing after the handshake:
+// such a server closes it on its own (or speaks first), while a filtered name
+// gets no answer or the reset again; servers wait longer than the after
+// window for a first request (Xray 4s).
+func (p *Prober) closesByItself(ctx context.Context, t ProbeTarget) bool {
+	conn, err := p.dial(ctx, t.Addr)
+	if err != nil {
+		return false
+	}
+	defer conn.Close()
+	tc, err := p.handshake(ctx, conn, t.SNI)
+	if err != nil {
+		return false
+	}
+	conn.SetDeadline(time.Now().Add(dur(p.After, probeAfter)))
+	_, err = tc.Read(make([]byte, 512))
+	return err == nil || (!isReset(err) && !isTimeout(err))
+}
+
+// dial makes the TCP connection.
+func (p *Prober) dial(ctx context.Context, addr string) (net.Conn, error) {
+	ctx, cancel := context.WithTimeout(ctx, dur(p.Connect, probeConnect))
+	defer cancel()
+	if p.Dial != nil {
+		return p.Dial(ctx, "tcp", addr)
+	}
+	var d net.Dialer
+	return d.DialContext(ctx, "tcp", addr)
+}
+
+// handshake starts TLS with the config's name over conn, as the app does. The
+// certificate is not checked: Reality answers with the borrowed site's, and
+// only what the filter does matters here.
+func (p *Prober) handshake(ctx context.Context, conn net.Conn, sni string) (*tls.Conn, error) {
+	tc := tls.Client(conn, &tls.Config{ServerName: sni, InsecureSkipVerify: true, MinVersion: tls.VersionTLS12,
+		NextProtos: []string{"h2", "http/1.1"}})
+	conn.SetDeadline(time.Now().Add(dur(p.Handshake, probeTLS)))
+	return tc, tc.HandshakeContext(ctx)
 }
 
 func ms(d time.Duration) int { return max(int(d.Milliseconds()), 1) }
