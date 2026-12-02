@@ -521,7 +521,7 @@ func dbRestore(home, file string) error {
 		return err
 	}
 	defer st.Close()
-	safety := filepath.Join(home, "backups", "before-restore-"+time.Now().Format("20060102-150405")+".dump")
+	safety := backup.FreeName(filepath.Join(home, "backups", "before-restore-"+time.Now().Format("20060102-150405")), ".dump")
 	os.MkdirAll(filepath.Dir(safety), 0o700)
 	if err := st.Backup(safety); err != nil {
 		return fmt.Errorf("no restore: the safety copy failed: %w", err)

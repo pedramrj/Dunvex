@@ -168,7 +168,7 @@ func TestBackupAPI(t *testing.T) {
 	if code, m := upload("long enough pass"); code != 200 {
 		t.Fatalf("with the passphrase: %d %v", code, m)
 	}
-	if _, err := backup.Open(enc, "long enough pass"); err != nil {
+	if _, err := backup.Unpack(enc, "long enough pass"); err != nil {
 		t.Fatal(err)
 	}
 }
