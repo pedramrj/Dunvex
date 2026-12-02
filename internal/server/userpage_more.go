@@ -62,15 +62,15 @@ func pageEnding(u *store.User, now int64) bool {
 
 // pageLine is one config as a card in the gallery.
 type pageLine struct {
-	I              int    // its place in the list (element ids)
-	Name           string // as the apps show it
-	NameWrap       string // the same, each " · " kept with the word after it
-	Proto          string // the preset's name ("VLESS Reality")
-	Group          string // reality | cdn | udp | classic
-	Net            string // TCP or UDP
-	Server, CC     string // the server it reaches, and its country
-	Srv, Rly       int    // the server's and the relay's place in the routes map (-1: none)
-	Relay          string // the relay it goes through ("" straight)
+	I              int           // its place in the list (element ids)
+	Name           string        // as the apps show it
+	NameWrap       template.HTML // the same as unbreakable parts, so a long name wraps only before a " · "
+	Proto          string        // the preset's name ("VLESS Reality")
+	Group          string        // reality | cdn | udp | classic
+	Net            string        // TCP or UDP
+	Server, CC     string        // the server it reaches, and its country
+	Srv, Rly       int           // the server's and the relay's place in the routes map (-1: none)
+	Relay          string        // the relay it goes through ("" straight)
 	CDN            bool
 	Rank           string // good | weak | "" (too little to say), on the visitor's network
 	Why            string // the rank with its evidence: the network and this week's users
@@ -228,7 +228,7 @@ func (s *Server) pageLines(r *http.Request, u *store.User, entries []ConfigEntry
 	}
 	out := make([]pageLine, 0, len(entries))
 	for i, c := range entries {
-		ln := pageLine{I: i, Name: c.Name, NameWrap: strings.ReplaceAll(c.Name, " · ", " ·\u00a0"), Link: c.Link, Note: c.Note, CDN: c.Via != "", Srv: -1, Rly: -1}
+		ln := pageLine{I: i, Name: c.Name, NameWrap: nameParts(c.Name), Link: c.Link, Note: c.Note, CDN: c.Via != "", Srv: -1, Rly: -1}
 		if p := protocol.Get(c.Preset); p != nil {
 			ln.Proto, ln.Group, ln.Net = p.Name, p.Group, strings.ToUpper(p.Network)
 			ln.Desc = p.Desc
@@ -255,6 +255,25 @@ func (s *Server) pageLines(r *http.Request, u *store.User, entries []ConfigEntry
 	}
 	tagRepeats(out, entries)
 	return out
+}
+
+// nameParts sets a line's name as pieces that never break inside: the first
+// part, then each " · part" (escaped; html/template trusts the result).
+func nameParts(name string) template.HTML {
+	parts := strings.Split(name, " · ")
+	var b strings.Builder
+	for i, p := range parts {
+		if i > 0 {
+			b.WriteString(" ")
+		}
+		b.WriteString(`<span class="np">`)
+		if i > 0 {
+			b.WriteString("·\u00a0")
+		}
+		b.WriteString(template.HTMLEscapeString(p))
+		b.WriteString(`</span>`)
+	}
+	return template.HTML(b.String())
 }
 
 // tagRepeats gives lines that share a name what tells them apart: the port
