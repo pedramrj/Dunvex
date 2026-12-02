@@ -25,6 +25,7 @@ colors:
   plate-ink: "#d9d6ce"
   plate-ink-3: "#a3a096"
   plate-tick: "#e6e8ec"
+  plate-sheen: "#a8badc"
   line-reality: "#ff5a66"
   line-cdn: "#3d8bff"
   line-udp: "#ffb23f"
@@ -74,15 +75,57 @@ typography:
     fontWeight: 500
     lineHeight: 1.5
   printed:
-    fontFamily: "JetBrains Mono, ui-monospace, monospace"
+    fontFamily: "DVX Mono, ui-monospace, monospace"
     fontSize: "10.5px"
     fontWeight: 500
     letterSpacing: "0.14em"
   mono:
-    fontFamily: "JetBrains Mono, ui-monospace, monospace"
+    fontFamily: "DVX Mono, ui-monospace, monospace"
     fontSize: "12px"
     fontWeight: 400
+  page-body:
+    fontFamily: "DVX Vazirmatn, DVX Geist, system-ui, sans-serif"
+    fontSize: "15px"
+    fontWeight: 400
+    lineHeight: 1.8
+  page-heading:
+    fontFamily: "DVX Vazirmatn, DVX Geist, system-ui, sans-serif"
+    fontSize: "16.5px"
+    fontWeight: 600
+    lineHeight: 1.45
+  page-title:
+    fontFamily: "DVX Vazirmatn, DVX Geist, system-ui, sans-serif"
+    fontSize: "18px"
+    fontWeight: 600
+    lineHeight: 1.45
+  page-name:
+    fontFamily: "DVX Vazirmatn, DVX Geist, system-ui, sans-serif"
+    fontSize: "15.5px"
+    fontWeight: 600
+    lineHeight: 1.45
+  figure-word:
+    fontFamily: "DVX Estedad, DVX Geist, system-ui, sans-serif"
+    fontSize: "34px"
+    fontWeight: 400
+    lineHeight: 1
+  figure-plate-compact:
+    fontFamily: "DVX Estedad, DVX Geist, system-ui, sans-serif"
+    fontSize: "46px"
+    fontWeight: 400
+    lineHeight: 1
+  dial:
+    fontFamily: "DVX Estedad, DVX Geist, system-ui, sans-serif"
+    fontSize: "36px"
+    fontWeight: 400
+    lineHeight: 1
+  dial-compact:
+    fontFamily: "DVX Estedad, DVX Geist, system-ui, sans-serif"
+    fontSize: "30px"
+    fontWeight: 400
+    lineHeight: 1
 rounded:
+  mark: "2px"
+  inner: "7px"
   control: "10px"
   card: "12px"
   panel: "16px"
@@ -161,8 +204,9 @@ Graphite, warm ink, one action blue, and state that is always a light with a wor
   (validated for colour-blind readers), never reused for state.
 - `platinum` is the top light of every machined panel and the colour of the DV mark.
 - The plate's own inks (`plate-ink`, `plate-ink-3`, `plate-tick`) are the platinum steps that read on
-  brushed graphite; the graphite ramp between `surface` and `text` (hairlines, unlit cells, quiet
-  ink) is listed in the sidecar.
+  brushed graphite, under a cool light (`plate-sheen` at 10%, fading out across the plate); the
+  graphite ramp between `surface` and `text` (hairlines, unlit cells, quiet ink) is listed in the
+  sidecar.
 
 ### Named rules
 - **One accent.** Blue means "you can press this" or "this is selected"; nothing decorative is blue.
@@ -179,7 +223,10 @@ choose Estedad for text.
 - Page title: Estedad 28px, the purpose under it at 13.5px; nothing printed above a title.
 - Figures: large and light (`lux-figure`), the unit small beside them; 26px in readout rails, 34-46px
   on mission control, 56px on the membership plate, 36px in its time dial.
-- Text 14px; labels and notes 13px. **Persian is never below 13px**: the 10-12.5px sizes components
+- Text 14px; labels and notes 13px. The subscription page reads a step larger for phones: text
+  15px, card titles 16.5px, the open gallery's title 18px, line names and the main action 15.5px; on
+  phones under 420px the plate's figure is 46px and the dial's 30px.
+  **Persian is never below 13px**: the 10-12.5px sizes components
   use for Latin labels grow to 13px in Persian (styles.css), and charts, dials and drawings size their
   text so it renders at 13px or more at their smallest width.
 - Printed labels: JetBrains Mono capitals, 10.5-11px, tracked 0.14em, Latin only and only where they
@@ -225,7 +272,10 @@ the map, then the rest; the guide comes first among the lower rows.
 - No tiled grid backgrounds, no drifting halos, no grain.
 
 ## Shapes
-Controls 10px, cards and units 12px, panels 16px, the membership plate 24px, pills round. Server pins
+Controls 10px, cards and units 12px, panels 16px, the membership plate 24px, pills round. A control
+inside a track (a segmented switch, 3px of track around it) is 7px, so the two curves stay concentric;
+cells and marks are 2px. The panel and the subscription page share this scale and the same four font
+families (DVX Vazirmatn, DVX Estedad, DVX Geist, DVX Mono). Server pins
 are diamonds (relays dashed), places are round amber lights, meters are square-ended cells.
 
 ## Components
