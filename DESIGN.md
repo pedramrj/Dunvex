@@ -297,7 +297,9 @@ Users behind a relay are counted as relayed, since their own place is behind it.
 The map page lists everything by **country → city → users**, by **server**, and by **network operator**
 (well-known Iranian networks by their everyday names: ایرانسل، همراه اول، مخابرات، ابر آروان…), with a
 user search that lights that user's places and arcs. Wheel or buttons zoom, drag moves, labels keep
-their size and move to the other side of their dot where the view's edge leaves no room. Resellers see only their own users. The user drawer has a **Connections** tab with that
+their size and never collide: the lit and busier places name first, each name right of its dot or
+else left of it, and a name with no free room is left off (its light, the lists and the tooltip
+still name it). Resellers see only their own users. The user drawer has a **Connections** tab with that
 user's own map and each address (city, country, operator and AS number, server or relay, last seen).
 
 ### The live scene (components/scene)

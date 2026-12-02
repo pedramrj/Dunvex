@@ -208,6 +208,35 @@ export function Earth({ data, focusUser, hl, setHl, height = 520, compact, follo
   const k = view.k, s = W / k / Math.max(240, boxW);
   const isHl = (place: string, uids: number[], sids: number[], asns: number[] = []) => !hl || hl === place || (hl.startsWith("u:") && uids.includes(+hl.slice(2))) || (hl.startsWith("s:") && sids.includes(+hl.slice(2))) || (hl.startsWith("op:") && asns.includes(+hl.slice(3)));
   const maxDev = Math.max(1, ...places.map((p) => p.devices.length));
+  const litPlace = (p: MapPlace) => isHl(placeKey(p), p.devices.map((d) => d.uid), p.devices.flatMap((d) => (d.relay ? [...d.via, d.relay] : d.via)), p.devices.map((d) => d.asn ?? 0));
+
+  // place names, placed on every draw: the lit and busier places first, each right of its dot (else
+  // left of it), inside the view and clear of every name already placed and of the servers' pins and
+  // names; a name that fits nowhere is left off (its light, the lists and the tooltip still name it)
+  const names = new Map<string, { x: number; right: boolean }>();
+  if (!compact) {
+    const taken: [number, number, number, number][] = [];
+    for (const sv of servers) {
+      const pin = pinOf.get(sv.id);
+      if (!pin) continue;
+      const z = 6 * s, w = sv.name.length * 6.6 * s, ny = pin[1] - z * 2.6;
+      taken.push([pin[0] - z, pin[1] - z, pin[0] + z, pin[1] + z], [pin[0] - w / 2, ny - 9 * s, pin[0] + w / 2, ny + 3 * s]);
+    }
+    const ranked = places.map((p) => ({ p, on: litPlace(p) })).sort((a, b) => Number(b.on) - Number(a.on) || b.p.devices.length - a.p.devices.length);
+    for (const { p } of ranked) {
+      if (!(k > 2.2 || p.devices.length >= Math.max(2, maxDev * 0.4))) continue;
+      const [x, y] = toXY(p.lon, p.lat), r = (2.2 + 4.5 * Math.sqrt(p.devices.length / maxDev)) * s;
+      const w = (p.city || regionName(p.cc, lang)).length * 6.2 * s;
+      for (const right of [true, false]) {
+        const a = right ? x + r + 2 * s : x - r - 2 * s - w, b: [number, number, number, number] = [a, y - 6.5 * s, a + w, y + 6.5 * s];
+        if (b[0] < view.x + 2 * s || b[2] > view.x + W / k - 2 * s) continue;
+        if (taken.some((o) => b[0] < o[2] && b[2] > o[0] && b[1] < o[3] && b[3] > o[1])) continue;
+        taken.push(b);
+        names.set(placeKey(p), { x: right ? x + r + 2 * s : x - r - 2 * s, right });
+        break;
+      }
+    }
+  }
 
   return (
     <div ref={box} className="relative overflow-hidden select-none earth" style={height === "auto" ? { aspectRatio: "2 / 1", touchAction: "none" } : { height, touchAction: "none" }}
@@ -252,9 +281,7 @@ export function Earth({ data, focusUser, hl, setHl, height = 520, compact, follo
         {places.map((p) => {
           const [x, y] = toXY(p.lon, p.lat), key = placeKey(p);
           const r = (2.2 + 4.5 * Math.sqrt(p.devices.length / maxDev)) * s;
-          const on = isHl(key, p.devices.map((d) => d.uid), p.devices.flatMap((d) => (d.relay ? [...d.via, d.relay] : d.via)), p.devices.map((d) => d.asn ?? 0));
-          // the name sits right of its dot, or left of it where the view's edge leaves it no room
-          const name = p.city || regionName(p.cc, lang), right = x + r + 2 * s + name.length * 6.2 * s <= view.x + W / k - 4 * s;
+          const on = litPlace(p), lab = names.get(key);
           return (
             <g key={key} opacity={on ? 1 : 0.25} style={{ transition: "opacity .3s", cursor: "pointer" }}
               onPointerEnter={(e) => { const b = box.current!.getBoundingClientRect(); setTip({ x: e.clientX - b.left, y: e.clientY - b.top, p }); }}
@@ -262,8 +289,8 @@ export function Earth({ data, focusUser, hl, setHl, height = 520, compact, follo
               onClick={(e) => { e.stopPropagation(); setHl?.(hl === key ? null : key); }}>
               <circle cx={x} cy={y} r={r * 2.4} fill="#ffb23f" opacity={0.18} filter="url(#earthSoft)" />
               <circle cx={x} cy={y} r={r} fill="#ffb23f" stroke="#08090b" strokeWidth={0.8} vectorEffect="non-scaling-stroke" className="earth-place" />
-              {(k > 2.2 || p.devices.length >= Math.max(2, maxDev * 0.4)) && !compact && (
-                <text x={right ? x + r + 2 * s : x - r - 2 * s} y={y + 3.5 * s} textAnchor={right ? "start" : "end"} fontSize={10.5 * s} fill="#ece9e2" stroke="#08090b" strokeWidth={2.6 * s} paintOrder="stroke" style={{ direction: "ltr" }}>{name}</text>
+              {lab && (
+                <text x={lab.x} y={y + 3.5 * s} textAnchor={lab.right ? "start" : "end"} fontSize={10.5 * s} fill="#ece9e2" stroke="#08090b" strokeWidth={2.6 * s} paintOrder="stroke" style={{ direction: "ltr" }}>{p.city || regionName(p.cc, lang)}</text>
               )}
             </g>
           );
