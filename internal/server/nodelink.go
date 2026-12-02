@@ -14,6 +14,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"strings"
@@ -133,8 +134,9 @@ func (s *Server) nodeLink(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	remote, _, _ := net.SplitHostPort(r.RemoteAddr)
+	joining := r.Header.Get("X-Dvx-Join") == "1"
 	n, _ := s.nodeByFingerprint(fp)
-	if n == nil && (r.Header.Get("X-Dvx-Join") != "1" || !s.joinsWaiting() || !s.links().allowJoin(remote)) {
+	if n == nil && (!joining || !s.joinsWaiting() || !s.links().allowJoin(remote)) {
 		http.NotFound(w, r)
 		return
 	}
@@ -158,13 +160,15 @@ func (s *Server) nodeLink(w http.ResponseWriter, r *http.Request) {
 		conn.Close()
 		return
 	}
-	go s.takeLink(sess, fp, n, remote)
+	go s.takeLink(sess, fp, n, remote, joining)
 }
 
 // takeLink proves who is at the other end (each stream is pinned TLS both
 // ways: only the node with that certificate gets through, and a joining one
 // shows its code only to this panel), then keeps the link until it breaks.
-func (s *Server) takeLink(sess *smux.Session, fp string, n *store.Node, remote string) {
+// A server that brings a join code spends it, even one added before (see
+// finishJoin), so the dialog that made the code sees it arrive.
+func (s *Server) takeLink(sess *smux.Session, fp string, n *store.Node, remote string, joining bool) {
 	defer sess.Close()
 	cert, err := s.hub().panelCert()
 	if err != nil {
@@ -172,32 +176,40 @@ func (s *Server) takeLink(sess *smux.Session, fp string, n *store.Node, remote s
 	}
 	c := node.NewClientVia("node-link", fp, cert, func(context.Context, string, string) (net.Conn, error) { return sess.OpenStream() })
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	if n == nil {
+	proven := false
+	if joining {
 		rep, err := c.Join(ctx)
 		if err == nil {
-			n, err = s.finishJoin(rep, fp, remote)
+			var joined *store.Node
+			if joined, err = s.finishJoin(rep, fp, remote); err == nil {
+				n, proven = joined, true
+			}
 		}
-		if err != nil {
+		if err != nil && n == nil {
 			cancel()
 			if s.links().sayOnce(remote) {
 				s.St.Log("node", "a server at %s could not join: %v", remote, err)
 			}
 			return
 		}
-	} else if _, err := c.Status(ctx); err != nil {
-		cancel()
-		return
+	}
+	if !proven {
+		if _, err := c.Status(ctx); err != nil {
+			cancel()
+			return
+		}
 	}
 	cancel()
+	id := n.ID // n is sync's from here on
 	s.links().set(fp, sess)
-	s.hub().closeIdle(n.ID)
-	if live := s.hub().snapshot(n.ID); live.Error != "" || live.Status == nil {
+	s.hub().closeIdle(id)
+	if live := s.hub().snapshot(id); live.Error != "" || live.Status == nil {
 		s.St.Log("node", "server %s is linked to the panel from %s", n.Name, remote)
 	}
 	go s.hub().sync(n) // the server's protocols and users now, not at the next round
 	<-sess.CloseChan()
 	s.links().drop(fp, sess)
-	s.hub().closeIdle(n.ID)
+	s.hub().closeIdle(id)
 }
 
 // localHost is a host only this machine or its network can reach.
@@ -282,13 +294,14 @@ func hashCode(code string) string {
 
 // finishJoin adds the server that brought a waiting join code: the code is
 // spent, and the server is added as the admin described it, at the address it
-// gives for itself (else where its link came from).
+// gives for itself (else where its link came from). A server added before by
+// its token whose pairing never got through (its port was closed) is the same
+// server: the join takes its entry over. One added and working already only
+// spends the code, and stays as it is.
 func (s *Server) finishJoin(rep node.JoinReply, fp, remote string) (*store.Node, error) {
 	s.joinMu.Lock()
 	defer s.joinMu.Unlock()
-	if n, err := s.nodeByFingerprint(fp); err == nil {
-		return n, nil // already added (a link that came back before the push)
-	}
+	old, _ := s.nodeByFingerprint(fp)
 	list := s.loadJoins()
 	want, now := hashCode(rep.Code), time.Now().Unix()
 	for i := range list {
@@ -297,22 +310,38 @@ func (s *Server) finishJoin(rep node.JoinReply, fp, remote string) (*store.Node,
 			continue
 		}
 		n := j.Node
-		n.ID, n.Fingerprint, n.Secret, n.Enabled = 0, fp, "", true // pinned by the join: nothing left to pair
-		n.Address, n.AgentPort = strings.TrimSpace(rep.Host), rep.Port
-		if n.Address == "" || strings.ContainsAny(n.Address, " /") {
-			n.Address = remote
-		}
-		if n.AgentPort < 1 || n.AgentPort > 65535 {
-			n.AgentPort = node.DefaultPort
-		}
-		if err := s.St.CreateNode(&n); err != nil {
-			return nil, err
+		if old != nil && old.Paired() {
+			n = *old
+		} else {
+			n.Fingerprint, n.Secret, n.Enabled = fp, "", true // pinned by the join: nothing left to pair
+			n.Address, n.AgentPort = strings.TrimSpace(rep.Host), rep.Port
+			if n.Address == "" || strings.ContainsAny(n.Address, " /") {
+				n.Address = remote
+			}
+			if n.AgentPort < 1 || n.AgentPort > 65535 {
+				n.AgentPort = node.DefaultPort
+			}
+			var err error
+			if old != nil {
+				n.ID, n.CreatedAt, n.LastSeen, n.CertSHA256 = old.ID, old.CreatedAt, old.LastSeen, old.CertSHA256
+				n.Names, n.NamesOnly, n.RealCert = old.Names, old.NamesOnly, old.RealCert
+				err = s.St.UpdateNode(&n)
+			} else {
+				n.ID = 0
+				err = s.St.CreateNode(&n)
+			}
+			if err != nil {
+				return nil, err
+			}
 		}
 		j.NodeID = n.ID
 		s.saveJoins(list)
 		s.St.Log("node", "server %s joined from %s through its link", n.Name, remote)
 		s.applyTunnels() // a reverse relay to this server: its links start now
 		return &n, nil
+	}
+	if old != nil {
+		return old, nil // added already (a link that came back before the push spent its code)
 	}
 	return nil, errors.New("its join code is wrong, used or expired")
 }
@@ -329,6 +358,15 @@ func (s *Server) createJoin(w http.ResponseWriter, r *http.Request) {
 	if msg != "" {
 		fail(w, 400, msg)
 		return
+	}
+	// a name in use now, not when the server comes and nobody is told
+	if list, err := s.St.Nodes(); err == nil {
+		for _, other := range list {
+			if other.Name == n.Name {
+				fail(w, 400, fmt.Sprintf("a server named %q already exists", n.Name))
+				return
+			}
+		}
 	}
 	cert, err := s.hub().panelCert()
 	if err != nil {

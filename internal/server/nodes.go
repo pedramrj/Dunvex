@@ -277,9 +277,16 @@ func (h *nodeHub) sync(n *store.Node) {
 			fail(fmt.Errorf("pairing failed: %w", err))
 			return
 		}
-		n.Secret = ""
-		s.St.UpdateNode(n)
-		s.St.Log("node", "server %s was added and paired", n.Name)
+		// as it is now: a join may have taken this entry over meanwhile
+		// (finishJoin), and this round's copy would undo that
+		if fresh, err := s.St.NodeByID(n.ID); err == nil {
+			*n = *fresh
+		}
+		if !n.Paired() {
+			n.Secret = ""
+			s.St.UpdateNode(n)
+			s.St.Log("node", "server %s was added and paired", n.Name)
+		}
 	}
 
 	want := s.desired(n)
