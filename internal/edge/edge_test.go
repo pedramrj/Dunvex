@@ -11,6 +11,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"errors"
 	"io"
 	"math/big"
 	"net"
@@ -20,26 +21,29 @@ import (
 	"time"
 )
 
-// clientHello captures the first TLS record a Go client sends for this server name.
+// clientHello captures the first TLS record a Go client sends for this server
+// name. The handshake runs right here and ends at that first write: there is
+// no second goroutine and no deadline for a busy machine to outrun.
 func clientHello(t *testing.T, name string) []byte {
-	a, b := net.Pipe()
-	go func() {
-		c := tls.Client(a, &tls.Config{ServerName: name, InsecureSkipVerify: true})
-		c.SetDeadline(time.Now().Add(2 * time.Second))
-		c.Handshake()
-		a.Close()
-	}()
-	b.SetReadDeadline(time.Now().Add(2 * time.Second))
-	hdr := make([]byte, 5)
-	if _, err := io.ReadFull(b, hdr); err != nil {
-		t.Fatal(err)
+	t.Helper()
+	var w firstWrite
+	tls.Client(&w, &tls.Config{ServerName: name}).Handshake()
+	if len(w.b) < 5 || len(w.b) != 5+(int(w.b[3])<<8|int(w.b[4])) {
+		t.Fatalf("not one whole ClientHello record: %x", w.b)
 	}
-	body := make([]byte, int(hdr[3])<<8|int(hdr[4]))
-	if _, err := io.ReadFull(b, body); err != nil {
-		t.Fatal(err)
-	}
-	b.Close()
-	return append(hdr, body...)
+	return w.b
+}
+
+// firstWrite keeps a TLS client's first write, its ClientHello, and fails it,
+// which ends the handshake there.
+type firstWrite struct {
+	net.Conn // nil: a handshake that ends at its first write uses nothing else
+	b        []byte
+}
+
+func (w *firstWrite) Write(b []byte) (int, error) {
+	w.b = append([]byte(nil), b...)
+	return 0, errors.New("the ClientHello is all the test needs")
 }
 
 func TestServerName(t *testing.T) {
@@ -375,11 +379,17 @@ func TestValidAuthRandom(t *testing.T) {
 // A route with a key: hellos that prove it reach the protocol, every other one
 // goes to the name's real site, byte for byte; without a decoy it is dropped.
 func TestAuthKeyRoute(t *testing.T) {
+	// Every wait below ends on an event (an EOF, a delivery); its timeout only
+	// bounds a hang, three times the longest stall seen with the whole suite
+	// running (20s). The router's own waits for a ClientHello and a dial get
+	// the same bound.
+	const hang = time.Minute
 	r, err := Listen("127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer r.Close()
+	r.helloWait, r.dialWait = hang, hang
 	go r.Serve()
 	type delivery struct {
 		to string
@@ -396,9 +406,15 @@ func TestAuthKeyRoute(t *testing.T) {
 					return
 				}
 				go func() {
-					c.SetReadDeadline(time.Now().Add(time.Second))
+					// to the client's EOF, which the router passes on (at the
+					// latest when send gives up and closes)
 					b, _ := io.ReadAll(c)
-					got <- delivery{name, b}
+					// Only the router's connections count: with the whole suite
+					// running, another test may dial a port it held a moment
+					// ago, which the system has since given to this backend.
+					if r.ClientOf(c.RemoteAddr().String()) != "" {
+						got <- delivery{name, b}
+					}
 					c.Close()
 				}()
 			}
@@ -421,8 +437,8 @@ func TestAuthKeyRoute(t *testing.T) {
 		c.Write(b)
 		time.Sleep(100 * time.Millisecond)
 		c.(*net.TCPConn).CloseWrite()
-		c.SetReadDeadline(time.Now().Add(2 * time.Second))
-		io.ReadAll(c)
+		c.SetReadDeadline(time.Now().Add(hang))
+		io.ReadAll(c) // until the router closes: after the backend's delivery, or at once for a drop
 		c.Close()
 	}
 	expect := func(want string, sent []byte) {
@@ -432,7 +448,7 @@ func TestAuthKeyRoute(t *testing.T) {
 			if d.to != want || string(d.b) != string(sent) {
 				t.Fatalf("went to %s (%d bytes), want %s", d.to, len(d.b), want)
 			}
-		case <-time.After(3 * time.Second):
+		case <-time.After(hang):
 			t.Fatalf("nothing reached %s", want)
 		}
 	}
