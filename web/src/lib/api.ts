@@ -373,6 +373,8 @@ export interface SupportThread {
   closedBy: string;
   messages: number;
   waiting: boolean; // open, the person wrote last
+  /** written on the subscription page, not in Telegram (answers show there) */
+  web: boolean;
   user: SupportUser | null; // null: no subscription, or it was deleted
 }
 

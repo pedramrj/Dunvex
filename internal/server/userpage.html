@@ -163,6 +163,16 @@ html.mo .week.in i{animation-play-state:running}
 @keyframes grow{from{transform:scaleY(0)}to{transform:scaleY(1)}}
 @media (hover:hover) and (pointer:fine){.btn:hover{filter:brightness(1.08)}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+.sup{display:flex;flex-direction:column;gap:8px;margin-top:12px;max-height:360px;overflow-y:auto;padding:2px}
+.sup .m{max-width:86%;border-radius:14px;padding:8px 12px;font-size:14px;line-height:1.8;white-space:pre-wrap;overflow-wrap:anywhere;border:1px solid var(--line2);background:#0d0e11}
+.sup .m.me{align-self:flex-start;background:color-mix(in oklab,var(--acc) 14%,#0d0e11);border-color:color-mix(in oklab,var(--acc) 38%,transparent)}
+.sup .m.st{align-self:flex-end}
+.sup .m small{display:block;margin-top:2px;font-size:11.5px;color:var(--ink3)}
+.sup .m img{display:block;max-width:100%;border-radius:10px;margin-top:6px}
+.supf{display:flex;gap:8px;align-items:flex-end;margin-top:12px}
+.supf textarea{flex:1;min-width:0;resize:vertical;min-height:46px;max-height:200px;font:inherit;color:var(--ink);background:#0a0b0d;border:1px solid #202228;border-radius:12px;padding:10px 12px;box-shadow:inset 0 2px 6px rgba(0,0,0,.7)}
+.supf textarea:focus{outline:none;border-color:var(--acc);box-shadow:inset 0 2px 6px rgba(0,0,0,.7),0 0 0 3px color-mix(in oklab,var(--acc) 22%,transparent)}
+.supe{color:var(--red);font-size:13px;margin:8px 0 0;min-height:0}
 </style>
 </head>
 <body><div class="wrap">
@@ -265,12 +275,48 @@ html.mo .week.in i{animation-play-state:running}
 </div>{{end}}
 
 {{if .Bot}}<div class="mach row rise" style="--i:8"><div><h2>{{.T.botTitle}}</h2></div><span class="sp"></span><a class="btn" href="{{safeURL .Bot}}">{{.T.openBot}}</a></div>{{end}}
+{{if .WebSupport}}<div class="mach rise" style="--i:9" id="support">
+  <div class="row"><h2>{{.T.supTitle}}</h2><span class="sp"></span><span class="ss">SUPPORT</span></div>
+  {{if .WebSupport.Note}}<p class="hint">{{.WebSupport.Note}}</p>{{end}}
+  <div class="sup" id="supm" aria-live="polite"><p class="hint" id="sup0">{{.T.supEmpty}}</p></div>
+  <form class="supf" id="supf"><textarea id="supt" rows="2" {{if .WebSupport.MaxLen}}maxlength="{{.WebSupport.MaxLen}}"{{end}} placeholder="{{.T.supPlace}}" aria-label="{{.T.supPlace}}" dir="auto"></textarea><button class="btn p" type="submit">{{.T.supSend}}</button></form>
+  <p class="supe" id="supe" role="alert"></p>
+</div>{{end}}
 {{if .Support}}<div class="mach row rise" style="--i:9"><div><h2>{{.T.support}}</h2></div><span class="sp"></span><a class="btn" href="{{safeURL .Support}}">{{.T.contact}}</a></div>{{end}}
 <footer><span class="ss">DUNVEX · POWERED BY PEDRAM</span></footer>
 </div>
 <script>
 var L={{.L}},MAP={{.Map}},STORE={ios:{{.T.storeIos}},android:{{.T.storeAndroid}},desk:{{.T.storeDesk}}};
 function cp(id,b){var e=document.getElementById(id);e.select();try{navigator.clipboard.writeText(e.value)}catch(_){document.execCommand('copy')}var t=b.textContent;b.textContent='✓';setTimeout(function(){b.textContent=t},1200)}
+{{if .WebSupport}}(function(){
+  var box=document.getElementById('supm'),form=document.getElementById('supf'),ta=document.getElementById('supt'),err=document.getElementById('supe'),empty=document.getElementById('sup0');
+  var T={you:{{.T.supYou}},staff:{{.T.supStaff}},seen:{{.T.supSeen}},sent:{{.T.supSent}},rate:{{.T.supRate}},long:{{.T.supLong}},fail:{{.T.supFail}}};
+  // the subscription's own address (the page may have been opened as …/html)
+  var base=(function(){var p=location.pathname;try{p=new URL({{.Sub}}).pathname}catch(_){}return p.replace(/\/+$/,'')+'/'})(),last=-1,busy=false;
+  function when(at){try{return new Intl.DateTimeFormat(L==='fa'?'fa-IR':'en-GB',{hour:'2-digit',minute:'2-digit',day:'numeric',month:'short'}).format(new Date(at*1000))}catch(_){return''}}
+  function draw(list){
+    if(list.length&&list[list.length-1].id===last)return;
+    last=list.length?list[list.length-1].id:0;
+    var near=box.scrollHeight-box.scrollTop-box.clientHeight<60;
+    box.textContent='';
+    if(!list.length){box.appendChild(empty);return}
+    list.forEach(function(m){
+      var d=document.createElement('div');d.className='m '+(m.staff?'st':'me');d.dir='auto';
+      if(m.text)d.appendChild(document.createTextNode(m.text));
+      if(m.photo){var i=document.createElement('img');i.src=base+m.photo;i.alt='';i.loading='lazy';d.appendChild(i)}
+      var s=document.createElement('small');s.textContent=(m.staff?T.staff:T.you)+' · '+when(m.at)+(m.staff?'':' · '+(m.seen||m.answered?T.seen:T.sent));d.appendChild(s);
+      box.appendChild(d)});
+    if(near||busy)box.scrollTop=box.scrollHeight}
+  function load(){return fetch(base+'support',{credentials:'same-origin'}).then(function(r){return r.ok?r.json():null}).then(function(j){if(j)draw(j.messages||[])}).catch(function(){})}
+  form.addEventListener('submit',function(e){
+    e.preventDefault();var t=ta.value.trim();if(!t||busy)return;busy=true;err.textContent='';
+    fetch(base+'support',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({text:t})})
+      .then(function(r){return r.json().then(function(j){return{ok:r.ok,j:j}})})
+      .then(function(x){if(x.ok){ta.value='';last=-1;return load()}err.textContent=T[x.j&&x.j.code]||T.fail})
+      .catch(function(){err.textContent=T.fail}).then(function(){busy=false})});
+  ta.addEventListener('keydown',function(e){if(e.key==='Enter'&&(e.ctrlKey||e.metaKey))form.requestSubmit()});
+  load();setInterval(function(){if(!document.hidden)load()},15000);
+})();{{end}}
 (function(){
   var MO=document.documentElement.className.indexOf('mo')>=0,FA='۰۱۲۳۴۵۶۷۸۹';
   // the strong ease-out the page's CSS uses, for values animated in script

@@ -75,6 +75,10 @@ func (s *Server) serveSub(w http.ResponseWriter, r *http.Request, rest string) {
 		writeJSON(w, 200, s.view(r, u, s.Mgr.OnlineUsers(60)))
 	case "conf":
 		s.confFile(w, r, u, now)
+	case "support":
+		s.webSupport(w, r, u)
+	case "support-photo":
+		s.webSupportPhoto(w, r, u)
 	default:
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		w.Write([]byte(base64.StdEncoding.EncodeToString([]byte(strings.Join(s.subLinks(r, u, now), "\n")))))
@@ -510,7 +514,7 @@ func (s *Server) subPage(w http.ResponseWriter, r *http.Request, u *store.User) 
 		"Support": s.St.GetSetting("support_url", ""), "Announce": s.St.GetSetting("announce", ""),
 		"Days": daysText(v.DaysLeft), "Pending": v.Status == store.StatusPending,
 		"FontBase": s.SubPath() + "_font/", "RingColor": template.CSS(ringColor(pct)), "PctCSS": template.CSS(fmt.Sprintf("%.1f", pct)),
-		"Brand": s.SubPath() + "_brand/", "Paused": "", "DevLimit": "", "Bot": "", "Renew": "",
+		"Brand": s.SubPath() + "_brand/", "Paused": "", "DevLimit": "", "Bot": "", "Renew": "", "WebSupport": s.webSupportFor(),
 		"L": l.code(), "Dir": l.dir(), "T": l.texts(), "Accent": template.CSS(accentOr(s.St.GetSetting("sub_accent", ""))),
 	}
 	if u.PausedUntil > now {

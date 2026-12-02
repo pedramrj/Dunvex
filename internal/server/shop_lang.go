@@ -73,16 +73,16 @@ var shopText = map[string][2]string{
 	"what_renewFor": {" برای %s", " for %s"},
 	"what_new":      {"خرید پلن %s", "%s plan"},
 	// messages after a redirect
-	"e_noSub":       {"این اشتراک پیدا نشد.", "This subscription was not found."},
-	"e_orders":      {"سفارش‌های زیادی ثبت شد؛ کمی بعد دوباره امتحان کنید.", "Too many orders; try again a little later."},
-	"e_receipts":    {"رسیدهای زیادی فرستاده شد؛ کمی بعد دوباره امتحان کنید.", "Too many receipts; try again a little later."},
-	"e_big":         {"فایل بزرگ‌تر از ۵ مگابایت است.", "The file is larger than 5 MB."},
-	"e_type":        {"رسید باید عکس JPG، PNG یا WebP باشد.", "The receipt must be a JPG, PNG or WebP picture."},
-	"e_receipt":     {"رسید ثبت نشد: ", "The receipt was not saved: "},
-	"m_receipt":     {"رسید ثبت شد.", "Receipt received."},
-	"e_tries":       {"تلاش‌های زیادی شد؛ کمی بعد دوباره امتحان کنید.", "Too many tries; try again a little later."},
-	"e_gateway":     {"درگاه در دسترس نیست: ", "The payment gateway is not available: "},
-	"e_notPaid":     {"پرداخت انجام نشد: ", "The payment did not go through: "},
+	"e_noSub":    {"این اشتراک پیدا نشد.", "This subscription was not found."},
+	"e_orders":   {"سفارش‌های زیادی ثبت شد؛ کمی بعد دوباره امتحان کنید.", "Too many orders; try again a little later."},
+	"e_receipts": {"رسیدهای زیادی فرستاده شد؛ کمی بعد دوباره امتحان کنید.", "Too many receipts; try again a little later."},
+	"e_big":      {"فایل بزرگ‌تر از ۵ مگابایت است.", "The file is larger than 5 MB."},
+	"e_type":     {"رسید باید عکس JPG، PNG یا WebP باشد.", "The receipt must be a JPG, PNG or WebP picture."},
+	"e_receipt":  {"رسید ثبت نشد: ", "The receipt was not saved: "},
+	"m_receipt":  {"رسید ثبت شد.", "Receipt received."},
+	"e_tries":    {"تلاش‌های زیادی شد؛ کمی بعد دوباره امتحان کنید.", "Too many tries; try again a little later."},
+	"e_gateway":  {"درگاه در دسترس نیست: ", "The payment gateway is not available: "},
+	"e_notPaid":  {"پرداخت انجام نشد: ", "The payment did not go through: "},
 }
 
 // shop is one of the shop's sentences in the page's language.

@@ -374,6 +374,9 @@ func (b *Bot) react(chat, msg int64, emoji string) {
 
 // SupportReact sets a receipt on several of the person's messages.
 func (b *Bot) SupportReact(chat int64, msgs []int64, emoji string) {
+	if store.IsWebSupportChat(chat) {
+		return
+	}
 	for _, m := range msgs {
 		b.react(chat, m, emoji)
 	}
@@ -382,7 +385,7 @@ func (b *Bot) SupportReact(chat int64, msgs []int64, emoji string) {
 // SupportTyping shows "typing…" in the person's chat while an admin writes.
 func (b *Bot) SupportTyping(thread int64) {
 	th, err := b.d.St.SupportThreadByID(thread)
-	if err != nil || !b.once(&b.sp.typing, th.Chat, 4*time.Second) {
+	if err != nil || th.Web() || !b.once(&b.sp.typing, th.Chat, 4*time.Second) {
 		return
 	}
 	b.call("sendChatAction", map[string]any{"chat_id": th.Chat, "action": "typing"})
@@ -402,6 +405,12 @@ func SupportPhotoType(data []byte) string {
 }
 
 func (b *Bot) saveSupportPhoto(data []byte) (string, error) {
+	return SaveSupportPhoto(b.d.SupportDir, data)
+}
+
+// SaveSupportPhoto keeps a support picture (checked by its content) in dir
+// under a random name, and returns the name.
+func SaveSupportPhoto(dir string, data []byte) (string, error) {
 	ct := SupportPhotoType(data)
 	if ct == "" {
 		return "", errors.New("only JPEG, PNG, WebP and GIF pictures")
@@ -409,17 +418,49 @@ func (b *Bot) saveSupportPhoto(data []byte) (string, error) {
 	if len(data) > supportPhotoMax {
 		return "", errors.New("the picture is larger than 5 MB")
 	}
-	if b.d.SupportDir == "" {
+	if dir == "" {
 		return "", errors.New("no folder for support photos")
 	}
-	if err := os.MkdirAll(b.d.SupportDir, 0o700); err != nil {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", err
 	}
 	name := util.RandomHex(16) + photoExt[ct]
-	if err := os.WriteFile(filepath.Join(b.d.SupportDir, name), data, 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, name), data, 0o600); err != nil {
 		return "", err
 	}
 	return name, nil
+}
+
+// WebReply answers a conversation started on the subscription page: the
+// answer is kept, and the person reads it there (no Telegram involved).
+func WebReply(st *store.Store, dir string, thread int64, by, text string, photo []byte) (*store.SupportMessage, error) {
+	text = strings.TrimSpace(text)
+	if text == "" && len(photo) == 0 {
+		return nil, errors.New("write the answer first")
+	}
+	if n := utf8.RuneCountInString(text); n > MaxSupportAnswer {
+		return nil, fmt.Errorf("the answer is longer than %d characters", MaxSupportAnswer)
+	}
+	name := ""
+	if len(photo) > 0 {
+		var err error
+		if name, err = SaveSupportPhoto(dir, photo); err != nil {
+			return nil, err
+		}
+	}
+	msg, _, err := st.SupportAnswer(thread, by, text, name, time.Now().Unix())
+	if err != nil && name != "" {
+		os.Remove(filepath.Join(dir, name))
+	}
+	return msg, err
+}
+
+// SupportAlert tells the bot's admins about a message written on the
+// subscription page, when the support settings ask for alerts.
+func (b *Bot) SupportAlert(th *store.SupportThread, m *store.SupportMessage, u *store.User) {
+	if LoadSupport(b.d.St).Alert {
+		b.alertSupport(th, m, u)
+	}
 }
 
 func (b *Bot) removeSupportPhotos(names ...string) {
@@ -445,6 +486,9 @@ func (b *Bot) SupportReply(thread int64, by, text string, photo []byte) (*store.
 	th, err := b.d.St.SupportThreadByID(thread)
 	if err != nil {
 		return nil, errors.New("no such conversation")
+	}
+	if th.Web() { // written on the subscription page: answered there
+		return WebReply(b.d.St, b.d.SupportDir, thread, by, text, photo)
 	}
 	b.mu.Lock()
 	token := b.token

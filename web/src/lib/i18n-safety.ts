@@ -16,6 +16,8 @@ export const safetyFa = {
   bkConfirmBody: "این کار روی همهٔ کاربران انتخاب‌شده انجام می‌شود:",
   bkHiddenWarn: "{n} نفر از این‌ها با فیلتر فعلی در فهرست دیده نمی‌شوند.",
   bkMore: "و {n} نفر دیگر",
+  spWeb: "صفحهٔ اشتراک",
+  spWebHint: "این گفتگو از صفحهٔ اشتراک آمده است؛ پاسخ همان‌جا دیده می‌شود و به ربات تلگرام نیاز ندارد.",
 };
 
 export const safetyEn: Record<keyof typeof safetyFa, string> = {
@@ -32,4 +34,6 @@ export const safetyEn: Record<keyof typeof safetyFa, string> = {
   bkConfirmBody: "This applies to every selected user:",
   bkHiddenWarn: "{n} of them are not shown by the current filters.",
   bkMore: "and {n} more",
+  spWeb: "Subscription page",
+  spWebHint: "This conversation came from the subscription page; the answer shows there and needs no Telegram bot.",
 };

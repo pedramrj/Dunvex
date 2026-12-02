@@ -23,6 +23,7 @@ type Supporter interface {
 	SupportReply(thread int64, by, text string, photo []byte) (*store.SupportMessage, error)
 	SupportReact(chat int64, msgs []int64, emoji string)
 	SupportTyping(thread int64)
+	SupportAlert(th *store.SupportThread, m *store.SupportMessage, u *store.User)
 }
 
 // SupportDir is where support photos are kept.
@@ -54,11 +55,12 @@ type supportUser struct {
 type threadView struct {
 	*store.SupportThread
 	Waiting bool         `json:"waiting"`
+	Web     bool         `json:"web"`  // written on the subscription page, not in Telegram
 	User    *supportUser `json:"user"` // nil: no subscription (a guest) or it was deleted
 }
 
 func (s *Server) threadView(r *http.Request, th *store.SupportThread, online map[int64]bool, owners map[int64]string) threadView {
-	v := threadView{SupportThread: th, Waiting: th.Waiting()}
+	v := threadView{SupportThread: th, Waiting: th.Waiting(), Web: th.Web()}
 	if th.UserID == 0 {
 		return v
 	}
@@ -154,7 +156,7 @@ func (s *Server) seenSupport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ids := s.St.SupportMarkSeen(th.ID)
-	if sp := s.supporter(); sp != nil && len(ids) > 0 {
+	if sp := s.supporter(); sp != nil && len(ids) > 0 && !th.Web() {
 		go sp.SupportReact(th.Chat, ids, bot.ReceiptSeen)
 	}
 	writeJSON(w, 200, map[string]int{"seen": len(ids)})
@@ -167,7 +169,7 @@ func (s *Server) replySupport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	sp := s.supporter()
-	if sp == nil {
+	if sp == nil && !th.Web() {
 		fail(w, 409, "the Telegram bot is not available")
 		return
 	}
@@ -202,7 +204,13 @@ func (s *Server) replySupport(w http.ResponseWriter, r *http.Request) {
 		}
 		text = in.Text
 	}
-	msg, err := sp.SupportReply(th.ID, adminOf(r).Username, text, photo)
+	var msg *store.SupportMessage
+	var err error
+	if th.Web() { // the person reads it on the subscription page
+		msg, err = bot.WebReply(s.St, s.SupportDir(), th.ID, adminOf(r).Username, text, photo)
+	} else {
+		msg, err = sp.SupportReply(th.ID, adminOf(r).Username, text, photo)
+	}
 	if err != nil {
 		fail(w, 400, err.Error())
 		return
@@ -217,7 +225,7 @@ func (s *Server) typingSupport(w http.ResponseWriter, r *http.Request) {
 	if th == nil {
 		return
 	}
-	if sp := s.supporter(); sp != nil {
+	if sp := s.supporter(); sp != nil && !th.Web() {
 		go sp.SupportTyping(th.ID)
 	}
 	w.WriteHeader(http.StatusNoContent)

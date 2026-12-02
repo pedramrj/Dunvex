@@ -90,7 +90,7 @@ export function SupportPage({ arg }: { arg?: string }) {
 
       {total === 0 && !query ? (
         <div className="glass rounded-[20px]">
-          {!configured ? (
+          {!configured && !info.on ? (
             <Empty icon={<Bot className="size-7" />} title={t("spNoBot")} hint={t("spNoBotHint")}
               action={owner && <Button variant="primary" onClick={() => navigate("settings", "telegram")}>{t("bcSetUpBot")}</Button>} />
           ) : (
@@ -274,7 +274,7 @@ function Header({ th, onOpen, onDelete }: { th: SupportThread; onOpen: (open: bo
             <span className="sm:hidden shrink-0 inline-flex items-center gap-1" style={{ color: u ? statusMeta[u.status].color : undefined }}>
               <Dot color={u ? statusMeta[u.status].color : "var(--color-ink3)"} size={6} />{u ? t(statusMeta[u.status].key) : t("spGuest")}<span className="text-ink3">·</span>
             </span>
-            <span className="truncate" dir="ltr">{[th.name, th.username && "@" + th.username].filter(Boolean).join(" · ") || "Telegram"}</span>
+            <span className="truncate" dir={th.web ? undefined : "ltr"}>{th.web ? t("spWeb") : [th.name, th.username && "@" + th.username].filter(Boolean).join(" · ") || "Telegram"}</span>
           </div>
         </div>
         <div className="flex items-center gap-0.5 shrink-0">
@@ -441,6 +441,13 @@ function Details({ th }: { th: SupportThread }) {
           <p className="text-[12.5px] text-ink3 leading-relaxed">{t("spNoUser")}</p>
         )}
       </DetailSection>
+      {th.web ? (
+      <DetailSection title={t("spWeb")}>
+        <p className="text-[12.5px] text-ink3 leading-relaxed">{t("spWebHint")}</p>
+        <Row label={t("spStarted")}>{date(th.createdAt, lang)}</Row>
+        <Row label={t("spMessages")}><span className="num">{n(th.messages)}</span></Row>
+      </DetailSection>
+      ) : (
       <DetailSection title={t("spTelegram")}>
         {th.name && <Row label={t("name")}><bdi>{th.name}</bdi></Row>}
         {th.username && <Row label={t("username")}><a className="text-primary2 hover:underline" dir="ltr" href={"https://t.me/" + th.username} target="_blank" rel="noreferrer">@{th.username}</a></Row>}
@@ -448,6 +455,7 @@ function Details({ th }: { th: SupportThread }) {
         <Row label={t("spStarted")}>{date(th.createdAt, lang)}</Row>
         <Row label={t("spMessages")}><span className="num">{n(th.messages)}</span></Row>
       </DetailSection>
+      )}
     </aside>
   );
 }

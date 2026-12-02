@@ -31,6 +31,20 @@ type SupportThread struct {
 	Messages  int    `json:"messages"` // messages kept
 }
 
+// webChatBase marks a conversation started on the subscription page instead
+// of Telegram: its chat is webChatBase minus the user's id (Telegram's chat
+// ids never go this low), so each subscription has one web conversation.
+const webChatBase = -(int64(1) << 62)
+
+// WebSupportChat is the chat of a subscription's web conversation.
+func WebSupportChat(userID int64) int64 { return webChatBase - userID }
+
+// IsWebSupportChat says whether a thread was started on the subscription page.
+func IsWebSupportChat(chat int64) bool { return chat <= webChatBase }
+
+// Web says whether the thread was started on the subscription page.
+func (t *SupportThread) Web() bool { return IsWebSupportChat(t.Chat) }
+
 // Waiting says whether the person waits for an answer.
 func (t *SupportThread) Waiting() bool { return t.Open && !t.LastStaff && t.LastAt > 0 }
 
