@@ -199,6 +199,24 @@ func (s *Store) SetSetting(key, value string) error {
 	return err
 }
 
+// SetSettings writes several settings at once: all of them, or (on any
+// error) none.
+func (s *Store) SetSettings(kv map[string]string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	tx, err := s.DB.Begin()
+	if err != nil {
+		return err
+	}
+	for k, v := range kv {
+		if _, err := tx.Exec(`INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value`, k, v); err != nil {
+			tx.Rollback()
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
 // AllSettings returns every setting.
 func (s *Store) AllSettings() map[string]string {
 	out := map[string]string{}

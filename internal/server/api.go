@@ -187,16 +187,18 @@ func (s *Server) apiMux() http.Handler {
 	h("GET /cores/{name}/config", O, s.coreConfig)
 
 	h("GET /backup", O, s.backup)
-	h("POST /restore", O, s.restore)
+	// every restore replaces the whole database (admins and API keys included): a signed-in person only
+	hs := func(pattern, role string, fn handler) { mux.Handle(pattern, s.needSession(role, fn)) }
+	hs("POST /restore", O, s.restore)
 	h("GET /backups", O, s.getBackups)
 	h("POST /backups", O, s.makeBackup)
 	h("PUT /backups/settings", O, s.putBackupSettings)
 	h("POST /backups/check-bucket", O, s.checkBucket)
 	h("GET /backups/{name}", O, s.downloadBackup)
 	h("DELETE /backups/{name}", O, s.deleteBackup)
-	h("POST /backups/{name}/restore", O, s.restoreStored)
+	hs("POST /backups/{name}/restore", O, s.restoreStored)
 	h("GET /backups/pitr", O, s.getPITR)
-	h("POST /backups/pitr/restore", O, s.restorePITR)
+	hs("POST /backups/pitr/restore", O, s.restorePITR)
 	h("POST /backups/pitr/backup", O, s.backupPITR)
 	h("GET /update", O, s.checkUpdate)
 	h("GET /versions", A, s.getVersions)
@@ -1411,6 +1413,9 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	needRestart, domainChanged := false, false
+	// every value is checked first and written together at the end: a request
+	// with one bad value changes nothing
+	changes := map[string]string{}
 	for k, v := range in {
 		if !allowed[k] {
 			continue
@@ -1476,10 +1481,22 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
-		s.St.SetSetting(k, v)
+		changes[k] = v
 	}
-	if in["panel_path"] != "" && normPath(in["panel_path"]) == s.SubPath() {
+	// the two paths as they will be, not as they were
+	panelPath, subPath := s.PanelPath(), s.SubPath()
+	if v, ok := changes["panel_path"]; ok {
+		panelPath = v
+	}
+	if v, ok := changes["sub_path"]; ok {
+		subPath = v
+	}
+	if normPath(panelPath) == normPath(subPath) {
 		fail(w, 400, "panel path and subscription path must differ")
+		return
+	}
+	if err := s.St.SetSettings(changes); err != nil {
+		fail(w, 500, "the settings could not be saved: "+err.Error())
 		return
 	}
 	if domainChanged {

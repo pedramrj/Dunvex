@@ -30,7 +30,14 @@ func adminOf(r *http.Request) *store.Admin {
 }
 
 // need wraps a handler with login, role and CSRF checks.
-func (s *Server) need(role string, h handler) http.Handler {
+func (s *Server) need(role string, h handler) http.Handler { return s.guard(role, false, h) }
+
+// needSession is need for what only a person signed in to the panel may do:
+// no API key, full or read-only, reaches it (restores replace the admins and
+// every key too, so automation must not be able to start one).
+func (s *Server) needSession(role string, h handler) http.Handler { return s.guard(role, true, h) }
+
+func (s *Server) guard(role string, sessionOnly bool, h handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		a, sid := s.cookieAdmin(r)
 		var key *store.APIKey
@@ -46,6 +53,10 @@ func (s *Server) need(role string, h handler) http.Handler {
 			return
 		}
 		if key != nil {
+			if sessionOnly {
+				fail(w, http.StatusForbidden, "this needs a person signed in to the panel; API keys cannot do it")
+				return
+			}
 			// a key works the panel, but cannot change who may sign in
 			// (a restore would replace the admins too)
 			if strings.HasPrefix(r.URL.Path, "/account") || r.URL.Path == "/logout" || strings.HasPrefix(r.URL.Path, "/admins") || r.URL.Path == "/restore" {

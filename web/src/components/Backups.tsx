@@ -147,12 +147,16 @@ function Stored({ info, reload }: { info: BackupInfo; reload: () => void }) {
     if (!(await confirm({ title: t("bkRestoreTitle"), body: t("bkRestoreBody").replace("{name}", f.name), danger: true, confirmLabel: t("restore") }))) return;
     restoreWith((pass) => api(`backups/${encodeURIComponent(f.name)}/restore`, { body: { passphrase: pass } }));
   };
-  const upload = (fl: File) => restoreWith((pass) => {
-    const form = new FormData();
-    form.append("file", fl);
-    if (pass) form.append("passphrase", pass);
-    return api("restore", { form });
-  });
+  // choosing a file changes nothing by itself: the restore waits for an explicit yes
+  const upload = async (fl: File) => {
+    if (!(await confirm({ title: t("bkRestoreTitle"), body: t("bkRestoreBody").replace("{name}", `${fl.name} (${(fl.size / 1048576).toFixed(1)} MB)`), danger: true, confirmLabel: t("restore") }))) return;
+    restoreWith((pass) => {
+      const form = new FormData();
+      form.append("file", fl);
+      if (pass) form.append("passphrase", pass);
+      return api("restore", { form });
+    });
+  };
 
   return (
     <Panel icon={<HardDriveDownload className="size-4" />} title={t("bkStored")} sub={n(info.files.length)}>
