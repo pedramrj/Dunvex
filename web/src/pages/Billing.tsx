@@ -249,10 +249,11 @@ function Plans({ currency, wallet }: { currency: string; wallet: boolean }) {
   const toast = useToast();
   const [list, setList] = useState<Plan[] | null>(null);
   const [edit, setEdit] = useState<Plan | null>(null);
-  const load = useCallback(() => api<Plan[]>("billing/plans").then(setList).catch(() => setList([])), []);
+  const [err, setErr] = useState("");
+  const load = useCallback(() => api<Plan[]>("billing/plans").then((l) => { setList(l); setErr(""); }).catch((e) => setErr(e.message)), []);
   useEffect(() => { load(); }, [load]);
   const del = (p: Plan) => api(`billing/plans/${p.id}`, { method: "DELETE" }).then(() => { toast(t("deleted")); load(); }).catch((e) => toast(e.message, "error"));
-  if (!list) return <Skeleton className="h-40" />;
+  if (!list) return err ? <ErrorState message={err} onRetry={load} /> : <Skeleton className="h-40" />;
   return (
     <>
       <div className="flex justify-end mb-3"><Button variant="primary" icon={<Plus className="size-4" />} onClick={() => setEdit({ ...emptyPlan })}>{t("newPlan")}</Button></div>
@@ -436,7 +437,8 @@ function Wallets({ currency }: { currency: string }) {
   const [history, setHistory] = useState<{ id: number; username: string } | null>(null);
   const [amount, setAmount] = useState("");
   const [note, setNote] = useState("");
-  const load = useCallback(() => api<{ id: number; username: string; balance: number }[]>("billing/wallets").then(setList).catch(() => setList([])), []);
+  const [err, setErr] = useState("");
+  const load = useCallback(() => api<{ id: number; username: string; balance: number }[]>("billing/wallets").then((l) => { setList(l); setErr(""); }).catch((e) => setErr(e.message)), []);
   useEffect(() => { load(); }, [load]);
   const save = () => {
     if (!adjust) return;
@@ -445,7 +447,7 @@ function Wallets({ currency }: { currency: string }) {
       .then(() => { toast(t("saved")); setAdjust(null); setAmount(""); setNote(""); load(); })
       .catch((e) => toast(e.message, "error"));
   };
-  if (!list) return <Skeleton className="h-40" />;
+  if (!list) return err ? <ErrorState message={err} onRetry={load} /> : <Skeleton className="h-40" />;
   return (
     <Panel pad={false}>
       {list.length === 0 ? <Empty icon={<Wallet className="size-6" />} title={t("noTransactions")} /> : (

@@ -8,7 +8,7 @@ import {
   HardDriveDownload,
   RadioTower,
 } from "lucide-react";
-import { api, setUnauthorizedHandler, VERSION_LABEL, type Event, type Me, type Role, type StatusInfo, type User } from "./lib/api";
+import { api, ApiError, setUnauthorizedHandler, VERSION_LABEL, type Event, type Me, type Role, type StatusInfo, type User } from "./lib/api";
 import { ago, cx } from "./lib/format";
 import { useI18n, type Key } from "./lib/i18n";
 import { usePrefs, useHotkey, type Theme } from "./lib/prefs";
@@ -17,6 +17,7 @@ import { eventText } from "./lib/events";
 import { Logo, Wordmark } from "./components/Logo";
 import { Intro, introDue } from "./components/Intro";
 import { Login } from "./pages/Login";
+import { ConnectionBar, Unreachable } from "./components/Connection";
 import { OverviewPage } from "./pages/Overview";
 import { UsersPage } from "./pages/Users";
 import { ProtocolsPage } from "./pages/Protocols";
@@ -92,12 +93,16 @@ export const roleColor: Record<Role, string> = { owner: "var(--warn)", admin: "v
 
 export default function App() {
   const { prefs } = usePrefs();
-  const [auth, setAuth] = useState<"loading" | "in" | "out">("loading");
+  const [auth, setAuth] = useState<"loading" | "in" | "out" | "down">("loading");
   const [me, setMe] = useState<Me | null>(null);
   const [intro, setIntro] = useState(() => introDue(prefs.intro));
 
   const check = useCallback(() => {
-    api<Me>("me").then((r) => { setMe(r); setAuth("in"); }).catch(() => setAuth("out"));
+    api<Me>("me").then((r) => { setMe(r); setAuth("in"); }).catch((e) => {
+      // only a refused session signs out: no answer, or a server error, is not one
+      if (e instanceof ApiError && e.status === 401) setAuth("out");
+      else setAuth((cur) => (cur === "in" ? "in" : "down"));
+    });
   }, []);
   useEffect(() => {
     setUnauthorizedHandler(() => setAuth("out"));
@@ -122,7 +127,7 @@ export default function App() {
       <RingDefs />
       <div className="grain" aria-hidden />
       {intro && <Intro onDone={() => setIntro(false)} />}
-      {auth === "loading" ? <div className="aurora" /> : auth === "out" || !me ? <Login onDone={check} /> : <Shell me={me} reload={check} onOut={() => setAuth("out")} />}
+      {auth === "loading" ? <div className="aurora" /> : auth === "down" ? <Unreachable onRetry={check} /> : auth === "out" || !me ? <Login onDone={check} /> : <Shell me={me} reload={check} onOut={() => setAuth("out")} />}
     </ConfirmProvider>
   );
 }
@@ -217,6 +222,7 @@ function Shell({ me, reload, onOut }: { me: Me; reload: () => void; onOut: () =>
         {!focus ? <Sidebar items={items} page={page} me={me} status={status} unread={unread} supportUnread={supportUnread} onLogout={logout} /> : <span />}
 
         <div className="min-w-0 flex flex-col">
+          <ConnectionBar />
           {!focus && <Topbar page={page} arg={route.arg} me={me} status={status} events={events} unread={unread} markRead={markRead} onPalette={() => setPalette(true)} onLogout={logout} onMenu={() => setMobileNav(true)} />}
           <main id="main" tabIndex={-1} className="outline-none min-w-0 flex-1 px-4 sm:px-6 lg:px-8 pt-5 md:pt-6 pb-28 md:pb-12 max-w-[1560px] w-full mx-auto">
             <div key={page} className="rise">

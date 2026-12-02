@@ -8,7 +8,7 @@ import { TagChip, TagInput, TagList, hasTag, normalizeTag, sameTag } from "../co
 import { GB, ago, bytes, copyText, cx, date, regionName, speed } from "../lib/format";
 import { operatorName } from "../lib/operators";
 import { useI18n } from "../lib/i18n";
-import {  Avatar, Badge, Button, Chip, ChipSelect, ConfirmButton, CopyField, Dialog, Dot, Empty, IconButton, Input, KV, Label, Meter, Panel, Ring, ringColor, Segmented, Select, Sheet,
+import {  Avatar, Badge, Button, Chip, ChipSelect, ConfirmButton, CopyField, Dialog, Dot, Empty, ErrorState, IconButton, Input, KV, Label, Meter, Panel, Ring, ringColor, Segmented, Select, Sheet,
   Skeleton, StatusBadge, Tabs, Toggle, useToast, ContextMenu, useConfirm, type MenuItem, EventMsg } from "../components/ui";
 import { UsageChart } from "../components/charts";
 import { ShareSheet } from "../components/ShareSheet";
@@ -51,8 +51,10 @@ export function UsersPage({ arg }: { arg?: string }) {
   const [shared, setShared] = useState<User[] | null>(null); // the users just made, with their links
   const isAdmin = can(me.admin.role, "admin");
 
+  const [loadErr, setLoadErr] = useState("");
   const load = useCallback(() => {
-    api<User[]>("users").then(setUsers).catch((e) => toast(e.message, "error"));
+    // a failed refresh keeps the list (the connection bar says it is stale); a first load that fails says so
+    api<User[]>("users").then((u) => { setUsers(u); setLoadErr(""); }).catch((e) => { setLoadErr(e.message); if (e.status !== 0) toast(e.message, "error"); });
     api<TagCount[]>("users/tags").then(setAllTags).catch(() => {});
   }, [toast]);
   useEffect(() => {
@@ -110,6 +112,22 @@ export function UsersPage({ arg }: { arg?: string }) {
   // the tags to offer: the ones in use, plus any picked that is no longer on anyone
   const tagChoices = useMemo(() => [...allTags, ...tagSel.filter((x) => !allTags.some((tc) => sameTag(tc.tag, x))).map((tag) => ({ tag, count: 0 }))], [allTags, tagSel]);
   const shownTags = tagsOpen ? tagChoices : tagChoices.filter((tc, i) => i < TAGS_SHOWN || hasTag(tagSel, tc.tag));
+  // the selection counts what is on screen: select-all and its half-state go by
+  // membership, and what the filters hide is named, never acted on silently
+  const selShown = useMemo(() => list.filter((u) => sel.has(u.id)).length, [list, sel]);
+  const selHidden = sel.size - selShown;
+  useEffect(() => {
+    if (!users) return;
+    const ids = new Set(users.map((u) => u.id));
+    setSel((s) => { const x = new Set([...s].filter((id) => ids.has(id))); return x.size === s.size ? s : x; });
+  }, [users]);
+  const toggleShown = () => setSel((s) => {
+    const x = new Set(s);
+    const all = list.length > 0 && list.every((u) => x.has(u.id));
+    for (const u of list) all ? x.delete(u.id) : x.add(u.id);
+    return x;
+  });
+  const keepShown = () => setSel((s) => new Set(list.filter((u) => s.has(u.id)).map((u) => u.id)));
   const selTags = useMemo(() => {
     const out: string[] = [];
     for (const u of users ?? []) if (sel.has(u.id)) for (const tag of u.tags ?? []) if (!hasTag(out, tag)) out.push(tag);
@@ -121,8 +139,8 @@ export function UsersPage({ arg }: { arg?: string }) {
     </button>
   );
 
-  const bulk = (action: string, extra: Record<string, unknown> = {}) =>
-    api<{ affected: number }>("users/bulk", { body: { ids: [...sel], action, ...extra } })
+  const bulk = (action: string, extra: Record<string, unknown> = {}, ids: number[] = [...sel]) =>
+    api<{ affected: number }>("users/bulk", { body: { ids, action, ...extra } })
       .then((r) => {
         toast(`${n(r.affected)} ✓`);
         setSel(new Set());
@@ -133,6 +151,25 @@ export function UsersPage({ arg }: { arg?: string }) {
 
   const editing = arg && arg !== "new" ? users?.find((u) => String(u.id) === arg) : undefined;
   const confirm = useConfirm();
+  /** Shows who a change touches (hidden ones too) and runs it on exactly those. */
+  const previewBulk = async (action: string, label: string, extra: Record<string, unknown> = {}, danger = false) => {
+    const chosen = (users ?? []).filter((u) => sel.has(u.id));
+    if (!chosen.length) return;
+    const shown = chosen.slice(0, 12);
+    const ok = await confirm({
+      title: t("bkConfirmTitle").replace("{action}", label).replace("{n}", n(chosen.length)), body: t("bkConfirmBody"), danger, confirmLabel: label,
+      content: (
+        <div className="mt-3 flex flex-col gap-2">
+          <ul className="flex flex-wrap gap-1.5">
+            {shown.map((u) => <li key={u.id} className="rounded-lg border border-hair bg-fg/[.04] px-2 py-0.5 text-[12.5px]" dir="auto">{u.name}</li>)}
+            {chosen.length > shown.length && <li className="px-1 py-0.5 text-[12.5px] text-ink3">{t("bkMore").replace("{n}", n(chosen.length - shown.length))}</li>}
+          </ul>
+          {selHidden > 0 && <p className="text-[12.5px] text-warn">{t("bkHiddenWarn").replace("{n}", n(selHidden))}</p>}
+        </div>
+      ),
+    });
+    if (ok) bulk(action, extra, chosen.map((u) => u.id));
+  };
   const one = (_u: User, path: string, method = "POST", body: unknown = {}) =>
     api(path, { method, body }).then(() => { toast(t("saved")); load(); }).catch((e) => toast(e.message, "error"));
   const rowMenu = (u: User): MenuItem[] => [
@@ -238,18 +275,26 @@ export function UsersPage({ arg }: { arg?: string }) {
       {sel.size > 0 && (
         <div className="rise sticky top-16 md:top-4 z-20 mb-3 flex flex-wrap items-center gap-2 rounded-2xl glass-strong px-3 py-2.5 shadow-[0_18px_40px_-16px_rgba(0,0,0,.8)]">
           <Badge color="var(--color-cdn)" className="h-7">{n(sel.size)} {t("selected")}</Badge>
+          {selHidden > 0 && (
+            <span className="inline-flex items-center gap-1.5 text-[12.5px] text-warn">
+              {t("bkHidden").replace("{n}", n(selHidden))}
+              <button onClick={keepShown} className="underline underline-offset-2 hover:text-ink">{t("bkClearHidden")}</button>
+            </span>
+          )}
           <Button size="sm" icon={<Megaphone className="size-4" />} onClick={() => navigate("broadcast", "u" + [...sel].join("-"))}>{t("bcMessageUsers")}</Button>
           <Button size="sm" icon={<Tags className="size-4" />} onClick={() => setTagDlg(true)}>{t("tagBulk")}</Button>
-          <Button size="sm" icon={<CalendarPlus className="size-4" />} onClick={() => bulk("extend", { days: 30 })}>{t("extend")} {n(30)} {t("days")}</Button>
-          <Button size="sm" icon={<RotateCcw className="size-4" />} onClick={() => bulk("reset")}>{t("resetUsage")}</Button>
-          <Button size="sm" icon={<Play className="size-4" />} onClick={() => bulk("enable")}>{t("enable")}</Button>
-          <Button size="sm" icon={<Power className="size-4" />} onClick={() => bulk("disable")}>{t("disable")}</Button>
-          <ConfirmButton icon={<Trash2 className="size-4" />} onConfirm={() => bulk("delete")}>{t("delete")}</ConfirmButton>
+          <Button size="sm" icon={<CalendarPlus className="size-4" />} onClick={() => previewBulk("extend", `${t("extend")} ${n(30)} ${t("days")}`, { days: 30 })}>{t("extend")} {n(30)} {t("days")}</Button>
+          <Button size="sm" icon={<RotateCcw className="size-4" />} onClick={() => previewBulk("reset", t("resetUsage"), {}, true)}>{t("resetUsage")}</Button>
+          <Button size="sm" icon={<Play className="size-4" />} onClick={() => previewBulk("enable", t("enable"))}>{t("enable")}</Button>
+          <Button size="sm" icon={<Power className="size-4" />} onClick={() => previewBulk("disable", t("disable"), {}, true)}>{t("disable")}</Button>
+          <Button size="sm" icon={<Trash2 className="size-4" />} className="text-bad" onClick={() => previewBulk("delete", t("delete"), {}, true)}>{t("delete")}</Button>
           <button onClick={() => setSel(new Set())} className="ms-auto text-ink3 hover:text-ink text-[13px] px-2 h-8">{t("cancel")}</button>
         </div>
       )}
 
-      {!users ? (
+      {!users && loadErr ? (
+        <ErrorState message={loadErr} onRetry={load} />
+      ) : !users ? (
         <div className="flex flex-col gap-2">{[0, 1, 2, 3, 4].map((i) => <Skeleton key={i} className="h-16" />)}</div>
       ) : users.length === 0 ? (
         <div className="glass rounded-[20px]">
@@ -261,8 +306,9 @@ export function UsersPage({ arg }: { arg?: string }) {
       ) : (
         <div className="glass edge rounded-[20px] overflow-hidden">
           <div className="hidden lg:grid grid-cols-[32px_minmax(200px,1.6fr)_124px_minmax(180px,1.4fr)_84px_176px] items-center gap-3 px-5 h-12 text-[12px] text-ink3 font-medium border-b border-hair bg-fg/[.015]">
-            <input type="checkbox" aria-label={t("all")} className="accent-[var(--primary)] size-4 cursor-pointer" checked={sel.size > 0 && sel.size === list.length}
-              onChange={(e) => setSel(e.target.checked ? new Set(list.map((u) => u.id)) : new Set())} />
+            <input type="checkbox" aria-label={t("all")} className="accent-[var(--primary)] size-4 cursor-pointer"
+              checked={list.length > 0 && selShown === list.length} aria-checked={selShown > 0 && selShown < list.length ? "mixed" : undefined}
+              ref={(el) => { if (el) el.indeterminate = selShown > 0 && selShown < list.length; }} onChange={toggleShown} />
             <Sh k="name">{t("name")}</Sh>
             <Sh k="expiry">{t("ends")}</Sh>
             <Sh k="usage">{t("usage")}</Sh>

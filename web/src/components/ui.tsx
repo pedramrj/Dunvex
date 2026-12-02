@@ -6,6 +6,7 @@ import { useI18n } from "../lib/i18n";
 import { usePrefs } from "../lib/prefs";
 import { eventText } from "../lib/events";
 import type { Status } from "../lib/api";
+import { NO_ANSWER } from "../lib/conn";
 
 // ================================================================= buttons
 
@@ -431,6 +432,7 @@ export function Empty({ icon, title, hint, action }: { icon: ReactNode; title: s
 
 export function ErrorState({ message, onRetry }: { message: string; onRetry?: () => void }) {
   const { t } = useI18n();
+  if (message === NO_ANSWER) message = t("connNoAnswer");
   return (
     <div role="alert" className="flex flex-wrap items-center gap-3 rounded-2xl border border-bad/35 bg-bad/[.07] px-4 py-3 text-[13.5px]">
       <AlertTriangle className="size-5 text-bad shrink-0" />
@@ -726,7 +728,7 @@ function Floating({ x, y, alignRight, onClose, children }: { x: number; y: numbe
 
 // ================================================================= dialogs
 
-interface ConfirmOpts { title: string; body?: string; danger?: boolean; confirmLabel?: string }
+interface ConfirmOpts { title: string; body?: string; danger?: boolean; confirmLabel?: string; /** what the action touches, under the text */ content?: ReactNode }
 const ConfirmCtx = createContext<(o: ConfirmOpts) => Promise<boolean>>(async () => false);
 export const useConfirm = () => useContext(ConfirmCtx);
 
@@ -740,6 +742,7 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
       <Dialog open={!!req} onClose={() => done(false)} title={req?.title ?? ""} danger={req?.danger}
         footer={<ConfirmFooter danger={req?.danger} label={req?.confirmLabel} onCancel={() => done(false)} onOk={() => done(true)} />}>
         {req?.body && <p className="text-ink2 text-[14px] leading-relaxed">{req.body}</p>}
+        {req?.content}
       </Dialog>
     </ConfirmCtx.Provider>
   );
@@ -868,12 +871,14 @@ const ToastCtx = createContext<ToastFn>(() => {});
 export const useToast = () => useContext(ToastCtx);
 
 export function ToastProvider({ children }: { children: ReactNode }) {
+  const { t } = useI18n();
   const [items, setItems] = useState<{ id: number; msg: string; kind: "ok" | "error" | "info" }[]>([]);
   const push = useCallback<ToastFn>((msg, kind = "ok") => {
+    if (msg === NO_ANSWER) msg = t("connNoAnswer");
     const id = Date.now() + Math.random();
     setItems((x) => [...x.slice(-3), { id, msg, kind }]);
     setTimeout(() => setItems((x) => x.filter((i) => i.id !== id)), kind === "error" ? 6000 : 2800);
-  }, []);
+  }, [t]);
   return (
     <ToastCtx.Provider value={push}>
       {children}

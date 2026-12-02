@@ -20,6 +20,8 @@ export class ApiError extends Error {
   }
 }
 
+import { markDown, markOk, NO_ANSWER, unavailable } from "./conn";
+
 let onUnauthorized: () => void = () => {};
 export function setUnauthorizedHandler(fn: () => void) {
   onUnauthorized = fn;
@@ -34,7 +36,16 @@ export async function api<T = unknown>(path: string, opts: { method?: string; bo
     headers["Content-Type"] = "application/json";
     body = JSON.stringify(opts.body);
   }
-  const res = await fetch(BASE + path, { method, headers, body, credentials: "same-origin" });
+  let res: Response;
+  try {
+    res = await fetch(BASE + path, { method, headers, body, credentials: "same-origin" });
+  } catch (e) {
+    // no answer at all: the network or the server is down, the session is not over
+    markDown(e instanceof Error ? e.message : String(e));
+    throw new ApiError(0, NO_ANSWER);
+  }
+  if (unavailable(res.status)) markDown(res.status + " " + res.statusText);
+  else markOk();
   if (res.status === 401 && !path.startsWith("login")) onUnauthorized(); // a refused sign-in is no lost session
   const text = await res.text();
   let data: any = null;

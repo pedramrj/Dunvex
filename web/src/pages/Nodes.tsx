@@ -35,7 +35,7 @@ export function NodesPage() {
   const toast = useToast();
   const iran = useIran(); // seen from Iran, and each address's wear
   const loadVersions = useCallback((check = false) => api<Versions>("versions" + (check ? "?check=1" : "")).then(setVers).catch(() => {}), []);
-  const loadNodes = useCallback(() => { loadVersions(); return api<NodeView[]>("nodes").then(setNodes).catch(() => setNodes([])); }, [loadVersions]);
+  const loadNodes = useCallback(() => { loadVersions(); return api<NodeView[]>("nodes").then(setNodes).catch(() => {}); }, [loadVersions]); // a failed refresh keeps the servers shown
   useEffect(() => {
     let alive = true;
     const load = () => {
