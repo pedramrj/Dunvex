@@ -184,7 +184,10 @@ func TestGuardPort(t *testing.T) {
 	}
 
 	get := func(sni string) (string, error) {
-		conn, err := tls.DialWithDialer(&net.Dialer{Timeout: 3 * time.Second}, "tcp", addr, &tls.Config{ServerName: sni, InsecureSkipVerify: true})
+		// the guard answers, or closes a handshake it does not pass, at once:
+		// the timeout (dial and handshake through the guard to the site) only
+		// bounds a hang, and the whole suite stalls a test for seconds
+		conn, err := tls.DialWithDialer(&net.Dialer{Timeout: time.Minute}, "tcp", addr, &tls.Config{ServerName: sni, InsecureSkipVerify: true})
 		if err != nil {
 			return "", err
 		}

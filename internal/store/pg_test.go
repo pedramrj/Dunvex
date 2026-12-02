@@ -19,8 +19,9 @@ const bigChat = int64(7123456789) // a Telegram id past 2^31
 // and an emoji.
 const trickyNote = "یادداشت 📷 100% _x_ \\ back 'one' \\' \"two\" ;-- why?"
 
-// fill puts a little of everything into a store.
-func fill(t *testing.T, st *Store) {
+// fill puts a little of everything into a store, stamped with the time it
+// returns.
+func fill(t *testing.T, st *Store) time.Time {
 	t.Helper()
 	must := func(err error) {
 		t.Helper()
@@ -66,12 +67,13 @@ func fill(t *testing.T, st *Store) {
 		t.Fatal(err)
 	}
 	st.Log("test", "hello %s", "world")
+	return now
 }
 
 func TestStoreQueries(t *testing.T) {
 	st := openTest(t)
-	fill(t, st)
-	now := time.Now()
+	// the time fill wrote with: a clock read after it can be a second later
+	now := fill(t, st)
 
 	st.SetSetting("panel_port", "443")
 	if st.GetSetting("panel_port", "") != "443" || len(st.GetSetting("big", "")) != 100<<10 || len(st.AllSettings()) != 2 {
