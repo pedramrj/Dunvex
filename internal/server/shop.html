@@ -8,99 +8,132 @@
 <title>{{.Title}}</title>
 <style>
 @font-face{font-family:"DVX Text";src:url("{{.FontBase}}text.woff2") format("woff2");font-weight:100 900;font-display:swap}
+@font-face{font-family:"DVX Display";src:url("{{.FontBase}}fa.woff2") format("woff2");font-weight:100 900;font-display:swap}
 @font-face{font-family:"DVX Latin";src:url("{{.FontBase}}en.woff2") format("woff2");font-weight:100 900;font-display:swap;unicode-range:U+0000-024F,U+2000-206F}
 @font-face{font-family:"DVX Mono";src:url("{{.FontBase}}mono.woff2") format("woff2");font-weight:100 800;font-display:swap}
-/* Signal Console, as on the subscription page: black anodized modules, printed mono labels, LED status, one accent. */
-:root{--bg:#08090b;--line:#202328;--line2:#2a2d33;--text:#ece9e2;--muted:#aaa69c;--dim:#7f7c74;--accent:{{.Accent}};
-  --ok:#3ad48a;--bad:#ff4f5e;--violet:#a48bff;--warnc:#ffb23f;
-  --ui:"DVX Latin","DVX Text",system-ui,sans-serif;--mono:"DVX Mono",ui-monospace,Menlo,monospace}
-*{box-sizing:border-box}
-html{background:var(--bg)}
-body{margin:0;min-height:100vh;color:var(--text);font:15px/1.8 var(--ui);-webkit-font-smoothing:antialiased;
-  background:radial-gradient(40rem 22rem at 50% -8%,color-mix(in oklab,var(--accent) 12%,transparent),transparent 62%),var(--bg)}
-::selection{background:color-mix(in oklab,var(--accent) 40%,transparent)}
-.wrap{max-width:760px;margin:0 auto;padding:18px max(16px,env(safe-area-inset-left)) 56px max(16px,env(safe-area-inset-right))}
-.top{display:flex;align-items:center;gap:10px;margin:4px 2px 22px}
-.brand{display:flex;align-items:center;gap:10px;text-decoration:none;color:var(--text)}
-.lang{font:600 12px/1 var(--ui);color:var(--muted);text-decoration:none;border:1px solid var(--line2);border-radius:7px;padding:6px 8px;min-width:32px;text-align:center}
-.lang:hover{color:var(--text);border-color:#3a3e46}
-.lg{background:url("{{.Brand}}dunvex-logo-512.png") no-repeat}
-.lg-em{height:26px;aspect-ratio:1.454;background-size:132.7% auto;background-position:56.63% 34.44%}
-.lg-wm{width:92px;aspect-ratio:8.482;background-size:104.85% auto;background-position:53.45% 80.32%;opacity:.92}
+/* Signal Console, as on the subscription page: machined panels with a platinum top light, LEDs that carry a word, one accent. */
+:root{--g0:#08090b;--line:#202328;--line2:#2a2d33;--ink:#ece9e2;--ink2:#b4b0a6;--ink3:#8a867d;--acc:{{.Accent}};
+  --grn:#3ad48a;--red:#ff4f5e;--vio:#a48bff;--amb:#ffb23f;
+  --ui:"DVX Latin","DVX Text",system-ui,sans-serif;--disp:"DVX Latin","DVX Display","DVX Text",system-ui,sans-serif;--mono:"DVX Mono",ui-monospace,Menlo,monospace;
+  --ease:cubic-bezier(.23,1,.32,1)}
+*{box-sizing:border-box;scrollbar-width:thin;scrollbar-color:#2c3036 transparent}
+[hidden]{display:none!important}
+html{background:var(--g0)}
+body{margin:0;min-height:100vh;color:var(--ink);font:15px/1.8 var(--ui);-webkit-font-smoothing:antialiased;caret-color:var(--acc);
+  background:radial-gradient(60rem 26rem at 50% -10%,color-mix(in oklab,var(--acc) 11%,transparent),transparent 64%),var(--g0)}
+::selection{background:color-mix(in oklab,var(--acc) 42%,transparent);color:#fff}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px;border-radius:8px}
+.page{max-width:1120px;margin:0 auto;padding:16px max(16px,env(safe-area-inset-left)) 56px max(16px,env(safe-area-inset-right))}
 .sp{flex:1}
-.ss{font:500 10.5px/1.3 var(--mono);letter-spacing:.14em;text-transform:uppercase;color:var(--dim);direction:ltr;unicode-bidi:isolate}
-h1{margin:0 0 4px;font:600 22px/1.45 var(--ui)}
-.lead{color:var(--muted);margin:0 0 16px;font-size:14px}
-/* a hairline between facts: a dot beside Persian digits reads as a zero */
-.sep{display:inline-block;width:1px;height:.95em;background:var(--line2);vertical-align:-.14em;margin:0 9px}
-.glass{background:linear-gradient(180deg,#15161a,#101114);border:1px solid #1f2126;box-shadow:inset 0 1px 0 rgba(255,255,255,.05),0 1px 0 rgba(0,0,0,.7),0 22px 50px -28px rgba(0,0,0,.95)}
-.card{border-radius:16px;padding:16px;margin-top:12px}
-.card h2{font:600 15px/1.4 var(--ui);margin:0 0 12px;display:flex;align-items:center;gap:10px}
-.card h2 i{width:7px;height:7px;border-radius:50%;flex:none;background:var(--accent);box-shadow:0 0 0 2px color-mix(in oklab,var(--accent) 18%,transparent),0 0 8px color-mix(in oklab,var(--accent) 70%,transparent)}
-.plans{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px}
-.plan{border-radius:16px;padding:16px;display:flex;flex-direction:column;gap:12px;transition:border-color .15s}
-.plan:hover{border-color:color-mix(in oklab,var(--accent) 55%,#1f2126)}
-.plan h3{margin:0;font:600 16px/1.5 var(--ui);display:flex;align-items:center;gap:9px}
-.plan h3::before{content:"";width:7px;height:7px;border-radius:50%;flex:none;background:var(--ok);box-shadow:0 0 0 2px rgba(58,212,138,.16),0 0 8px rgba(58,212,138,.55)}
-.price{display:flex;align-items:baseline;gap:7px;font:700 27px/1.15 "DVX Text",var(--ui)}
-.price small{font:500 13px var(--ui);color:var(--muted)}
-.facts{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;font-size:13.5px;color:var(--muted);border-top:1px solid #1c1e23}
-.facts li{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:7px 0;border-bottom:1px solid #1c1e23}
-.facts b{color:var(--text);font-weight:600}
-.plan .btn{margin-top:auto}
-.muted{color:var(--muted);font-size:13px}
-.chip{display:inline-flex;align-items:center;gap:7px;border:1px solid var(--line2);border-radius:8px;padding:1px 10px;font-size:13px;line-height:1.85;color:var(--muted);background:#0d0e11}
-.dot{width:7px;height:7px;border-radius:50%;background:currentColor;display:inline-block;flex:none;box-shadow:0 0 8px currentColor}
-.ok{color:var(--ok);border-color:rgba(58,212,138,.35);background:rgba(58,212,138,.08)}
-.bad{color:var(--bad);border-color:rgba(255,79,94,.4);background:rgba(255,79,94,.08)}
-.warn{color:var(--warnc);border-color:rgba(255,178,63,.35);background:rgba(255,178,63,.08)}
-.vio{color:var(--violet);border-color:rgba(164,139,255,.4);background:rgba(164,139,255,.08)}
-.kv{display:grid;grid-template-columns:auto 1fr;gap:8px 16px;font-size:14px;align-items:center;margin:0}
-.kv dt{color:var(--dim);font-size:13px}
-.kv dd{margin:0;font-weight:600;min-width:0;overflow-wrap:anywhere}
-.row{display:flex;gap:8px;align-items:center}
+.row{display:flex;align-items:center;gap:10px}
 .ltr{direction:ltr;unicode-bidi:isolate}
-input,textarea{font:inherit}
-.field{display:flex;flex-direction:column;gap:6px;margin-top:12px}
-.field label{font-size:13px;color:var(--muted)}
-.in,.copy{width:100%;min-width:0;background:#0a0b0d;border:1px solid #202228;box-shadow:inset 0 2px 6px rgba(0,0,0,.7);color:var(--text);border-radius:10px;padding:0 12px;height:44px}
-.in:focus,.copy:focus{border-color:var(--accent);outline:none;box-shadow:inset 0 2px 6px rgba(0,0,0,.7),0 0 0 3px color-mix(in oklab,var(--accent) 22%,transparent)}
-.copy{flex:1;direction:ltr;color:var(--muted);font:12.5px var(--mono)}
-.copy.big{font-size:16px;color:var(--text)}
-.methods{display:grid;gap:8px}
-.method{display:flex;gap:12px;align-items:flex-start;border:1px solid var(--line2);border-radius:12px;padding:12px 14px;cursor:pointer;background:#0d0e11;transition:border-color .15s,background-color .15s}
-.method:has(input:checked){border-color:var(--accent);background:color-mix(in oklab,var(--accent) 9%,#0d0e11)}
-.method input{margin-top:7px;accent-color:var(--accent)}
+.ss{font:500 11px/1.3 var(--mono);letter-spacing:.14em;text-transform:uppercase;color:var(--ink3);direction:ltr;unicode-bidi:isolate}
+.bar{display:flex;align-items:center;gap:12px;padding:4px 2px 18px}
+.brand{display:flex;align-items:center;gap:12px;text-decoration:none;color:var(--ink)}
+.em{height:30px;aspect-ratio:1.454;background:url("{{.Brand}}dunvex-emblem.webp") center/contain no-repeat;flex:none}
+.brand b{font:600 16px/1 var(--ui)}
+.lang{font:600 12.5px/1 var(--ui);color:var(--ink2);text-decoration:none;border:1px solid var(--line2);border-radius:8px;padding:7px 10px;min-width:34px;text-align:center;transition:color .15s,border-color .15s}
+.lang:hover{color:var(--ink);border-color:#3a3e46}
+h1{margin:6px 0 6px;font:600 30px/1.35 var(--disp);letter-spacing:-.01em;text-wrap:balance}
+h1:lang(fa){letter-spacing:0}
+h2{margin:0;font:600 16.5px/1.45 var(--ui)}
+.lead{color:var(--ink2);margin:0 0 22px;font-size:15px;max-width:62ch}
+.muted{color:var(--ink3);font-size:13.5px}
+/* a machined module */
+.mach{position:relative;background:linear-gradient(180deg,#15161a,#0f1013);border:1px solid #1f2126;border-radius:18px;padding:18px;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.05),0 1px 0 rgba(0,0,0,.7),0 24px 48px -30px rgba(0,0,0,.95)}
+.mach::before{content:"";position:absolute;top:-1px;inset-inline:18px;height:1px;background:linear-gradient(90deg,transparent,rgba(217,220,226,.34),transparent);pointer-events:none}
+.split .mach + .mach,.split .mach + .alert,.split .alert + .mach{margin-top:14px}
+.led{width:8px;height:8px;border-radius:50%;background:#2a2c31;flex:none;display:inline-block}
+.led.on{background:var(--grn);box-shadow:0 0 0 2px rgba(58,212,138,.16),0 0 8px rgba(58,212,138,.55)}
+.led.bad{background:var(--red);box-shadow:0 0 8px rgba(255,79,94,.6)}
+.led.vio{background:var(--vio);box-shadow:0 0 8px rgba(164,139,255,.6)}
+.led.warn{background:var(--amb);box-shadow:0 0 8px rgba(255,178,63,.55)}
+.led.ok{background:var(--grn);box-shadow:0 0 8px rgba(58,212,138,.55)}
+
+/* plans: machined plates, the price the largest thing on each */
+.plans{display:grid;grid-template-columns:repeat(auto-fit,minmax(270px,380px));gap:14px}
+@media (max-width:620px){.plans{grid-template-columns:1fr}}
+.plan{display:flex;flex-direction:column;gap:14px;padding:22px}
+.plan h2{font:600 18px/1.4 var(--disp)}
+.price{display:flex;align-items:baseline;gap:8px;font:400 44px/1.05 var(--disp);letter-spacing:-.02em;text-shadow:0 1px 0 rgba(0,0,0,.7)}
+.price small{font:500 14px var(--ui);letter-spacing:0;color:var(--ink2)}
+.facts{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;font-size:14px;color:var(--ink2);border-top:1px solid #1c1e23}
+.facts li{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:9px 0;border-bottom:1px solid #1c1e23}
+.facts b{color:var(--ink);font-weight:600}
+.plan .btn{margin-top:auto}
+
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:46px;padding:0 18px;border-radius:12px;border:1px solid var(--line2);
+  background:linear-gradient(180deg,#1c1e23,#15171b);color:var(--ink);font:500 14.5px var(--ui);cursor:pointer;text-decoration:none;white-space:nowrap;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.06);transition:transform .14s var(--ease),filter .15s}
+.btn:active{transform:scale(.97)}
+.btn.p{background:linear-gradient(180deg,color-mix(in oklab,var(--acc) 80%,#fff),var(--acc));border-color:var(--acc);color:#fff;font-weight:600;box-shadow:inset 0 1px 0 rgba(255,255,255,.24),0 10px 22px -12px var(--acc)}
+.btn.w{width:100%}
+@media (hover:hover) and (pointer:fine){.btn:hover{filter:brightness(1.1)}}
+
+/* checkout and order: a summary plate beside the work */
+.split{display:grid;gap:14px;align-items:start}
+@media (min-width:880px){.split{grid-template-columns:minmax(300px,.8fr) minmax(0,1.2fr)}}
+.plate{position:relative;overflow:hidden;border-radius:22px;padding:22px;
+  background:radial-gradient(70% 90% at 18% 0%,rgba(255,255,255,.075),transparent 60%),linear-gradient(158deg,#202329 0%,#15171b 42%,#0c0d10 100%);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.15),inset 0 -1px 0 rgba(0,0,0,.7),0 0 0 1px #262930,0 34px 64px -34px rgba(0,0,0,.98);--ink3:#9d998f}
+.plate .em{height:28px}
+.plate .price{margin-top:14px}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:10px 18px;font-size:14.5px;align-items:center;margin:16px 0 0;padding-top:14px;border-top:1px solid rgba(255,255,255,.07)}
+.kv dt{color:var(--ink3);font-size:13.5px}
+.kv dd{margin:0;font-weight:600;min-width:0;overflow-wrap:anywhere}
+.chip{display:inline-flex;align-items:center;gap:8px;border:1px solid var(--line2);border-radius:999px;padding:3px 11px;font-size:13.5px;line-height:1.7;background:#0d0e11}
+.methods{display:grid;gap:8px;margin-top:12px}
+.method{display:flex;gap:12px;align-items:flex-start;border:1px solid var(--line2);border-radius:14px;padding:13px 15px;cursor:pointer;background:#0d0e11;transition:border-color .15s,background-color .15s}
+.method:has(input:checked){border-color:var(--acc);background:color-mix(in oklab,var(--acc) 9%,#0d0e11)}
+.method input{margin-top:8px;accent-color:var(--acc)}
 .method b{display:block;font-weight:600}
-.method span{color:var(--muted);font-size:13px}
-button,.btn{background:linear-gradient(180deg,color-mix(in oklab,var(--accent) 82%,#fff),var(--accent));color:#fff;border:1px solid var(--accent);border-radius:12px;height:44px;padding:0 18px;font:600 14.5px var(--ui);cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;gap:8px;white-space:nowrap;box-shadow:inset 0 1px 0 rgba(255,255,255,.22),0 8px 20px -10px var(--accent);transition:filter .15s,transform .12s}
-button:hover,.btn:hover{filter:brightness(1.08)}
-button:active,.btn:active{transform:scale(.97)}
-.row button,.bank button,.btn.ghost{background:linear-gradient(180deg,#1b1d22,#15171b);border:1px solid var(--line2);color:var(--text);font-weight:500;box-shadow:inset 0 1px 0 rgba(255,255,255,.055)}
-.wide{width:100%;margin-top:14px}
-:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-.qr{width:200px;height:200px;margin:14px auto 0;display:block;background:#fff;border-radius:16px;padding:9px}
+.method span{color:var(--ink3);font-size:13.5px}
+.field{display:flex;flex-direction:column;gap:6px;margin-top:14px}
+.field label,.flabel{font-size:13.5px;color:var(--ink2)}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.file{display:flex;align-items:center;gap:12px;padding:6px;border-radius:12px;border:1px dashed var(--line2);background:#0a0b0d}
+.file .btn{height:40px;flex:none}
+.file input:focus-visible + .btn{outline:2px solid var(--acc);outline-offset:2px}
+.fname{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink3);font-size:13.5px}
+.fname.on{color:var(--ink)}
+.in,.copy{width:100%;min-width:0;background:#0a0b0d;border:1px solid #202228;box-shadow:inset 0 2px 6px rgba(0,0,0,.7);color:var(--ink);border-radius:11px;padding:0 12px;height:46px;font:inherit}
+.in::placeholder{color:var(--ink3)}
+.in:focus,.copy:focus{border-color:var(--acc);outline:none;box-shadow:inset 0 2px 6px rgba(0,0,0,.7),0 0 0 3px color-mix(in oklab,var(--acc) 22%,transparent)}
+.copy{flex:1;direction:ltr;color:var(--ink2);font:13px var(--mono)}
+.copy.big{font-size:17px;color:var(--ink)}
+.cp{display:flex;gap:8px;margin-top:8px}
+.wide{width:100%;margin-top:16px}
+.cards{display:flex;flex-direction:column;gap:8px;margin-top:12px}
+.bank{border:1px solid var(--line2);border-radius:14px;padding:12px 14px;background:#0d0e11}
+.qr{width:210px;height:210px;margin:16px auto 0;display:block;background:#fff;border-radius:16px;padding:10px}
 .qr svg{width:100%;height:100%}
-.alert{display:flex;align-items:flex-start;gap:12px;border-radius:14px;padding:12px 14px;margin-top:12px;border:1px solid;line-height:1.85;font-weight:500;color:var(--text)}
-.alert>i{flex:none;width:7px;height:7px;border-radius:50%;margin-top:.8em;background:var(--accent);box-shadow:0 0 8px color-mix(in oklab,var(--accent) 70%,transparent)}
-.alert.bad>i{background:var(--bad);box-shadow:0 0 8px rgba(255,79,94,.6)}
-.alert.ok>i{background:var(--ok);box-shadow:0 0 8px rgba(58,212,138,.55)}
-.alert.warn>i{background:var(--warnc)}
-.alert.bad,.alert.ok,.alert.warn{color:var(--text)}
+.back{display:inline-block;margin-top:18px;color:var(--ink2);font-size:14px}
+.alert{display:flex;align-items:flex-start;gap:12px;border-radius:14px;padding:12px 16px;margin:0 0 14px;border:1px solid;line-height:1.85}
+.alert>i{flex:none;width:8px;height:8px;border-radius:50%;margin-top:.8em;background:var(--acc)}
+.alert.bad{border-color:rgba(255,79,94,.4);background:rgba(255,79,94,.08)}.alert.bad>i{background:var(--red)}
+.alert.ok{border-color:rgba(58,212,138,.35);background:rgba(58,212,138,.07)}.alert.ok>i{background:var(--grn)}
+.alert.note{background:color-mix(in oklab,var(--acc) 8%,transparent);border-color:color-mix(in oklab,var(--acc) 40%,transparent)}
 .alert>div{display:flex;flex-direction:column;gap:2px;min-width:0}
-.alert span{color:var(--muted)}
-.alert.note{background:color-mix(in oklab,var(--accent) 8%,transparent);border-color:color-mix(in oklab,var(--accent) 40%,transparent)}
-.cards{display:flex;flex-direction:column;gap:8px}
-.bank{border:1px solid var(--line2);border-radius:12px;padding:12px 14px;background:#0d0e11}
-.bank .row{margin-top:6px}
-.big{font-size:20px;font-weight:700}
-.back{display:inline-block;margin-top:18px;color:var(--muted);font-size:13px}
-footer{text-align:center;margin-top:30px}
-@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+.alert span{color:var(--ink2)}
+
+/* where the order is: pay, approval, done */
+.rail{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:4px 0 18px}
+.rail div{position:relative;padding-top:14px;font-size:14px;color:var(--ink3)}
+.rail div::before{content:"";position:absolute;top:0;inset-inline:0;height:4px;border-radius:4px;background:#202329}
+.rail .done{color:var(--ink2)}.rail .done::before{background:var(--grn)}
+.rail .cur{color:var(--ink);font-weight:600}.rail .cur::before{background:var(--acc)}
+.rail .badst{color:var(--red)}.rail .badst::before{background:var(--red)}
+html.mo .rail .cur::before{animation:breathe 2.4s ease-in-out infinite}
+@keyframes breathe{50%{opacity:.45}}
+.help{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:18px}
+footer{text-align:center;margin-top:32px}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
+<script>try{if(!matchMedia('(prefers-reduced-motion: reduce)').matches)document.documentElement.className='mo'}catch(_){}</script>
 </head>
-<body><div class="wrap">
-<div class="top"><a class="brand" href="{{.Base}}" aria-label="{{.Title}}"><div class="lg lg-em" role="img" aria-label="Dunvex"></div><div class="lg lg-wm"></div></a><span class="sp"></span><span class="ss">STORE</span><a class="lang" href="{{.OtherHref}}" title="{{.T.otherName}}" lang="{{if eq .L "fa"}}en{{else}}fa{{end}}">{{.T.otherLang}}</a></div>
+<body><div class="page">
+<header class="bar"><a class="brand" href="{{.Base}}"><div class="em" role="img" aria-label="Dunvex"></div><b>{{.Title}}</b></a><span class="sp"></span><span class="ss">STORE</span><a class="lang" href="{{.OtherHref}}" title="{{.T.otherName}}" lang="{{if eq .L "fa"}}en{{else}}fa{{end}}">{{.T.otherLang}}</a></header>
 
 {{if eq .Mode "plans"}}
 <h1>{{.Heading}}</h1>
@@ -108,114 +141,139 @@ footer{text-align:center;margin-top:30px}
 {{if .Err}}<div class="alert bad"><i></i><div>{{.Err}}</div></div>{{end}}
 {{if .Plans}}
 <div class="plans">
-{{range .Plans}}<div class="plan glass">
-  <h3>{{.Name}}</h3>
+{{range .Plans}}<article class="mach plan">
+  <h2>{{.Name}}</h2>
   <div class="price"><span class="ltr">{{.Price}}</span><small>{{$.Currency}}</small></div>
   <ul class="facts">
     <li><span>{{$.T.data}}</span><b>{{.Data}}</b></li>
     <li><span>{{$.T.days}}</span><b>{{.Days}}</b></li>
     {{if .Devices}}<li><span>{{$.T.devices}}</span><b>{{.Devices}}</b></li>{{end}}
-    {{if .Start}}<li>{{$.T.startFirst}}</li>{{end}}
+    {{if .Start}}<li><span>{{$.T.startFirst}}</span></li>{{end}}
   </ul>
   {{if .Note}}<div class="muted">{{.Note}}</div>{{end}}
-  <a class="btn" href="{{$.Base}}buy?plan={{.ID}}{{if $.RenewToken}}&amp;renew={{$.RenewToken}}{{end}}">{{if $.Renew}}{{$.T.renewWith}}{{else}}{{$.T.buy}}{{end}}</a>
-</div>{{end}}
+  <a class="btn p w" href="{{$.Base}}buy?plan={{.ID}}{{if $.RenewToken}}&amp;renew={{$.RenewToken}}{{end}}">{{if $.Renew}}{{$.T.renewWith}}{{else}}{{$.T.buy}}{{end}}</a>
+</article>{{end}}
 </div>
 {{else}}<div class="alert note"><i></i><div>{{.T.noPlans}}</div></div>{{end}}
 {{end}}
 
 {{if eq .Mode "buy"}}
 <h1>{{.Heading}}</h1>
-<p class="lead"><span class="ltr">{{.Plan.Price}}</span> {{.Currency}}<span class="sep"></span>{{.Plan.Data}}<span class="sep"></span>{{.Plan.Days}}</p>
 {{if .Err}}<div class="alert bad"><i></i><div>{{.Err}}</div></div>{{end}}
-<form class="card glass" method="post" action="{{.Base}}order">
-  <h2><i></i>{{.T.payMethod}}</h2>
-  <input type="hidden" name="plan" value="{{.Plan.ID}}">
-  {{if .RenewToken}}<input type="hidden" name="renew" value="{{.RenewToken}}">{{end}}
-  <div class="methods">
-  {{range $i, $m := .Methods}}<label class="method"><input type="radio" name="method" value="{{$m.ID}}" {{if eq $i 0}}checked{{end}} required><div><b>{{$m.Name}}</b><span>{{$m.Note}}</span></div></label>{{end}}
-  </div>
-  {{if not .Methods}}<div class="alert bad"><i></i><div>{{.T.noMethods}}</div></div>{{end}}
-  <div class="field"><label for="contact">{{.T.contact}}</label>
-    <input class="in ltr" id="contact" name="contact" maxlength="120" autocomplete="tel" placeholder="@username"></div>
-  {{if .Methods}}<button class="wide" type="submit">{{.T.continue}}</button>{{end}}
-</form>
+<div class="split">
+  <aside class="plate" aria-label="{{.T.summary}}">
+    <div class="row"><div class="em" role="img" aria-label="Dunvex"></div><span class="sp"></span><span class="ss">{{.Title}}</span></div>
+    <div class="price"><span class="ltr">{{.Plan.Price}}</span><small>{{.Currency}}</small></div>
+    <dl class="kv">
+      <dt>{{.T.data}}</dt><dd>{{.Plan.Data}}</dd>
+      <dt>{{.T.days}}</dt><dd>{{.Plan.Days}}</dd>
+      {{if .Plan.Devices}}<dt>{{.T.devices}}</dt><dd>{{.Plan.Devices}}</dd>{{end}}
+      {{if .Renew}}<dt>{{.T.forSub}}</dt><dd><bdi>{{.Renew}}</bdi></dd>{{end}}
+    </dl>
+    {{if .Plan.Start}}<p class="muted" style="margin:12px 0 0">{{.T.startFirst}}</p>{{end}}
+  </aside>
+  <form class="mach" method="post" action="{{.Base}}order">
+    <h2>{{.T.payMethod}}</h2>
+    <input type="hidden" name="plan" value="{{.Plan.ID}}">
+    {{if .RenewToken}}<input type="hidden" name="renew" value="{{.RenewToken}}">{{end}}
+    <div class="methods">
+    {{range $i, $m := .Methods}}<label class="method"><input type="radio" name="method" value="{{$m.ID}}" {{if eq $i 0}}checked{{end}} required><div><b>{{$m.Name}}</b><span>{{$m.Note}}</span></div></label>{{end}}
+    </div>
+    {{if not .Methods}}<div class="alert bad" style="margin-top:12px"><i></i><div>{{.T.noMethods}}</div></div>{{end}}
+    <div class="field"><label for="contact">{{.T.contact}}</label>
+      <input class="in ltr" id="contact" name="contact" maxlength="120" autocomplete="tel" placeholder="@username"></div>
+    {{if .Methods}}<button class="btn p wide" type="submit">{{.T.continue}}</button>{{end}}
+  </form>
+</div>
 <a class="back" href="{{.Base}}{{if .RenewToken}}?renew={{.RenewToken}}{{end}}">{{.T.backPlans}}</a>
 {{end}}
 
 {{if eq .Mode "order"}}{{with .Order}}
 <h1>{{$.T.order}} <bdi class="ltr">{{.Code}}</bdi></h1>
 <p class="lead">{{.What}}</p>
+{{if not (or (eq .Status "expired") (eq .Status "cancelled"))}}<div class="rail" aria-label="{{$.T.status}}">
+  <div class="{{if or (eq .Status "review") (eq .Status "paid") (eq .Status "rejected")}}done{{else if eq .Status "pending"}}cur{{end}}">{{$.T.stepPay}}</div>
+  <div class="{{if eq .Status "review"}}cur{{else if eq .Status "paid"}}done{{else if eq .Status "rejected"}}badst{{end}}">{{$.T.stepCheck}}</div>
+  <div class="{{if eq .Status "paid"}}done{{end}}">{{$.T.stepDone}}</div>
+</div>{{end}}
 {{if $.Err}}<div class="alert bad"><i></i><div>{{$.Err}}</div></div>{{end}}
 {{if $.Msg}}<div class="alert ok"><i></i><div>{{$.Msg}}</div></div>{{end}}
-<div class="card glass">
-  <dl class="kv">
-    <dt>{{$.T.status}}</dt><dd><span class="chip {{.StatusClass}}"><i class="dot"></i>{{.StatusText}}</span></dd>
-    <dt>{{$.T.amount}}</dt><dd><span class="ltr">{{.Amount}}</span> {{$.Currency}}</dd>
-    <dt>{{$.T.payment}}</dt><dd>{{.MethodName}}</dd>
-    {{if .Note}}<dt>{{$.T.note}}</dt><dd>{{.Note}}</dd>{{end}}
-  </dl>
-</div>
+<div class="split">
+  <aside class="plate" aria-label="{{$.T.summary}}">
+    <div class="row"><div class="em" role="img" aria-label="Dunvex"></div><span class="sp"></span><span class="chip"><span class="led {{.StatusClass}}"></span>{{.StatusText}}</span></div>
+    <div class="price"><span class="ltr">{{.Amount}}</span><small>{{$.Currency}}</small></div>
+    <dl class="kv">
+      <dt>{{$.T.payment}}</dt><dd>{{.MethodName}}</dd>
+      {{if .Note}}<dt>{{$.T.note}}</dt><dd>{{.Note}}</dd>{{end}}
+    </dl>
+    <p class="muted" style="margin:14px 0 0">{{$.T.keepPage}}</p>
+  </aside>
+  <div>
+  {{if .ShowCards}}
+  <section class="mach">
+    <h2>{{$.T.cardTitle}}</h2>
+    <p class="muted" style="margin:6px 0 0">{{$.CardLead}}</p>
+    <div class="cards">
+    {{range $i, $c := .Cards}}<div class="bank">
+      <div class="muted">{{$c.Holder}}{{if $c.Bank}} · {{$c.Bank}}{{end}}</div>
+      <div class="cp"><input class="copy" id="card{{$i}}" readonly value="{{group $c.Number}}" data-copy="{{$c.Number}}"><button class="btn" type="button" onclick="cp('card{{$i}}',this)">{{$.T.copy}}</button></div>
+    </div>{{end}}
+    </div>
+    <form method="post" action="{{$.Base}}o/{{.Token}}/receipt" enctype="multipart/form-data">
+      <div class="field"><span class="flabel" id="receiptL">{{$.T.receiptPhoto}}</span>
+        <div class="file"><input class="sr" id="receipt" type="file" name="receipt" accept="image/jpeg,image/png,image/webp" aria-labelledby="receiptL">
+          <label class="btn" for="receipt">{{$.T.choosePhoto}}</label><span class="fname" id="fname">{{$.T.noPhoto}}</span></div></div>
+      <div class="field"><label for="note">{{$.T.receiptRef}}</label><input class="in ltr" id="note" name="note" maxlength="200"></div>
+      <button class="btn p wide" type="submit">{{$.T.sendReceipt}}</button>
+    </form>
+  </section>
+  {{end}}
 
-{{if .ShowCards}}
-<div class="card glass">
-  <h2><i></i>{{$.T.cardTitle}}</h2>
-  <p class="muted">{{$.CardLead}}</p>
-  <div class="cards">
-  {{range $i, $c := .Cards}}<div class="bank">
-    <div class="muted">{{$c.Holder}}{{if $c.Bank}} · {{$c.Bank}}{{end}}</div>
-    <div class="row"><input class="copy" id="card{{$i}}" readonly value="{{group $c.Number}}" data-copy="{{$c.Number}}"><button type="button" onclick="cp('card{{$i}}',this)">{{$.T.copy}}</button></div>
-  </div>{{end}}
+  {{if eq .Status "review"}}<div class="alert note"><i></i><div><b>{{$.T.gotReceipt}}</b><span>{{$.T.afterApproval}}{{if .TG}}{{$.T.tgToo}}{{end}}.</span></div></div>{{end}}
+
+  {{if .ShowZarinpal}}
+  <section class="mach">
+    <h2>{{$.T.onlineTitle}}</h2>
+    <p class="muted" style="margin:6px 0 0">{{$.T.onlineLead}}</p>
+    <a class="btn p wide" href="{{$.Base}}o/{{.Token}}/pay">{{$.T.payAmount}} <span class="ltr">{{.Amount}}</span> {{$.Currency}}</a>
+  </section>
+  {{end}}
+
+  {{if .ShowUSDT}}
+  <section class="mach">
+    <h2>{{$.T.usdtTitle}}</h2>
+    <p class="muted" style="margin:6px 0 0">{{$.T.usdtLead}}</p>
+    <div class="field"><label>{{$.T.usdtAmount}}</label><div class="cp"><input class="copy big" id="amt" readonly value="{{.CryptoAmount}}"><button class="btn" type="button" onclick="cp('amt',this)">{{$.T.copy}}</button></div></div>
+    <div class="field"><label>{{$.T.usdtAddress}}</label><div class="cp"><input class="copy" id="addr" readonly value="{{.Address}}"><button class="btn" type="button" onclick="cp('addr',this)">{{$.T.copy}}</button></div></div>
+    <div class="qr" aria-label="QR">{{.AddressQR}}</div>
+  </section>
+  {{end}}
+
+  {{if .SubURL}}
+  <div class="alert ok"><i></i><div><b>{{$.T.paidTitle}}</b><span>{{if eq .Kind "renew"}}{{$.T.renewed}}{{else}}{{$.T.ready}}{{end}}</span></div></div>
+  <section class="mach">
+    <h2>{{$.T.subLink}}</h2>
+    <div class="cp"><input class="copy" id="sub" readonly value="{{.SubURL}}"><button class="btn" type="button" onclick="cp('sub',this)">{{$.T.copy}}</button></div>
+    <div class="qr">{{.SubQR}}</div>
+    <a class="btn p wide" href="{{.SubURL}}">{{$.T.mySub}}</a>
+  </section>
+  {{end}}
+  {{if eq .Status "paid"}}{{if eq .Kind "topup"}}<div class="alert ok"><i></i><div><b>{{$.T.walletDone}}</b><span>{{$.T.backPanel}}</span></div></div>{{end}}{{end}}
+  {{if or (eq .Status "expired") (eq .Status "cancelled")}}<a class="btn p wide" href="{{$.Base}}">{{$.T.newOrder}}</a>{{end}}
   </div>
-  <form method="post" action="{{$.Base}}o/{{.Token}}/receipt" enctype="multipart/form-data">
-    <div class="field"><label for="receipt">{{$.T.receiptPhoto}}</label><input class="in" id="receipt" type="file" name="receipt" accept="image/jpeg,image/png,image/webp" style="padding-top:10px"></div>
-    <div class="field"><label for="note">{{$.T.receiptRef}}</label><input class="in ltr" id="note" name="note" maxlength="200"></div>
-    <button class="wide" type="submit">{{$.T.sendReceipt}}</button>
-  </form>
 </div>
-{{end}}
-
-{{if eq .Status "review"}}<div class="alert note"><i></i><div><b>{{$.T.gotReceipt}}</b><span>{{$.T.afterApproval}}{{if .TG}}{{$.T.tgToo}}{{end}}.</span></div></div>{{end}}
-
-{{if .ShowZarinpal}}
-<div class="card glass">
-  <h2><i></i>{{$.T.onlineTitle}}</h2>
-  <p class="muted">{{$.T.onlineLead}}</p>
-  <a class="btn wide" href="{{$.Base}}o/{{.Token}}/pay">{{$.T.payAmount}} <span class="ltr">{{.Amount}}</span> {{$.Currency}}</a>
-</div>
-{{end}}
-
-{{if .ShowUSDT}}
-<div class="card glass">
-  <h2><i></i>{{$.T.usdtTitle}}</h2>
-  <p class="muted">{{$.T.usdtLead}}</p>
-  <div class="field"><label>{{$.T.usdtAmount}}</label><div class="row"><input class="copy big" id="amt" readonly value="{{.CryptoAmount}}"><button type="button" onclick="cp('amt',this)">{{$.T.copy}}</button></div></div>
-  <div class="field"><label>{{$.T.usdtAddress}}</label><div class="row"><input class="copy" id="addr" readonly value="{{.Address}}"><button type="button" onclick="cp('addr',this)">{{$.T.copy}}</button></div></div>
-  <div class="qr" aria-label="QR">{{.AddressQR}}</div>
-</div>
-{{end}}
-
-{{if .SubURL}}
-<div class="alert ok"><i></i><div><b>{{$.T.paidTitle}}</b><span>{{if eq .Kind "renew"}}{{$.T.renewed}}{{else}}{{$.T.ready}}{{end}}</span></div></div>
-<div class="card glass">
-  <h2><i></i>{{$.T.subLink}}</h2>
-  <div class="row"><input class="copy" id="sub" readonly value="{{.SubURL}}"><button type="button" onclick="cp('sub',this)">{{$.T.copy}}</button></div>
-  <div class="qr">{{.SubQR}}</div>
-  <a class="btn ghost wide" href="{{.SubURL}}">{{$.T.mySub}}</a>
-</div>
-{{end}}
-{{if eq .Status "paid"}}{{if eq .Kind "topup"}}<div class="alert ok"><i></i><div><b>{{$.T.walletDone}}</b><span>{{$.T.backPanel}}</span></div></div>{{end}}{{end}}
-{{if or (eq .Status "expired") (eq .Status "cancelled")}}<a class="btn wide" href="{{$.Base}}">{{$.T.newOrder}}</a>{{end}}
-<p class="muted" style="margin-top:14px">{{$.T.keepPage}}</p>
 {{end}}{{end}}
 
 {{if eq .Mode "closed"}}<h1>{{.Title}}</h1><div class="alert note"><i></i><div>{{.T.closed}}</div></div>{{end}}
 
-{{if .Support}}<div class="card glass row" style="justify-content:space-between;flex-wrap:wrap"><span>{{.T.question}}</span><a class="btn ghost" href="{{safeURL .Support}}" rel="noopener">{{.T.support}}</a></div>{{end}}
+{{if .Support}}<div class="mach help"><span>{{.T.question}}</span><a class="btn" href="{{safeURL .Support}}" rel="noopener">{{.T.support}}</a></div>{{end}}
 <footer><span class="ss">DUNVEX · POWERED BY PEDRAM</span></footer>
 </div>
 <script>
-function cp(id,b){var e=document.getElementById(id);e.select();try{navigator.clipboard.writeText(e.dataset.copy||e.value)}catch(_){document.execCommand('copy')}var t=b.textContent;b.textContent='✓';setTimeout(function(){b.textContent=t},1200)}
-{{if .Poll}}(function(){var s="{{.Order.Status}}";setInterval(function(){fetch("{{.Base}}o/{{.Order.Token}}/status").then(function(r){return r.json()}).then(function(j){if(j.status!==s)location.reload()}).catch(function(){})},8000)})();{{end}}
+var COPIED={{.T.copied}};
+function cp(id,b){var e=document.getElementById(id),v=e.dataset.copy||e.value,t=b.textContent,done=function(){b.textContent=COPIED;setTimeout(function(){b.textContent=t},1400)};
+  if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(v).then(done,function(){e.select();try{document.execCommand('copy')}catch(_){}done()});else{e.select();try{document.execCommand('copy')}catch(_){}done()}}
+(function(){var f=document.getElementById('receipt'),n=document.getElementById('fname');if(!f||!n)return;f.addEventListener('change',function(){var x=f.files&&f.files[0];if(x){n.textContent=x.name;n.classList.add('on')}})})();
+{{if .Poll}}(function(){var s="{{.Order.Status}}";setInterval(function(){if(document.hidden)return;fetch("{{.Base}}o/{{.Order.Token}}/status").then(function(r){return r.json()}).then(function(j){if(j.status!==s)location.reload()}).catch(function(){})},8000)})();{{end}}
 </script>
 </body></html>
