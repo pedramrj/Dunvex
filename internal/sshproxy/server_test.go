@@ -496,7 +496,10 @@ func TestUDPOverTCP(t *testing.T) {
 	if tr.Up != int64(len("q1q2abcold")) || tr.Down != int64(len("echo:q1echo:q2echo:abcecho:old")) {
 		t.Fatalf("UDP counted %+v", tr)
 	}
-	for _, x := range fs.seen {
+	fs.mu.Lock() // the fake upstream still runs its handlers
+	seen := append([]string(nil), fs.seen...)
+	fs.mu.Unlock()
+	for _, x := range seen {
 		if strings.Contains(x, "10.0.0.1") {
 			t.Fatal("a private address reached the upstream")
 		}

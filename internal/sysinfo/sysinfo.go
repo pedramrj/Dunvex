@@ -64,7 +64,12 @@ type Point struct {
 func NewSampler() *Sampler {
 	s := &Sampler{}
 	go s.loop()
-	go func() { s.publicIP = DetectPublicIP() }()
+	go func() {
+		ip := DetectPublicIP()
+		s.mu.Lock() // PublicIP reads it under the lock
+		s.publicIP = ip
+		s.mu.Unlock()
+	}()
 	return s
 }
 

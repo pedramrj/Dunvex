@@ -6,6 +6,7 @@ package dnsttclient
 
 import (
 	"fmt"
+	"io"
 	"net"
 	"time"
 
@@ -75,15 +76,32 @@ func Dial(resolver, domain, pubkey string) (*Client, error) {
 		pconn.Close()
 		return nil, fmt.Errorf("cannot set MTU %d", mtu)
 	}
-	// a server with another key never answers the handshake
-	conn.SetReadDeadline(time.Now().Add(HandshakeTimeout))
-	rw, err := noise.NewClient(conn, key)
-	if err != nil {
-		conn.Close()
-		pconn.Close()
-		return nil, fmt.Errorf("tunnel handshake: %v", err)
+	// a server with another key never answers the handshake. The wait is bounded
+	// by closing the session, not by a read deadline: clearing a deadline while
+	// noise's reader goroutine reads races inside kcp-go (seen by the race detector).
+	type handshake struct {
+		rw  io.ReadWriteCloser
+		err error
 	}
-	conn.SetReadDeadline(time.Time{})
+	done := make(chan handshake, 1)
+	go func() {
+		rw, err := noise.NewClient(conn, key)
+		done <- handshake{rw, err}
+	}()
+	var rw io.ReadWriteCloser
+	select {
+	case h := <-done:
+		if h.err != nil {
+			conn.Close()
+			pconn.Close()
+			return nil, fmt.Errorf("tunnel handshake: %v", h.err)
+		}
+		rw = h.rw
+	case <-time.After(HandshakeTimeout):
+		conn.Close() // the handshake goroutine returns with an error and its result is dropped
+		pconn.Close()
+		return nil, fmt.Errorf("tunnel handshake: no answer in %v", HandshakeTimeout)
+	}
 	cfg := smux.DefaultConfig()
 	cfg.Version = 2
 	cfg.KeepAliveTimeout = idleTimeout

@@ -465,8 +465,8 @@ func (b *Bot) StartBroadcast(r BroadcastRequest) (*Broadcast, error) {
 	cancel := bc.cancel
 	bc.mu.Unlock()
 	b.saveBroadcast(*run)
+	cp := *run // before sendAll starts updating run (a copy taken after would race with it)
 	go b.sendAll(r, run, to, cancel)
-	cp := *run
 	return &cp, nil
 }
 
