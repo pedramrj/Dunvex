@@ -355,11 +355,12 @@ function AdminSheet({ admin, onClose, onDone }: { admin?: Admin; onClose: () => 
   const [f, setF] = useState({
     username: admin?.username ?? "", password: "", role: (admin?.role ?? "reseller") as Role,
     maxUsers: admin?.maxUsers ?? 50, maxGB: admin ? Math.round((admin.maxData ?? 0) / GB) : 500, enabled: admin?.enabled ?? true, resetTotp: false,
+    freeChanges: admin?.freeChanges ?? false,
   });
   const [busy, setBusy] = useState(false);
   const submit = () => {
     setBusy(true);
-    const body: Record<string, unknown> = { username: f.username, role: f.role, maxUsers: f.maxUsers, maxData: f.maxGB * GB, enabled: f.enabled, resetTotp: f.resetTotp };
+    const body: Record<string, unknown> = { username: f.username, role: f.role, maxUsers: f.maxUsers, maxData: f.maxGB * GB, enabled: f.enabled, resetTotp: f.resetTotp, freeChanges: f.freeChanges };
     if (f.password) body.password = f.password;
     (admin ? api(`admins/${admin.id}`, { method: "PUT", body }) : api("admins", { body }))
       .then(() => { toast(t("saved")); onDone(); })
@@ -405,6 +406,7 @@ function AdminSheet({ admin, onClose, onDone }: { admin?: Admin; onClose: () => 
             <label><Label hint={`${n(f.maxGB)} ${t("gb")}`}>{t("maxData")}</Label><Input type="number" min={0} className="num" value={f.maxGB} onChange={(e) => setF({ ...f, maxGB: Math.max(0, +e.target.value || 0) })} /></label>
           </div>
         )}
+        {f.role === "reseller" && <Toggle checked={f.freeChanges} onChange={(v) => setF({ ...f, freeChanges: v })} label={t("freeChanges")} hint={t("freeChangesHint")} />}
         <Toggle checked={f.enabled} onChange={(v) => setF({ ...f, enabled: v })} label={t("enable")} />
         {admin?.totp && <Toggle checked={f.resetTotp} onChange={(v) => setF({ ...f, resetTotp: v })} label={`${t("twoFactor")} · ${t("disable2fa")}`} />}
       </div>

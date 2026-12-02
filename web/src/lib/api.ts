@@ -134,6 +134,8 @@ export interface Admin {
   userCount?: number;
   allocated?: number;
   balance?: number;
+  /** a reseller may add time, data, devices or protocols without paying from the wallet */
+  freeChanges?: boolean;
 }
 
 export interface Quota {

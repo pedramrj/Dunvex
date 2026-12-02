@@ -675,8 +675,14 @@ func (s *Server) updateUser(w http.ResponseWriter, r *http.Request) {
 	if a.Role == store.RoleReseller {
 		in.InboundIDs = nil
 	}
+	before := *u
+	before.InboundIDs = append([]int64(nil), u.InboundIDs...)
 	if err := in.apply(u); err != nil {
 		fail(w, 400, err.Error())
+		return
+	}
+	if err := s.walletGuard(a, &before, u, false); err != nil {
+		fail(w, 402, err.Error())
 		return
 	}
 	if err := s.checkQuota(a, 1, u.DataLimit, u.ID); err != nil {
@@ -705,6 +711,10 @@ func (s *Server) deleteUser(w http.ResponseWriter, r *http.Request) {
 func (s *Server) resetUser(w http.ResponseWriter, r *http.Request) {
 	u := s.userFor(w, r)
 	if u == nil {
+		return
+	}
+	if err := s.walletGuard(adminOf(r), u, u, true); err != nil {
+		fail(w, 402, err.Error())
 		return
 	}
 	u.UsedUp, u.UsedDown, u.LastResetAt, u.PausedUntil, u.Notified, u.ResetUsage = 0, 0, time.Now().Unix(), 0, "", true
@@ -743,6 +753,10 @@ func (s *Server) bulkUsers(w http.ResponseWriter, r *http.Request) {
 	}
 	n := 0
 	a := adminOf(r)
+	if (in.Action == "reset" || in.Action == "extend") && s.walletPays(a) {
+		fail(w, 402, errWalletChange.Error()) // the same rule as the editor and the reset button
+		return
+	}
 	for _, id := range in.IDs {
 		u, err := s.St.UserByID(id)
 		if err != nil || !owns(a, u) {

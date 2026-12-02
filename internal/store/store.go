@@ -128,6 +128,7 @@ var addedColumns = []struct{ table, column, def string }{
 	{"admins", "enabled", "BIGINT NOT NULL DEFAULT 1"},
 	{"inbounds", "node_id", "BIGINT NOT NULL DEFAULT 0"},
 	{"admins", "balance", "BIGINT NOT NULL DEFAULT 0"},
+	{"admins", "free_changes", "BIGINT NOT NULL DEFAULT 0"}, // a reseller may add time/data without paying
 	{"nodes", "role", "TEXT NOT NULL DEFAULT 'server'"},
 	{"nodes", "relay_target", "BIGINT NOT NULL DEFAULT 0"},
 	{"nodes", "relay_only", "BIGINT NOT NULL DEFAULT 0"},
@@ -259,6 +260,9 @@ type Admin struct {
 	MaxData      int64  `json:"maxData"` // bytes a reseller may hand out in total (0 = unlimited)
 	Enabled      bool   `json:"enabled"`
 	Balance      int64  `json:"balance"` // wallet, in the shop's currency (changed only by WalletMove)
+	// FreeChanges lets a reseller add time, data, devices or protocols, and
+	// reset usage, without paying from the wallet (the owner's choice)
+	FreeChanges bool `json:"freeChanges"`
 }
 
 // Can reports whether the admin's role reaches the given role.
@@ -267,15 +271,15 @@ func (a *Admin) Can(role string) bool {
 	return rank[a.Role] >= rank[role]
 }
 
-const adminCols = `id,username,password_hash,created_at,role,totp_secret,max_users,max_data,enabled,balance`
+const adminCols = `id,username,password_hash,created_at,role,totp_secret,max_users,max_data,enabled,balance,free_changes`
 
 func scanAdmin(r scanner) (*Admin, error) {
 	a := &Admin{}
-	var enabled int
-	if err := r.Scan(&a.ID, &a.Username, &a.PasswordHash, &a.CreatedAt, &a.Role, &a.TOTPSecret, &a.MaxUsers, &a.MaxData, &enabled, &a.Balance); err != nil {
+	var enabled, free int
+	if err := r.Scan(&a.ID, &a.Username, &a.PasswordHash, &a.CreatedAt, &a.Role, &a.TOTPSecret, &a.MaxUsers, &a.MaxData, &enabled, &a.Balance, &free); err != nil {
 		return nil, err
 	}
-	a.Enabled, a.TOTP = enabled == 1, a.TOTPSecret != ""
+	a.Enabled, a.TOTP, a.FreeChanges = enabled == 1, a.TOTPSecret != "", free == 1
 	if a.Role == "" {
 		a.Role = RoleOwner
 	}
@@ -342,8 +346,8 @@ func (s *Store) CreateAdmin(a *Admin) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	a.CreatedAt = time.Now().Unix()
-	res, err := s.DB.Exec(`INSERT INTO admins(username,password_hash,created_at,role,max_users,max_data,enabled) VALUES(?,?,?,?,?,?,?)`,
-		a.Username, a.PasswordHash, a.CreatedAt, a.Role, a.MaxUsers, a.MaxData, b2i(a.Enabled))
+	res, err := s.DB.Exec(`INSERT INTO admins(username,password_hash,created_at,role,max_users,max_data,enabled,free_changes) VALUES(?,?,?,?,?,?,?,?)`,
+		a.Username, a.PasswordHash, a.CreatedAt, a.Role, a.MaxUsers, a.MaxData, b2i(a.Enabled), b2i(a.FreeChanges))
 	if err != nil {
 		if isDuplicate(err) {
 			return fmt.Errorf("an admin named %q already exists", a.Username)
@@ -358,8 +362,8 @@ func (s *Store) CreateAdmin(a *Admin) error {
 func (s *Store) SaveAdmin(a *Admin) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	_, err := s.DB.Exec(`UPDATE admins SET username=?,password_hash=?,role=?,totp_secret=?,max_users=?,max_data=?,enabled=? WHERE id=?`,
-		a.Username, a.PasswordHash, a.Role, a.TOTPSecret, a.MaxUsers, a.MaxData, b2i(a.Enabled), a.ID)
+	_, err := s.DB.Exec(`UPDATE admins SET username=?,password_hash=?,role=?,totp_secret=?,max_users=?,max_data=?,enabled=?,free_changes=? WHERE id=?`,
+		a.Username, a.PasswordHash, a.Role, a.TOTPSecret, a.MaxUsers, a.MaxData, b2i(a.Enabled), b2i(a.FreeChanges), a.ID)
 	if err != nil && isDuplicate(err) {
 		return fmt.Errorf("an admin named %q already exists", a.Username)
 	}

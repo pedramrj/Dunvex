@@ -178,6 +178,8 @@ type adminInput struct {
 	MaxData   *int64  `json:"maxData"`
 	Enabled   *bool   `json:"enabled"`
 	ResetTOTP bool    `json:"resetTotp"`
+	// FreeChanges: a reseller may add time, data, devices or protocols without paying
+	FreeChanges *bool `json:"freeChanges"`
 }
 
 func (in *adminInput) apply(a *store.Admin) error {
@@ -219,6 +221,9 @@ func (in *adminInput) apply(a *store.Admin) error {
 	}
 	if in.ResetTOTP {
 		a.TOTPSecret = ""
+	}
+	if in.FreeChanges != nil {
+		a.FreeChanges = *in.FreeChanges
 	}
 	return nil
 }
