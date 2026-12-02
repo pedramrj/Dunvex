@@ -15,6 +15,8 @@ export interface Prefs {
   theme: Theme;
   density: Density;
   font: FaFont;
+  /** 2: the font was chosen after text moved to Vazirmatn */
+  fontV?: number;
   motion: "full" | "reduced";
   collapsed: boolean;
   favorites: string[];
@@ -31,7 +33,8 @@ export interface Prefs {
 const defaults: Prefs = {
   theme: "navy",
   density: "comfortable",
-  font: "estedad",
+  font: "vazirmatn",
+  fontV: 2,
   motion: "full",
   collapsed: false,
   favorites: [],
@@ -52,6 +55,8 @@ function load(): Prefs {
     const raw = localStorage.getItem(KEY);
     if (raw) {
       const p: Prefs = { ...defaults, ...JSON.parse(raw) };
+      // Estedad was the default before text moved to Vazirmatn (titles and figures stay in Estedad)
+      if (!p.fontV) { p.font = "vazirmatn"; p.fontV = 2; }
       // a widget added since the layout was saved shows up after its neighbour
       const known = p.widgetsKnown ?? firstWidgets;
       for (const w of allWidgets.filter((x) => !known.includes(x))) {

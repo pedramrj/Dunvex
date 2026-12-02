@@ -139,7 +139,7 @@
   --pad: 20px;
   --gap: 16px;
   --row: 64px;
-  --font-fa: "DVX Estedad";
+  --font-fa: "DVX Vazirmatn";
   --font-sans-stack: "DVX Geist", var(--font-fa), system-ui, sans-serif;
 }
 :root[data-density="compact"] {
@@ -152,8 +152,14 @@
   --gap: 22px;
   --row: 74px;
 }
-:root[data-font="vazirmatn"] {
-  --font-fa: "DVX Vazirmatn";
+:root[data-font="estedad"] {
+  --font-fa: "DVX Estedad";
+}
+/* Persian text is never below 13px: the small sizes components use for labels and
+   notes grow to 13px in Persian; Latin, numbers set left to right and printed mono
+   labels keep their size */
+:root[lang="fa"] :is(.text-\[10px\], .text-\[10\.5px\], .text-\[11px\], .text-\[11\.5px\], .text-\[12px\], .text-\[12\.5px\]):not(.mono, .ss, .font-mono, .num, [dir="ltr"]) {
+  font-size: 13px;
 }
 /* Persian text renders with the Persian face first (the Latin face has no Arabic
    glyphs, so the browser falls through); Latin runs use Geist */

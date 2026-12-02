@@ -472,27 +472,23 @@ export function StatCard({ icon, label, value, sub, accent = "var(--primary2)", 
 }) {
   const { pc } = useI18n();
   const Tag = onClick ? "button" : "div";
+  // one family with the readouts (viz.tsx Kpi): the same plate, icon chip, label, large figure and change pill
   return (
-    <Tag onClick={onClick} title={tip} style={{ ["--k" as string]: accent }}
-      className={cx("kpi mach relative rounded-[14px] min-w-0 flex flex-col text-start overflow-hidden", onClick && "transition-[border-color,transform] duration-150 hover:border-[color-mix(in_oklab,var(--k)_60%,transparent)] active:scale-[.99]", className)}>
-      <div className="flex items-start gap-3 w-full px-4 pt-3.5 pb-3">
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2">
-            <span className="kpi-led" aria-hidden />
-            <span className="text-[12.5px] text-ink2 font-medium truncate">{label}</span>
-            {trend !== undefined && trend !== null && Number.isFinite(trend) && (
-              <span className={cx("ms-auto text-[11px] font-semibold num rounded-full px-2 py-0.5 shrink-0", trend >= 0 ? "text-online bg-online/12" : "text-bad bg-bad/12")} dir="ltr">
-                {trend >= 0 ? "▲" : "▼"} {pc(Math.abs(trend), 0)}
-              </span>
-            )}
-          </div>
-          <div className="mt-2.5 text-[19px] min-[400px]:text-[21px] sm:text-[24px] leading-none font-semibold tracking-tight">{value}</div>
-          {sub && <div className="kpi-sub mt-2 text-[12px] num truncate">{sub}</div>}
-        </div>
-        <span className={cx("kpi-icon grid place-items-center size-9 rounded-[10px] shrink-0", dense && "max-sm:hidden")}>{icon}</span>
+    <Tag type={onClick ? "button" : undefined} onClick={onClick} title={tip} style={{ ["--k" as string]: accent }}
+      className={cx("lux-kpi text-start min-w-0", onClick && "is-link", className)}>
+      <div className="flex items-center gap-2 min-w-0">
+        <span className={cx("lux-kpi-icon", dense && "max-sm:hidden")} aria-hidden>{icon}</span>
+        <span className="text-[13px] text-ink2 truncate">{label}</span>
+        {trend !== undefined && trend !== null && Number.isFinite(trend) && (
+          <span className={cx("ms-auto text-[12px] font-semibold num rounded-full px-2 py-0.5 shrink-0", trend >= 0 ? "text-online bg-online/12" : "text-bad bg-bad/12")} dir="ltr">
+            {trend >= 0 ? "+" : "\u2212"}{pc(Math.abs(trend), 0)}
+          </span>
+        )}
       </div>
-      {children && <div className="mt-auto w-full px-[calc(var(--pad)*.85)] pb-[calc(var(--pad)*.85)]">{children}</div>}
-      {foot && <div className={cx("w-full", !children && "mt-auto")}>{foot}</div>}
+      <div className="lux-figure mt-2.5 min-w-0">{value}</div>
+      {sub && <div className="text-[13px] text-ink3 mt-1.5 num truncate">{sub}</div>}
+      {children && <div className="mt-auto pt-3 w-full">{children}</div>}
+      {foot && <div className={cx("w-full", !children && "mt-auto pt-3")}>{foot}</div>}
     </Tag>
   );
 }
