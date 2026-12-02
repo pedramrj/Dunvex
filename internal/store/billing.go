@@ -203,18 +203,61 @@ type Order struct {
 	Note         string `json:"note"`
 	CreatedAt    int64  `json:"createdAt"`
 	PaidAt       int64  `json:"paidAt"`
-	DoneAt       int64  `json:"doneAt"`
+	DoneAt       int64  `json:"doneAt"` // delivered: the credit, the new or renewed subscription is in place
+	// Terms is what the order bought, frozen when it was made: editing or
+	// deleting the plan later changes nothing for it (nil: an order from
+	// before this existed, which reads its plan).
+	Terms        *PlanTerms `json:"terms,omitempty"`
+	DeliverError string     `json:"deliverError,omitempty"` // why the last delivery try failed
+	DeliverTries int        `json:"deliverTries,omitempty"`
+}
+
+// PlanTerms is what a plan gives, as an order bought it.
+type PlanTerms struct {
+	Name         string  `json:"name"`
+	DataLimit    int64   `json:"dataLimit"`  // bytes, 0 = unlimited
+	Days         int     `json:"days"`       // 0 = no time limit
+	IPLimit      int     `json:"ipLimit"`    // 0 = unlimited
+	InboundIDs   []int64 `json:"inboundIds"` // empty = every protocol
+	StartOnFirst bool    `json:"startOnFirstUse"`
+}
+
+// Terms is the plan's terms as an order freezes them.
+func (p *Plan) Terms() *PlanTerms {
+	return &PlanTerms{Name: p.Name, DataLimit: p.DataLimit, Days: p.Days, IPLimit: p.IPLimit,
+		InboundIDs: append([]int64{}, p.InboundIDs...), StartOnFirst: p.StartOnFirst}
+}
+
+// Plan is the terms as a plan (for ApplyPlan).
+func (t *PlanTerms) Plan(id int64) *Plan {
+	return &Plan{ID: id, Name: t.Name, DataLimit: t.DataLimit, Days: t.Days, IPLimit: t.IPLimit,
+		InboundIDs: append([]int64{}, t.InboundIDs...), StartOnFirst: t.StartOnFirst, Enabled: true}
 }
 
 const orderCols = `id,code,token,kind,plan_id,plan_name,user_id,admin_id,amount,method,status,contact,tg_chat,
-	receipt,receipt_note,pay_ref,crypto_amount,note,created_at,paid_at,done_at`
+	receipt,receipt_note,pay_ref,crypto_amount,note,created_at,paid_at,done_at,terms,deliver_error,deliver_tries`
 
 func scanOrder(r scanner) (*Order, error) {
 	o := &Order{}
+	var terms string
 	err := r.Scan(&o.ID, &o.Code, &o.Token, &o.Kind, &o.PlanID, &o.PlanName, &o.UserID, &o.AdminID, &o.Amount, &o.Method,
 		&o.Status, &o.Contact, &o.TGChat, &o.Receipt, &o.ReceiptNote, &o.PayRef, &o.CryptoAmount, &o.Note,
-		&o.CreatedAt, &o.PaidAt, &o.DoneAt)
+		&o.CreatedAt, &o.PaidAt, &o.DoneAt, &terms, &o.DeliverError, &o.DeliverTries)
+	if err == nil && terms != "" {
+		var t PlanTerms
+		if json.Unmarshal([]byte(terms), &t) == nil {
+			o.Terms = &t
+		}
+	}
 	return o, err
+}
+
+func termsJSON(t *PlanTerms) string {
+	if t == nil {
+		return ""
+	}
+	b, _ := json.Marshal(t)
+	return string(b)
 }
 
 func (s *Store) oneOrder(where string, args ...any) (*Order, error) {
@@ -245,9 +288,9 @@ func (s *Store) CreateOrder(o *Order) error {
 		o.CreatedAt = time.Now().Unix()
 	}
 	res, err := s.DB.Exec(`INSERT INTO orders(code,token,kind,plan_id,plan_name,user_id,admin_id,amount,method,status,contact,tg_chat,
-		receipt,receipt_note,pay_ref,crypto_amount,note,created_at,paid_at,done_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		receipt,receipt_note,pay_ref,crypto_amount,note,created_at,paid_at,done_at,terms) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		o.Code, o.Token, o.Kind, o.PlanID, o.PlanName, o.UserID, o.AdminID, o.Amount, o.Method, o.Status, o.Contact, o.TGChat,
-		o.Receipt, o.ReceiptNote, o.PayRef, o.CryptoAmount, o.Note, o.CreatedAt, o.PaidAt, o.DoneAt)
+		o.Receipt, o.ReceiptNote, o.PayRef, o.CryptoAmount, o.Note, o.CreatedAt, o.PaidAt, o.DoneAt, termsJSON(o.Terms))
 	if err != nil {
 		return err
 	}
@@ -255,12 +298,94 @@ func (s *Store) CreateOrder(o *Order) error {
 	return nil
 }
 
+// Delivery is what a paid order gives, written by DeliverOrder: a wallet
+// credit (top-ups), a new user, or a renewed one.
+type Delivery struct {
+	Credit  int64 // to the order's admin (a top-up)
+	NewUser *User // created, and the order points at it
+	Renewed *User // saved as it is
+}
+
+// DeliverOrder writes what a paid order gives and marks it delivered in one
+// transaction, so a crash or a second try never credits, creates or renews
+// twice. It reports false (and changes nothing) when the order was delivered
+// already; o then holds what was saved.
+func (s *Store) DeliverOrder(o *Order, d Delivery, now int64) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	tx, err := s.DB.Begin()
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback()
+	var done, uid int64
+	if err := tx.QueryRow(`SELECT done_at, user_id FROM orders WHERE id=? FOR UPDATE`, o.ID).Scan(&done, &uid); err != nil {
+		return false, err
+	}
+	if done > 0 {
+		o.DoneAt, o.UserID = done, uid
+		return false, nil
+	}
+	if d.Credit != 0 {
+		if _, err := walletMove(tx, o.AdminID, d.Credit, o.ID, "top-up "+o.Code); err != nil {
+			return false, err
+		}
+	}
+	if d.NewUser != nil {
+		if err := createUser(tx, d.NewUser); err != nil {
+			return false, err
+		}
+		o.UserID = d.NewUser.ID
+	}
+	if d.Renewed != nil {
+		if err := updateUser(tx, d.Renewed); err != nil {
+			return false, err
+		}
+	}
+	if _, err := tx.Exec(`UPDATE orders SET user_id=?, tg_chat=?, note=?, done_at=?, deliver_error='' WHERE id=?`,
+		o.UserID, o.TGChat, o.Note, now, o.ID); err != nil {
+		return false, err
+	}
+	if err := tx.Commit(); err != nil {
+		return false, err
+	}
+	o.DoneAt, o.DeliverError = now, ""
+	return true, nil
+}
+
+// OrderDeliveryFailed notes a failed delivery try of a paid order.
+func (s *Store) OrderDeliveryFailed(id int64, reason string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, err := s.DB.Exec(`UPDATE orders SET deliver_error=?, deliver_tries=deliver_tries+1 WHERE id=? AND done_at=0`, reason, id)
+	return err
+}
+
+// UndeliveredOrders lists paid orders that are not delivered yet, oldest first.
+func (s *Store) UndeliveredOrders(limit int) ([]*Order, error) {
+	rows, err := s.DB.Query(`SELECT `+orderCols+` FROM orders WHERE status=? AND done_at=0 ORDER BY paid_at LIMIT ?`, OrderPaid, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []*Order
+	for rows.Next() {
+		o, err := scanOrder(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, o)
+	}
+	return out, rows.Err()
+}
+
 // UpdateOrder saves the fields a buyer or an admin may change; the status
 // changes only through SetOrderStatus.
 func (s *Store) UpdateOrder(o *Order) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	_, err := s.DB.Exec(`UPDATE orders SET user_id=?,contact=?,tg_chat=?,receipt=?,receipt_note=?,pay_ref=?,note=?,done_at=? WHERE id=?`,
+	// done_at only grows: a copy read before a delivery never takes the "delivered" mark back
+	_, err := s.DB.Exec(`UPDATE orders SET user_id=?,contact=?,tg_chat=?,receipt=?,receipt_note=?,pay_ref=?,note=?,done_at=GREATEST(done_at,?) WHERE id=?`,
 		o.UserID, o.Contact, o.TGChat, o.Receipt, o.ReceiptNote, o.PayRef, o.Note, o.DoneAt, o.ID)
 	return err
 }
@@ -394,6 +519,15 @@ func (s *Store) WalletMove(adminID, amount, orderID int64, note string) (int64, 
 		return 0, err
 	}
 	defer tx.Rollback()
+	bal, err := walletMove(tx, adminID, amount, orderID, note)
+	if err != nil {
+		return bal, err
+	}
+	return bal, tx.Commit()
+}
+
+// walletMove moves a balance inside tx (the caller commits).
+func walletMove(tx *sql.Tx, adminID, amount, orderID int64, note string) (int64, error) {
 	var bal int64
 	if err := tx.QueryRow(`SELECT balance FROM admins WHERE id=?`, adminID).Scan(&bal); err != nil {
 		return 0, ErrNotFound
@@ -409,7 +543,7 @@ func (s *Store) WalletMove(adminID, amount, orderID int64, note string) (int64, 
 		adminID, amount, bal, orderID, note, time.Now().Unix()); err != nil {
 		return 0, err
 	}
-	return bal, tx.Commit()
+	return bal, nil
 }
 
 // Balance returns an admin's wallet balance.

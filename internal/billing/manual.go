@@ -26,7 +26,7 @@ func (s *Service) Record(req Request, amount int64, note, by string) (*store.Ord
 	if amount == 0 {
 		amount = p.Price
 	}
-	o := &store.Order{Kind: req.Kind, Method: store.PayManual, Status: store.OrderPending, PlanID: p.ID, PlanName: p.Name, Amount: amount,
+	o := &store.Order{Kind: req.Kind, Method: store.PayManual, Status: store.OrderPending, PlanID: p.ID, PlanName: p.Name, Amount: amount, Terms: p.Terms(),
 		Contact: clip(strings.TrimSpace(req.Contact), 120), Note: clip(strings.TrimSpace(note), 300), Code: newCode(),
 		Token: util.RandomString(24), CreatedAt: s.clock().Unix()}
 	if req.Kind == store.OrderRenew {

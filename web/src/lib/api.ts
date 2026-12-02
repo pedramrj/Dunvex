@@ -808,6 +808,11 @@ export interface Order {
   createdAt: number;
   paidAt: number;
   doneAt: number;
+  /** a paid order not delivered yet: why the last try failed, and how many tries so far (retried every 10 minutes) */
+  deliverError?: string;
+  deliverTries?: number;
+  /** what the order bought, frozen when it was made */
+  terms?: { name: string; dataLimit: number; days: number; ipLimit: number; inboundIds: number[]; startOnFirstUse: boolean };
   userName: string;
   adminName: string;
   page: string;

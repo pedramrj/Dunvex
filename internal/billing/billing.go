@@ -292,6 +292,7 @@ func (s *Service) Create(req Request) (*store.Order, error) {
 			return nil, fmt.Errorf("this plan is not for sale")
 		}
 		o.PlanID, o.PlanName, o.Amount = p.ID, p.Name, p.Price
+		o.Terms = p.Terms() // what is bought stays what it was, whatever happens to the plan later
 		if req.Kind == store.OrderRenew {
 			if _, err := s.St.UserByID(req.UserID); err != nil {
 				return nil, fmt.Errorf("no such subscription")
@@ -456,7 +457,10 @@ func (s *Service) Pay(o *store.Order, ref, by string) error {
 		cur, _ := s.St.OrderByID(o.ID)
 		if cur != nil && cur.Status == store.OrderPaid {
 			*o = *cur
-			return nil
+			if o.DoneAt > 0 {
+				return nil
+			}
+			return s.deliver(o) // paid before, never delivered: try again (it cannot happen twice)
 		}
 		return fmt.Errorf("this order can no longer be paid")
 	}
@@ -467,18 +471,87 @@ func (s *Service) Pay(o *store.Order, ref, by string) error {
 	if by != "" {
 		o.Note = strings.TrimSpace(o.Note + " approved by " + by)
 	}
-	if err := s.fulfil(o); err != nil {
-		o.Note = strings.TrimSpace(o.Note + " · not applied: " + err.Error())
-		s.St.UpdateOrder(o)
-		s.St.Log("billing", "order %s was paid but could not be applied: %v", o.Code, err)
-		s.emit(o, EventFailed)
-		return err
+	s.St.UpdateOrder(o) // the payment's reference and note, before anything else can fail
+	return s.deliver(o)
+}
+
+// deliver gives a paid order what it bought, exactly once: the credit or the
+// subscription and the order's "delivered" mark are written together. A
+// failed try is noted on the order (the panel shows it) and RedeliverPaid
+// tries again later.
+func (s *Service) deliver(o *store.Order) error {
+	d, err := s.delivery(o)
+	if err == nil {
+		var did bool
+		if did, err = s.St.DeliverOrder(o, d, s.clock().Unix()); err == nil {
+			if did {
+				s.St.Log("billing", "order %s paid (%s, %d) and delivered", o.Code, o.Method, o.Amount)
+				if s.Apply != nil && o.Kind != store.OrderTopUp {
+					s.Apply()
+				}
+				s.emit(o, EventPaid)
+			}
+			return nil
+		}
 	}
-	o.DoneAt = s.clock().Unix()
-	s.St.UpdateOrder(o)
-	s.St.Log("billing", "order %s paid (%s, %d) and applied", o.Code, o.Method, o.Amount)
-	s.emit(o, EventPaid)
-	return nil
+	s.St.OrderDeliveryFailed(o.ID, err.Error())
+	if o.DeliverTries == 0 { // tell once; later tries only update the order's note
+		s.St.Log("billing", "order %s was paid but could not be delivered: %v; it is tried again every 10 minutes", o.Code, err)
+		s.emit(o, EventFailed)
+	}
+	o.DeliverTries++
+	o.DeliverError = err.Error()
+	return err
+}
+
+// delivery works out what a paid order gives, from the terms it bought.
+func (s *Service) delivery(o *store.Order) (store.Delivery, error) {
+	if o.Kind == store.OrderTopUp {
+		return store.Delivery{Credit: o.Amount}, nil
+	}
+	if o.Kind != store.OrderNew && o.Kind != store.OrderRenew {
+		return store.Delivery{}, fmt.Errorf("unknown order kind")
+	}
+	var p *store.Plan
+	if o.Terms != nil {
+		p = o.Terms.Plan(o.PlanID)
+	} else { // an order from before terms were kept: its plan as it is now
+		var err error
+		if p, err = s.St.PlanByID(o.PlanID); err != nil {
+			return store.Delivery{}, fmt.Errorf("the plan was deleted")
+		}
+	}
+	now := s.clock().Unix()
+	if o.Kind == store.OrderRenew {
+		u, err := s.St.UserByID(o.UserID)
+		if err != nil {
+			return store.Delivery{}, fmt.Errorf("the subscription was deleted")
+		}
+		ApplyPlan(u, p, now, true)
+		if o.TGChat != 0 && u.TGChat == 0 {
+			u.TGChat = o.TGChat
+		}
+		return store.Delivery{Renewed: u}, nil
+	}
+	if o.UserID != 0 {
+		return store.Delivery{}, nil // made by an older version that stopped before marking the order
+	}
+	u, err := s.newUser(o, p)
+	if err != nil {
+		return store.Delivery{}, err
+	}
+	return store.Delivery{NewUser: u}, nil
+}
+
+// RedeliverPaid tries again every paid order that was not delivered.
+func (s *Service) RedeliverPaid() {
+	list, err := s.St.UndeliveredOrders(50)
+	if err != nil {
+		return
+	}
+	for _, o := range list {
+		s.deliver(o)
+	}
 }
 
 // Reject refuses an order's receipt (the buyer may send another).
@@ -507,45 +580,8 @@ func (s *Service) Cancel(o *store.Order) error {
 	return err
 }
 
-func (s *Service) fulfil(o *store.Order) error {
-	switch o.Kind {
-	case store.OrderTopUp:
-		_, err := s.St.WalletMove(o.AdminID, o.Amount, o.ID, "top-up "+o.Code)
-		return err
-	case store.OrderNew, store.OrderRenew:
-		p, err := s.St.PlanByID(o.PlanID)
-		if err != nil {
-			return fmt.Errorf("the plan was deleted")
-		}
-		if o.Kind == store.OrderRenew {
-			u, err := s.St.UserByID(o.UserID)
-			if err != nil {
-				return fmt.Errorf("the subscription was deleted")
-			}
-			ApplyPlan(u, p, s.clock().Unix(), true)
-			if o.TGChat != 0 && u.TGChat == 0 {
-				u.TGChat = o.TGChat
-			}
-			if err := s.St.UpdateUser(u); err != nil {
-				return err
-			}
-		} else {
-			u, err := s.createUser(o, p)
-			if err != nil {
-				return err
-			}
-			o.UserID = u.ID
-		}
-		if s.Apply != nil {
-			s.Apply()
-		}
-		return nil
-	}
-	return fmt.Errorf("unknown order kind")
-}
-
-// createUser makes the subscription a new order bought.
-func (s *Service) createUser(o *store.Order, p *store.Plan) (*store.User, error) {
+// newUser is the subscription a new order bought (DeliverOrder saves it).
+func (s *Service) newUser(o *store.Order, p *store.Plan) (*store.User, error) {
 	if s.NewUser == nil {
 		return nil, fmt.Errorf("cannot create users here")
 	}
@@ -562,9 +598,6 @@ func (s *Service) createUser(o *store.Order, p *store.Plan) (*store.User, error)
 		u.OwnerID = o.AdminID
 	}
 	ApplyPlan(u, p, s.clock().Unix(), false)
-	if err := s.St.CreateUser(u); err != nil {
-		return nil, err
-	}
 	return u, nil
 }
 
@@ -620,12 +653,10 @@ func ApplyPlan(u *store.User, p *store.Plan, now int64, renew bool) {
 	default:
 		u.DurationDays, u.ExpireAt = p.Days, now+days
 	}
-	if p.IPLimit > 0 {
-		u.IPLimit = p.IPLimit
-	}
-	if len(p.InboundIDs) > 0 {
-		u.InboundIDs = append([]int64{}, p.InboundIDs...)
-	}
+	// a renewal gives what the plan says, unlimited devices and every protocol
+	// included: an older, narrower limit does not stay behind
+	u.IPLimit = p.IPLimit
+	u.InboundIDs = append([]int64{}, p.InboundIDs...)
 	u.Enabled, u.PausedUntil, u.Notified = true, 0, ""
 }
 
@@ -642,7 +673,7 @@ func (s *Service) WalletBuy(a *store.Admin, p *store.Plan, count int, u *store.U
 	cost := set.ResellerPrice(p) * int64(count)
 	o := &store.Order{Kind: store.OrderNew, Method: store.PayWallet, Status: store.OrderPending, PlanID: p.ID, PlanName: p.Name,
 		AdminID: a.ID, Amount: cost, Code: newCode(), Token: util.RandomString(24), CreatedAt: s.clock().Unix(),
-		Contact: a.Username}
+		Contact: a.Username, Terms: p.Terms()}
 	if u != nil {
 		o.Kind, o.UserID, o.Contact = store.OrderRenew, u.ID, a.Username+" → "+u.Name
 	}
@@ -699,6 +730,7 @@ func (s *Service) Run(ctx context.Context) {
 		}
 		if n++; n%20 == 0 {
 			s.ExpireOld()
+			s.RedeliverPaid() // paid orders whose delivery failed (every 10 minutes)
 		}
 	}
 }

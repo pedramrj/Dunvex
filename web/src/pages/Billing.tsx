@@ -142,6 +142,12 @@ function OrderSheet({ order: o, currency, onClose, onDone }: { order: Order; cur
       ) : undefined}>
       <div className="flex flex-col gap-5">
         <div className="flex flex-wrap items-center gap-2"><OrderBadge status={o.status} />{o.status === "paid" && !o.doneAt && <Badge color="var(--bad)">{t("notApplied")}</Badge>}</div>
+        {o.status === "paid" && !o.doneAt && (
+          <p role="status" className="text-[12.5px] leading-6 text-bad">
+            {t("deliverRetrying").replace("{n}", String(o.deliverTries ?? 0))}
+            {o.deliverError && <span className="block text-ink3" dir="auto">{o.deliverError}</span>}
+          </p>
+        )}
         <div className="grid grid-cols-2 gap-4">
           <KV label={t("amountField")}><span className="num">{n(o.amount)}</span> {currency}</KV>
           <KV label={t("payMethod")}>{t(("method_" + o.method) as Key)}{o.cryptoAmount && <span className="num text-ink3" dir="ltr"> · {o.cryptoAmount} USDT</span>}</KV>

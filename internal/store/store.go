@@ -112,6 +112,9 @@ var migrations = []string{
 // columns added after the first release (INTEGER, as some were first written,
 // is made BIGINT)
 var addedColumns = []struct{ table, column, def string }{
+	{"orders", "terms", "TEXT NOT NULL DEFAULT ''"},          // the plan's terms as bought (JSON)
+	{"orders", "deliver_error", "TEXT NOT NULL DEFAULT ''"},  // why the last delivery try failed
+	{"orders", "deliver_tries", "BIGINT NOT NULL DEFAULT 0"}, // delivery tries of a paid order
 	{"users", "ip_limit", "BIGINT NOT NULL DEFAULT 0"},
 	{"users", "paused_until", "BIGINT NOT NULL DEFAULT 0"},
 	{"users", "owner_id", "BIGINT NOT NULL DEFAULT 0"},
@@ -570,10 +573,19 @@ func (s *Store) NextWGIndex() int {
 	return int(n.Int64) + 1
 }
 
+// execer runs a statement on the database or inside a transaction.
+type execer interface {
+	Exec(query string, args ...any) (sql.Result, error)
+}
+
 // CreateUser inserts a user and fills its ID.
 func (s *Store) CreateUser(u *User) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return createUser(s.DB, u)
+}
+
+func createUser(q execer, u *User) error {
 	ids, _ := json.Marshal(nonNil(u.InboundIDs))
 	u.Tags = NormalizeTags(u.Tags)
 	tags, _ := json.Marshal(u.Tags)
@@ -583,7 +595,7 @@ func (s *Store) CreateUser(u *User) error {
 	if u.ResetPeriod == "" {
 		u.ResetPeriod = "none"
 	}
-	res, err := s.DB.Exec(`INSERT INTO users(name,uuid,password,sub_token,enabled,data_limit,used_up,used_down,lifetime_used,
+	res, err := q.Exec(`INSERT INTO users(name,uuid,password,sub_token,enabled,data_limit,used_up,used_down,lifetime_used,
 		expire_at,duration_days,first_use_at,reset_period,last_reset_at,inbound_ids,note,wg_private,wg_public,wg_index,created_at,last_online_at,
 		ip_limit,paused_until,owner_id,tg_chat,notified,tags)
 		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
@@ -605,12 +617,16 @@ func (s *Store) CreateUser(u *User) error {
 func (s *Store) UpdateUser(u *User) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return updateUser(s.DB, u)
+}
+
+func updateUser(q execer, u *User) error {
 	ids, _ := json.Marshal(nonNil(u.InboundIDs))
 	u.Tags = NormalizeTags(u.Tags)
 	tags, _ := json.Marshal(u.Tags)
 	reset := b2i(u.ResetUsage)
 	u.ResetUsage = false
-	_, err := s.DB.Exec(`UPDATE users SET name=?,uuid=?,password=?,sub_token=?,enabled=?,data_limit=?,
+	_, err := q.Exec(`UPDATE users SET name=?,uuid=?,password=?,sub_token=?,enabled=?,data_limit=?,
 		used_up=CASE WHEN ?=1 THEN 0 ELSE used_up END, used_down=CASE WHEN ?=1 THEN 0 ELSE used_down END,
 		expire_at=?,duration_days=?,first_use_at=?,reset_period=?,last_reset_at=?,inbound_ids=?,note=?,
 		ip_limit=?,paused_until=?,owner_id=?,tg_chat=?,notified=?,tags=? WHERE id=?`,

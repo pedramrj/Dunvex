@@ -634,10 +634,9 @@ func (s *Server) createUsers(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if p != nil {
+			// the plan's protocols, as bought: a plan limited to some protocols never
+			// gives a reseller's customer the others
 			billing.ApplyPlan(u, p, time.Now().Unix(), false)
-			if a.Role == store.RoleReseller {
-				u.InboundIDs = nil // resellers hand out every protocol
-			}
 		}
 		if err := s.St.CreateUser(u); err != nil {
 			refund(count - i + 1)
