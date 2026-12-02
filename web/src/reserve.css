@@ -146,6 +146,7 @@
   color: var(--text);
 }
 :lang(fa) .lux-figure {
+  font-family: "DVX Estedad", var(--font-sans-stack);
   letter-spacing: 0;
   font-weight: 600;
 }
@@ -154,6 +155,9 @@
   align-items: baseline;
   gap: 0.28em;
   white-space: nowrap;
+}
+:lang(fa) .lux-unit {
+  font-size: max(13px, 0.46em);
 }
 .lux-unit {
   font-size: max(10.5px, 0.46em);
