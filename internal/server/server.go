@@ -314,7 +314,8 @@ func (s *Server) Handler() http.Handler {
 // serveBrand exposes the logo files to the public user page.
 func (s *Server) serveBrand(w http.ResponseWriter, name string) {
 	// the emblem alone (4.6 KB) is what the user page draws; the 512 logo is 200 KB
-	ok := map[string]bool{"dunvex-logo-512.png": true, "favicon-64.png": true, "apple-touch-180.png": true, "icon-192.png": true, "dunvex-emblem.webp": true}
+	ok := map[string]bool{"dunvex-logo-512.png": true, "favicon-64.png": true, "apple-touch-180.png": true, "icon-192.png": true, "dunvex-emblem.webp": true,
+		"plate-brushed.jpg": true, "plate-bevel.png": true} // the membership plate's metal (scripts/platebrush)
 	if !ok[name] || s.UI == nil {
 		decoy(w)
 		return
@@ -324,9 +325,12 @@ func (s *Server) serveBrand(w http.ResponseWriter, name string) {
 		decoy(w)
 		return
 	}
-	if strings.HasSuffix(name, ".webp") {
+	switch {
+	case strings.HasSuffix(name, ".webp"):
 		w.Header().Set("Content-Type", "image/webp")
-	} else {
+	case strings.HasSuffix(name, ".jpg"):
+		w.Header().Set("Content-Type", "image/jpeg")
+	default:
 		w.Header().Set("Content-Type", "image/png")
 	}
 	w.Header().Set("Cache-Control", "public, max-age=2592000")

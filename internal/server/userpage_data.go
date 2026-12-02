@@ -172,7 +172,7 @@ func pageDevices(views []deviceView, now time.Time, l pageLang) []pageDevice {
 	for _, d := range views {
 		p := pageDevice{Addr: maskIP(d.IP), Ago: l.ago(now.Unix() - d.LastSeen), Servers: strings.Join(d.Servers, " · "), Online: d.Online}
 		if d.Place != nil {
-			p.City, p.CC = d.Place.City, d.Place.CC
+			p.City, p.CC = l.cityName(d.Place.City), d.Place.CC // "" on the Persian page when the city has no Persian name: the page names the country
 		}
 		if d.Net != nil {
 			p.Org, p.ASN = d.Net.Org, d.Net.ASN
@@ -193,7 +193,29 @@ func (s *Server) pageFacts(data map[string]any, u *store.User, now time.Time, l 
 	if u.IPLimit > 0 {
 		data["DevLimitTx"] = l.num(u.IPLimit)
 	}
-	data["DevCountTx"] = l.num(len(s.Mgr.Devices(u.Name)))
+	n := len(s.Mgr.Devices(u.Name))
+	data["DevCountTx"] = l.num(n)
+	data["DevCountLabel"] = devCountLabel(n, u.IPLimit, l)
+	// one cell per device the plan allows, lit for those connected (up to eight cells)
+	data["DevCells"] = []bool{}
+	if u.IPLimit > 0 && u.IPLimit <= 8 {
+		cells := make([]bool, u.IPLimit)
+		for i := range cells {
+			cells[i] = i < n
+		}
+		data["DevCells"] = cells
+	}
+}
+
+// devCountLabel is "۲ از ۳ دستگاه" / "2 of 3 devices", or the count alone without a limit.
+func devCountLabel(n, limit int, l pageLang) string {
+	if limit > 0 {
+		return l.num(n) + " " + l.t("of") + " " + l.num(limit) + " " + l.t("devUnit")
+	}
+	if l.en && n == 1 {
+		return "1 device"
+	}
+	return l.num(n) + " " + l.t("devUnit")
 }
 
 // pageFigures are the plate's figures in the page's language.

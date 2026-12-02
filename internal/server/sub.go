@@ -461,6 +461,22 @@ func appLinks(sub, name string) []appLink {
 	}
 }
 
+// appGet is where each app is installed from, by system: the official store
+// page or the project's own releases (the connect guide's first step).
+var appGet = map[string]map[string]string{
+	"Hiddify": {"ios": "https://apps.apple.com/app/hiddify-proxy-vpn/id6596777532",
+		"android": "https://play.google.com/store/apps/details?id=app.hiddify.com",
+		"desk":    "https://github.com/hiddify/hiddify-app/releases/latest"},
+	"Streisand":       {"ios": "https://apps.apple.com/app/streisand/id6450534064"},
+	"V2Box":           {"ios": "https://apps.apple.com/app/v2box-v2ray-client/id6446814690"},
+	"Shadowrocket":    {"ios": "https://apps.apple.com/app/shadowrocket/id932747118"},
+	"Happ":            {"ios": "https://apps.apple.com/app/happ-proxy-utility/id6504287215", "android": "https://play.google.com/store/apps/developer?id=HappDev"},
+	"sing-box":        {"ios": "https://apps.apple.com/app/sing-box-vt/id6673731168", "android": "https://github.com/SagerNet/sing-box/releases/latest"},
+	"v2rayNG":         {"android": "https://github.com/2dust/v2rayNG/releases/latest"},
+	"NekoBox":         {"android": "https://github.com/MatsuriDayo/NekoBoxForAndroid/releases/latest"},
+	"Clash / FlClash": {"android": "https://github.com/chen08209/FlClash/releases/latest", "desk": "https://github.com/chen08209/FlClash/releases/latest"},
+}
+
 func (s *Server) subPage(w http.ResponseWriter, r *http.Request, u *store.User) {
 	now := time.Now().Unix()
 	sub := s.SubURL(r, u)
@@ -515,7 +531,7 @@ func (s *Server) subPage(w http.ResponseWriter, r *http.Request, u *store.User) 
 	data := map[string]any{
 		"Title": title, "User": u, "View": v, "Sub": sub, "SubQR": template.HTML(QRSVG(sub)),
 		"Used": util.HumanBytes(u.Used()), "Limit": limitText(u.DataLimit), "Pct": fmt.Sprintf("%.1f", pct),
-		"Expire": expire, "Reason": pageReason(u, now, l), "Apps": appLinks(sub, title),
+		"Expire": expire, "Reason": pageReason(u, now, l), "Apps": appLinks(sub, title), "AppGet": appGet,
 		"Support": s.St.GetSetting("support_url", ""), "Announce": s.St.GetSetting("announce", ""),
 		"Days": daysText(v.DaysLeft), "Pending": v.Status == store.StatusPending,
 		"FontBase": s.SubPath() + "_font/", "RingColor": template.CSS(ringColor(pct)), "PctCSS": template.CSS(fmt.Sprintf("%.1f", pct)),
@@ -526,7 +542,7 @@ func (s *Server) subPage(w http.ResponseWriter, r *http.Request, u *store.User) 
 		data["Paused"] = l.num(time.Unix(u.PausedUntil, 0).Format("15:04"))
 	}
 	s.pageFacts(data, u, time.Unix(now, 0), l)
-	routes, srvIdx := s.pageRoutes(data["views"].([]deviceView), want)
+	routes, srvIdx := s.pageRoutes(data["views"].([]deviceView), want, l, "")
 	delete(data, "views")
 	lines := s.pageLines(r, u, entries, node, srvIdx, l)
 	fill(lines)

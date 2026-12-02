@@ -92,7 +92,7 @@ func TestPageMap(t *testing.T) {
 		{Device: engine.Device{IP: "5.120.33.8", Via: []int64{0}}, where: where{Place: &geoip.Place{City: "Tehran", Lat: 35.6892, Lon: 51.389}}},
 		{Device: engine.Device{IP: "10.0.0.1"}}, // no place: not on the map
 	}
-	m, idx := srv.pageRoutes(views, []int64{0})
+	m, idx := srv.pageRoutes(views, []int64{0}, pageLang{en: true}, "")
 	if len(m.Devices) != 2 || len(m.Servers) != 1 || idx[0] != 0 {
 		t.Fatalf("map: %+v", m)
 	}
@@ -105,7 +105,16 @@ func TestPageMap(t *testing.T) {
 	if b, _ := json.Marshal(m); strings.Contains(string(b), "5.120") || strings.Contains(string(b), "198.51") {
 		t.Errorf("an address reached the map: %s", b)
 	}
-	if empty, _ := srv.pageRoutes(nil, []int64{0}); len(empty.Devices) != 0 || len(empty.Servers) != 1 {
+	if !strings.HasPrefix(m.Land, "M") || len(m.Land) > len(worldLandPath)/4 || m.Clip[2] <= m.Clip[0] {
+		t.Errorf("the map should carry the region's own land, clipped: clip %v, %d bytes", m.Clip, len(m.Land))
+	}
+	if again, _ := srv.pageRoutes(views, []int64{0}, pageLang{en: true}, clipKey(m.Clip)); again.Land != "" || again.Borders != "" {
+		t.Errorf("the land went again although the page has it")
+	}
+	if fa, _ := srv.pageRoutes(views, []int64{0}, pageLang{}, ""); fa.Devices[0].Name != "تهران" {
+		t.Errorf("the Persian page should name the city in Persian: %q", fa.Devices[0].Name)
+	}
+	if empty, _ := srv.pageRoutes(nil, []int64{0}, pageLang{}, ""); len(empty.Devices) != 0 || len(empty.Servers) != 1 {
 		t.Errorf("before any connection the map should still show the server: %+v", empty)
 	}
 }

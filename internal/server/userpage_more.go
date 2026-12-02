@@ -8,9 +8,13 @@ package server
 // fact is this subscription's own; nothing about anyone else reaches the page.
 
 import (
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
 	"html/template"
 	"math"
 	"net/http"
+	"net/url"
 	"sort"
 	"strings"
 	"time"
@@ -37,10 +41,22 @@ func (s *Server) pageStateOf(u *store.User, v userView, now int64, l pageLang) p
 	if v.Status == store.StatusPending {
 		return pageState{"pending", "am", l.t("pending")}
 	}
+	if pageEnding(u, now) {
+		return pageState{"ending", "am", l.t("ending")}
+	}
 	if v.Online {
 		return pageState{"online", "on live", l.t("online")}
 	}
 	return pageState{"active", "on", l.t("active")}
+}
+
+// pageEnding is a subscription in its last three days or its last tenth of
+// data: the plate says so, and offers the renewal there.
+func pageEnding(u *store.User, now int64) bool {
+	if u.ExpireAt > now && u.ExpireAt-now <= 3*86400 {
+		return true
+	}
+	return u.DataLimit > 0 && (u.DataLimit-u.Used())*10 <= u.DataLimit
 }
 
 // pageLine is one config as a card in the gallery.
@@ -55,6 +71,8 @@ type pageLine struct {
 	Relay          string // the relay it goes through ("" straight)
 	CDN            bool
 	Rank           string // good | weak | "" (too little to say), on the visitor's network
+	Why            string // the rank with its evidence: the network and this week's users
+	Tag            string // the port (or address) when another line has the same name
 	Desc           string
 	Link, File     string
 	Download, Hint string
@@ -65,29 +83,39 @@ type pageLine struct {
 // routeMap is the map of the visitor's own routes: the servers their lines
 // reach (there before the first connection) and the places they connect from.
 type routeMap struct {
-	Land    string        `json:"land,omitempty"` // the 2.5° land mask, hex (the live feed leaves it out)
-	W       int           `json:"w,omitempty"`
-	H       int           `json:"h,omitempty"`
+	// the part of the world the map may show (Natural Earth frame, 1000×500)
+	// and its land and borders as path data; the live feed leaves the paths
+	// out while the part stays the same
+	Clip    [4]float64    `json:"clip"`
+	Land    string        `json:"land,omitempty"`
+	Borders string        `json:"borders,omitempty"`
 	Servers []routeServer `json:"servers"`
 	Devices []routeDevice `json:"devices"`
 }
 
 type routeServer struct {
 	mapPoint
-	CC    string `json:"cc"`
-	Relay bool   `json:"relay"`
+	X     float64 `json:"x"` // in the frame
+	Y     float64 `json:"y"`
+	CC    string  `json:"cc"`
+	Relay bool    `json:"relay"`
 }
 
 type routeDevice struct {
 	mapPoint
-	I       int   `json:"i"`       // the device's place in the page's list
-	Servers []int `json:"servers"` // indexes into Servers
+	X       float64 `json:"x"`
+	Y       float64 `json:"y"`
+	CC      string  `json:"cc"`
+	I       int     `json:"i"`       // the device's place in the page's list
+	Servers []int   `json:"servers"` // indexes into Servers
 }
 
 // pageRoutes places the servers in want (node ids, 0 is this server) and the
 // devices' places with the servers each reached. Places are rounded to a
-// tenth of a degree; no address is sent.
-func (s *Server) pageRoutes(views []deviceView, want []int64) (*routeMap, map[int64]int) {
+// tenth of a degree; no address is sent. have is the part of the world the
+// page already draws ("x0,y0,x1,y1"): while it is still the one, the land is
+// not sent again.
+func (s *Server) pageRoutes(views []deviceView, want []int64, l pageLang, have string) (*routeMap, map[int64]int) {
 	m := &routeMap{Servers: []routeServer{}, Devices: []routeDevice{}}
 	idx := map[int64]int{}
 	servers := s.mapServers()
@@ -100,7 +128,9 @@ func (s *Server) pageRoutes(views []deviceView, want []int64) (*routeMap, map[in
 				continue
 			}
 			idx[id] = len(m.Servers)
-			m.Servers = append(m.Servers, routeServer{mapPoint{round1(sv.Place.Lat), round1(sv.Place.Lon), sv.Name}, sv.Place.CC, sv.Role == "relay"})
+			lat, lon := round1(sv.Place.Lat), round1(sv.Place.Lon)
+			x, y := neXY(lon, lat)
+			m.Servers = append(m.Servers, routeServer{mapPoint{lat, lon, sv.Name}, round1(x), round1(y), sv.Place.CC, sv.Role == "relay"})
 			return idx[id]
 		}
 		idx[id] = -1
@@ -113,7 +143,9 @@ func (s *Server) pageRoutes(views []deviceView, want []int64) (*routeMap, map[in
 		if d.Place == nil || (d.Place.Lat == 0 && d.Place.Lon == 0) {
 			continue
 		}
-		dev := routeDevice{mapPoint: mapPoint{round1(d.Place.Lat), round1(d.Place.Lon), d.Place.City}, I: i, Servers: []int{}}
+		lat, lon := round1(d.Place.Lat), round1(d.Place.Lon)
+		x, y := neXY(lon, lat)
+		dev := routeDevice{mapPoint: mapPoint{lat, lon, l.cityName(d.Place.City)}, X: round1(x), Y: round1(y), CC: d.Place.CC, I: i, Servers: []int{}}
 		for _, id := range d.Via {
 			if j := add(id); j >= 0 {
 				dev.Servers = append(dev.Servers, j)
@@ -121,8 +153,23 @@ func (s *Server) pageRoutes(views []deviceView, want []int64) (*routeMap, map[in
 		}
 		m.Devices = append(m.Devices, dev)
 	}
-	m.Land, m.W, m.H = landMaskHex, landMaskW, landMaskH
+	var pts []wpt
+	for _, sv := range m.Servers {
+		pts = append(pts, wpt{sv.X, sv.Y})
+	}
+	for _, d := range m.Devices {
+		pts = append(pts, wpt{d.X, d.Y})
+	}
+	m.Clip = routeClip(pts)
+	if have != clipKey(m.Clip) {
+		m.Land, m.Borders = worldIn(m.Clip)
+	}
 	return m, idx
+}
+
+// clipKey is how the page names the part of the world it draws.
+func clipKey(r [4]float64) string {
+	return fmt.Sprintf("%g,%g,%g,%g", r[0], r[1], r[2], r[3])
 }
 
 // sortedViews are the visitor's devices in the order the page lists them.
@@ -168,7 +215,7 @@ func (s *Server) lineNodes(entries []ConfigEntry) (node map[int64]int64, want []
 
 // pageLines turns the visitor's configs into gallery cards.
 func (s *Server) pageLines(r *http.Request, u *store.User, entries []ConfigEntry, node map[int64]int64, srvIdx map[int64]int, l pageLang) []pageLine {
-	ranks := s.ranksFor(r, u)
+	ranks, why := s.rankReasons(r, u, l)
 	names := map[int64]string{}
 	ccs := map[int64]string{}
 	for _, sv := range s.mapServers() {
@@ -200,11 +247,126 @@ func (s *Server) pageLines(r *http.Request, u *store.User, entries []ConfigEntry
 		}
 		if rk, ok := ranks[pathKey{c.InboundID, c.RelayID}]; ok {
 			ln.Rank = rk.Class
+			ln.Why = why(rk)
 		}
 		out = append(out, ln)
 	}
+	tagRepeats(out, entries)
 	return out
 }
+
+// tagRepeats gives lines that share a name what tells them apart: the port
+// if that differs, else the address, else the relay.
+func tagRepeats(lines []pageLine, entries []ConfigEntry) {
+	groups := map[string][]int{}
+	for i, ln := range lines {
+		groups[ln.Name] = append(groups[ln.Name], i)
+	}
+	for _, g := range groups {
+		if len(g) < 2 {
+			continue
+		}
+		hosts, ports := make([]string, len(g)), make([]string, len(g))
+		for k, i := range g {
+			hosts[k], ports[k] = linkAddr(entries[i].Link)
+		}
+		distinct := func(v []string) bool {
+			seen := map[string]bool{}
+			for _, x := range v {
+				if x == "" || seen[x] {
+					return false
+				}
+				seen[x] = true
+			}
+			return true
+		}
+		for k, i := range g {
+			switch {
+			case distinct(ports):
+				lines[i].Tag = ":" + ports[k]
+			case distinct(hosts):
+				lines[i].Tag = hosts[k]
+			case lines[i].Relay != "":
+				lines[i].Tag = lines[i].Relay
+			case ports[k] != "":
+				lines[i].Tag = ":" + ports[k]
+			}
+		}
+	}
+}
+
+// linkAddr is the address and port a config link dials ("" when it cannot be read).
+func linkAddr(link string) (host, port string) {
+	if rest, ok := strings.CutPrefix(link, "vmess://"); ok {
+		for _, enc := range []*base64.Encoding{base64.StdEncoding, base64.RawStdEncoding, base64.URLEncoding, base64.RawURLEncoding} {
+			b, err := enc.DecodeString(strings.TrimSpace(rest))
+			if err != nil {
+				continue
+			}
+			var v struct {
+				Add  string `json:"add"`
+				Port any    `json:"port"`
+			}
+			if json.Unmarshal(b, &v) == nil && v.Add != "" {
+				return v.Add, fmt.Sprint(v.Port)
+			}
+		}
+		return "", ""
+	}
+	u, err := url.Parse(link)
+	if err != nil || u.Host == "" || u.Port() == "" {
+		return "", ""
+	}
+	return u.Hostname(), u.Port()
+}
+
+// rankReasons is the visitor's ranks with a sentence for each: how the line
+// did on their network (or in their country) this week, and for how many users.
+func (s *Server) rankReasons(r *http.Request, u *store.User, l pageLang) (map[pathKey]pathRank, func(pathRank) string) {
+	none := func(pathRank) string { return "" }
+	if s.St.GetSetting(ispOrderSetting, "true") != "true" {
+		return nil, none
+	}
+	asn, cc, org := s.clientNetName(r, u)
+	if asn == 0 && cc == "" {
+		return nil, none
+	}
+	ranks, scope := s.ispRanks(asn, cc, time.Now())
+	where := ""
+	switch scope {
+	case "operator":
+		where = operatorFa[asn]
+		if l.en || where == "" {
+			where = org
+		}
+		if where == "" {
+			where = l.t("yourNet")
+		}
+		where = l.t("onNet") + " " + where
+	case "country":
+		where = l.t("inCountry")
+		if cc == "IR" {
+			where = l.t("inIran")
+		}
+	}
+	return ranks, func(rk pathRank) string {
+		switch rk.Class {
+		case "good":
+			if rk.Who > 1 {
+				return strings.NewReplacer("{where}", where, "{n}", l.num(rk.Who)).Replace(l.t("whyGood"))
+			}
+			return strings.ReplaceAll(l.t("whyGood1"), "{where}", where)
+		case "weak":
+			return strings.ReplaceAll(l.t("whyWeak"), "{where}", where)
+		}
+		return ""
+	}
+}
+
+// operatorFa are Iran's networks by the names people call them.
+var operatorFa = map[uint32]string{44244: "ایرانسل", 197207: "همراه اول", 58224: "مخابرات", 57218: "رایتل", 31549: "شاتل",
+	16322: "پارس‌آنلاین", 43754: "آسیاتک", 12880: "زیرساخت", 48159: "زیرساخت", 50810: "مبین‌نت", 49100: "پیشگامان",
+	42337: "رسپینا", 25184: "افرانت", 24631: "فن‌آوا"}
 
 // pageChart is the usage chart's data: the last 24 hours and 30 days, with
 // what is left and when the time ends (the page draws the forecast).
@@ -330,8 +492,7 @@ func (s *Server) subLive(w http.ResponseWriter, r *http.Request, u *store.User) 
 	s.pageFigures(data, u, l)
 	views := sortedViews(s.deviceViews(u))
 	_, want := s.lineNodes(s.configsFor(u))
-	m, _ := s.pageRoutes(views, want)
-	m.Land, m.W, m.H = "", 0, 0
+	m, _ := s.pageRoutes(views, want, l, r.URL.Query().Get("clip"))
 	writeJSON(w, 200, livePage{At: now.Unix(), State: s.pageStateOf(u, v, now.Unix(), l), Left: data["LeftTx"].(string),
 		LeftPct: data["LeftPct"].(int), Days: data["DaysTx"].(string), Used: data["UsedTx"].(string), Limit: data["LimitTx"].(string),
 		Devices: pageDevices(views, now, l), Map: m})
