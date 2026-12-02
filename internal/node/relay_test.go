@@ -1,6 +1,7 @@
 package node
 
 import (
+	"context"
 	"net"
 	"path/filepath"
 	"testing"
@@ -81,5 +82,59 @@ func TestTunnelLinksSurviveARestart(t *testing.T) {
 	b.RestoreForwards()
 	if s := b.Tunnels.Stats(); len(s) != 1 || s[0].Addr != "127.0.0.1:9" {
 		t.Fatalf("after a restart: %+v", s)
+	}
+}
+
+// A relay runs the check from Iran the panel sends it, reports the round in
+// its status, and keeps the check after a restart.
+func TestRelayProbeRoundsAndRestart(t *testing.T) {
+	dir := t.TempDir()
+	st, err := store.Open(pgtest.DSN(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	env := func() protocol.Env { return protocol.Env{Host: "127.0.0.1"} }
+	mk := func() *Agent {
+		a := &Agent{Version: "test", St: st, Sys: sysinfo.NewSampler(), Env: env, Relay: relay.New(nil), Prober: relay.NewProber()}
+		a.Mgr = engine.NewManager(st, filepath.Join(dir, "bin"), filepath.Join(dir, "run"), env)
+		return a
+	}
+	l, _ := net.Listen("tcp", "127.0.0.1:0")
+	defer l.Close()
+	go func() {
+		for {
+			c, err := l.Accept()
+			if err != nil {
+				return
+			}
+			c.Close()
+		}
+	}()
+	cfg := &relay.ProbeConfig{Every: 1800, Round: 3, Targets: []relay.ProbeTarget{{InboundID: 9, Network: "tcp", Addr: l.Addr().String()}}}
+	a := mk()
+	defer a.Relay.Close()
+	if a.Status().Probe != nil {
+		t.Fatal("no check before the panel sends one")
+	}
+	if err := a.Apply(State{Probe: cfg}); err != nil {
+		t.Fatal(err)
+	}
+	a.Prober.RunRound(context.Background())
+	p := a.Status().Probe
+	if p == nil || p.Round != 3 || len(p.Results) != 1 || p.Results[0].Status != relay.ProbeOK || p.Results[0].InboundID != 9 {
+		t.Fatalf("status: %+v", p)
+	}
+
+	b := mk() // the relay restarts
+	defer b.Relay.Close()
+	b.RestoreForwards()
+	b.Prober.RunRound(context.Background())
+	if p := b.Status().Probe; p == nil || len(p.Results) != 1 || p.Round != 3 {
+		t.Fatalf("after a restart: %+v", p)
+	}
+	b.Apply(State{}) // the panel turned the check off
+	if b.Status().Probe != nil {
+		t.Fatal("still checking")
 	}
 }

@@ -156,6 +156,7 @@ type State struct {
 	Tunnels      []relay.TunnelClient       `json:"tunnels,omitempty"`      // reverse relays this server keeps links to
 	BridgeServer *relay.BridgeServerConfig  `json:"bridgeServer,omitempty"` // a bridge relay's multi-carrier listener
 	Bridges      []relay.BridgeClientConfig `json:"bridges,omitempty"`      // Bridge relays this server dials across the border
+	Probe        *relay.ProbeConfig         `json:"probe,omitempty"`        // a relay: the configs abroad to try from its network ("seen from Iran")
 	// the node's own domain: it gets a Let's Encrypt certificate for it
 	Domain    string `json:"domain,omitempty"`
 	ACMEEmail string `json:"acmeEmail,omitempty"`
@@ -186,6 +187,7 @@ type Status struct {
 	TunnelLinks   []relay.ClientStat       `json:"tunnelLinks,omitempty"` // this server's links to reverse relays
 	Bridge        *relay.BridgeStat        `json:"bridge,omitempty"`      // a bridge relay's carriers
 	BridgeLinks   []relay.BridgeClientStat `json:"bridgeLinks,omitempty"` // this server's Bridge sessions to relays
+	Probe         *relay.ProbeReport       `json:"probe,omitempty"`       // a relay: its last "seen from Iran" round
 	Time          int64                    `json:"time"`
 	OS            string                   `json:"os"`
 	Arch          string                   `json:"arch"`

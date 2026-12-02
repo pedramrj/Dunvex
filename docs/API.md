@@ -99,6 +99,10 @@ Role: **R** any admin (resellers see only their own users), **A** admin or owner
 | GET | `/metrics` | A | Prometheus metrics (a read-only API key is enough); see [INTEGRATIONS.md](INTEGRATIONS.md) |
 | GET | `/health` | A | The last config health report; see [CONFIG-HEALTH.md](CONFIG-HEALTH.md) |
 | POST | `/health/check` | A | Start a config health check now (it runs in the background) |
+| GET | `/iran` | A | "Seen from Iran" (the relays, each config's last result per relay) and every server's IP wear; see [IRAN-2026.md](IRAN-2026.md) |
+| PUT | `/iran` | O | `{"every": 30, "wearGB": 50, "wearDays": 4}`: the check's schedule in minutes (0, 10, 30, 60, 180, 360; 0 = off) and the wear threshold |
+| POST | `/iran/check` | A | Ask every relay for a round now (409 while the check is off) |
+| POST | `/iran/wear/{id}/reset` | O | Start a server's wear count again (`0` = this server, else a node id) |
 | GET / POST | `/webhooks` | O | Webhooks; editing, tests and deliveries are in [INTEGRATIONS.md](INTEGRATIONS.md) |
 | GET / PUT | `/domains` | O | Every name, its DNS check, the certificate; the rest (`/domains/check`, `/domains/cert`, `/domains/cloudflare`, `/domains/point`) is in [DOMAINS.md](DOMAINS.md) |
 | GET / PUT | `/cdn` | O | The first CDN name (or `?name=` another): links through it and its clean addresses; `POST /cdn/check` and `POST /cdn/cloudflare` are in [CDN.md](CDN.md) |

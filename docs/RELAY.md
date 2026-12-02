@@ -86,6 +86,11 @@ relay. Clash and sing-box profiles include the relayed configs too.
 A relay's card shows its target, every forwarded port with its state (listening, or why not), open connections,
 bytes in each direction and the delay from the relay to the target (or that the target is unreachable).
 
+A relay also tries the configs of the servers abroad from its own network ("seen from Iran"): the TCP
+connection and the TLS handshake with each config's name, on a schedule, with no user keys. Its card shows how many
+got through in its last round; the Protocols cards and the servers show which are blocked. See
+[IRAN-2026.md](IRAN-2026.md).
+
 ## Good to know
 
 - **Reverse and Bridge relays carry each user's own address (v1.39).** The relay puts the user's address in the

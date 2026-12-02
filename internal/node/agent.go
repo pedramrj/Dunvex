@@ -43,6 +43,7 @@ type Agent struct {
 	Env     func() protocol.Env
 	Relay   *relay.Relay   // forwards to another server when this node is a relay
 	Tunnels *relay.Tunnels // links this node keeps to reverse relays in front of it
+	Prober  *relay.Prober  // a relay tries the configs abroad from its own network ("seen from Iran")
 
 	// the node's own certificate (CertDir holds it; Obtain is tlsmgr.Renew
 	// unless a test replaces it)
@@ -223,6 +224,9 @@ func (a *Agent) Status() Status {
 		st.TunnelLinks = a.Tunnels.Stats()
 		st.BridgeLinks = a.Tunnels.BridgeStats()
 	}
+	if a.Prober != nil {
+		st.Probe = a.Prober.Report()
+	}
 	if st.CoreErrors == nil {
 		st.CoreErrors = map[string]string{}
 	}
@@ -321,6 +325,10 @@ func (a *Agent) Apply(s State) error {
 		a.saveJSON(keyTunnels, s.Tunnels)
 		a.saveJSON(keyBridges, s.Bridges)
 	}
+	if a.Prober != nil {
+		a.Prober.Apply(s.Probe)
+		a.saveJSON(keyProbe, s.Probe)
+	}
 	a.Mgr.ClearPortErrors()
 	if err := a.Mgr.Apply(); err != nil {
 		log.Printf("node apply: %v", err) // reported per core and inbound in the status
@@ -337,17 +345,21 @@ const (
 	keyTunnels      = "relay_tunnels"
 	keyBridgeServer = "relay_bridge_server"
 	keyBridges      = "relay_bridges"
+	keyProbe        = "relay_probe"
 )
 
 // RestoreForwards starts the forwards, tunnel port and tunnel links the
-// panel sent last, so a restarted server serves before the panel calls.
+// panel sent last (and a relay's config checks), so a restarted server
+// serves before the panel calls.
 func (a *Agent) RestoreForwards() {
 	var list []relay.Forward
 	var tun *relay.TunnelServer
 	var links []relay.TunnelClient
 	var brSrv *relay.BridgeServerConfig
 	var bridges []relay.BridgeClientConfig
+	var probe *relay.ProbeConfig
 	a.loadJSON(keyForwards, &list)
+	a.loadJSON(keyProbe, &probe)
 	a.loadJSON(keyTunnel, &tun)
 	a.loadJSON(keyTunnels, &links)
 	a.loadJSON(keyBridgeServer, &brSrv)
@@ -366,6 +378,9 @@ func (a *Agent) RestoreForwards() {
 		if len(bridges) > 0 {
 			a.Tunnels.ApplyBridges(bridges)
 		}
+	}
+	if a.Prober != nil {
+		a.Prober.Apply(probe)
 	}
 }
 

@@ -145,7 +145,7 @@ var addedColumns = []struct{ table, column, def string }{
 // these lists; the importer and the backups pick it up from here too.
 func schema() []string {
 	var out []string
-	for _, l := range [][]string{migrations, accessTables, nodeTables, billingTables, trialTables, supportTables, passkeyTables} {
+	for _, l := range [][]string{migrations, accessTables, nodeTables, billingTables, trialTables, supportTables, passkeyTables, iranTables} {
 		out = append(out, l...)
 	}
 	return out
@@ -635,6 +635,9 @@ func (s *Store) AddTraffic(now time.Time, users map[int64]Traffic, inbounds map[
 	}
 	defer tx.Rollback()
 	if err := addTraffic(tx, now, users, inbounds); err != nil {
+		return err
+	}
+	if err := addWear(tx, 0, inbounds); err != nil { // this server's address
 		return err
 	}
 	if err := tx.Commit(); err != nil {

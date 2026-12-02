@@ -52,6 +52,7 @@ type nodeLive struct {
 	pushedAt   int64
 	ack        int64
 	statsAt    int64
+	probeAt    int64 // a relay's last "seen from Iran" round kept
 }
 
 const nodeOffline = 3 // failed rounds before a node counts as offline
@@ -84,6 +85,7 @@ func (s *Server) RunNodes(stop <-chan struct{}) {
 	for {
 		s.applyTunnels() // this server's own links to reverse relays
 		h.round()
+		s.wearTick() // each server's address, for the IP wear
 		select {
 		case <-stop:
 			return
@@ -183,6 +185,7 @@ func (s *Server) desired(n *store.Node) node.State {
 		if n.IsBridge() {
 			st.BridgeServer = s.bridgeServer(n)
 		}
+		st.Probe = s.iranProbe() // the configs abroad, tried from the relay's network
 		return st
 	}
 	st.Tunnels = s.tunnelLinks(n.ID)
@@ -224,7 +227,7 @@ func (s *Server) desired(n *store.Node) node.State {
 
 func stateHash(st node.State) string {
 	// counters change all the time and say nothing about what to serve
-	clean := node.State{Users: st.Users, Settings: st.Settings, Forwards: st.Forwards, Tunnel: st.Tunnel, Tunnels: st.Tunnels, BridgeServer: st.BridgeServer, Bridges: st.Bridges, Domain: st.Domain, ACMEEmail: st.ACMEEmail}
+	clean := node.State{Users: st.Users, Settings: st.Settings, Forwards: st.Forwards, Tunnel: st.Tunnel, Tunnels: st.Tunnels, BridgeServer: st.BridgeServer, Bridges: st.Bridges, Domain: st.Domain, ACMEEmail: st.ACMEEmail, Probe: st.Probe}
 	for _, in := range st.Inbounds {
 		c := *in
 		c.Up, c.Down = 0, 0
@@ -314,6 +317,17 @@ func (h *nodeHub) sync(n *store.Node) {
 	n.CertSHA256, n.RealCert = status.CertSHA256, status.RealCert && n.Domain != "" && status.Domain == n.Domain
 	n.LastSeen = now
 	s.St.UpdateNode(n)
+
+	// a relay's last round of the check from Iran, once
+	h.mu.Lock()
+	probeAt := l.probeAt
+	h.mu.Unlock()
+	if n.IsRelay() && status.Probe != nil && status.Probe.At != 0 && status.Probe.At != probeAt {
+		s.ingestProbe(n, status.Probe)
+		h.mu.Lock()
+		l.probeAt = status.Probe.At
+		h.mu.Unlock()
+	}
 
 	h.mu.Lock()
 	back := l.Fails >= nodeOffline
