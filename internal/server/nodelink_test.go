@@ -1,6 +1,7 @@
 package server
 
 import (
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -51,12 +52,12 @@ func linkPanel(t *testing.T) (*Server, *store.Store, *httptest.Server, *client) 
 	return srv, st, ts, owner
 }
 
-// makeJoin makes an install command for a server named name and reads its join.
-func makeJoin(t *testing.T, owner *client, name string) (id string, j node.Join) {
+// makeJoin makes an install command for the server body describes and reads its join.
+func makeJoin(t *testing.T, owner *client, body map[string]any) (id string, j node.Join) {
 	t.Helper()
-	code, out := owner.do("POST", "/nodes/joins", map[string]any{"name": name})
+	code, out := owner.do("POST", "/nodes/joins", body)
 	if code != 200 {
-		t.Fatalf("make a join for %s: %d %v", name, code, out)
+		t.Fatalf("make a join for %v: %d %v", body["name"], code, out)
 	}
 	cmd, _ := out["command"].(string)
 	j, err := node.ParseJoin(strings.TrimPrefix(cmd, installNode+" "))
@@ -164,7 +165,7 @@ func TestNodeJoinsThroughItsLink(t *testing.T) {
 	fp2, _, stop2 := joiningNode(t, j, "198.51.100.8")
 	defer stop2()
 	// and a wrong code is refused while another join waits
-	id2, j2 := makeJoin(t, owner, "Helsinki")
+	id2, j2 := makeJoin(t, owner, map[string]any{"name": "Helsinki"})
 	j2.Code = strings.Repeat("w", 40)
 	fp3, _, stop3 := joiningNode(t, j2, "198.51.100.9")
 	defer stop3()
@@ -181,6 +182,47 @@ func TestNodeJoinsThroughItsLink(t *testing.T) {
 	}
 	if _, js := owner.do("GET", "/nodes/joins/"+id2, nil); js["state"] != "expired" {
 		t.Fatalf("a cancelled join: %v", js)
+	}
+}
+
+// A relay that joins has everything it was described with, as one added with
+// its token does: a reverse relay its tunnel secret, a Bridge relay its
+// carriers and keys. The joins kept with the panel hold none of the secrets.
+func TestRelaysJoinWithTheirTunnels(t *testing.T) {
+	srv, st, _, owner := linkPanel(t)
+	cases := []struct {
+		body map[string]any
+		ok   func(n *store.Node) bool
+	}{
+		{map[string]any{"name": "Tehran", "role": "relay", "relayMode": "reverse", "relayPort": 9443},
+			func(n *store.Node) bool { return n.Reverse() && n.RelayPort == 9443 && len(n.RelaySecret) >= 32 }},
+		{map[string]any{"name": "Mashhad", "role": "relay", "relayMode": "bridge",
+			"bridge": map[string]any{"carriers": []map[string]any{{"kind": "faketcp", "on": true, "priority": 30, "port": 8443}}}},
+			func(n *store.Node) bool {
+				return n.IsBridge() && strings.Contains(n.BridgeJSON, `"faketcp"`) && n.BridgePriv != "" && n.BridgeDNSPriv != "" && n.RelaySecret != ""
+			}},
+	}
+	var joined []*store.Node
+	for i, c := range cases {
+		_, j := makeJoin(t, owner, c.body)
+		fp := strings.Repeat(fmt.Sprintf("%02x", 0x40+i), 32)
+		n, err := srv.finishJoin(node.JoinReply{Code: j.Code, Host: "198.51.100.40", Port: 2096}, fp, "198.51.100.40")
+		if err != nil {
+			t.Fatalf("%v could not join: %v", c.body["name"], err)
+		}
+		saved, err := st.NodeByID(n.ID)
+		if err != nil || !c.ok(saved) {
+			t.Fatalf("%v joined without its tunnel: %+v %v", c.body["name"], saved, err)
+		}
+		joined = append(joined, saved)
+	}
+	kept := st.GetSetting(keyJoins, "")
+	for _, n := range joined {
+		for _, secret := range []string{n.RelaySecret, n.BridgePriv, n.BridgeDNSPriv} {
+			if secret != "" && strings.Contains(kept, secret) {
+				t.Fatalf("the joins keep a secret of %s", n.Name)
+			}
+		}
 	}
 }
 
@@ -226,7 +268,7 @@ func TestJoinTakesOverAServerThatNeverPaired(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	id, j := makeJoin(t, owner, "Nuremberg")
+	id, j := makeJoin(t, owner, map[string]any{"name": "Nuremberg"})
 	fp, stop := linkNode(t, nst, dir, j, "198.51.100.20")
 	defer stop()
 	if fp != tok.Fingerprint {
