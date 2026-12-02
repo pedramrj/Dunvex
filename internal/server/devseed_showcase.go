@@ -14,9 +14,10 @@ import (
 // seedShowcase gives two sample subscriptions what their own pages need for
 // a review: shirin the smallest plan, bought 21 days ago and partly used
 // (with the orders it came from), parisa the same plan in its last two days
-// and last tenth of data. Built only with -tags devseed; once per panel.
+// and last tenth of data, taraneh using hers fast enough to run out of data
+// before its days end. Built only with -tags devseed; once per panel.
 func seedShowcase(s *Server) {
-	const key = "dev_seed_showcase_v3"
+	const key = "dev_seed_showcase_v4"
 	if s.St.GetSetting(key, "") != "" {
 		return
 	}
@@ -44,7 +45,7 @@ func seedShowcase(s *Server) {
 		usedShare  float64 // of the 60 GB
 		daysLeft   int
 		withOrders int
-	}{{"shirin", 21, 0.58, 9, 2}, {"parisa", 28, 0.93, 2, 1}} {
+	}{{"shirin", 21, 0.58, 9, 2}, {"parisa", 28, 0.93, 2, 1}, {"taraneh", 22, 0.86, 8, 1}} {
 		u, err := s.St.UserByName(c.name)
 		if err != nil || u == nil {
 			continue

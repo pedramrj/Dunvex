@@ -185,7 +185,7 @@ textarea.copy{display:block;height:auto;padding:10px 12px;resize:vertical;white-
 .chart .outline{stroke:var(--amb);stroke-width:1.5}
 .chart .cap,.chart .val,.chart .note{font:500 13px var(--ui)}
 .chart .cap{fill:var(--ink3)}
-.chart .val{fill:var(--ink)}
+.chart .val{fill:var(--ink);paint-order:stroke;stroke:#131417;stroke-width:6px;stroke-linejoin:round}
 .chart .note{fill:var(--amb)}
 .chart .ax.fut{fill:#7d796f}
 .chart .bar-r.today{fill:var(--acc)}
@@ -264,6 +264,7 @@ textarea.copy{display:block;height:auto;padding:10px 12px;resize:vertical;white-
 .lsel{display:flex;flex-direction:column;gap:6px;padding:14px 14px 10px;border:0;background:transparent;color:inherit;font:inherit;text-align:start;cursor:pointer;border-radius:16px 16px 0 0}
 .lt{display:flex;align-items:baseline;gap:8px;min-width:0}
 .lt b{font:600 15.5px/1.45 var(--ui);overflow-wrap:anywhere;min-width:0;text-wrap:balance}
+.lt b .np{white-space:nowrap}
 .ltag{font:500 12px/1 var(--mono);color:var(--ink3);direction:ltr;unicode-bidi:isolate;white-space:nowrap}
 .lproto{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--ink2)}
 .lproto > span:first-child{direction:ltr;unicode-bidi:isolate}
@@ -630,6 +631,8 @@ function meter(s,n,warn){if(!s)return;var p=+s.getAttribute('data-pct'),lit=Math
   function data(){var out=[];if(range===24){for(var i=0;i<24;i++)out.push({v:C.h[i],t:C.hs+i*3600,lab:fHr.format(new Date((C.hs+i*3600)*1e3)),ax:i%6===0})}
     else{var n=range,st=30-n;for(var j=st;j<30;j++){var t=C.ds+j*86400,d=new Date(t*1e3);out.push({v:C.d[j],t:t,lab:fDay.format(d),ax:n===7?true:(j-st)%5===0,axl:n===7?((box.clientWidth||600)<560?fWn:fWd).format(d):fDay.format(d)})}}return out}
   function el(n,a){var e=document.createElementNS(NS,n);for(var k in a)e.setAttribute(k,a[k]);return e}
+  // a drawn element's box in the chart's own units (nothing while the chart is not laid out)
+  function bbox(e){if(!e)return null;try{var b=e.getBBox();return b.width?b:null}catch(_){return null}}
   var ever=C.d.some(function(v){return v>0})||C.h.some(function(v){return v>0});
   // text in the chart, set right to left on the Persian page so a figure and its unit keep their order
   function tx(x,y,str,cls,anchor){var t=el('text',{x:x,y:y,'text-anchor':anchor||'middle','class':cls});if(FA)t.setAttribute('direction','rtl');t.textContent=str;svg.appendChild(t);return t}
@@ -638,14 +641,15 @@ function meter(s,n,warn){if(!s)return;var p=+s.getAttribute('data-pct'),lit=Math
     var nu=document.getElementById('noUse');nu.hidden=max>0;nu.querySelector('span').textContent=ever?TX.noRange:TX.hourly;
     // the week view looks ahead too: the pace carried to the plan's end (at most a week), the day the data would run out
     var fut=[];if(range===7&&max>0&&C.avg>0&&C.left>=0){var ahead=Math.min(7,C.exp>now?Math.ceil((C.exp-now)/86400):7),run=C.left/C.avg;
+      if((box.clientWidth||600)<480)ahead=Math.min(ahead,4);
       for(var f=1;f<=ahead;f++){var tf=C.ds+(29+f)*86400,df=new Date(tf*1e3);fut.push({v:C.avg,t:tf,fut:true,out:f>run,ax:true,axl:((box.clientWidth||600)<560?fWn:fWd).format(df)})}}
     var all=pts.concat(fut);all.forEach(function(p){max=Math.max(max,p.v)});
     svg.setAttribute('viewBox','0 0 '+W+' '+H);svg.textContent='';
     // the hairline grid; with nothing recorded only its floor, so the note reads clean
     var ch=H-pb-pt,g=el('g');(max>0?[0,.5,1]:[0]).forEach(function(f){g.appendChild(el('line',{x1:0,x2:W,y1:pt+ch*(1-f)+.5,y2:pt+ch*(1-f)+.5,'class':'grid'}))});svg.appendChild(g);
-    var rtl=FA,n=all.length,gap=n>24?3:n>8?6:10,sw=Math.max(2,(W-gap*(n-1))/n),bw=Math.min(sw,n<=14?12:n<=24?8:6);
+    var rtl=FA,n=all.length,gap=n>24?3:n>8?6:10,sw=Math.max(2,(W-gap*(n-1))/n),bw=Math.max(3,Math.min(sw*.55,n<=14?12:n<=24?8:6));
     var xOf=function(i){return(rtl?W-(i+1)*sw-i*gap:i*(sw+gap))+(sw-bw)/2};
-    if(max>0)tx(rtl?W-2:2,pt-10,fb(max),'cap','start');
+    var cap=max>0?tx(rtl?W-2:2,pt-10,fb(max),'cap','start'):null,fig=null;
     // the pace: the average day of the last week, carried across
     if(range!==24&&C.avg>0&&max>0){var py=pt+ch-ch*C.avg/max;svg.appendChild(el('line',{x1:0,x2:W,y1:py+.5,y2:py+.5,'class':'pace'}))}
     var outAt=-1;
@@ -657,9 +661,18 @@ function meter(s,n,warn){if(!s)return;var p=+s.getAttribute('data-pct'),lit=Math
       // weekday names while a slot has room for them, their initials when it does not
       if(p.ax)tx(x+bw/2,H-7,range===24?p.lab:range===7?(sw+gap<64?fWn:fWd).format(new Date(p.t*1e3)):p.axl,'ax'+(p.fut?' fut':''))});
     // today's figure over its mark
-    var ti=pts.length-1,tv=pts[ti]?pts[ti].v:0;if(tv>0){var tth=ch*tv/max;tx(xOf(ti)+bw/2,Math.max(pt-10,pt+ch-tth-8),fb(tv),'val')}
-    // where the data would run out, between the last day it lasts and the first it does not
-    if(outAt>=0){var lx=rtl?xOf(outAt)+bw+(sw-bw)/2+gap/2:xOf(outAt)-(sw-bw)/2-gap/2;svg.appendChild(el('line',{x1:lx,x2:lx,y1:pt-4,y2:pt+ch,'class':'outline'}));tx(lx+(rtl?-6:6),pt-10,TX.dataOut,'note',rtl?'start':'start')}
+    var ti=pts.length-1,tv=pts[ti]?pts[ti].v:0;
+    if(tv>0){var tth=ch*tv/max;fig=tx(xOf(ti)+bw/2,Math.max(pt-10,pt+ch-tth-8),fb(tv),'val');var fw=fig.getComputedTextLength?fig.getComputedTextLength():40;
+      if(fw+8>sw+gap){fig.setAttribute('y',pt-10);var cx0=xOf(ti)+bw/2,half=fw/2+2;fig.setAttribute('x',Math.max(half,Math.min(W-half,cx0)))}}
+    // where the data would run out, between the last day it lasts and the first it does not. Its note
+    // sits beside the line's top on the side past it; near the plot's edge on the other side, else over
+    // the line; never on today's figure or the scale (the runway above says the same in words)
+    if(outAt>=0){var lx=rtl?xOf(outAt)+bw+(sw-bw)/2+gap/2:xOf(outAt)-(sw-bw)/2-gap/2;svg.appendChild(el('line',{x1:lx,x2:lx,y1:pt-4,y2:pt+ch,'class':'outline'}));
+      var nt=tx(lx,pt-10,TX.dataOut,'note'),nb=bbox(nt);
+      if(nb){var hw=nb.width/2,dir=rtl?-1:1,busy=[cap,fig].map(bbox).filter(function(b){return b&&b.y<nb.y+nb.height&&b.y+b.height>nb.y}),
+        fits=function(c){return c-hw>=2&&c+hw<=W-2&&busy.every(function(b){return c+hw+5<=b.x||c-hw-5>=b.x+b.width})},
+        at=[lx+dir*(6+hw),lx-dir*(6+hw),Math.max(2+hw,Math.min(W-2-hw,lx))].filter(fits)[0];
+        if(at==null)svg.removeChild(nt);else nt.setAttribute('x',at)}}
     drawn[range]=true;svg._pts=all;svg._geo={W:W,bw:sw,gap:gap,rtl:rtl,n:n}}
   function hover(e){var pts=svg._pts,g=svg._geo;if(!pts)return;var r=box.getBoundingClientRect(),x=e.clientX-r.left,i=Math.floor(x/(g.bw+g.gap));if(g.rtl)i=g.n-1-i;
     if(i<0||i>=pts.length){tip.classList.remove('on');return}var p=pts[i];
