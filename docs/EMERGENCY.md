@@ -9,7 +9,7 @@ whichever route is still open.
 ## What is in it
 
 The pack opens on a cover in the user page's style: the brushed-metal plate with the Dunvex emblem, how many shutdown
-lines the pack holds, a strip of the five kinds of route with the count of each (lit when the pack has that kind), and
+lines the pack holds, a strip of the six kinds of route with the count of each (lit when the pack has that kind), and
 the subscription's name, the day the pack was made, the end date and the data left. Under it come a warning that the
 file is the key to the subscription, and a table of contents for its six parts:
 
@@ -17,16 +17,16 @@ file is the key to the subscription, and a table of contents for its six parts:
    turn off automatic updates and backups, keep a copy of the file on another device), the three ways to import a line
    (link, QR code, and a file for `.conf` and `.ovpn` lines), and the apps for each kind of device (Android, iPhone and
    iPad, Windows and Mac), chosen for the lines in the pack: v2rayNG and v2rayN for ordinary lines and the XDNS and
-   ping tunnels; Hiddify for ordinary, relay, CDN and SSH lines, and Streisand on iPhone for all of those but SSH;
+   ping tunnels; Hiddify for ordinary, relay, CDN, emergency and SSH lines, and Streisand on iPhone for all of those but SSH;
    SlipNet for the dnstt, Slipstream and VayDNS tunnels, only from its GitHub or its Telegram channel; DNSTT.XYZ for
    open tunnels; AmneziaVPN for `.conf` files; OpenVPN Connect for `.ovpn` files. Every device also gets Psiphon, and
    Orbot (phones) or Tor Browser (computers).
-2. **During a shutdown.** The order to try, as a ladder of the five groups: when each one helps, how fast it is (from
+2. **During a shutdown.** The order to try, as a ladder of the six groups: when each one helps, how fast it is (from
    "fastest" to "slowest"), and how many lines the pack has for it, or "not in your pack". What to expect on the DNS
    and ping tunnels: messages and text work; video, video calls and downloads do not, so turn off automatic photo and
    video downloads in messengers. And five rules: try the groups of part 3 in order, each line at most 3 times, one
    minute apart, and when the first line of a group fails 3 times, go on to the next group (its lines usually stop
-   together); if no site abroad opens at all, go straight to the DNS tunnels; one device and one app at a time, and
+   together); if no site abroad opens at all, go straight to the DNS tunnels (and to the emergency configs, when the pack has them); one device and one app at a time, and
    never the app's "test all" or "real delay", which connect to every line at once; do not update the subscription in
    the apps; when the internet is back, get a new pack and delete the old one.
 3. **The lines, in the order to try them.** One group per kind of route, the best lines for the user's network first:
@@ -38,6 +38,7 @@ file is the key to the subscription, and a table of contents for its six parts:
    | Through the CDN | copies at CDN names and clean addresses (not the server's other names) | 4 |
    | DNS tunnels | XDNS, dnstt, Slipstream, VayDNS | 6 |
    | Ping tunnel | xICMP | 2 |
+   | Emergency configs | a relay's own shutdown-only configs, HTTPS on its `.ir` domain and a DNS tunnel under it, named «🆘 قطعی · …»; they answer only once the relay wakes them | 4 |
 
    Each line opens from its name and has its app, its link in a text box (selectable without JavaScript), a copy
    button, a QR code when the link fits in one, the details an app without links needs typed in (for an open DNS
@@ -55,6 +56,16 @@ file is the key to the subscription, and a table of contents for its six parts:
    everyone), whether it is safe to keep on a phone, and which lines an iPhone can use.
 6. **Privacy and removal.** What the file holds, that nothing in it reaches the internet on its own, and how to remove
    it; and the support link, when the panel has one set.
+
+## The relays' emergency configs
+
+A relay inside Iran can hold emergency configs ([SHUTDOWN-RELAYS.md](SHUTDOWN-RELAYS.md)), and the pack gives them a group
+of their own, last, as the subscription does. The group says what they are and when they come alive: made only for a
+shutdown, off and silent until the relay detects one (or the admin wakes them), on the relay's own `.ir` domain so the
+way to it never leaves Iran, and with keys that never change, so the copy in the pack still works on the day. Its lines
+say which app opens each: the HTTPS one in Hiddify, v2rayNG or Streisand, the DNS one in SlipNet. If they do not answer,
+they are not on yet, and the group says to try the other groups and come back. When the pack has them, the rule for a
+cut-off internet sends the user straight to them and to the DNS tunnels.
 
 ## Offline and private by design
 
@@ -107,12 +118,14 @@ the user page.
 - The DNS and ping tunnels may have no iPhone app yet. The pack says so, asks iPhone users to try them in their app
   now, and points to Psiphon and Orbot.
 - The ping tunnel (xICMP) is not yet fully tested on phones, and the pack says so.
+- The emergency configs answer only once a relay wakes them; until then they look dead, and the pack says so.
 - Psiphon and Tor may not work in a full shutdown either, and the pack says so.
 - The bot sends the pack in the bot's language, not in each user's page language.
 
 Tests: `internal/server/emergency_test.go` (nothing to load and every `url(` a `data:` one, the policy's hashes and
 sources, one style and one script, each language's fonts and the metal taken from the panel's build, every text in both
-languages, the order of the groups, English and Persian, cut users, the setting) and `internal/bot/pack_test.go`. The
+languages, the order of the groups, English and Persian, cut users, the setting), `internal/server/shutdown_test.go` (the relays' emergency configs, a group of their own, last)
+and `internal/bot/pack_test.go`. The
 pack was also opened in Chromium with the network off, on phone and computer screens: one request (the file itself), no
 policy errors, its fonts, style and script ran, nothing spilled sideways from 320 px up, the copy buttons worked, it
 worked without JavaScript, and it printed cleanly on A4.
@@ -128,23 +141,23 @@ worked without JavaScript, and it printed cleanly on A4.
 ## در بسته چه هست
 
 بسته با جلدی به سبک صفحهٔ کاربر باز می‌شود: پلاک فلز براشیده با نشان Dunvex، تعداد خط‌های مخصوص قطعی در بسته، نواری از
-پنج نوع مسیر با تعداد خط هر کدام (روشن، اگر بسته از آن نوع خط دارد)، و نام اشتراک، روز ساخت بسته، تاریخ پایان و حجم
+شش نوع مسیر با تعداد خط هر کدام (روشن، اگر بسته از آن نوع خط دارد)، و نام اشتراک، روز ساخت بسته، تاریخ پایان و حجم
 باقی‌مانده. زیرش هشدار می‌دهد که این فایل کلید اشتراک است، و بعد فهرست شش بخش آن می‌آید:
 
 ۱. **همین حالا آماده شوید.** چهار کار برای وقتی که اینترنت باز است (نصب برنامه‌ها، وارد کردن هر خط و یک بار امتحانش،
 خاموش کردن به‌روزرسانی و پشتیبان‌گیری خودکار، نگه داشتن نسخه‌ای از فایل روی دستگاه دیگر)، سه راه وارد کردن خط (لینک،
 کد QR، و فایل برای خط‌های `.conf` و `.ovpn`)، و برنامه‌های هر نوع دستگاه (اندروید، آیفون و آیپد، ویندوز و مک) که بر اساس
 خط‌های همین بسته انتخاب شده‌اند: v2rayNG و v2rayN برای خط‌های معمولی و تونل‌های XDNS و پینگ؛ Hiddify برای خط‌های معمولی،
-رله، CDN و SSH، و Streisand روی آیفون برای همین‌ها جز SSH؛ SlipNet برای تونل‌های dnstt، Slipstream و VayDNS، فقط از
+رله، CDN، اضطراری و SSH، و Streisand روی آیفون برای همین‌ها جز SSH؛ SlipNet برای تونل‌های dnstt، Slipstream و VayDNS، فقط از
 گیت‌هاب یا کانال تلگرام خودش؛ DNSTT.XYZ برای تونل‌های باز؛ AmneziaVPN برای فایل‌های `.conf`؛ OpenVPN Connect برای
 فایل‌های `.ovpn`. روی همهٔ دستگاه‌ها Psiphon هم هست، و Orbot (گوشی) یا Tor Browser (رایانه).
 
-۲. **هنگام قطعی.** ترتیب امتحان، به شکل نردبانی از پنج دسته: هر دسته کی به کار می‌آید، چقدر سریع است (از «سریع‌ترین»
+۲. **هنگام قطعی.** ترتیب امتحان، به شکل نردبانی از شش دسته: هر دسته کی به کار می‌آید، چقدر سریع است (از «سریع‌ترین»
 تا «کندترین») و بسته چند خط از آن دارد، یا «در بستهٔ شما نیست». انتظار درست از تونل‌های DNS و پینگ: پیام و متن کار
 می‌کند؛ ویدیو، تماس تصویری و دانلود نه، پس دانلود خودکار عکس و ویدیو را در پیام‌رسان‌ها خاموش کنید. و پنج قاعده:
 دسته‌های بخش ۳ را به ترتیب امتحان کنید، هر خط حداکثر ۳ بار با یک دقیقه فاصله، و وقتی اولین خط یک دسته ۳ بار وصل نشد
 سراغ دستهٔ بعدی بروید (خط‌های یک دسته معمولاً با هم از کار می‌افتند)؛ اگر هیچ سایت خارجی باز نمی‌شود، مستقیم سراغ
-تونل‌های DNS بروید؛ هر بار فقط یک دستگاه و یک برنامه، و هرگز «تست همه» یا «Real delay» برنامه، که هم‌زمان به همهٔ
+تونل‌های DNS (و کانفیگ‌های اضطراری، اگر بسته آن‌ها را دارد) بروید؛ هر بار فقط یک دستگاه و یک برنامه، و هرگز «تست همه» یا «Real delay» برنامه، که هم‌زمان به همهٔ
 خط‌ها وصل می‌شود؛ اشتراک را در برنامه‌ها به‌روز نکنید؛ وقتی اینترنت برگشت، بستهٔ تازه بگیرید و قبلی را پاک کنید.
 
 ۳. **خط‌ها، به ترتیب امتحان.** هر نوع مسیر در دستهٔ خودش، بهترین خط‌ها برای شبکهٔ کاربر اول:
@@ -156,6 +169,7 @@ worked without JavaScript, and it printed cleanly on A4.
 | از راه CDN | کپی‌ها روی نام‌های CDN و آی‌پی‌های تمیز (نه نام‌های دیگر خود سرور) | ۴ |
 | تونل‌های DNS | XDNS، dnstt، Slipstream و VayDNS | ۶ |
 | تونل پینگ | xICMP | ۲ |
+| کانفیگ‌های اضطراری | کانفیگ‌های مخصوص قطعی هر رله: HTTPS روی دامنهٔ ‎`.ir`‎ خودش و تونل DNS زیر آن، با نام «🆘 قطعی · …»؛ فقط وقتی رله بیدارشان کند جواب می‌دهند | ۴ |
 
 هر خط با نامش باز می‌شود و این‌ها را دارد: برنامه‌اش، لینکش در یک کادر متنی (بدون جاوااسکریپت هم قابل انتخاب)، دکمهٔ
 کپی، کد QR اگر لینک در یک کد جا شود، مشخصاتی که برنامهٔ بدون لینک باید دستی بگیرد (برای تونل DNS باز، SSH یا
@@ -176,6 +190,16 @@ WebTunnel یا obfs4 را از `@GetBridgesBot`، `bridges.torproject.org` یا 
 
 ۶. **حریم خصوصی و پاک کردن.** در فایل چه هست، این‌که هیچ‌چیز در آن خودبه‌خود به اینترنت وصل نمی‌شود، و چطور پاکش
 کنند؛ و پیوند پشتیبانی، اگر در پنل تنظیم شده باشد.
+
+## کانفیگ‌های اضطراری رله‌ها
+
+رلهٔ داخل ایران می‌تواند کانفیگ اضطراری داشته باشد ([SHUTDOWN-RELAYS.md](SHUTDOWN-RELAYS.md)) و بسته، مثل اشتراک، آن‌ها
+را در دستهٔ جدای خودشان و آخر از همه می‌آورد. توضیح دسته می‌گوید این‌ها چه هستند و کی روشن می‌شوند: فقط برای قطعی ساخته
+شده‌اند، تا وقتی رله قطعی را تشخیص ندهد (یا مدیر بیدارشان نکند) خاموش و بی‌صدا هستند، روی دامنهٔ ‎`.ir`‎ خود رله کار
+می‌کنند پس راه کاربر تا آن‌جا از ایران بیرون نمی‌رود، و کلیدشان عوض نمی‌شود پس نسخهٔ داخل بسته روز قطعی هم کار می‌کند.
+هر خط می‌گوید با کدام اپ باز می‌شود: HTTPS با Hiddify، v2rayNG یا Streisand، و DNS با SlipNet. اگر جواب ندادند هنوز
+روشن نشده‌اند، و دسته می‌گوید دسته‌های دیگر را امتحان کنند و بعد برگردند. وقتی بسته آن‌ها را دارد، قاعدهٔ «وقتی هیچ
+سایت خارجی باز نمی‌شود» کاربر را مستقیم به همین‌ها و تونل‌های DNS می‌فرستد.
 
 ## آفلاین و خصوصی از پایه
 
@@ -225,11 +249,13 @@ WebTunnel یا obfs4 را از `@GetBridgesBot`، `bridges.torproject.org` یا 
 - تونل‌های DNS و پینگ شاید هنوز برنامه‌ای روی آیفون نداشته باشند. بسته همین را می‌گوید، از کاربر آیفون می‌خواهد همین
   حالا آن‌ها را در برنامه‌اش امتحان کند و به Psiphon و Orbot ارجاع می‌دهد.
 - تونل پینگ (xICMP) روی گوشی هنوز کامل آزموده نشده و بسته همین را می‌گوید.
+- کانفیگ‌های اضطراری فقط وقتی رله بیدارشان کند جواب می‌دهند؛ تا آن موقع مرده به نظر می‌رسند و بسته همین را می‌گوید.
 - Psiphon و Tor هم شاید در قطعی کامل کار نکنند و بسته همین را می‌گوید.
 - ربات بسته را به زبان خودش می‌فرستد، نه به زبان صفحهٔ هر کاربر.
 
 تست‌ها: `internal/server/emergency_test.go` (چیزی برای بارگیری نیست و هر `url(` از نوع `data:` است، هش‌ها و منبع‌های
 policy، فقط یک استایل و یک اسکریپت، فونت‌های هر زبان و فلز جلد از بیلد پنل، همهٔ متن‌ها به هر دو زبان، ترتیب دسته‌ها،
-فارسی و انگلیسی، کاربر قطع‌شده، تنظیمات) و `internal/bot/pack_test.go`. بسته در Chromium با شبکهٔ خاموش، روی صفحهٔ
+فارسی و انگلیسی، کاربر قطع‌شده، تنظیمات)، `internal/server/shutdown_test.go` (کانفیگ‌های اضطراری رله‌ها در دستهٔ خودشان، آخر از
+همه) و `internal/bot/pack_test.go`. بسته در Chromium با شبکهٔ خاموش، روی صفحهٔ
 گوشی و رایانه، هم باز شد: فقط یک درخواست (خود فایل)، بدون خطای policy، فونت‌ها، استایل و اسکریپتش اجرا شد، از ۳۲۰
 پیکسل به بالا چیزی از کنار صفحه بیرون نزد، دکمه‌های کپی کار کردند، بدون جاوااسکریپت هم کار کرد و روی A4 درست چاپ شد.

@@ -56,6 +56,7 @@ func seedBridgeRelay(s *Server) {
 	go func() { time.Sleep(25 * time.Second); seedSnapshots(s) }() // once the sample devices are online
 	for {
 		s.hub().setSeedStatus(id)
+		s.seedNetReport(id)
 		for _, n := range mustNodes(s) {
 			if !n.IsRelay() && (n.Name == "Frankfurt" || n.Name == "Helsinki") {
 				s.hub().setSeedServer(n.ID, n.Name)

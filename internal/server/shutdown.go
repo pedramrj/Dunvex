@@ -602,6 +602,8 @@ func (s *Server) settleShutdown(n *store.Node) string {
 	}
 	bs := n.Bridge()
 	sd := &bs.Shutdown
+	// typed one per line in the panel: blank lines and commas are not entries
+	sd.TargetIPs, sd.RDNSResolvers = listOf(sd.TargetIPs), listOf(sd.RDNSResolvers)
 	if !netWatchModes[sd.Watch] {
 		return "the network watch is auto, off, or a state to hold (normal, filtered, whitelist, ping, shutdown)"
 	}
@@ -671,6 +673,15 @@ func (s *Server) settleShutdown(n *store.Node) string {
 	}
 	n.SetBridge(bs)
 	return ""
+}
+
+// listOf is a list typed one entry per line (or with commas), without blanks.
+func listOf(in []string) []string {
+	var out []string
+	for _, line := range in {
+		out = append(out, strings.FieldsFunc(line, func(r rune) bool { return r == ',' || r <= ' ' })...)
+	}
+	return out
 }
 
 func validName(name string) bool {

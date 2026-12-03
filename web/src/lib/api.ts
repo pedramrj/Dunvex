@@ -576,6 +576,7 @@ export interface NodeStatus {
   tunnelLinks?: { name: string; addr: string; links: number; error?: string; since?: number; streams: number }[];
   bridge?: BridgeStat | null; // a bridge relay's carriers
   bridgeLinks?: BridgeClientStat[]; // this server's Bridge sessions to relays
+  net?: NetReport | null; // a bridge relay's network watch and emergency configs
   time: number;
   os?: string;
   arch?: string;
@@ -627,13 +628,81 @@ export interface BridgeCarrierPref {
   capMBps?: number;
   port?: number;
   serverRequests?: boolean; // icmp
+  when?: number; // the least network state it runs in: 0 always … 4 shutdown (NET_STATES)
 }
 
 /** A bridge relay's carriers and options. */
 export interface BridgeSettings {
   carriers: BridgeCarrierPref[];
+  shutdown?: ShutdownSettings;
   tlsDomain?: string;
   dnsZone?: string;
+}
+
+/** What a bridge relay does before and during a shutdown (docs/BRIDGE.md). */
+export interface ShutdownSettings {
+  pollCdn?: string; // the polling carrier through a CDN name
+  rdnsZone?: string; // the reverse DNS carrier's zone: its NS points at the server abroad
+  rdnsResolvers?: string[]; // resolvers inside Iran, host:port
+  targetIps?: string[]; // more addresses of the server abroad
+  budgetGb?: number; // per address abroad, over budgetDays (0: 50 GB in 4 days)
+  budgetDays?: number;
+  hop?: number; // a relay inside Iran the Bridge goes through (0: none)
+  watch?: string; // "", auto, off, or a network state to hold
+  emergencyDomain?: string; // the relay's own name for its emergency configs
+  emergencyPort?: number; // the HTTPS one's port, chosen once (0: the panel picks)
+  emergencyDns?: boolean; // also a DNS tunnel under t.<domain>
+  emergencyResolver?: string; // the resolver the DNS one is given (empty: the relay itself)
+  emergencyFrom?: number; // the least network state they wake at (0: whitelist)
+  emergencyForce?: boolean; // awake whatever the state
+}
+
+/** One round of a relay's probes of its own network. */
+export interface NetRound {
+  at: number;
+  foreign: number; // addresses abroad tried
+  foreignTcp: number; // of them: TCP connected
+  foreignTls: number; // of them: TLS finished
+  reset: number; // of them: cut during the handshake
+  domesticN: number;
+  domestic: number;
+  pingN: number;
+  ping: number;
+  lookupN: number;
+  lookup: number;
+  bridgeUp: boolean;
+  bridgeVia?: string;
+}
+
+/** A change of a relay's network state. */
+export interface NetChange {
+  at: number;
+  from: string;
+  to: string;
+  why: string; // detected, held by the admin, released, watch turned off
+}
+
+/** A relay's emergency configs, live. */
+export interface EmergencyStat {
+  awake: boolean;
+  since?: number;
+  https?: string; // empty when it serves, else why not
+  dns?: string;
+  streams: number; // handed to the server abroad since they woke
+  certError?: string;
+  certExpiry?: number;
+}
+
+/** A bridge relay's network as it sees it: normal, filtered, whitelist, ping or shutdown. */
+export interface NetReport {
+  state: string;
+  since: number;
+  mode: string; // auto, off, or the state the admin holds
+  detected?: string; // what the probes say, held or not
+  pending?: string; // a new state waiting out its hold
+  last?: NetRound;
+  history?: NetChange[]; // newest last
+  emergency?: EmergencyStat;
 }
 
 /** One port a relay forwards to its target server. */
