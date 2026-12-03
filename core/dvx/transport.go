@@ -283,7 +283,34 @@ func (tr *Transport) confirm(s *sess) {
 		old.close()
 	}
 	s.run()
+	if old == nil {
+		tr.announce(s)
+	}
 	tr.cfg.logf("dvx: session %x accepted", s.sid[:4])
+}
+
+// convFor is the kcp conversation id of a session: both ends derive it from
+// the session id, so the responder can open the kcp session before the
+// initiator has sent a single kcp packet.
+func convFor(sid [sidLen]byte) uint32 { return binary.LittleEndian.Uint32(sid[:4]) }
+
+// announce hands the responder's kcp listener one window-size packet (kcp's
+// "tell my window", which changes nothing) for a new session, so the session
+// is accepted at once: the relay can open streams to the server abroad before
+// the server has anything to say.
+func (tr *Transport) announce(s *sess) {
+	var p [24]byte
+	binary.LittleEndian.PutUint32(p[0:4], convFor(s.sid))
+	p[4] = 84 // IKCP_CMD_WINS
+	w := tr.cfg.Window
+	if w > 0xffff {
+		w = 0xffff
+	}
+	binary.LittleEndian.PutUint16(p[6:8], uint16(w))
+	select {
+	case tr.inq <- inPkt{b: p[:], addr: s.addr}:
+	default:
+	}
 }
 
 func (tr *Transport) tryResp(j int, frame []byte, src any) {
@@ -732,7 +759,10 @@ func (s *sess) onFrame(j int, pt []byte, src any, wireLen int) {
 	s.recv[ci].frames.Add(1)
 	s.recv[ci].bytes.Add(uint64(wireLen))
 	s.seenC[ci/64].Or(1 << (ci % 64))
-	if pt[0] != fReport { // a report alone never triggers a report back
+	// A report alone never triggers a report back, and in standby neither do
+	// probes: an idle session then costs one probe and one answer per carrier
+	// every 5–60 s, nothing more.
+	if pt[0] != fReport && (!s.tr.standby.Load() || (pt[0] != fProbe && pt[0] != fPong)) {
 		s.repDirty.Store(true)
 	}
 	switch pt[0] {
