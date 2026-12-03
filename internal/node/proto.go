@@ -158,6 +158,8 @@ type State struct {
 	BridgeServer *relay.BridgeServerConfig  `json:"bridgeServer,omitempty"` // a bridge relay's multi-carrier listener
 	Bridges      []relay.BridgeClientConfig `json:"bridges,omitempty"`      // Bridge relays this server dials across the border
 	Probe        *relay.ProbeConfig         `json:"probe,omitempty"`        // a relay: the configs abroad to try from its network ("seen from Iran")
+	Net          *relay.NetConfig           `json:"net,omitempty"`          // a relay: how it watches its network, and its emergency configs
+	Emergency    []engine.EmergencyInbound  `json:"emergency,omitempty"`    // a target: where its relays' emergency configs end
 	// the node's own domain: it gets a Let's Encrypt certificate for it
 	Domain    string `json:"domain,omitempty"`
 	ACMEEmail string `json:"acmeEmail,omitempty"`
@@ -192,6 +194,7 @@ type Status struct {
 	Bridge        *relay.BridgeStat        `json:"bridge,omitempty"`      // a bridge relay's carriers
 	BridgeLinks   []relay.BridgeClientStat `json:"bridgeLinks,omitempty"` // this server's Bridge sessions to relays
 	Probe         *relay.ProbeReport       `json:"probe,omitempty"`       // a relay: its last "seen from Iran" round
+	Net           *relay.NetReport         `json:"net,omitempty"`         // a relay: the network state it sees, and its emergency configs
 	Time          int64                    `json:"time"`
 	OS            string                   `json:"os"`
 	Arch          string                   `json:"arch"`

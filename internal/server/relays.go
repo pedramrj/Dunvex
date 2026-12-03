@@ -58,7 +58,7 @@ func relayOwnPorts(n *store.Node) []relayPortUse {
 			}
 		}
 	}
-	return out
+	return append(out, emergencyOwnPorts(n)...)
 }
 
 // relayClash names the relay's own port that inbound in would land on through
@@ -202,6 +202,7 @@ func (s *Server) applyTunnels() {
 		s.Tunnels.Apply(s.tunnelLinks(0))
 		s.Tunnels.ApplyBridges(s.bridgeLinks(0))
 	}
+	s.applyEmergencyHere()
 }
 
 // ---------------------------------------------------------------- Bridge
@@ -220,6 +221,7 @@ func (s *Server) bridgeServer(n *store.Node) *relay.BridgeServerConfig {
 			break
 		}
 	}
+	s.shutdownServer(n, cfg) // dormant carriers, budgets, polling, reverse DNS, the hop
 	return cfg
 }
 
@@ -258,6 +260,7 @@ func (s *Server) bridgeLinks(target int64) []relay.BridgeClientConfig {
 			port, _ := strconv.Atoi(p)
 			c.Ports = append(c.Ports, port)
 		}
+		s.shutdownClient(n, &c) // budgets, polling, reverse DNS, the hop, emergency ports
 		out = append(out, c)
 	}
 	return out
@@ -319,7 +322,7 @@ func checkBridge(n *store.Node) string {
 			continue
 		}
 		any = true
-		if c.Kind == "icmp" { // raw sockets, no port
+		if c.Kind == "icmp" || targetSideCarrier(c.Kind) { // raw sockets, no port; or a port abroad (shutdown.go)
 			continue
 		}
 		if c.Port < 1 || c.Port > 65535 {

@@ -245,7 +245,10 @@ func nodeServe(home string) error {
 	defer stop()
 	restart := false
 	prober := relay.NewProber() // "seen from Iran": idle until the panel sends a relay its targets
-	agent := &node.Agent{Version: Version, St: st, Mgr: mgr, Sys: sys, Env: env, Relay: rl, Tunnels: tunnels, Prober: prober, CertDir: certDir,
+
+	// a relay watches its own network for a shutdown; idle on other servers
+	netw := shutdownWiring(mgr, rl, cert, certDir)
+	agent := &node.Agent{Version: Version, St: st, Mgr: mgr, Sys: sys, Env: env, Relay: rl, Tunnels: tunnels, Prober: prober, Net: netw, CertDir: certDir,
 		Restart: func() { restart = true; stop() }} // systemd starts the new binary (Restart=always)
 	agent.RestoreForwards()
 
@@ -254,6 +257,9 @@ func nodeServe(home string) error {
 	go func() { mgr.Run(stopMgr); close(mgrDone) }()
 	go agent.RunCerts(stopMgr)
 	go prober.Run(stopMgr)
+	go netw.Run(stopMgr, func(ctx context.Context, cfg relay.NetConfig) relay.Round {
+		return relay.ProbeRound(ctx, cfg, rl.BridgeHealth)
+	})
 
 	addr := os.Getenv("DUNVEX_LISTEN") + ":" + strconv.Itoa(nodePort(st))
 	hs := &http.Server{Addr: addr, Handler: agent.Handler(), TLSConfig: agent.TLSConfig(cert),
