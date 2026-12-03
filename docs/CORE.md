@@ -208,7 +208,14 @@ link, so both ends can be upgraded at different times.
 
 Planned with shutdown-relays (their carriers, not built here): an adaptive ICMP
 poll that follows the backlog instead of polling every 4 ms when idle, and realistic
-TCP options (timestamps, window scale) on the fake-TCP carrier.
+TCP options (timestamps, window scale) on the fake-TCP carrier. The WebRTC
+data-channel carrier (for Bale Meet, beta) is also theirs; Nox carries over it when
+it has a signaler rather than writing its own.
+
+Looked at and **not added**: a relay through a Google product (an Apps Script web
+app or similar). Google ended domain fronting in 2018, and using a Google service as
+a traffic proxy breaks its terms and gets the account closed, so Nox does not use
+one.
 
 ## Dunvex Velox — the normal-day engine
 
@@ -502,6 +509,12 @@ Nox و Velox دو پروفایل از یک لایهٔ جلسه‌اند (نسخ�
 پل: ترکیب حامل‌ها، نرخ‌دهی از تحویل واقعی، بافر ترتیب، FEC تطبیقی، رازداری پیشرو، پد
 و زمان‌بندی تصادفی هر نصب، سقف بسته بر ثانیه، آماده‌باش داغ. رله برای هر لینک بین
 `bridge` (نسخهٔ ۱) و `nox` (نسخهٔ ۲) انتخاب می‌کند تا دو سر جدا ارتقا یابند.
+
+حامل WebRTC (کانال داده، برای Bale Meet، بتا) هم مالِ shutdown-relays است؛ Nox وقتی
+signaler داشته باشد روی همان سوار می‌شود، نه حاملِ خودش. **افزوده نشد**: رله از طریق
+یک محصول Google (وب‌اپ Apps Script یا مشابه)؛ Google از ۲۰۱۸ domain fronting را بست و
+استفاده از سرویس Google به‌عنوان پراکسی ترافیک خلاف قوانینش است و حساب را می‌بندد، پس
+Nox از آن استفاده نمی‌کند.
 
 ## Dunvex Velox — موتور روزهای عادی
 
