@@ -268,6 +268,24 @@ func x25519ServerShared(staticPriv [32]byte, clientShare []byte) ([]byte, error)
 	return priv.ECDH(pub)
 }
 
+// SampleSessionID builds one real vtls ClientHello and returns its 32-byte
+// session id, for the self-test to confirm the sealed id looks random. ok is
+// false only if key generation fails.
+func SampleSessionID(serverPub [32]byte, psk []byte) (sid []byte, ok bool) {
+	rec, _, err := buildClientHello("www.example.com", serverPub, KeyTag(serverPub), psk, timeNow())
+	if err != nil {
+		return nil, false
+	}
+	ph, ok := parseClientHello(rec[5:])
+	if !ok {
+		return nil, false
+	}
+	return ph.sessionID, true
+}
+
+// timeNow is a seam for tests.
+var timeNow = time.Now
+
 // KeyTag is the 3-byte tag of a server's static public key.
 func KeyTag(pub [32]byte) [3]byte {
 	h := sha256.Sum256(append([]byte("dvx/velox/tag"), pub[:]...))
