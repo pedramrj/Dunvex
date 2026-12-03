@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="{{.L}}" dir="{{.Dir}}">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="{{.CSP}}">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex,nofollow">
+<title>{{.T.title}} · {{.Title}}</title>
+<style>{{.CSS}}</style>
+</head>
+<body>
+<main>
+<header>
+<h1>{{.T.title}}</h1>
+<p class="meta"><bdi>{{.Title}}</bdi> · <bdi>{{.User}}</bdi></p>
+<p class="meta">{{.T.made}} {{.Built}} · {{.T.ends}} {{.Ends}} · {{.T.left}} {{.Left}}</p>
+</header>
+
+<section class="key" role="note">
+<p><b>{{.T.keyTitle}}</b> {{.T.keyBody}}</p>
+<p>{{.T.keyDelete}}</p>
+</section>
+
+<h2>{{.T.prepTitle}}</h2>
+<p>{{.T.prepIntro}}</p>
+<ol>{{range .Steps}}<li>{{.}}</li>{{end}}</ol>
+{{range .Devices}}<section class="dev">
+<h3>{{.Name}}</h3>
+<ul>{{range .Apps}}<li><b><bdi>{{.Name}}</bdi></b>: {{.For}}{{range .Links}} · <a href="{{.URL}}" rel="noreferrer noopener" target="_blank"><bdi dir="ltr">{{.Label}}</bdi></a>{{end}}</li>{{end}}</ul>
+{{if .Note}}<p class="meta">{{.Note}}</p>{{end}}
+</section>{{end}}
+
+<h2>{{.T.useTitle}}</h2>
+<ol>{{range .Rules}}<li>{{.}}</li>{{end}}</ol>
+
+<h2>{{.T.routesTitle}}</h2>
+{{if not .Survival}}<p class="none">{{.T.noRoutes}}</p>{{end}}
+{{range .Groups}}<section>
+<h3>{{.Title}}<span class="tag{{if .Warn}} warn{{end}}">{{.Tag}}</span></h3>
+<p>{{.Desc}}</p>
+{{range .Lines}}<details class="ln"><summary><bdi>{{.Name}}</bdi><span class="tag"><bdi dir="ltr">{{.Proto}}</bdi></span></summary><div class="lb">
+{{if .Why}}<p class="meta">{{.Why}}</p>{{end}}
+<p>{{.Apps}}</p>
+<textarea id="{{.ID}}" readonly rows="4" dir="ltr" spellcheck="false" aria-label="{{$.T.link}}">{{.Link}}</textarea>
+<div class="acts"><button type="button" class="btn cp" data-for="{{.ID}}" data-ok="{{$.T.copied}}">{{$.T.copy}}</button>{{if .Download}}<a class="btn" download="{{.File}}" href="{{.Download}}">{{$.T.save}} <bdi dir="ltr">{{.File}}</bdi></a>{{end}}</div>
+{{if .Note}}<pre dir="ltr">{{.Note}}</pre>{{end}}
+{{if .QR}}<div class="qr" role="img" aria-label="{{$.T.qr}}">{{.QR}}</div>{{end}}
+</div></details>{{end}}
+</section>{{end}}
+
+<h2>{{.T.toolsTitle}}</h2>
+<p>{{.T.toolsIntro}}</p>
+<h3>Psiphon</h3>
+<ul>{{range .Psiphon}}<li>{{.}}</li>{{end}}</ul>
+<h3>Tor</h3>
+<ul>{{range .Tor}}<li>{{.}}</li>{{end}}</ul>
+{{if .Support}}<p>{{.T.support}} <a href="{{.Support}}" rel="noreferrer noopener" target="_blank"><bdi dir="ltr">{{.Support}}</bdi></a></p>{{end}}
+
+<footer>{{.T.footer}} <bdi>{{.User}}</bdi> · {{.Built}} · <bdi>{{.Title}}</bdi></footer>
+</main>
+<script>{{.JS}}</script>
+</body>
+</html>
