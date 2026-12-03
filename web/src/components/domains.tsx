@@ -28,6 +28,12 @@ export function MainBadge() {
   return <Badge color="var(--primary2)">{t("dmMain")}</Badge>;
 }
 
+/** A name kept only so another panel's old subscription links keep opening. */
+export function OldLinksBadge() {
+  const { t } = useI18n();
+  return <span title={t("dmOldLinksHint")}><Badge color="var(--color-violet)">{t("dmOldLinks")}</Badge></span>;
+}
+
 /** A state in one word, with its dot (the word, not the colour, carries the meaning). */
 export function StateWord({ tone, children, className }: { tone: Tone; children: ReactNode; className?: string }) {
   return (

@@ -4,6 +4,8 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="robots" content="noindex"><meta name="theme-color" content="#08090b"><meta name="color-scheme" content="dark">
 <link rel="icon" type="image/png" href="{{.Brand}}favicon-64.png">
+<link rel="icon" type="image/png" sizes="192x192" href="{{.Brand}}icon-192.png">
+<link rel="apple-touch-icon" href="{{.Brand}}apple-touch-180.png"><meta name="apple-mobile-web-app-title" content="{{.Title}}">
 <title>{{.Title}} · {{.User.Name}}</title>
 <script>/* motion only for visitors who have not asked for less; set before the page draws */try{if(!matchMedia('(prefers-reduced-motion: reduce)').matches)document.documentElement.className='mo'}catch(_){}</script>
 <style>
@@ -81,12 +83,13 @@ html.mo .led.live{animation:pulse 2.4s ease-in-out infinite}
 @media (min-width:1100px){
   .r1{grid-template-columns:minmax(400px,.8fr) minmax(0,1.2fr);align-items:stretch}
   .r2{grid-template-columns:minmax(0,1.25fr) minmax(380px,.75fr);align-items:stretch}
-  .r3 .guidecard{position:sticky;top:16px}
   .r3{grid-template-columns:minmax(0,1.5fr) minmax(380px,.6fr)}
+  .r3 > .gallery,.r3 > .appsec{grid-column:1}
+  .r3 .guidecard{grid-column:2;grid-row:1 / span 2;position:sticky;top:16px}
   .r4{grid-template-columns:repeat(auto-fit,minmax(380px,1fr));align-items:stretch}
 }
 @media (min-width:720px) and (max-width:1099px){.page{max-width:820px}}
-@media (max-width:1099px){.r3 .guidecard{order:-1}}
+@media (max-width:1099px){.r3 .guidecard{order:-2}.r3 .appsec{order:-1}}
 
 /* ---- the membership plate ---- */
 .platecol{display:flex;flex-direction:column;gap:12px;min-width:0}
@@ -303,10 +306,13 @@ textarea.copy{display:block;height:auto;padding:10px 12px;resize:vertical;white-
 .step small{display:block;color:var(--ink3);font-size:13px}
 .step .bar2{position:absolute;top:-1px;inset-inline:0;height:2px;border-radius:2px;background:var(--acc);opacity:0;transform:scaleX(0);transform-origin:right}
 [dir=ltr] .step .bar2{transform-origin:left}
-.others{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
-.others a{font-size:13px;color:var(--ink2);text-decoration:none;border:1px solid var(--line2);border-radius:10px;padding:4px 10px;direction:ltr}
+.step .btn.wide{margin-top:10px;width:100%}
+.step small a{color:var(--ink2);text-underline-offset:3px}
+#appPaste{margin-top:8px}
+.fcov{display:flex;align-items:center;gap:8px;margin-top:10px;font-size:13px;line-height:1.6;color:var(--ink2)}
 .mock text{font:600 10px var(--mono);letter-spacing:.08em;fill:var(--ink3)}
-.mock .ini{font:700 15px var(--ui);letter-spacing:0;fill:#fff}
+.mock .appic{fill:var(--t,var(--acc))}
+.mock .ini{font:700 12.5px var(--ui);letter-spacing:0;fill:#fff}
 .mock .on{fill:var(--grn)}
 .guide[data-os=desk] .fr-phone,.guide:not([data-os=desk]) .fr-desk{display:none}
 .mock .g{transform-box:fill-box;transform-origin:center}
@@ -340,6 +346,139 @@ textarea.copy{display:block;height:auto;padding:10px 12px;resize:vertical;white-
 @keyframes b1{0%{opacity:1;transform:scaleX(0)}31%{opacity:1;transform:scaleX(1)}34%,100%{opacity:0;transform:scaleX(1)}}
 @keyframes b2{0%,33%{opacity:0;transform:scaleX(0)}33.5%{opacity:1;transform:scaleX(0)}64%{opacity:1;transform:scaleX(1)}67%,100%{opacity:0;transform:scaleX(1)}}
 @keyframes b3{0%,66%{opacity:0;transform:scaleX(0)}66.5%{opacity:1;transform:scaleX(0)}97%{opacity:1;transform:scaleX(1)}100%{opacity:0;transform:scaleX(1)}}
+
+/* ---- the apps: each with a link of its own, and what it opens of the visitor's protocols ---- */
+.appsec{min-width:0;padding:4px 2px 0}
+.appsec .mhead{flex-wrap:wrap;row-gap:10px}
+.appsec .mhead h2{font-size:18px}
+.appsec .tabs{margin:0;flex:0 1 330px}
+.kleg{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px}
+.kleg .kc{height:26px;font-size:12px}
+.agrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(262px,1fr));gap:12px;margin-top:14px}
+.appsec[data-os=ios] .ac[data-os]:not([data-os~=ios]),.appsec[data-os=android] .ac[data-os]:not([data-os~=android]),.appsec[data-os=desk] .ac[data-os]:not([data-os~=desk]){display:none}
+.appsec[data-os=ios] .ac{order:var(--o-ios)}.appsec[data-os=android] .ac{order:var(--o-android)}.appsec[data-os=desk] .ac{order:var(--o-desk)}
+.appsec[data-os=ios] .ac[data-feat~=ios],.appsec[data-os=android] .ac[data-feat~=android],.appsec[data-os=desk] .ac[data-feat~=desk]{order:-1;border-color:color-mix(in oklab,var(--acc) 45%,#1f2126)}
+.appsec[data-os=ios] .ac[data-feat~=ios] .sug,.appsec[data-os=android] .ac[data-feat~=android] .sug,.appsec[data-os=desk] .ac[data-feat~=desk] .sug{display:inline-flex}
+.appsec[data-os=ios] .get:not([data-get=ios]),.appsec[data-os=android] .get:not([data-get=android]),.appsec[data-os=desk] .get:not([data-get=desk]){display:none}
+.appsec[data-os=ios] .oa[data-gets~=ios] .na,.appsec[data-os=android] .oa[data-gets~=android] .na,.appsec[data-os=desk] .oa[data-gets~=desk] .na{display:none}
+.ac{--t:var(--acc);position:relative;display:flex;flex-direction:column;gap:12px;min-width:0;padding:14px;border-radius:16px;background:linear-gradient(180deg,#15161a,#0f1013);
+  border:1px solid #1f2126;box-shadow:inset 0 1px 0 rgba(255,255,255,.05),0 1px 0 rgba(0,0,0,.7),0 18px 36px -28px rgba(0,0,0,.95)}
+.ac::before{content:"";position:absolute;top:-1px;inset-inline:16px;height:1px;background:linear-gradient(90deg,transparent,var(--t),transparent);opacity:.9;pointer-events:none}
+.ah{display:flex;align-items:center;gap:12px;min-width:0}
+.mk{width:40px;height:40px;flex:none;border-radius:12px;display:grid;place-items:center;font:700 14px/1 var(--ui);color:#fff;direction:ltr;text-shadow:0 1px 1px rgba(0,0,0,.25);
+  background:linear-gradient(155deg,color-mix(in oklab,var(--t) 66%,#fff),var(--t) 46%,color-mix(in oklab,var(--t) 70%,#000));
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.32),inset 0 -1px 0 rgba(0,0,0,.28),0 8px 16px -10px var(--t)}
+.ac[data-cov=none] .mk{filter:grayscale(.75) brightness(.8)}
+.an{min-width:0;display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px}
+.an b{font:600 15.5px/1.4 var(--ui)}
+.an small{flex-basis:100%;font-size:13px;line-height:1.6;color:var(--ink3)}
+.tag{display:inline-flex;align-items:center;height:22px;padding:0 8px;border-radius:999px;border:1px solid;font:500 12px/1 var(--ui);white-space:nowrap}
+.tag.paid{color:var(--amb);border-color:color-mix(in oklab,var(--amb) 38%,transparent)}
+.tag.sug{display:none;color:#fff;border-color:color-mix(in oklab,var(--acc) 70%,transparent);background:color-mix(in oklab,var(--acc) 22%,transparent)}
+.cov{display:flex;align-items:center;gap:10px;font-size:13px;line-height:1.6;color:var(--ink2)}
+.cells{display:flex;gap:2px;width:60px;flex:none;direction:ltr}
+.cells i{flex:1;height:7px;border-radius:2px;background:#24272d}
+.cells i.l{background:var(--grn);box-shadow:0 0 6px rgba(58,212,138,.45)}
+.ac[data-cov=all] .ctx{color:var(--grn)}
+.ac[data-cov=none] .ctx{color:var(--ink3)}
+.kinds{display:flex;flex-wrap:wrap;gap:6px;margin:0;padding:0;list-style:none}
+.kc{display:inline-flex;align-items:center;gap:6px;height:28px;padding-block:0;padding-inline:7px 10px;border-radius:999px;border:1px solid #25282e;background:#0d0e11;
+  font:500 12.5px/1 var(--ui);color:var(--ink2);white-space:nowrap}
+.kc svg{width:15px;height:15px;flex:none}
+.kc.y{color:var(--ink);border-color:color-mix(in oklab,var(--grn) 32%,#25282e)}
+.kc.y svg{color:var(--grn)}
+.kc.n{color:var(--ink3);background:transparent}
+.kc.n svg{color:#c2606b}
+.kc.q{border-style:dashed}
+.kc.q svg{color:var(--amb)}
+.anote{margin:0;font-size:13px;line-height:1.8;color:var(--ink3)}
+.aacts{display:flex;flex-wrap:wrap;gap:8px;margin-top:auto}
+.aacts .btn.p{flex:1 1 auto}
+.aform{align-self:flex-start;font-size:13px;color:var(--ink2);text-decoration:underline;text-decoration-color:#3a3e46;text-underline-offset:4px;transition:color .15s}
+.aform:hover{color:var(--ink)}
+.amore{margin:0 -14px -14px;padding:0 14px;border-top:1px solid #1c1e23}
+.amore summary{display:flex;align-items:center;gap:8px;min-height:44px;cursor:pointer;list-style:none;font-size:13px;color:var(--ink2);transition:color .15s}
+.amore summary::-webkit-details-marker{display:none}
+.amore summary:hover{color:var(--ink)}
+.chev{width:14px;height:14px;flex:none;margin-inline-start:auto;transform:rotate(-90deg);transition:transform .2s var(--ease)}
+.amore[open] .chev{transform:rotate(90deg)}
+html.mo .amore[open] > :not(summary){animation:abIn .24s var(--ease)}
+@keyframes abIn{from{opacity:0;transform:translateY(-4px)}}
+.reads{display:grid;gap:8px;margin:0 0 12px;font-size:13px;line-height:1.8}
+.reads div{display:grid;grid-template-columns:7.6em minmax(0,1fr);gap:10px}
+.reads dt{display:flex;align-items:center;gap:7px;height:23px;color:var(--ink2);white-space:nowrap}
+.reads dd{margin:0;color:var(--ink3)}
+.amore .anote{margin-bottom:14px}
+.anyrow{display:grid;grid-template-columns:minmax(0,1fr) minmax(260px,1.1fr);gap:10px 20px;align-items:center;margin-top:14px;padding:14px 16px;border-radius:16px;border:1px dashed var(--line2);background:rgba(255,255,255,.012)}
+.anyrow b{font-weight:600}
+.anyrow .hint{margin-top:2px}
+.own{margin-top:24px}
+.own h3{margin:0;font:600 15.5px/1.5 var(--ui)}
+.own .hint{margin-top:2px}
+.na{margin:0;font-size:13px;color:var(--ink3)}
+/* on a phone the apps sit in one row to swipe through, the next one showing at the edge */
+@media (max-width:719px){
+  .anyrow{grid-template-columns:1fr}
+  .agrid{grid-auto-flow:column;grid-auto-columns:minmax(250px,84%);grid-template-columns:none;overflow-x:auto;overscroll-behavior-x:contain;scroll-snap-type:x mandatory;
+    margin-inline:-18px;padding:2px 18px 12px;scroll-padding-inline:18px}
+  .ac{scroll-snap-align:start}
+}
+
+/* ---- the welcome: once on each device, again from the ? at the top ---- */
+.hb{display:grid;place-items:center;width:36px;height:31px;padding:0;background:transparent;cursor:pointer}
+.hb svg{width:17px;height:17px}
+html.wel-on{overflow:hidden}
+.wel{width:min(640px,calc(100% - 32px));max-width:none;max-height:min(88dvh,920px);padding:0;border:0;border-radius:22px;color:var(--ink);background:transparent;overflow:visible}
+.wel::backdrop{background:rgba(4,5,7,.74);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
+.wel-in{position:relative;max-height:inherit;overflow-y:auto;overscroll-behavior:contain;padding:20px 24px 0;border-radius:22px;border:1px solid #23252b;
+  background:radial-gradient(70% 46% at 50% 0%,color-mix(in oklab,var(--acc) 13%,transparent),transparent 72%),linear-gradient(180deg,#16171b,#0e0f12);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.06),0 40px 90px -30px rgba(0,0,0,.95)}
+.wel-in::before{content:"";position:absolute;top:0;inset-inline:28px;height:1px;background:linear-gradient(90deg,transparent,rgba(217,220,226,.42),transparent);pointer-events:none}
+html.mo .wel[open]{animation:welIn .34s var(--ease)}
+html.mo .wel[open]::backdrop{animation:welFade .34s var(--ease)}
+@keyframes welIn{from{opacity:0;transform:translateY(10px) scale(.97)}}
+@keyframes welFade{from{opacity:0}}
+.wel-top{display:flex;align-items:center;gap:10px}
+.wel-top .em{height:34px}
+.wel-x{display:grid;place-items:center;width:38px;height:38px;border-radius:12px;border:1px solid var(--line2);background:#121317;color:var(--ink2);cursor:pointer;transition:color .15s,border-color .15s}
+.wel-x:hover{color:var(--ink);border-color:#3a3e46}
+.wel-x svg{width:16px;height:16px}
+.wel h2{margin-top:18px;font:600 24px/1.4 var(--disp)}
+.wel-sub{margin:6px 0 0;color:var(--ink2);font-size:14.5px;line-height:1.9}
+.wel-s{display:grid;grid-template-columns:40px minmax(0,1fr);gap:14px;padding:18px 0;border-top:1px solid #1d1f24}
+.wel-sub + .wel-s{margin-top:18px}
+.wi{width:40px;height:40px;border-radius:12px;display:grid;place-items:center;color:var(--plat);background:linear-gradient(160deg,#23262c,#15171b);border:1px solid #2a2d33;box-shadow:inset 0 1px 0 rgba(255,255,255,.07)}
+.wi svg{width:20px;height:20px}
+.wel h3{margin:0;font:600 15.5px/1.5 var(--ui)}
+.wel-s p{margin:4px 0 0;color:var(--ink2);font-size:14px;line-height:1.9}
+.wel-s .subrow{margin-top:12px}
+.wel-qr{display:grid;place-items:center;margin-top:12px}
+.wel-qr .qr{width:200px}
+.wel-go{margin-top:12px}
+.wel-home .tabs{max-width:380px;margin-top:12px}
+.wel-steps{display:none;margin:12px 0 0;padding:0;list-style:none;counter-reset:ws}
+.wel-home[data-os=ios] [data-wos=ios],.wel-home[data-os=android] [data-wos=android],.wel-home[data-os=desk] [data-wos=desk]{display:block}
+.wel-steps li{counter-increment:ws;position:relative;margin-top:8px;padding-inline-start:36px;font-size:14px;line-height:1.85}
+.wel-steps li::before{content:counter(ws);position:absolute;inset-inline-start:0;top:1px;width:24px;height:24px;border-radius:50%;display:grid;place-items:center;background:#1c1f24;color:var(--ink2);font:600 12.5px/1 var(--ui)}
+html[lang=fa] .wel-steps li::before{content:counter(ws,persian)}
+.wel-steps.alt li::before,html[lang=fa] .wel-steps.alt li::before{content:"";top:.72em;width:7px;height:7px;inset-inline-start:9px;background:color-mix(in oklab,var(--acc) 80%,#fff)}
+.wel-list{margin:8px 0 0;padding:0;list-style:none}
+.wel-list li{position:relative;margin-top:6px;padding-inline-start:18px;font-size:14px;line-height:1.9;color:var(--ink2)}
+.wel-list li::before{content:"";position:absolute;inset-inline-start:2px;top:.82em;width:6px;height:6px;border-radius:50%;background:var(--acc)}
+.wel-acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.wel-foot{position:sticky;bottom:0;z-index:1;display:flex;align-items:center;gap:16px;margin:0 -24px;padding:14px 24px 18px;border-top:1px solid #1d1f24;
+  background:linear-gradient(180deg,rgba(14,15,18,.9),#0e0f12);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
+.wel-foot small{flex:1;min-width:0;color:var(--ink3);font-size:12.5px;line-height:1.7}
+@media (max-width:600px){
+  .wel{width:100%;max-height:92dvh;margin:auto 0 0;border-radius:22px 22px 0 0}
+  .wel-in{padding:16px 18px 0;border-radius:22px 22px 0 0;border-bottom:0}
+  .wel h2{font-size:21px;margin-top:14px}
+  .wel-s{grid-template-columns:34px minmax(0,1fr);gap:12px}
+  .wi{width:34px;height:34px;border-radius:10px}.wi svg{width:18px;height:18px}
+  .wel-foot{flex-direction:column;align-items:stretch;gap:8px;margin:0 -18px;padding:12px 18px calc(14px + env(safe-area-inset-bottom))}
+  html.mo .wel[open]{animation:welUp .4s var(--ease)}
+}
+@keyframes welUp{from{transform:translateY(40px);opacity:.4}}
 
 /* ---- orders, support ---- */
 .olist{display:flex;flex-direction:column;margin-top:10px}
@@ -386,9 +525,19 @@ html.mo .led.live.boot{animation:boot .7s steps(1,end) .38s both,pulse 2.4s ease
   <symbol id="i-chev" viewBox="0 0 24 24"><path d="M14.5 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
   <symbol id="i-dl" viewBox="0 0 24 24"><path d="M12 4v11m0 0l-4.5-4.5M12 15l4.5-4.5M5 19.5h14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></symbol>
   <symbol id="i-doc" viewBox="0 0 24 24"><path d="M14 4H8a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V8zM14 4v4h4M9.5 12.5h5M9.5 16h5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+  <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.6" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M9.7 9.6a2.4 2.4 0 1 1 3.4 2.2c-.7.33-1.1.86-1.1 1.6v.25" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="12" cy="16.6" r="1.1" fill="currentColor"/></symbol>
+  <symbol id="i-w-gauge" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M4.6 16.5a7.4 7.4 0 1 1 14.8 0"/><path d="M12 16.5l3.6-4.6"/><path d="M6.4 11.2l1 .6M12 7.4v1.2M17.6 11.2l-1 .6"/></g><circle cx="12" cy="16.5" r="1.5" fill="currentColor"/></symbol>
+  <symbol id="i-w-link" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M10.2 13.8a3.8 3.8 0 0 0 5.4 0l2.8-2.8a3.8 3.8 0 0 0-5.4-5.4l-1.1 1.1"/><path d="M13.8 10.2a3.8 3.8 0 0 0-5.4 0L5.6 13a3.8 3.8 0 0 0 5.4 5.4l1.1-1.1"/></g></symbol>
+  <symbol id="i-w-home" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><rect x="6.8" y="2.8" width="10.4" height="18.4" rx="2.6"/><path d="M12 9.3v5.4M9.3 12h5.4"/><path d="M10.6 18.2h2.8"/></g></symbol>
+  <symbol id="i-w-tune" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M4.5 7.5h8.2M17.3 7.5h2.2M4.5 16.5h2.2M11.3 16.5h8.2"/><circle cx="15" cy="7.5" r="2.3"/><circle cx="9" cy="16.5" r="2.3"/></g></symbol>
+  <symbol id="i-w-chat" viewBox="0 0 24 24"><path d="M5 7a2.6 2.6 0 0 1 2.6-2.6h8.8A2.6 2.6 0 0 1 19 7v6.4a2.6 2.6 0 0 1-2.6 2.6h-5.1l-4.1 3.3V16A2.6 2.6 0 0 1 5 13.4z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M9 9.6h6M9 12.4h3.6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></symbol>
+  <symbol id="i-ky" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5" fill="currentColor" opacity=".18"/><path d="M7.9 12.3l2.8 2.8 5.4-5.6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-kn" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5" fill="currentColor" opacity=".16"/><path d="M9.2 9.2l5.6 5.6M14.8 9.2l-5.6 5.6" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/></symbol>
+  <symbol id="i-kq" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.5" stroke-dasharray="2.2 2.1"/><path d="M9.8 9.9a2.25 2.25 0 1 1 3.2 2c-.66.33-1 .8-1 1.45v.35" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/><circle cx="12" cy="16.7" r="1.15" fill="currentColor"/></symbol>
 </svg>
 <div class="page">
-<header class="bar"><div class="em" role="img" aria-label="Dunvex"></div><b>{{.Title}}</b><span class="sp"></span><a class="lang" href="{{.T.otherHref}}" title="{{.T.otherName}}" lang="{{if eq .L "fa"}}en{{else}}fa{{end}}">{{.T.otherLang}}</a></header>
+<header class="bar"><div class="em" role="img" aria-label="Dunvex"></div><b>{{.Title}}</b><span class="sp"></span><button class="lang hb" type="button" id="welOpen" aria-haspopup="dialog" aria-controls="welcome" aria-label="{{.T.welOpen}}" title="{{.T.welOpen}}"><svg aria-hidden="true"><use href="#i-help"/></svg></button><a class="lang" href="{{.T.otherHref}}" title="{{.T.otherName}}" lang="{{if eq .L "fa"}}en{{else}}fa{{end}}">{{.T.otherLang}}</a></header>
 
 {{if .Announce}}<div class="alert note"><span class="led bl"></span><div>{{.Announce}}</div></div>{{end}}
 {{if .Reason}}<div class="alert bad"><span class="led rd"></span><div><b>{{.Reason}}</b> {{if .Renew}}{{.T.renewNow}}{{else}}{{.T.renewSupport}}{{end}}</div></div>{{end}}
@@ -419,7 +568,7 @@ html.mo .led.live.boot{animation:boot .7s steps(1,end) .38s both,pulse 2.4s ease
       {{if .Renew}}{{if or (eq .State.Code "ending") (eq .State.Code "expired") (eq .State.Code "limited")}}<a class="pl-renew" href="{{safeURL .Renew}}"><span class="led am"></span>{{if eq .State.Code "ending"}}{{.T.renewEnding}}{{else}}{{.T.renew}}{{end}}<svg aria-hidden="true"><use href="#i-chev"/></svg></a>{{end}}{{end}}
     </section>
     <div class="acts rise" style="--i:1">
-      <a class="btn p" id="quickAdd" href="#connect"><svg aria-hidden="true"><use href="#i-add"/></svg><span>{{.T.addTo}} <bdi id="quickApp">Hiddify</bdi></span></a>
+      <a class="btn p" id="quickAdd" href="{{if .Guide.App.Add}}{{safeURL .Guide.App.Add}}{{else}}#connect{{end}}"><svg aria-hidden="true"><use href="#i-add"/></svg><span>{{.T.addTo}} <bdi id="quickApp">{{.Guide.App.Name}}</bdi></span></a>
       <button class="btn" type="button" id="copySub" aria-label="{{.T.copy}} {{.T.subLink}}"><svg aria-hidden="true"><use href="#i-copy"/></svg><span>{{.T.copy}}</span></button>
       <button class="btn" type="button" id="qrSub" aria-expanded="false" aria-controls="qrPanel" aria-label="{{.T.showQR}}"><svg aria-hidden="true"><use href="#i-qr"/></svg></button>
     </div>
@@ -487,21 +636,21 @@ html.mo .led.live.boot{animation:boot .7s steps(1,end) .38s both,pulse 2.4s ease
     <div class="morewrap"><button class="btn" type="button" id="moreLines" hidden><span></span></button></div>
   </section>{{end}}
 
-  <section class="mach guidecard" id="connect" aria-labelledby="connectH">
+  <section class="mach guidecard" id="connect" aria-labelledby="connectH" data-os="{{.OS}}" data-feat-ios="{{.Feat.ios}}" data-feat-android="{{.Feat.android}}" data-feat-desk="{{.Feat.desk}}">
     <div class="mhead"><h2 id="connectH">{{.T.connect}}</h2></div>
-    <div class="tabs" role="tablist">
-      <button role="tab" type="button" data-os="ios" aria-selected="false">iPhone</button>
-      <button role="tab" type="button" data-os="android" aria-selected="false">Android</button>
-      <button role="tab" type="button" data-os="desk" aria-selected="false">Windows · Mac</button>
+    <div class="tabs" role="tablist" aria-label="{{.T.system}}">
+      <button role="tab" type="button" data-os="ios" aria-selected="{{eq .OS "ios"}}">iPhone</button>
+      <button role="tab" type="button" data-os="android" aria-selected="{{eq .OS "android"}}">Android</button>
+      <button role="tab" type="button" data-os="desk" aria-selected="{{eq .OS "desk"}}">Windows · Mac</button>
     </div>
-    <div class="guide" id="guide" data-os="phone">
-      <svg class="mock" id="mock" viewBox="0 0 160 200" role="button" tabindex="0" aria-label="{{.T.replay}}">
+    {{with .Guide}}<div class="guide" id="guide" data-os="{{if eq $.OS "desk"}}desk{{else}}phone{{end}}" style="{{.App.Style}}">
+      <svg class="mock" id="mock" viewBox="0 0 160 200" role="button" tabindex="0" aria-label="{{$.T.replay}}">
         <g class="fr-phone"><rect x="24" y="2" width="112" height="196" rx="20" fill="#0b0c0e" stroke="#2a2d33"/><rect x="30" y="8" width="100" height="184" rx="15" fill="#111216"/><rect x="68" y="13" width="24" height="5" rx="2.5" fill="#1d1f24"/></g>
         <g class="fr-desk"><rect x="4" y="34" width="152" height="128" rx="10" fill="#0b0c0e" stroke="#2a2d33"/><rect x="9" y="50" width="142" height="107" rx="5" fill="#111216"/><rect x="10" y="40.5" width="26" height="3" rx="1.5" fill="#2a2d33"/></g>
         <g class="g sA">
           <circle cx="80" cy="98" r="24" fill="none" stroke="#202329" stroke-width="3"/>
           <circle class="g ring" cx="80" cy="98" r="24" fill="none" stroke="var(--acc)" stroke-width="3" stroke-linecap="round" stroke-dasharray="151" stroke-dashoffset="151"/>
-          <rect x="66" y="84" width="28" height="28" rx="8" fill="var(--acc)"/><text class="ini" id="appIni" x="80" y="103.5" text-anchor="middle">H</text>
+          <rect class="appic" x="66" y="84" width="28" height="28" rx="8"/><text class="ini" id="appIni" x="80" y="102.4" text-anchor="middle">{{.App.Mark}}</text>
           <g class="g chk"><circle cx="96" cy="80" r="6.5" fill="var(--grn)"/><path d="M93 80.2l2.1 2.1 4-4.2" fill="none" stroke="#08090b" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></g>
           <text x="80" y="142" text-anchor="middle">INSTALL</text>
         </g>
@@ -523,12 +672,61 @@ html.mo .led.live.boot{animation:boot .7s steps(1,end) .38s both,pulse 2.4s ease
         </g>
       </svg>
       <div>
-        <div class="step"><i class="bar2 g b1"></i><span class="k g k1">{{if eq .L "fa"}}۱{{else}}1{{end}}</span><div><b>{{.T.step1A}} <bdi id="appName">Hiddify</bdi> {{.T.step1B}}</b><small id="appStore">{{.T.storePhone}}</small><a class="btn sm get" id="appGet" href="#" target="_blank" rel="noopener" hidden><svg aria-hidden="true"><use href="#i-dl"/></svg><span>{{.T.getApp}}</span></a></div></div>
-        <div class="step"><i class="bar2 g b2"></i><span class="k g k2">{{if eq .L "fa"}}۲{{else}}2{{end}}</span><div><b>{{.T.step2}}</b><a class="btn p" id="appAdd" href="#" style="margin-top:10px;width:100%"><span>{{.T.addTo}} <bdi id="appName2">Hiddify</bdi></span></a></div></div>
-        <div class="step"><i class="bar2 g b3"></i><span class="k g k3">{{if eq .L "fa"}}۳{{else}}3{{end}}</span><div><b>{{.T.step3}}</b><small>{{.T.otherApp}}</small><div class="others" id="others"></div></div></div>
+        <div class="step"><i class="bar2 g b1"></i><span class="k g k1">{{if eq $.L "fa"}}۱{{else}}1{{end}}</span><div><b>{{$.T.step1A}} <bdi id="appName">{{.App.Name}}</bdi> {{$.T.step1B}}</b><small id="appStore">{{.Get.From}}</small><a class="btn sm get" id="appGet" href="{{if .Get.URL}}{{.Get.URL}}{{else}}#apps{{end}}" target="_blank" rel="noopener"{{if not .Get.URL}} hidden{{end}}><svg aria-hidden="true"><use href="#i-dl"/></svg><span>{{$.T.getApp}}</span></a></div></div>
+        <div class="step"><i class="bar2 g b2"></i><span class="k g k2">{{if eq $.L "fa"}}۲{{else}}2{{end}}</span><div><b>{{$.T.step2}}</b>
+          <a class="btn p wide" id="appAdd" href="{{if .App.Add}}{{safeURL .App.Add}}{{else}}#apps{{end}}"{{if not .App.Add}} hidden{{end}}><span>{{$.T.addTo}} <bdi id="appName2">{{.App.Name}}</bdi></span></a>
+          <button class="btn wide" type="button" id="appCopy" data-copy-text="{{.App.Sub}}"{{if not .App.Manual}} hidden{{end}}><svg aria-hidden="true"><use href="#i-copy"/></svg><span>{{$.T.copyOwn}}</span></button>
+          <small id="appPaste"{{if not .App.Manual}} hidden{{end}}>{{$.T.pasteOwn}}</small>
+          <span class="fcov" id="featCov"{{if not .App.Of}} hidden{{end}}><span class="led {{if eq .App.Opens .App.Of}}on{{else if .App.Opens}}am{{else}}rd{{end}}"></span><span>{{.App.Cover}}</span></span></div></div>
+        <div class="step"><i class="bar2 g b3"></i><span class="k g k3">{{if eq $.L "fa"}}۳{{else}}3{{end}}</span><div><b>{{$.T.step3}}</b><small>{{$.T.otherApp}} <a href="#apps">{{$.T.allApps}}</a></small></div></div>
       </div>
+    </div>{{end}}
+  </section>
+
+  <section class="appsec" id="apps" aria-labelledby="appsH" data-os="{{.OS}}">
+    <div class="mhead"><h2 id="appsH">{{.T.apps}}</h2><span class="sp"></span>
+      <div class="tabs" role="tablist" aria-label="{{.T.system}}">
+        <button role="tab" type="button" data-os="ios" aria-selected="{{eq .OS "ios"}}">iPhone</button>
+        <button role="tab" type="button" data-os="android" aria-selected="{{eq .OS "android"}}">Android</button>
+        <button role="tab" type="button" data-os="desk" aria-selected="{{eq .OS "desk"}}">Windows · Mac</button>
+      </div></div>
+    <p class="hint" style="margin-top:4px">{{.T.appsSub}}</p>
+    <div class="kleg" aria-hidden="true"><span class="kc y"><svg><use href="#i-ky"/></svg>{{.T.readsT}}</span><span class="kc n"><svg><use href="#i-kn"/></svg>{{.T.notT}}</span><span class="kc q"><svg><use href="#i-kq"/></svg>{{.T.unsureT}}</span></div>
+    <div class="agrid">{{range .Apps}}
+      <article class="ac" data-id="{{.ID}}" data-os="{{.Systems}}" data-feat="{{.Feat}}"{{if .Of}} data-cov="{{if eq .Opens .Of}}all{{else if .Opens}}some{{else}}none{{end}}"{{end}} style="{{.Style}}" aria-label="{{.Name}}">
+        <div class="ah"><span class="mk" aria-hidden="true">{{.Mark}}</span><div class="an"><b>{{.Name}}</b>{{if .Paid}}<span class="tag paid">{{$.T.paid}}</span>{{end}}<span class="tag sug">{{$.T.suggested}}</span></div></div>
+        {{if .Of}}<div class="cov"><span class="cells" aria-hidden="true">{{range .Cells}}<i{{if .}} class="l"{{end}}></i>{{end}}</span><span class="ctx">{{.Cover}}</span></div>
+        <ul class="kinds">{{range .Kinds}}<li class="kc {{.State}}"><svg aria-hidden="true"><use href="#i-k{{.State}}"/></svg><bdi>{{.Label}}</bdi><span class="sr">{{$.T.sep}}{{.Word}}</span></li>{{end}}</ul>{{end}}
+        {{if .Note}}<p class="anote">{{.Note}}</p>{{end}}
+        <div class="aacts">
+          {{if .Add}}<a class="btn sm p add" href="{{safeURL .Add}}"><svg aria-hidden="true"><use href="#i-add"/></svg><span>{{$.T.addTo}} <bdi>{{.Name}}</bdi></span></a>{{else if .Manual}}<button class="btn sm cp" type="button" data-copy-text="{{.Sub}}"><svg aria-hidden="true"><use href="#i-copy"/></svg><span>{{$.T.copyOwn}}</span></button>{{end}}
+          {{range .Get}}<a class="btn sm get" data-get="{{.OS}}" data-from="{{.From}}" href="{{.URL}}" target="_blank" rel="noopener"><svg aria-hidden="true"><use href="#i-dl"/></svg><span>{{.Label}}</span></a>{{end}}
+        </div>
+        {{if .Manual}}<p class="anote">{{$.T.pasteOwn}}</p>{{end}}
+        {{with .Form}}<a class="aform" href="{{safeURL .Add}}">{{$.T.addAs}} {{.Name}}</a>{{end}}
+        <details class="amore"><summary><span>{{$.T.allKinds}}</span><svg class="chev" aria-hidden="true"><use href="#i-chev"/></svg></summary>
+          <dl class="reads">{{if .Reads}}<div><dt><span class="led on"></span>{{$.T.readsT}}</dt><dd>{{range $i, $k := .Reads}}{{if $i}}{{$.T.sep}}{{end}}<bdi>{{$k}}</bdi>{{end}}</dd></div>{{end}}{{if .Not}}<div><dt><span class="led rd"></span>{{$.T.notT}}</dt><dd>{{range $i, $k := .Not}}{{if $i}}{{$.T.sep}}{{end}}<bdi>{{$k}}</bdi>{{end}}</dd></div>{{end}}{{if .Unsure}}<div><dt><span class="led am"></span>{{$.T.unsureT}}</dt><dd>{{range $i, $k := .Unsure}}{{if $i}}{{$.T.sep}}{{end}}<bdi>{{$k}}</bdi>{{end}}</dd></div>{{end}}</dl>
+          {{if .Unsure}}<p class="anote">{{$.T.unsureHint}}</p>{{end}}</details>
+      </article>{{end}}
     </div>
-    <div hidden id="apps">{{range .Apps}}<a data-os="{{.OS}}" href="{{safeURL .URL}}">{{.Name}}</a>{{end}}</div>
+    <div class="anyrow">
+      <div><b>{{.T.anyT}}</b><p class="hint">{{.T.anySub}}</p></div>
+      <div class="subrow"><input class="copy" id="subAny" readonly value="{{.Sub}}" aria-label="{{.T.anyT}}"><button class="btn" type="button" data-copy-text="{{.Sub}}"><svg aria-hidden="true"><use href="#i-copy"/></svg><span>{{.T.copy}}</span></button></div>
+    </div>
+    {{if .Own}}<div class="own">
+      <h3>{{.T.ownT}}</h3><p class="hint">{{.T.ownSub}}</p>
+      <div class="agrid">{{range .Own}}
+        <article class="ac oa" data-gets="{{.Systems}}" style="{{.Style}}" aria-label="{{.Name}}">
+          <div class="ah"><span class="mk" aria-hidden="true">{{.Mark}}</span><div class="an"><b>{{.Name}}</b><small>{{$.T.ownFor}} <bdi>{{.For}}</bdi></small></div></div>
+          <p class="anote">{{.Note}}</p>
+          <div class="aacts">
+            {{if .ActURL}}<a class="btn sm p" href="{{safeURL .ActURL}}"><svg aria-hidden="true"><use href="#i-{{if or (eq .Kind "awg") (eq .Kind "ovpn")}}dl{{else}}add{{end}}"/></svg><span>{{.Act}}</span></a>{{else if ge .Line 0}}<button class="btn sm" type="button" data-line="{{.Line}}"><svg aria-hidden="true"><use href="#i-doc"/></svg><span>{{$.T.ownShow}}</span></button>{{end}}
+            {{range .Get}}<a class="btn sm get" data-get="{{.OS}}" href="{{.URL}}" target="_blank" rel="noopener"><svg aria-hidden="true"><use href="#i-dl"/></svg><span>{{.Label}}</span></a>{{end}}
+          </div>
+          <p class="na">{{$.T.ownNone}}</p>
+        </article>{{end}}
+      </div>
+    </div>{{end}}
   </section>
 </div>
 
@@ -550,9 +748,37 @@ html.mo .led.live.boot{animation:boot .7s steps(1,end) .38s both,pulse 2.4s ease
 </div>{{end}}
 
 <footer><p class="sig" dir="ltr" translate="no"><span>Dunvex · Powered by Pedram · <span class="sig-v">{{.Version}}</span></span><a href="https://github.com/pedramrj/Dunvex" target="_blank" rel="noopener noreferrer" aria-label="Dunvex on GitHub" title="GitHub"><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M8 0c4.42 0 8 3.58 8 8a8.013 8.013 0 0 1-5.45 7.59c-.4.08-.55-.17-.55-.38 0-.27.01-1.13.01-2.2 0-.75-.25-1.23-.54-1.48 1.78-.2 3.65-.88 3.65-3.95 0-.88-.31-1.59-.82-2.15.08-.2.36-1.02-.08-2.12 0 0-.67-.22-2.2.82-.64-.18-1.32-.27-2-.27-.68 0-1.36.09-2 .27-1.53-1.03-2.2-.82-2.2-.82-.44 1.1-.16 1.92-.08 2.12-.51.56-.82 1.28-.82 2.15 0 3.06 1.86 3.75 3.64 3.95-.23.2-.44.55-.51 1.07-.46.21-1.61.55-2.33-.66-.15-.24-.6-.83-1.23-.82-.67.01-.27.38.01.53.34.19.73.9.82 1.13.16.45.68 1.31 2.69.94 0 .67.01 1.3.01 1.49 0 .21-.15.45-.55.38A7.995 7.995 0 0 1 0 8c0-4.42 3.58-8 8-8Z"/></svg></a></p></footer>
+
+<dialog class="wel" id="welcome" aria-labelledby="welH">
+  <div class="wel-in">
+    <div class="wel-top"><div class="em" role="img" aria-label="Dunvex"></div><span class="ss">{{.Title}}</span><span class="sp"></span><button class="wel-x" type="button" data-wel-close autofocus aria-label="{{.T.hide}}"><svg aria-hidden="true"><use href="#i-x"/></svg></button></div>
+    <h2 id="welH">{{.T.welA}} <bdi>{{.User.Name}}</bdi></h2>
+    <p class="wel-sub">{{.T.welSub}}</p>
+    <div class="wel-s"><span class="wi"><svg aria-hidden="true"><use href="#i-w-gauge"/></svg></span><div><h3>{{.T.welWhatT}}</h3><p>{{.T.welWhat}}</p></div></div>
+    <div class="wel-s"><span class="wi"><svg aria-hidden="true"><use href="#i-w-link"/></svg></span><div><h3>{{.T.welLinkT}}</h3><p>{{.T.welLink}}</p>
+      <div class="subrow"><input class="copy" readonly value="{{.Sub}}" aria-label="{{.T.subLink}}"><button class="btn sm" type="button" data-copy-text="{{.Sub}}"><svg aria-hidden="true"><use href="#i-copy"/></svg><span>{{.T.copy}}</span></button><button class="btn sm" type="button" id="welQrB" aria-expanded="false" aria-controls="welQr" aria-label="{{.T.showQR}}"><svg aria-hidden="true"><use href="#i-qr"/></svg></button></div>
+      <div class="wel-qr" id="welQr" hidden></div>
+      <a class="btn sm p wel-go" href="#connect" data-wel-close><svg aria-hidden="true"><use href="#i-add"/></svg><span>{{.T.welToConnect}}</span></a></div></div>
+    <div class="wel-s wel-home" data-os="{{.OS}}"><span class="wi"><svg aria-hidden="true"><use href="#i-w-home"/></svg></span><div><h3>{{.T.welHomeT}}</h3><p>{{.T.welHomeSub}}</p>
+      <div class="tabs" role="tablist" aria-label="{{.T.system}}">
+        <button role="tab" type="button" data-os="ios" aria-selected="{{eq .OS "ios"}}">iPhone</button>
+        <button role="tab" type="button" data-os="android" aria-selected="{{eq .OS "android"}}">Android</button>
+        <button role="tab" type="button" data-os="desk" aria-selected="{{eq .OS "desk"}}">Windows · Mac</button>
+      </div>
+      <ol class="wel-steps" data-wos="ios"><li>{{.T.welIos1}}</li><li>{{.T.welIos2}}</li><li>{{.T.welIos3}}</li></ol>
+      <ol class="wel-steps" data-wos="android"><li>{{.T.welAnd1}}</li><li>{{.T.welAnd2}}</li><li>{{.T.welAnd3}}</li></ol>
+      <ul class="wel-steps alt" data-wos="desk"><li>{{.T.welDesk1}}</li><li>{{.T.welDesk2}}</li><li>{{.T.welDesk3}}</li></ul></div></div>
+    <div class="wel-s"><span class="wi"><svg aria-hidden="true"><use href="#i-w-tune"/></svg></span><div><h3>{{.T.welManT}}</h3>
+      <ul class="wel-list"><li>{{.T.welMan1}}</li><li>{{.T.welMan2}}</li><li>{{.T.welMan3}}</li></ul></div></div>
+    <div class="wel-s"><span class="wi"><svg aria-hidden="true"><use href="#i-w-chat"/></svg></span><div><h3>{{.T.welSupT}}</h3>
+      {{if .WebSupport}}<p>{{.T.welSupWeb}}</p>{{else if .Support}}<p>{{.T.welSupLink}}</p>{{else if not .Bot}}<p>{{.T.welSupNone}}</p>{{end}}{{if .Bot}}<p>{{.T.welSupBot}}</p>{{end}}
+      {{if or .WebSupport .Support .Bot}}<div class="wel-acts">{{if .WebSupport}}<a class="btn sm" href="#support" data-wel-close>{{.T.welToSup}}</a>{{end}}{{if .Support}}<a class="btn sm" href="{{safeURL .Support}}" target="_blank" rel="noopener">{{.T.contact}}</a>{{end}}{{if .Bot}}<a class="btn sm" href="{{safeURL .Bot}}" target="_blank" rel="noopener">{{.T.openBot}}</a>{{end}}</div>{{end}}</div></div>
+    <div class="wel-foot"><small>{{.T.welAgain}}</small><button class="btn p" type="button" data-wel-close>{{.T.welGo}}</button></div>
+  </div>
+</dialog>
 </div>
 <script>
-var L={{.L}},FA=L==='fa',R={{.Routes}},C={{.Chart}},DEV={{.Devices}},GET={{.AppGet}},STORE={ios:{{.T.storeIos}},android:{{.T.storeAndroid}},desk:{{.T.storeDesk}}};
+var L={{.L}},FA=L==='fa',R={{.Routes}},C={{.Chart}},DEV={{.Devices}};
 var TX={copy:{{.T.copy}},copied:{{.T.copied}},hide:{{.T.hide}},qrFail:{{.T.qrFail}},all:{{.T.all}},direct:{{.T.direct}},relay:{{.T.pathRelay}},cdn:{{.T.pathCDN}},
   country:{{.T.country}},find:{{.T.findLine}},showAll:{{.T.showAll}},of:{{.T.shownOf}},upd:{{.T.upd}},stale:{{.T.stale}},avg:{{.T.avgDay}},timeEnds:{{.T.timeEnds}},dataEnds:{{.T.dataEnds}},
   dataLasts:{{.T.dataLasts}},used:{{.T.used}},none:{{.T.connsNone}},server:{{.T.server}},unknown:{{.T.unknownPlace}},hourly:{{.T.usageHourly}},noRange:{{.T.noUseRange}},
@@ -606,29 +832,61 @@ function meter(s,n,warn){if(!s)return;var p=+s.getAttribute('data-pct'),lit=Math
   var first=!s.children.length;if(first){for(var i=0;i<n;i++){var e=document.createElement('i');e.style.setProperty('--k',i);s.appendChild(e)}if(MO)s.classList.add('boot')}else s.classList.remove('boot');
   [].forEach.call(s.children,function(e,i){if(c)e.style.setProperty('--c',c);else e.style.removeProperty('--c');e.classList.toggle('l',i<lit)})}
 
-/* ---------- connect: the visitor's system picks the app; the device shows the three steps ---------- */
+/* ---------- connect: the app suggested on the visitor's system walks through three steps; every app has a link of its own ---------- */
 (function(){
-  var apps=[].slice.call(document.querySelectorAll('#apps a')).map(function(a){return{name:a.textContent,os:a.getAttribute('data-os'),url:a.getAttribute('href')}});
-  var pick={ios:['Streisand','V2Box','Happ','Shadowrocket','Hiddify','sing-box'],android:['Hiddify','v2rayNG','Happ','NekoBox','sing-box','v2rayNG · Xray JSON'],desk:['Hiddify','Happ','sing-box','Clash / FlClash']};
-  var guide=document.getElementById('guide'),seen=false,quick=document.getElementById('quickAdd');
-  function play(){if(!MO)return;guide.classList.remove('run');void guide.offsetWidth;guide.classList.add('run')}
-  var mock=document.getElementById('mock');mock.addEventListener('click',play);mock.addEventListener('keydown',function(e){if(e.key==='Enter'||e.key===' '){e.preventDefault();play()}});
-  inView(guide,function(v){if(v&&!seen){seen=true;play()}guide.classList.toggle('off',!v)},.35);
-  function show(os,replay){document.querySelectorAll('.tabs button').forEach(function(b){b.setAttribute('aria-selected',b.getAttribute('data-os')===os)});
-    var list=pick[os].map(function(n){return apps.find(function(a){return a.name===n})}).filter(Boolean);if(!list.length)return;
-    var first=list[0];['appName','appName2','quickApp'].forEach(function(id){var e=document.getElementById(id);if(e)e.textContent=first.name});
-    var get=GET&&GET[first.name]&&GET[first.name][os],ga=document.getElementById('appGet');ga.hidden=!get;if(get)ga.href=get;
-    document.getElementById('appIni').textContent=first.name.charAt(0);guide.setAttribute('data-os',os==='desk'?'desk':'phone');
-    document.getElementById('appAdd').href=first.url;if(quick)quick.href=first.url;document.getElementById('appStore').textContent=STORE[os];
-    var o=document.getElementById('others');o.textContent='';list.slice(1).forEach(function(a){var x=document.createElement('a');x.href=a.url;x.textContent=a.name;o.appendChild(x)});
-    if(replay&&seen)play()}
-  var ua=navigator.userAgent||'',os=/iPhone|iPad|iPod/i.test(ua)?'ios':/Android/i.test(ua)?'android':'desk';
-  document.querySelectorAll('.tabs button').forEach(function(b){b.addEventListener('click',function(){show(b.getAttribute('data-os'),true)})});
-  show(os,false);
   var sub=document.getElementById('sub');
   document.getElementById('copySub').addEventListener('click',function(){copyTo(sub.value,this)});
   var qb=document.getElementById('qrSub'),qp=document.getElementById('qrPanel');
   qb.addEventListener('click',function(){var open=qp.hidden;qp.hidden=!open;qb.setAttribute('aria-expanded',open)});
+  var card=document.getElementById('connect'),guide=document.getElementById('guide'),sec=document.getElementById('apps');if(!card||!guide||!sec)return;
+  var seen=false,tabs=document.querySelectorAll('#connect .tabs button,#apps .tabs button');
+  function el(id){return document.getElementById(id)}
+  function play(){if(!MO)return;guide.classList.remove('run');void guide.offsetWidth;guide.classList.add('run')}
+  var mock=el('mock');mock.addEventListener('click',play);mock.addEventListener('keydown',function(e){if(e.key==='Enter'||e.key===' '){e.preventDefault();play()}});
+  inView(guide,function(v){if(v&&!seen){seen=true;play()}guide.classList.toggle('off',!v)},.35);
+  // the guide takes its app from the suggested app's card on that system (the server drew it for the system it guessed)
+  function fill(os){var c=sec.querySelector('.ac[data-id="'+card.getAttribute('data-feat-'+os)+'"]');if(!c)return null;
+    var name=c.querySelector('.an b').textContent,add=c.querySelector('a.add'),cp=c.querySelector('button.cp'),g=c.querySelector('.get[data-get="'+os+'"]'),cov=c.querySelector('.ctx'),fc=el('featCov');
+    el('appName').textContent=el('appName2').textContent=name;el('appIni').textContent=c.querySelector('.mk').textContent;
+    guide.style.setProperty('--t',c.style.getPropertyValue('--t'));guide.setAttribute('data-os',os==='desk'?'desk':'phone');
+    el('appGet').hidden=!g;if(g)el('appGet').href=g.href;el('appStore').textContent=g?g.getAttribute('data-from'):'';
+    el('appAdd').hidden=!add;if(add)el('appAdd').href=add.getAttribute('href');
+    el('appCopy').hidden=el('appPaste').hidden=!cp;if(cp)el('appCopy').setAttribute('data-copy-text',cp.getAttribute('data-copy-text'));
+    fc.hidden=!cov;if(cov){var st=c.getAttribute('data-cov');fc.firstChild.className='led '+(st==='all'?'on':st==='some'?'am':'rd');fc.lastChild.textContent=cov.textContent}
+    return{name:name,href:add?add.getAttribute('href'):'#connect'}}
+  function setOS(os,replay){card.setAttribute('data-os',os);sec.setAttribute('data-os',os);
+    tabs.forEach(function(b){b.setAttribute('aria-selected',b.getAttribute('data-os')===os)});
+    var f=fill(os);if(replay&&seen)play();return f}
+  tabs.forEach(function(b){b.addEventListener('click',function(){setOS(b.getAttribute('data-os'),true)})});
+  // an iPad says it is a Mac: the page checks the system again, and the plate's button follows this device
+  var ua=navigator.userAgent||'',os=/iPhone|iPad|iPod/i.test(ua)||(/Macintosh/.test(ua)&&navigator.maxTouchPoints>1)?'ios':/Android/i.test(ua)?'android':'desk';
+  if(os!==card.getAttribute('data-os')){var f=setOS(os,false);if(f){el('quickAdd').href=f.href;el('quickApp').textContent=f.name}}
+})();
+// copy buttons that carry their text (the apps' own links, the manual link), and "show its line" on an app of its own
+document.addEventListener('click',function(e){var t=e.target;if(!t||!t.closest)return;
+  var b=t.closest('[data-copy-text]');if(b){copyTo(b.getAttribute('data-copy-text'),b);return}
+  var ln=t.closest('[data-line]');if(ln&&window.revealLine)window.revealLine(+ln.getAttribute('data-line'))});
+
+/* ---------- the welcome: once on each device (remembered here, never sent), again from the ? at the top ---------- */
+(function(){
+  var d=document.getElementById('welcome'),btn=document.getElementById('welOpen');if(!d||!btn)return;
+  // the key is a hash of this page's path: one welcome per subscription on this device, without keeping its address
+  var key='dvx-welcome-'+(function(s){var h=5381;for(var i=0;i<s.length;i++)h=((h*33)^s.charCodeAt(i))>>>0;return h.toString(36)})(location.pathname);
+  function seen(){try{return localStorage.getItem(key)==='1'}catch(_){return true}}
+  function open(){if(d.open)return;if(d.showModal)d.showModal();else d.setAttribute('open','');document.documentElement.classList.add('wel-on')}
+  function shut(){if(d.close)d.close();else{d.removeAttribute('open');done()}}
+  function done(){try{localStorage.setItem(key,'1')}catch(_){}document.documentElement.classList.remove('wel-on')}
+  d.addEventListener('close',done);
+  d.addEventListener('click',function(e){if(e.target===d||e.target.closest&&e.target.closest('[data-wel-close]'))shut()});
+  btn.addEventListener('click',open);
+  // the home-screen steps, for the system the page is showing
+  var home=d.querySelector('.wel-home'),tabs=home.querySelectorAll('.tabs button'),c=document.getElementById('connect');
+  function sys(os){home.setAttribute('data-os',os);tabs.forEach(function(b){b.setAttribute('aria-selected',b.getAttribute('data-os')===os)})}
+  tabs.forEach(function(b){b.addEventListener('click',function(){sys(b.getAttribute('data-os'))})});
+  if(c)sys(c.getAttribute('data-os'));
+  var qb=document.getElementById('welQrB'),qz=document.getElementById('welQr');
+  qb.addEventListener('click',function(){var o=qz.hidden;if(o&&!qz.firstChild){var q=document.querySelector('#qrPanel .qr');if(q)qz.appendChild(q.cloneNode(true))}qz.hidden=!o;qb.setAttribute('aria-expanded',o)});
+  if(!seen())setTimeout(open,MO?420:0);
 })();
 
 /* ---------- usage: 24 hours, 7 or 30 days, and what the pace says ---------- */
@@ -772,6 +1030,11 @@ var drawConns=(function(){
     var mo=c.querySelector('[data-more]'),panel=document.getElementById(mo.dataset.more),lab=mo.querySelector('span'),shut=lab.textContent,q=panel.querySelector('.qr[data-qr]'),src=document.getElementById('c'+c.dataset.i);
     mo.addEventListener('click',function(){var open=panel.hidden;panel.hidden=!open;mo.setAttribute('aria-expanded',open);lab.textContent=open?TX.hide:shut;
       if(open&&q&&src&&(!q.firstChild||q.querySelector('.qrfail')))loadQR(q,src.value)})});
+  // "show its line" (an app of its own): clear the filters if they hide the card, then open it
+  window.revealLine=function(i){var c=grid.querySelector('.line[data-i="'+i+'"]');if(!c)return;
+    if(c.hidden){f={g:'',p:'',cc:'',q:''};all=true;bar.querySelectorAll('select,input').forEach(function(x){x.value=''});sync()}
+    c.scrollIntoView({behavior:MO?'smooth':'auto',block:'center'});var mo=c.querySelector('[data-more]');if(mo&&mo.getAttribute('aria-expanded')!=='true')mo.click();
+    c.querySelector('.lsel').focus({preventScroll:true})};
   // a line's QR code comes when its card is first opened (the page does not carry them all): the page
   // posts the text the card shows, so the code always matches it
   var qbase=(function(){var p=location.pathname;try{p=new URL({{.Sub}}).pathname}catch(_){}return p.replace(/\/+$/,'')+'/'})();

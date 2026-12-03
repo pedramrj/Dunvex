@@ -90,6 +90,10 @@ Role: **R** any admin (resellers see only their own users), **A** admin or owner
 | POST | `/support/threads/{id}/reply` | R | Answer through the bot: `{"text":"…"}` or a form with `text` and `photo` |
 | GET / PUT | `/support/settings` | O | Support on/off, guests, alerts, rate and length limits, retention, the note |
 | GET | `/backup` | O | Download the database |
+| GET | `/migrate` | O | Users brought from other panels: each import with its old links' addresses and how many links it keeps working, and the server's public address |
+| POST | `/migrate/read` | O | Read another panel's backup (3X-UI, Marzban, Hiddify Manager) as a form with `file` and optional `links` (old subscription links, one per line); answers what would come in and changes nothing |
+| POST | `/migrate/import` | O | Bring the users of a read backup in: `{"id":"…","onClash":"link","domains":true}` (`onClash`: `link`, `rename` or `skip`; `domains` adds the old links' names with a certificate); their old links keep working |
+| DELETE | `/migrate/{id}` | O | Forget an import: its old links stop opening and the names kept only for them leave Domains |
 | GET / POST | `/update` | O | Check for, or install, a new Dunvex version |
 | GET | `/versions` | A | Every server's version against the newest release (`?check=1` looks it up now) |
 | POST | `/versions/update` | O | Update everything: this server first (it restarts, the others follow), else the others now |
@@ -110,6 +114,7 @@ Role: **R** any admin (resellers see only their own users), **A** admin or owner
 | GET | `/billing/plans` · `/billing/orders` · `/wallet` | R | Plans, orders and your wallet; the rest is in [BILLING.md](BILLING.md) |
 
 Signed-in panel only (not API keys): `/me`, `/account`, `/account/2fa/*`, `/account/sessions` (list,
-`DELETE /account/sessions/{id}`, `POST /account/sessions/others`), `/account/keys`, `/admins`, `/restore`.
+`DELETE /account/sessions/{id}`, `POST /account/sessions/others`), `/account/keys`, `/admins`, `/restore`,
+the restores of stored backups, and `POST /migrate/import`.
 
 Errors come back as `{"error": "…"}` with a 4xx or 5xx status.
