@@ -281,13 +281,24 @@ func hiddifyVersion(r *http.Request) string {
 	return uaVersion(ua, "hiddifynext/", "hiddify-next/", "hiddify/")
 }
 
-// entryForHiddify reports whether the app asking is a Hiddify that runs the
-// entry config of via ("entry:<network>").
+// entryForHiddify reports whether the app a request is for is a Hiddify that
+// runs the entry config of via ("entry:<network>"). The app is the one the
+// address is for (apps.go): Hiddify fetching v2rayNG's own address gets
+// v2rayNG's list. Only where no app is attached (an explicit format on the
+// plain address) does the User-Agent decide.
 func entryForHiddify(r *http.Request, via string) bool {
 	if entryEdge(strings.TrimPrefix(via, entryVia)) {
 		return true // a plain config at Cloudflare's name: every app opens it
 	}
-	v := hiddifyVersion(r)
+	var v string
+	if f := appOf(r); f != nil {
+		if f.app.ID != "hiddify" {
+			return false
+		}
+		v = f.ver
+	} else {
+		v = hiddifyVersion(r)
+	}
 	need := entryHiddify
 	if via == entryVia+entryMASQUE {
 		need = entryHiddifyMASQUE
@@ -418,7 +429,11 @@ func (h *entryHops) hop(it profileItem) (string, bool) {
 }
 
 // mihomo is a Clash Meta core (Stash and the old Clash have no dialer-proxy).
+// On an app's own address the app decides (apps.go), elsewhere the User-Agent.
 func (h *entryHops) mihomo() bool {
+	if f := appOf(h.r); f != nil && f.strict {
+		return f.app.ID != "stash"
+	}
 	return !strings.Contains(strings.ToLower(h.r.UserAgent()), "stash")
 }
 

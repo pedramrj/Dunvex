@@ -201,6 +201,33 @@ func TestEntryNetworks(t *testing.T) {
 		}
 	})
 
+	t.Run("an app's own address", func(t *testing.T) {
+		// the app the address is for decides (apps.go), not who fetches it
+		own := func(ua, app string) string {
+			body := get(ua, "/app/"+app)
+			if b, err := base64.StdEncoding.DecodeString(body); err == nil {
+				return string(b)
+			}
+			return body
+		}
+		hiddify := "HiddifyNext/5.9.15 (android) like ClashMeta v2ray sing-box"
+		if l := own(hiddify, "hiddify"); !strings.Contains(l, " -> psiphon://") || !strings.Contains(l, "mode=masque") {
+			t.Errorf("Hiddify's own address has no chains:\n%s", l)
+		}
+		if l := own(hiddify, "v2rayng"); strings.Contains(l, " -> ") {
+			t.Errorf("v2rayNG's address, fetched by Hiddify, has chains:\n%s", l)
+		}
+		if l := own("HiddifyNext/4.0.4 (android) like ClashMeta v2ray sing-box", "hiddify"); strings.Contains(l, " -> ") {
+			t.Errorf("Hiddify 4.0.4 got chains:\n%s", l)
+		}
+		if body := own("mihomo/1.19.34", "stash"); strings.Contains(body, "dialer-proxy") {
+			t.Errorf("Stash's own address has chains:\n%.400s", body)
+		}
+		if body := own("mihomo/1.19.34", "flclash"); !strings.Contains(body, `"dialer-proxy":"⤷ WARP"`) {
+			t.Errorf("FlClash's own address has no chains:\n%.400s", body)
+		}
+	})
+
 	t.Run("Clash", func(t *testing.T) {
 		body := get("mihomo/1.19.34", "")
 		for _, want := range []string{`"dialer-proxy":"⤷ WARP"`, `"type":"wireguard"`, `"amnezia-wg-option"`,
