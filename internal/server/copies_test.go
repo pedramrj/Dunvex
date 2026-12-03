@@ -44,7 +44,10 @@ func TestProtocolOnMoreServers(t *testing.T) {
 		}
 	}
 
-	code, out := owner.do("POST", "/inbounds", map[string]any{"preset": "vless-reality-universal", "port": 443, "remark": "Reality", "params": map[string]any{"sni": "www.example.org"}})
+	// a port above 1024: below it only root may listen on Linux, so a CI runner
+	// would find 443 "used by another program"
+	const port = 24443
+	code, out := owner.do("POST", "/inbounds", map[string]any{"preset": "vless-reality-universal", "port": port, "remark": "Reality", "params": map[string]any{"sni": "www.example.org"}})
 	if code != 200 {
 		t.Fatalf("create: %d %v", code, out)
 	}
@@ -79,7 +82,7 @@ func TestProtocolOnMoreServers(t *testing.T) {
 	}
 	src, _ := st.InboundByID(orig)
 	cp := srv.copiesOf(orig)[fra.ID]
-	if cp == nil || cp.Preset != src.Preset || cp.Port != 443 || cp.Remark != "Reality" || cp.CopyOf() != orig {
+	if cp == nil || cp.Preset != src.Preset || cp.Port != port || cp.Remark != "Reality" || cp.CopyOf() != orig {
 		t.Fatalf("the copy: %+v", cp)
 	}
 	if cp.Str("sni") != "www.example.org" || cp.Str("privateKey") == "" || cp.Str("privateKey") == src.Str("privateKey") || cp.Str("shortId") == src.Str("shortId") {
