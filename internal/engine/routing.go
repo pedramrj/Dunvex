@@ -55,7 +55,7 @@ type routePlan struct {
 }
 
 func (m *Manager) routePlan() *routePlan {
-	rp := &routePlan{set: routing.Load(m.Store), router: m.RouterPort, warpTest: m.WarpTestPort, usque: m.Usque.APIPort}
+	rp := &routePlan{set: routing.For(m.Store, 0), router: m.RouterPort, warpTest: m.WarpTestPort, usque: m.Usque.APIPort}
 	if fileExists(filepath.Join(m.Xray.BinDir, "geosite.dat")) && fileExists(filepath.Join(m.Xray.BinDir, "geoip.dat")) {
 		rp.dat = m.Xray.BinDir
 	}
@@ -450,6 +450,7 @@ var usqueInst struct {
 	sync.Mutex
 	busy bool
 	last time.Time
+	err  string // why the last install failed
 }
 
 // installUsqueLater downloads usque in the background (a server whose WARP
@@ -463,7 +464,14 @@ func (m *Manager) installUsqueLater() {
 	usqueInst.busy, usqueInst.last = true, time.Now()
 	go func() {
 		defer func() { usqueInst.Lock(); usqueInst.busy = false; usqueInst.Unlock() }()
-		if err := m.InstallUsque(); err != nil {
+		err := m.InstallUsque()
+		usqueInst.Lock()
+		usqueInst.err = ""
+		if err != nil {
+			usqueInst.err = "usque: " + err.Error()
+		}
+		usqueInst.Unlock()
+		if err != nil {
 			m.Store.Log("core", "usque (WARP) could not be installed: %v", err)
 			return
 		}
@@ -475,6 +483,7 @@ var warpReg struct {
 	sync.Mutex
 	busy bool
 	last time.Time
+	err  string // why the last registration failed
 }
 
 // registerWarpLater registers a WARP device in the background (a node whose
@@ -495,6 +504,12 @@ func (m *Manager) registerWarpLater() {
 			c = &warp.Client{}
 		}
 		a, err := c.Register(ctx)
+		warpReg.Lock()
+		warpReg.err = ""
+		if err != nil {
+			warpReg.err = err.Error()
+		}
+		warpReg.Unlock()
 		if err != nil {
 			m.Store.Log("core", "WARP registration failed: %v", err)
 			return
@@ -507,6 +522,21 @@ func (m *Manager) registerWarpLater() {
 			m.RequestApply()
 		}
 	}()
+}
+
+// WarpError is why this server has no working WARP device, "" when nothing
+// failed: the last registration, or the install of usque that carries it.
+func (m *Manager) WarpError() string {
+	if a := routing.Account(m.Store); a == nil {
+		warpReg.Lock()
+		defer warpReg.Unlock()
+		return warpReg.err
+	} else if !a.Masque() || m.Usque.Installed() {
+		return ""
+	}
+	usqueInst.Lock()
+	defer usqueInst.Unlock()
+	return usqueInst.err
 }
 
 // routerAddr is the loopback SOCKS address of the routing inbound.

@@ -148,7 +148,7 @@ func (s *Sampler) Get() Snapshot {
 func (s *Sampler) History() []Point {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return append([]Point(nil), s.history...)
+	return append([]Point{}, s.history...) // a list even before the first sample (JSON [] not null)
 }
 
 // PublicIP returns the detected public IPv4 (may be empty).

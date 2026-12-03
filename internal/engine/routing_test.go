@@ -381,3 +381,48 @@ func TestNoWarpWithoutProtocols(t *testing.T) {
 		t.Errorf("an empty server asked Cloudflare for a WARP device %d time(s)", calls)
 	}
 }
+
+// This server's own WARP choice (made on the panel) applies here, and another
+// server's changes nothing here.
+func TestOwnWarpChoiceApplies(t *testing.T) {
+	m, st := routingSetup(t)
+	routing.SaveAccount(st, fakeAccount())
+	routing.Save(st, routing.Settings{Iran: routing.IranDirect, Warp: routing.WarpOff})
+	routing.SaveChoices(st, map[int64]routing.Choice{0: {Warp: routing.WarpAll}})
+	if _, outs, _, _ := m.routePlan().xrayRouting(true, false); outs[0]["tag"] != "warp" {
+		t.Errorf("this server's own choice sends everything through WARP: %s", js(outs))
+	}
+	routing.SaveChoices(st, map[int64]routing.Choice{7: {Warp: routing.WarpAll}})
+	if _, outs, _, _ := m.routePlan().xrayRouting(true, false); outs[0]["tag"] != "direct" {
+		t.Errorf("another server's choice changed this one: %s", js(outs))
+	}
+}
+
+// A registration that failed is kept until one works, so the panel can show
+// why a server has no WARP.
+func TestWarpRegistrationErrorKept(t *testing.T) {
+	m, st := routingSetup(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { http.Error(w, "no", 500) }))
+	defer srv.Close()
+	m.WarpClient = &warp.Client{Base: srv.URL, HTTP: srv.Client()}
+	warpReg.Lock()
+	warpReg.last, warpReg.err = time.Time{}, ""
+	warpReg.Unlock()
+	p := protocol.Get("vless-reality-vision")
+	st.CreateInbound(&store.Inbound{Preset: p.ID, Port: 8443, Enabled: true, Params: protocol.Defaults(p, nil, "")})
+	routing.Save(st, routing.Settings{Iran: routing.IranDirect, Warp: routing.WarpAll})
+	if m.WarpError() != "" {
+		t.Fatal("an error before anything was tried")
+	}
+	m.routePlan()
+	for end := time.Now().Add(5 * time.Second); m.WarpError() == "" && time.Now().Before(end); {
+		time.Sleep(20 * time.Millisecond)
+	}
+	if e := m.WarpError(); !strings.Contains(e, "500") && !strings.Contains(e, "no") {
+		t.Fatalf("the failed registration: %q", e)
+	}
+	routing.SaveAccount(st, fakeAccount())
+	if m.WarpError() != "" {
+		t.Error("the error outlived the device")
+	}
+}

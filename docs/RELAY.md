@@ -43,7 +43,7 @@ ones). The target can be this panel's server or a node; a node keeps its links e
 ## What it forwards
 
 Every protocol of the target, on the same port, TCP and UDP as the protocol needs (Reality, XHTTP, Trojan,
-Hysteria2, TUIC, WireGuard, AmneziaWG, Mieru, TrustTunnel, the Telegram proxy and the rest). When the target's
+Hysteria2, TUIC, WireGuard, AmneziaWG, OpenVPN, Mieru, TrustTunnel, the Telegram proxy and the rest). When the target's
 protocols change, the relay follows within seconds.
 
 Not forwarded: **NaiveProxy** (apps dial its domain, not an address), the **DNS tunnels** (XDNS, dnstt and
@@ -79,7 +79,7 @@ state.
 
 Each relayed protocol appears once more in the subscription and on the user page, named after the relay (for
 example `Dunvex · Tehran · Reality`), with the relay's address and port. AmneziaWG gets its own `.conf` for the
-relay. Clash and sing-box profiles include the relayed configs too.
+relay, and OpenVPN its own `.ovpn` (at the relay's first name when it is given only by its names). Clash and sing-box profiles include the relayed configs too.
 
 ## The Servers page
 

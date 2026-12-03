@@ -237,8 +237,8 @@ func xrayHysteria(link string) (obj, error) {
 	}
 	stream := obj{"network": "hysteria", "hysteriaSettings": obj{"version": 2, "auth": u.User.Username()},
 		"security": "tls", "tlsSettings": t}
-	if q.Get("obfs") == "salamander" {
-		stream["finalmask"] = obj{"udp": []obj{{"type": "salamander", "settings": obj{"password": q.Get("obfs-password")}}}}
+	if kind := q.Get("obfs"); kind == ObfsSalamander || kind == ObfsGecko {
+		stream["finalmask"] = obj{"udp": []obj{salamanderMask(q.Get("obfs-password"), kind)}}
 	}
 	if hop := strings.TrimSpace(q.Get("mport")); hop != "" {
 		// port hopping (Xray 26.3+): the client changes port; the server sends the range to its one port

@@ -192,7 +192,12 @@ Graphite, warm ink, one action blue, and state that is always a light with a wor
   `oled-surface`); nothing else changes.
 - **Light**: aluminium ground (`light-bg`), white machined panels, graphite ink (`light-text`), the
   same action blue a step deeper (`light-action`) and the state colours deepened to hold their
-  contrast. The map, the globe and the equipment units stay dark instruments in it.
+  contrast. The instruments follow it by day (the owner's call): the live map turns to a pale sea
+  with white land, the globe to porcelain with graphite dots, the equipment units and the About
+  nameplate to brushed aluminium (the night raster turned light) with graphite ink, and the server
+  colours step deeper (`SERVER_COLORS_LIGHT`) so pins and routes hold their contrast on white; small
+  names on the map and globe are set in ink, the pin beside them carries the colour. The customer's
+  membership plate stays graphite.
 - **System** follows the OS. All colours are CSS variables per `html[data-theme]`, mapped to
   Tailwind tokens; no component carries a raw hex.
 

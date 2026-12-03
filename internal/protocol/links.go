@@ -134,6 +134,9 @@ func Link(p *Preset, in *store.Inbound, u *store.User, env Env, remark string) s
 	case "amneziawg":
 		// not a URI: the .conf the AmneziaWG apps import (or scan as a QR)
 		return AWGConfig(in, u, env)
+	case "openvpn-server":
+		// not a URI either: the .ovpn file the OpenVPN apps import
+		return OpenVPNProfile(p, in, u, env, remark)
 	case "mieru":
 		return mieruLink(p, in, u, env, remark)
 	case "trusttunnel":
@@ -196,8 +199,8 @@ func Link(p *Preset, in *store.Inbound, u *store.User, env Env, remark string) s
 				q.Set("pinSHA256", env.CertSHA256)
 			}
 		}
-		if in.Bool("obfs") {
-			q.Set("obfs", "salamander")
+		if kind := ObfsKind(in); kind != "" {
+			q.Set("obfs", kind) // gecko: the apps use its default piece sizes
 			q.Set("obfs-password", in.Str("obfsPassword"))
 		}
 		if hop := HopRange(in, "-"); hop != "" {
@@ -331,8 +334,11 @@ func Clash(p *Preset, in *store.Inbound, u *store.User, env Env, name string) ob
 		if env.SelfSigned {
 			c["skip-cert-verify"] = true
 		}
-		if in.Bool("obfs") {
-			c["obfs"], c["obfs-password"] = "salamander", in.Str("obfsPassword")
+		if kind := ObfsKind(in); kind != "" {
+			c["obfs"], c["obfs-password"] = kind, in.Str("obfsPassword")
+			if kind == ObfsGecko {
+				c["obfs-min-packet-size"], c["obfs-max-packet-size"] = GeckoMinPacket, GeckoMaxPacket
+			}
 		}
 		if hop := HopRange(in, "-"); hop != "" {
 			c["ports"], c["hop-interval"] = hop, 30
@@ -476,8 +482,8 @@ func SingboxOutbound(p *Preset, in *store.Inbound, u *store.User, env Env, tag s
 		}
 	case "hysteria", "hysteria2":
 		o["type"], o["password"], o["tls"] = "hysteria2", u.Password, quicTLS()
-		if in.Bool("obfs") {
-			o["obfs"] = obj{"type": "salamander", "password": in.Str("obfsPassword")}
+		if kind := ObfsKind(in); kind != "" {
+			o["obfs"] = singboxObfs(kind, in.Str("obfsPassword"))
 		}
 		if hop := HopRange(in, ":"); hop != "" {
 			o["server_ports"], o["hop_interval"] = []string{hop}, "30s"
@@ -513,6 +519,8 @@ func SingboxOutbound(p *Preset, in *store.Inbound, u *store.User, env Env, tag s
 			"mtu":   max(in.Int("mtu"), 1280),
 			"peers": []obj{{"address": host, "port": in.Port, "public_key": in.Str("publicKey"), "allowed_ips": []string{"0.0.0.0/0", "::/0"}}}}
 		return "endpoint", []obj{ep}
+	case "openvpn-server":
+		return "endpoint", []obj{openvpnClient(p, in, u, env, tag)}
 	case "socks":
 		o["type"], o["username"], o["password"] = "socks", u.Name, u.Password
 	case "http":

@@ -4,6 +4,7 @@ import { api, ApiError } from "../lib/api";
 import { useI18n } from "../lib/i18n";
 import { Button, Input, Label } from "../components/ui";
 import { Logo } from "../components/Logo";
+import { Signature } from "../components/Signature";
 import { passkeyErrorKey, passkeysPossible, signInWithPasskey } from "../lib/passkey";
 
 /** The sign-in and setup cards: a console module, not a floating glass sheet. */
@@ -82,7 +83,8 @@ export function Login({ onDone }: { onDone: () => void }) {
     <div className="relative min-h-dvh overflow-hidden">
       <div className="aurora" aria-hidden />
       <MetroArt />
-      <div className="relative z-[1] min-h-dvh grid lg:grid-cols-[1.15fr_1fr]">
+      <div className="relative z-[1] min-h-dvh flex flex-col">
+      <div className="flex-1 grid lg:grid-cols-[1.15fr_1fr]">
         {/* the logo stage */}
         <div className="flex flex-col items-center justify-center px-8 pt-14 pb-6 lg:py-12">
           <div className="relative">
@@ -96,7 +98,7 @@ export function Login({ onDone }: { onDone: () => void }) {
           {pending === null ? <div className="h-[420px]" aria-busy="true" /> : pending ? <SetupCard onDone={onDone} /> : (
           <form onSubmit={submit} className={cardCls}>
             <CardHead tag={need2fa ? "TWO-FACTOR" : "SECURE ACCESS"} icon={need2fa ? <ShieldCheck className="size-[18px]" /> : <Lock className="size-[18px]" />}
-              title={need2fa ? t("twoFactor") : t("signIn")} sub={need2fa ? t("enterCode") : "Dunvex · Powered by Pedram"} />
+              title={need2fa ? t("twoFactor") : t("signIn")} sub={need2fa ? t("enterCode") : t("signInSub")} />
 
             {!need2fa ? (
               <>
@@ -146,6 +148,8 @@ export function Login({ onDone }: { onDone: () => void }) {
           </button>
         </div>
       </div>
+      <footer className="px-5 pb-6 pt-2"><Signature /></footer>
+      </div>
     </div>
   );
 }
@@ -173,7 +177,7 @@ function SetupCard({ onDone }: { onDone: () => void }) {
   if (!token) {
     return (
       <div className={card}>
-        <CardHead tag="SETUP" icon={<Terminal className="size-[18px]" />} title={t("setupNeeded")} sub="Dunvex · Powered by Pedram" />
+        <CardHead tag="SETUP" icon={<Terminal className="size-[18px]" />} title={t("setupNeeded")} sub={t("setupNeededSub")} />
         <p className="text-ink2 text-[14px] leading-7">{t("setupNoLink")}</p>
         <div className="mt-4 rounded-xl border border-hair bg-fg/[.04] px-3.5 py-3 mono text-[13px]" dir="ltr" translate="no">dunvex info</div>
       </div>

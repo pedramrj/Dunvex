@@ -301,6 +301,8 @@ func (s *Server) Handler() http.Handler {
 			s.serveFont(w, strings.TrimPrefix(p, sub+"_font/"))
 		case strings.HasPrefix(p, sub+"_brand/"):
 			s.serveBrand(w, strings.TrimPrefix(p, sub+"_brand/"))
+		case strings.HasPrefix(p, sub+"_flag/"):
+			s.serveFlag(w, strings.TrimPrefix(p, sub+"_flag/"))
 		case p == sub+"shop":
 			http.Redirect(w, r, sub+"shop/", http.StatusMovedPermanently)
 		case strings.HasPrefix(p, sub+"shop/"):
@@ -385,6 +387,9 @@ func (s *Server) serveUI(w http.ResponseWriter, r *http.Request, rel string) {
 			if st != nil && !st.IsDir() {
 				if strings.HasPrefix(rel, "assets/") {
 					w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+				}
+				if strings.HasSuffix(rel, ".svg") {
+					svgHeaders(w) // the flags: an image that runs nothing, even opened on its own
 				}
 				http.ServeFileFS(w, r, s.UI, rel)
 				return

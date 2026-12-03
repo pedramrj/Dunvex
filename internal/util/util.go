@@ -23,6 +23,19 @@ import (
 
 const alnum = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
 
+// VersionLabel is a version as the pages show it: a release carries its "v"
+// ("v1.44.1"), a development build is "dev".
+func VersionLabel(v string) string {
+	v = strings.TrimSpace(v)
+	switch {
+	case v == "":
+		return "dev"
+	case v == "dev" || strings.HasPrefix(v, "v"):
+		return v
+	}
+	return "v" + v
+}
+
 // RandomBytes returns n cryptographically random bytes.
 func RandomBytes(n int) []byte {
 	b := make([]byte, n)

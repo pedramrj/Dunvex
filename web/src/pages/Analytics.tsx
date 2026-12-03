@@ -12,6 +12,7 @@ import { BarList, Columns, Delta, Dial, Figure, HeatWeek, Kpi, LiveChart, MiniMe
 import { navigate, PageHead } from "../App";
 import { liveStreaming, useLive, useLiveEvents } from "../lib/live";
 import { eventText } from "../lib/events";
+import { Flag } from "../components/Flag";
 
 type Tab = "overview" | "traffic" | "users" | "protocols" | "servers" | "operators" | "sales" | "security" | "health";
 const TABS: { id: Tab; icon: typeof Activity }[] = [
@@ -168,7 +169,7 @@ function FamilyBar({ d, fmt }: { d: AnalyticsData; fmt: Fmt }) {
 
 function protocolItems(d: AnalyticsData, open: (x: Drill) => void): BarItem[] {
   return d.protocols.filter((p) => p.bytes > 0 || p.enabled).map((p) => ({
-    key: String(p.id), value: p.bytes, color: groupColor(p.group), label: <bdi>{protoLabel(p)}</bdi>,
+    key: String(p.id), value: p.bytes, color: groupColor(p.group), label: protoLabel(p),
     sub: <span className="mono" dir="ltr">{p.nodeName ? p.nodeName + " " : ""}:{p.port}</span>,
     onClick: () => open({ dim: "protocol", key: String(p.id), label: protoLabel(p) }),
   }));
@@ -176,14 +177,14 @@ function protocolItems(d: AnalyticsData, open: (x: Drill) => void): BarItem[] {
 
 function operatorItems(d: AnalyticsData, fmt: Fmt, open: (x: Drill) => void): BarItem[] {
   return d.operators.map((o, i) => ({
-    key: String(o.asn), value: o.bytes, color: VIZ[i % VIZ.length], label: <bdi>{fmt.op(o.asn, o.org)}</bdi>, sub: fmt.users(o.users),
+    key: String(o.asn), value: o.bytes, color: VIZ[i % VIZ.length], label: fmt.op(o.asn, o.org), sub: fmt.users(o.users),
     onClick: () => open({ dim: "operator", key: String(o.asn), label: fmt.op(o.asn, o.org) }),
   }));
 }
 
 function serverItems(d: AnalyticsData, open: (x: Drill) => void, t: (k: Key) => string): BarItem[] {
   return d.servers.map((s) => ({
-    key: String(s.id), value: s.bytes, color: KIND_COLOR[s.kind], label: <bdi>{s.name || t("anNoServerName")}</bdi>,
+    key: String(s.id), value: s.bytes, color: KIND_COLOR[s.kind], label: s.name || t("anNoServerName"), flag: s.cc,
     icon: <span className={cx("led", s.online ? "on" : "rd")} aria-label={s.online ? t("anOnline") : t("anOffline")} />,
     sub: t(("anKind_" + s.kind) as Key),
     onClick: () => open({ dim: "server", key: String(s.id), label: s.name || t("anNoServerName") }),
@@ -192,7 +193,7 @@ function serverItems(d: AnalyticsData, open: (x: Drill) => void, t: (k: Key) => 
 
 function userItems(d: AnalyticsData, open: (x: Drill) => void): BarItem[] {
   return d.users.top.map((u) => ({
-    key: String(u.id), value: u.up + u.down, color: "var(--viz-1)", label: <bdi className="mono text-[12.5px]" dir="ltr">{u.name}</bdi>,
+    key: String(u.id), value: u.up + u.down, color: "var(--viz-1)", label: <span className="mono text-[12.5px]">{u.name}</span>, dir: "ltr",
     onClick: () => open({ dim: "user", key: String(u.id), label: u.name }),
   }));
 }
@@ -330,13 +331,13 @@ function UsersTab({ d, live, fmt, open }: SecProps) {
           <BarList items={userItems(d, open)} format={fmt.b} limit={7} />
         </Panel>
         <DevicePanel title={`${t("anDevicesBy")} ${t("anByCountry")}`} icon={<Globe2 className="size-4" />} fmt={fmt}
-          items={devs.countries.map((c, i) => ({ key: c.key, label: fmt.cc(c.key), value: c.n, color: VIZ[i % 6], onClick: () => open({ dim: "country", key: c.key, label: fmt.cc(c.key) }) }))} />
+          items={devs.countries.map((c, i) => ({ key: c.key, label: fmt.cc(c.key), flag: c.key, value: c.n, color: VIZ[i % 6], onClick: () => open({ dim: "country", key: c.key, label: fmt.cc(c.key) }) }))} />
         <DevicePanel title={`${t("anDevicesBy")} ${t("anByOperator")}`} icon={<RadioTower className="size-4" />} fmt={fmt}
-          items={devs.operators.map((c, i) => ({ key: c.key, label: <bdi>{fmt.op(c.key, c.label)}</bdi>, value: c.n, color: VIZ[i % 6], onClick: () => open({ dim: "operator", key: c.key, label: fmt.op(c.key, c.label) }) }))} />
+          items={devs.operators.map((c, i) => ({ key: c.key, label: fmt.op(c.key, c.label), value: c.n, color: VIZ[i % 6], onClick: () => open({ dim: "operator", key: c.key, label: fmt.op(c.key, c.label) }) }))} />
         <DevicePanel title={`${t("anDevicesBy")} ${t("anByProtocol")}`} icon={<RouteIcon className="size-4" />} fmt={fmt}
-          items={devs.protocols.map((c) => { const p = d.protocols.find((x) => String(x.id) === c.key); return { key: c.key, label: <bdi>{protoName(c.key)}</bdi>, value: c.n, color: p ? groupColor(p.group) : VIZ[0], onClick: () => open({ dim: "protocol", key: c.key, label: protoName(c.key) }) }; })} />
+          items={devs.protocols.map((c) => { const p = d.protocols.find((x) => String(x.id) === c.key); return { key: c.key, label: protoName(c.key), value: c.n, color: p ? groupColor(p.group) : VIZ[0], onClick: () => open({ dim: "protocol", key: c.key, label: protoName(c.key) }) }; })} />
         <DevicePanel title={`${t("anDevicesBy")} ${t("anByServer")}`} icon={<Server className="size-4" />} fmt={fmt}
-          items={devs.servers.map((c, i) => ({ key: c.key, label: <bdi>{serverName(c.key)}</bdi>, value: c.n, color: VIZ[i % 6] }))} />
+          items={devs.servers.map((c, i) => ({ key: c.key, label: serverName(c.key), value: c.n, color: VIZ[i % 6] }))} />
       </div>
     </>
   );
@@ -434,7 +435,7 @@ function ServersTab({ d, live, fmt, open }: SecProps) {
           const last = live?.live?.[live.live.length - 1];
           const r = s.id === 0 ? { up: last?.up ?? s.rateUp, down: last?.down ?? s.rateDown } : live?.nodes[String(s.id)] ?? { up: s.rateUp, down: s.rateDown };
           return (
-            <Panel key={s.id} icon={<span className={cx("led", s.online ? "on live" : "rd")} />} title={<bdi>{nameOf(s)}</bdi>}
+            <Panel key={s.id} icon={<span className={cx("led", s.online ? "on live" : "rd")} />} title={<span className="inline-flex items-center min-w-0"><Flag cc={s.cc} /><bdi>{nameOf(s)}</bdi></span>}
               sub={(s.kind === "local" ? t("anThisServer") : t(("anKind_" + s.kind) as Key)) + (s.targetName ? " → " + s.targetName : "")}
               action={<Button size="sm" onClick={() => open({ dim: "server", key: String(s.id), label: nameOf(s) })}>{t("anDrillOpen")}</Button>}>
               <div className="grid grid-cols-3 gap-3">
@@ -499,7 +500,7 @@ function OperatorsTab({ d, fmt, open }: { d: AnalyticsData; fmt: Fmt; open: (x: 
         <BarList items={operatorItems(d, fmt, open)} format={fmt.b} limit={12} />
       </Panel>
       <Panel className="xl:col-span-5" icon={<Globe2 className="size-4" />} title={t("anCountries")}>
-        <BarList format={fmt.b} limit={12} items={d.countries.map((c, i) => ({ key: c.key, label: fmt.cc(c.key), sub: <span className="mono text-[11px]">{c.key}</span>, value: c.bytes, color: VIZ[i % 6], onClick: () => open({ dim: "country", key: c.key, label: fmt.cc(c.key) }) }))} />
+        <BarList format={fmt.b} limit={12} items={d.countries.map((c, i) => ({ key: c.key, label: fmt.cc(c.key), flag: c.key, sub: <span className="mono text-[11px]">{c.key}</span>, value: c.bytes, color: VIZ[i % 6], onClick: () => open({ dim: "country", key: c.key, label: fmt.cc(c.key) }) }))} />
       </Panel>
     </div>
   );
@@ -529,7 +530,7 @@ function SalesTab({ d, fmt, open }: { d: AnalyticsData; fmt: Fmt; open: (x: Dril
           <Columns data={s.series.map((m) => ({ t: m.t, v: m.amount, sub: `${fmt.n(m.count)} ${t("anOrders")}` }))} step={86400} format={fmt.money} height={260} color="var(--viz-4)" />
         </Panel>
         <Panel className="xl:col-span-4" icon={<ShoppingBag className="size-4" />} title={t("anByPlan")}>
-          <BarList format={fmt.money} items={s.byPlan.map((p, i) => ({ key: p.key, label: <bdi>{p.label || "#" + p.key}</bdi>, sub: `${fmt.n(p.count)} ${t("anOrders")}`, value: p.amount, color: VIZ[i % 6], onClick: () => open({ dim: "plan", key: p.key, label: p.label }) }))} />
+          <BarList format={fmt.money} items={s.byPlan.map((p, i) => ({ key: p.key, label: p.label || "#" + p.key, sub: `${fmt.n(p.count)} ${t("anOrders")}`, value: p.amount, color: VIZ[i % 6], onClick: () => open({ dim: "plan", key: p.key, label: p.label }) }))} />
         </Panel>
         <Panel className="xl:col-span-6" title={t("anByMethod")}>
           <SegBar format={fmt.money} parts={s.byMethod.map((m, i) => ({ key: m.key, label: methodName(m.key), value: m.amount, color: VIZ[i % 6] }))} />
@@ -595,7 +596,7 @@ function SecurityTab({ d, fmt }: { d: AnalyticsData; fmt: Fmt }) {
           </ul>
         </Panel>
         <Panel className="xl:col-span-6" icon={<ShieldBan className="size-4" />} title={t("anTopHosts")}>
-          <BarList format={fmt.n} limit={10} items={sec.hosts.map((x) => ({ key: x.host + x.kind, label: <bdi className="mono text-[12.5px]" dir="ltr">{x.host}</bdi>, sub: x.kind.startsWith("warning") ? t("anWarnings") : t("anBlockedViews"), value: x.n, color: x.kind.startsWith("warning") ? "var(--viz-4)" : "var(--viz-2)" }))} />
+          <BarList format={fmt.n} limit={10} items={sec.hosts.map((x) => ({ key: x.host + x.kind, label: <span className="mono text-[12.5px]">{x.host}</span>, dir: "ltr", sub: x.kind.startsWith("warning") ? t("anWarnings") : t("anBlockedViews"), value: x.n, color: x.kind.startsWith("warning") ? "var(--viz-4)" : "var(--viz-2)" }))} />
         </Panel>
         <Panel className="xl:col-span-6" icon={<ShieldAlert className="size-4" />} title={t("anFailedOverTime")}>
           <Columns data={failedDays} step={86400} format={fmt.n} height={170} color="var(--viz-2)" />
@@ -656,7 +657,7 @@ function HealthTab({ d, live, fmt, reload }: { d: AnalyticsData; live?: Analytic
           <div className="h-6" />
           <BarList showShare={false} format={(v) => (v ? fmt.n(Math.round(v)) + (lang === "fa" ? " میلی‌ثانیه" : " ms") : "—")} limit={10}
             items={[...byName.entries()].map(([name, r]) => ({
-              key: name, label: <bdi>{name}</bdi>, value: r.ms.length ? r.ms.reduce((a, b) => a + b, 0) / r.ms.length : 0,
+              key: name, label: name, value: r.ms.length ? r.ms.reduce((a, b) => a + b, 0) / r.ms.length : 0,
               color: r.fail ? "var(--bad)" : "var(--ok)", sub: r.fail ? t("anHealthFail") : t("anHealthOK"),
             }))} />
         </Panel>

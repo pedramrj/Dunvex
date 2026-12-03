@@ -173,6 +173,9 @@ func Details(p *Preset, in *store.Inbound, u *store.User, env Env) string {
 	if IsSSH(p) && u != nil {
 		return SSHDetails(in, u, env)
 	}
+	if IsOpenVPN(p) && u != nil {
+		return OpenVPNDetails(u)
+	}
 	return TunnelDetails(p, in, env)
 }
 

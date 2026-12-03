@@ -200,38 +200,16 @@ func (s *Settings) Clean() error {
 	default:
 		return fmt.Errorf("unknown choice for Iranian sites: %s", s.Iran)
 	}
-	switch s.Warp {
-	case WarpOff, WarpSites, WarpAll:
-	case "":
-		s.Warp = WarpOff
-	default:
-		return fmt.Errorf("unknown WARP choice: %s", s.Warp)
-	}
-	var groups []string
-	for _, g := range s.WarpGroups {
-		if GroupSite(g) == "" {
-			return fmt.Errorf("unknown site group: %s", g)
-		}
-		groups = append(groups, g)
-	}
-	s.WarpGroups = groups
-	var err error
-	if s.WarpDomains, err = CleanDomains(s.WarpDomains); err != nil {
+	w := s.WarpChoice()
+	if err := w.Clean(); err != nil {
 		return err
 	}
+	s.Warp, s.WarpGroups, s.WarpDomains, s.DirectDomains = w.Warp, w.WarpGroups, w.WarpDomains, w.DirectDomains
+	var err error
 	if s.BlockDomains, err = CleanDomains(s.BlockDomains); err != nil {
 		return err
 	}
-	if s.DirectDomains, err = CleanDomains(s.DirectDomains); err != nil {
-		return err
-	}
-	if err := s.cleanFilters(); err != nil {
-		return err
-	}
-	if s.Warp == WarpSites && len(s.WarpGroups) == 0 && len(s.WarpDomains) == 0 {
-		return fmt.Errorf("choose at least one site or domain for WARP, or send everything through it")
-	}
-	return nil
+	return s.cleanFilters()
 }
 
 // Save checks and stores the settings.

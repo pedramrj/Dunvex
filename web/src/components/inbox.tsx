@@ -24,7 +24,7 @@ export function CountTabs<T extends string>({ value, onChange, items, label }: {
 }) {
   const { n } = useI18n();
   return (
-    <div role="tablist" aria-label={label} className="grid gap-1 p-1 rounded-xl bg-fg/[.035] border border-hair" style={{ gridTemplateColumns: `repeat(${items.length}, minmax(0, 1fr))` }}>
+    <div role="tablist" aria-label={label} className="count-tabs grid gap-1 p-1 rounded-xl bg-fg/[.035] border border-hair" style={{ gridTemplateColumns: `repeat(${items.length}, minmax(0, 1fr))` }}>
       {items.map((x) => {
         const on = value === x.id;
         return (

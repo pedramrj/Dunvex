@@ -70,3 +70,59 @@ func TestSettings(t *testing.T) {
 		t.Error("the account was not forgotten")
 	}
 }
+
+// A server can make its own WARP choice instead of following the shared one;
+// with WARP off there it sends nothing through it, Iranian sites included.
+func TestServerWarpChoices(t *testing.T) {
+	st, err := store.Open(pgtest.DSN(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	if _, err := Save(st, Settings{BlockAds: true, Iran: IranWarp, Warp: WarpSites, WarpGroups: []string{"ai"}}); err != nil {
+		t.Fatal(err)
+	}
+	shared := Load(st)
+	if len(Choices(st)) != 0 || !reflect.DeepEqual(For(st, 0), shared) || !reflect.DeepEqual(For(st, 7), shared) {
+		t.Fatal("without choices of their own every server follows the shared one")
+	}
+	for _, bad := range []Choice{{Warp: "half"}, {Warp: WarpSites}, {Warp: WarpSites, WarpGroups: []string{"nope"}},
+		{Warp: WarpAll, DirectDomains: []string{"not a domain!"}}} {
+		if _, err := SaveChoices(st, map[int64]Choice{7: bad}); err == nil {
+			t.Errorf("accepted %+v", bad)
+		}
+	}
+	saved, err := SaveChoices(st, map[int64]Choice{0: {Warp: WarpOff}, 7: {Warp: WarpAll, DirectDomains: []string{"https://MyBank.com/login"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := Choices(st); !reflect.DeepEqual(got, saved) || len(got) != 2 {
+		t.Fatalf("saved %+v, read %+v", saved, got)
+	}
+	here := For(st, 0)
+	if here.UsesWarp() || here.Iran != IranDirect || !here.BlockAds {
+		t.Errorf("WARP off on this server: %+v", here)
+	}
+	there := For(st, 7)
+	if there.Warp != WarpAll || there.Iran != IranWarp || len(there.WarpGroups) != 0 || len(there.DirectDomains) != 1 || there.DirectDomains[0] != "mybank.com" {
+		t.Errorf("its own choice: %+v", there)
+	}
+	if other := For(st, 9); !reflect.DeepEqual(other, shared) {
+		t.Errorf("a server without a choice of its own: %+v", other)
+	}
+	if c := shared.WarpChoice(); c.Warp != WarpSites || !reflect.DeepEqual(c.WarpGroups, []string{"ai"}) {
+		t.Errorf("the shared choice: %+v", c)
+	}
+	if _, err := SaveChoices(st, nil); err != nil || len(Choices(st)) != 0 {
+		t.Errorf("the choices were not cleared: %v %+v", err, Choices(st))
+	}
+
+	// what may be shown of a device: never its keys or token
+	if DeviceOf(nil) != nil {
+		t.Error("a device out of nowhere")
+	}
+	d := DeviceOf(&warp.Account{ID: "id", Token: "tok", PrivateKey: "k", PeerKey: "p", MasqueKey: "mk", Transport: warp.MASQUE, AddressV4: "172.16.0.2", Type: "free"})
+	if d == nil || d.AddressV4 != "172.16.0.2" || d.Transport != warp.MASQUE {
+		t.Fatalf("device: %+v", d)
+	}
+}

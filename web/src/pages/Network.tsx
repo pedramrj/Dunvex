@@ -8,6 +8,7 @@ import { Badge, Dot, ErrorState, EventMsg, IconButton, KV, Panel, Skeleton, Tabs
 import { Logo } from "../components/Logo";
 import { NetworkMap, shortName } from "../components/NetworkMap";
 import { PageHead, eventMeta, navigate, useSession } from "../App";
+import { Flag } from "../components/Flag";
 
 type View = "topology" | "map";
 
@@ -42,7 +43,7 @@ export function NetworkPage() {
 
   if (!d) return err ? <ErrorState message={err} /> : <Skeleton className="h-[560px]" />;
   const live = d.live[d.live.length - 1] ?? { up: 0, down: 0 };
-  const server = d.system.hostname || d.system.publicIp || "Dunvex";
+  const server = d.serverName || d.system.hostname || d.system.publicIp || "Dunvex";
   const line = typeof inspect === "object" && inspect ? d.lines.find((l) => l.id === inspect.id) ?? inspect : null;
 
   return (
@@ -61,7 +62,7 @@ export function NetworkPage() {
         </div>
         {view === "topology" && (
           <div className="md:hidden p-4">
-            <NetworkMap lines={d.lines} online={d.online} server={server} onStation={(id) => setInspect(d.lines.find((l) => l.id === id) ?? null)} onAdd={(g: Group) => navigate("protocols", "add-" + g)} />
+            <NetworkMap lines={d.lines} online={d.online} server={server} cc={d.serverCC} onStation={(id) => setInspect(d.lines.find((l) => l.id === id) ?? null)} onAdd={(g: Group) => navigate("protocols", "add-" + g)} />
           </div>
         )}
         <aside className="flex flex-col gap-4 p-4 border-t border-hair lg:border-t-0 lg:border-s overflow-y-auto overscroll-contain" style={{ maxHeight: full ? "100dvh" : "min(68vh, 640px)" }}>
@@ -77,17 +78,17 @@ export function NetworkPage() {
                   <div className="flex items-center gap-3 mb-3">
                     <Logo part="emblem" height={26} />
                     <div className="min-w-0">
-                      <div className="font-semibold truncate" dir="ltr">{server}</div>
+                      <div className="flex items-center gap-1.5 min-w-0"><Flag cc={d.serverCC} className="me-0" /><div className="font-semibold truncate" dir="auto">{server}</div></div>
                       <div className="text-[12px] text-ink3 mono sensitive" dir="ltr">{d.system.publicIp}</div>
                     </div>
                     <Badge color="var(--ok)" className="ms-auto">{t("healthy")}</Badge>
                   </div>
-                  <div className="grid grid-cols-3 gap-3">
+                  <div className="grid grid-cols-2 gap-x-4 gap-y-3">
                     <KV label={t("cpu")}><span className="num">{pc(d.system.cpu, 0)}</span></KV>
                     <KV label={t("ram")}><span className="num">{pc(d.system.memTotal ? (d.system.memUsed / d.system.memTotal) * 100 : 0, 0)}</span></KV>
                     <KV label={t("uptime")}>{duration(d.system.uptime, lang)}</KV>
                     <KV label={t("today")}>{bytes(d.today.down + d.today.up, lang)}</KV>
-                    <KV label={t("location")}>{geo ? (geo.offline ? regionName(geo.countryCode, lang) : geo.city || geo.country) : "—"}</KV>
+                    <KV label={t("location")} dir="auto">{geo ? (geo.offline ? regionName(geo.countryCode, lang) : geo.city || geo.country) : "—"}</KV>
                     <KV label="TCP / UDP"><span className="num">{n(d.system.tcp)} / {n(d.system.udp)}</span></KV>
                   </div>
                 </>
@@ -101,8 +102,8 @@ export function NetworkPage() {
                     </div>
                     <Badge color={line.error ? "var(--bad)" : line.enabled ? "var(--ok)" : "var(--text3)"}>{line.error ? t("error") : line.enabled ? t("active") : t("disabled")}</Badge>
                   </div>
-                  <div className="grid grid-cols-3 gap-3">
-                    <KV label={t("speedNow")}><span className="num">{speed(line.rateDown + line.rateUp, lang)}</span></KV>
+                  <div className="grid grid-cols-2 gap-x-4 gap-y-3">
+                    <KV label={t("speedNow")} className="col-span-2"><span className="num">{speed(line.rateDown + line.rateUp, lang)}</span></KV>
                     <KV label={t("download")}>{bytes(line.down, lang)}</KV>
                     <KV label={t("upload")}>{bytes(line.up, lang)}</KV>
                   </div>
@@ -125,7 +126,7 @@ export function NetworkPage() {
       </div>
       )}
 
-      <div className="grid gap-[var(--gap)] md:grid-cols-2 xl:grid-cols-4 mt-[var(--gap)]">
+      <div className="grid gap-[var(--gap)] md:grid-cols-2 min-[1760px]:grid-cols-4 mt-[var(--gap)]">
         {groups.map((g) => {
           const list = d.lines.filter((l) => l.group === g.id);
           const rate = list.reduce((s, l) => s + l.rateDown + l.rateUp, 0);

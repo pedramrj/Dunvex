@@ -68,7 +68,7 @@ var dnsttLog struct {
 func DnsttLogs() []string {
 	dnsttLog.mu.Lock()
 	defer dnsttLog.mu.Unlock()
-	return append([]string(nil), dnsttLog.logs...)
+	return append([]string{}, dnsttLog.logs...)
 }
 
 func keepDnsttLogs() {

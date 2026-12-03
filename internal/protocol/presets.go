@@ -22,6 +22,15 @@ type Field struct {
 	OptionLabels   []string `json:"optionLabels,omitempty"`
 	OptionLabelsFa []string `json:"optionLabelsFa,omitempty"`
 	Advanced       bool     `json:"advanced,omitempty"`
+	// Custom: the options of a select are suggestions, and the panel offers a
+	// box for a value of the owner's own (CheckParams checks it)
+	Custom      bool   `json:"custom,omitempty"`
+	Placeholder string `json:"placeholder,omitempty"`
+	// Hint says what goes into the field (or its own box)
+	Hint   string `json:"hint,omitempty"`
+	HintFa string `json:"hintFa,omitempty"`
+	// When: the field is shown only while this other (bool) field is on
+	When string `json:"when,omitempty"`
 }
 
 // Preset describes a ready-made protocol combination.
@@ -57,16 +66,21 @@ var (
 	fSelfSite = Field{Key: SelfSiteParam, Type: "bool",
 		Label:   "Steal oneself: the SNI is this server's own domain (its DNS must point here and its certificate cover it), and probes see a real HTTPS site on this server. Passes checks that the name's DNS matches the server, which borrowing another site fails",
 		LabelFa: "دزدیدن از خود: SNI دامنهٔ خود همین سرور است (DNS آن باید به این سرور اشاره کند و گواهی آن را پوشش دهد) و کاوشگرها یک سایت HTTPS واقعی روی همین سرور می‌بینند. از بررسی «یکی بودن DNS نام با سرور» رد می‌شود؛ قرض گرفتن سایت دیگران در این بررسی گیر می‌افتد"}
-	fShortID   = Field{Key: "shortId", Label: "Short ID", LabelFa: "Short ID", Type: "text", Advanced: true}
-	fPriv      = Field{Key: "privateKey", Label: "Private key", LabelFa: "کلید خصوصی", Type: "secret", Advanced: true}
-	fPub       = Field{Key: "publicKey", Label: "Public key", LabelFa: "کلید عمومی", Type: "text", Advanced: true}
-	fFP        = Field{Key: "fp", Label: "Fingerprint", LabelFa: "اثرانگشت", Type: "select", Options: []string{"chrome", "firefox", "safari", "edge", "ios", "android", "random", "randomized"}, Advanced: true}
-	fPath      = Field{Key: "path", Label: "Path", LabelFa: "مسیر", Type: "text"}
-	fHost      = Field{Key: "host", Label: "Host header", LabelFa: "هدر Host", Type: "text", Advanced: true}
-	fService   = Field{Key: "serviceName", Label: "gRPC service", LabelFa: "سرویس gRPC", Type: "text"}
-	fXMode     = Field{Key: "mode", Label: "XHTTP mode", LabelFa: "حالت XHTTP", Type: "select", Options: []string{"auto", "packet-up", "stream-up", "stream-one"}, Advanced: true}
-	fAddress   = Field{Key: "address", Label: "Address in links (CDN / clean IP)", LabelFa: "آدرس در لینک (CDN / آی‌پی تمیز)", Type: "text", Advanced: true}
-	fObfs      = Field{Key: "obfs", Label: "Salamander obfuscation", LabelFa: "مبهم‌سازی Salamander", Type: "bool"}
+	fShortID  = Field{Key: "shortId", Label: "Short ID", LabelFa: "Short ID", Type: "text", Advanced: true}
+	fPriv     = Field{Key: "privateKey", Label: "Private key", LabelFa: "کلید خصوصی", Type: "secret", Advanced: true}
+	fPub      = Field{Key: "publicKey", Label: "Public key", LabelFa: "کلید عمومی", Type: "text", Advanced: true}
+	fFP       = Field{Key: "fp", Label: "Fingerprint", LabelFa: "اثرانگشت", Type: "select", Options: []string{"chrome", "firefox", "safari", "edge", "ios", "android", "random", "randomized"}, Advanced: true}
+	fPath     = Field{Key: "path", Label: "Path", LabelFa: "مسیر", Type: "text"}
+	fHost     = Field{Key: "host", Label: "Host header", LabelFa: "هدر Host", Type: "text", Advanced: true}
+	fService  = Field{Key: "serviceName", Label: "gRPC service", LabelFa: "سرویس gRPC", Type: "text"}
+	fXMode    = Field{Key: "mode", Label: "XHTTP mode", LabelFa: "حالت XHTTP", Type: "select", Options: []string{"auto", "packet-up", "stream-up", "stream-one"}, Advanced: true}
+	fAddress  = Field{Key: "address", Label: "Address in links (CDN / clean IP)", LabelFa: "آدرس در لینک (CDN / آی‌پی تمیز)", Type: "text", Advanced: true}
+	fObfs     = Field{Key: "obfs", Label: "Obfuscation (hides that the traffic is QUIC)", LabelFa: "مبهم‌سازی (پنهان می‌کند که ترافیک QUIC است)", Type: "bool"}
+	fObfsType = Field{Key: "obfsType", Label: "Obfuscation type", LabelFa: "نوع مبهم‌سازی", Type: "select", Options: []string{ObfsSalamander, ObfsGecko}, When: "obfs",
+		OptionLabels:   []string{"Salamander", "Gecko (experimental): also splits the handshake"},
+		OptionLabelsFa: []string{"Salamander", "Gecko (آزمایشی): دست‌دهی را هم تکه‌تکه می‌کند"},
+		Hint:           "Gecko works only in recent apps: Hysteria 2.9.2, sing-box 1.14, Xray 26.6.1 and mihomo 1.19.26 or newer",
+		HintFa:         "Gecko فقط در برنامه‌های تازه کار می‌کند: Hysteria از ۲٫۹٫۲، sing-box از ۱٫۱۴، Xray از ۲۶٫۶٫۱ و mihomo از ۱٫۱۹٫۲۶ به بعد"}
 	fObfsPass  = Field{Key: "obfsPassword", Label: "Obfuscation password", LabelFa: "رمز مبهم‌سازی", Type: "secret", Advanced: true}
 	fSSMethod  = Field{Key: "method", Label: "Cipher", LabelFa: "رمزنگاری", Type: "select", Options: []string{"2022-blake3-aes-128-gcm", "2022-blake3-aes-256-gcm", "2022-blake3-chacha20-poly1305"}}
 	fSSClassic = Field{Key: "method", Label: "Cipher", LabelFa: "رمزنگاری", Type: "select", Options: []string{"chacha20-ietf-poly1305", "aes-256-gcm", "aes-128-gcm"}}
@@ -81,8 +95,11 @@ var (
 	fHandshake = Field{Key: "handshake", Label: "Handshake server", LabelFa: "سرور دست‌دهی", Type: "text"}
 	fMasq      = Field{Key: "masquerade", Label: "Masquerade site", LabelFa: "سایت پوششی", Type: "text", Advanced: true}
 	fXDNS      = Field{Key: "xdnsDomain", Label: "Tunnel domain (its NS record points to this server)", LabelFa: "دامنهٔ تونل (رکورد NS آن به این سرور اشاره می‌کند)", Type: "text"}
-	fResolver  = Field{Key: "resolver", Label: "DNS resolver in links (direct = straight to this server)", LabelFa: "DNS در لینک‌ها (direct = مستقیم به همین سرور)", Type: "select", Options: []string{"8.8.8.8", "1.1.1.1", "9.9.9.9", "direct"}}
-	fSignIn    = Field{Key: "signIn", Label: "Sign-in", LabelFa: "ورود کاربران", Type: "select", Options: TunnelSignIns,
+	fResolver  = Field{Key: "resolver", Label: "DNS resolver in links (direct = straight to this server)", LabelFa: "DNS در لینک‌ها (direct = مستقیم به همین سرور)", Type: "select", Options: []string{DefaultResolver, "1.1.1.1", "9.9.9.9", "direct"},
+		Custom: true, Placeholder: "185.51.200.2",
+		Hint:   "Any plain DNS server (UDP), as an IPv4 address or a name; when its port is not 53, add it after a colon",
+		HintFa: "هر سرور DNS معمولی (UDP)، با آدرس IPv4 یا نامش؛ اگر پورتش ۵۳ نیست، پورت را بعد از دونقطه بنویسید"}
+	fSignIn = Field{Key: "signIn", Label: "Sign-in", LabelFa: "ورود کاربران", Type: "select", Options: TunnelSignIns,
 		OptionLabels:   []string{"Each user's name and password (SlipNet; usage per user)", "Open, no password (any app, e.g. DNSTT.XYZ; usage not per user)"},
 		OptionLabelsFa: []string{"نام و رمز هر کاربر (SlipNet؛ مصرف هر کاربر جدا)", "باز، بدون رمز (هر برنامه‌ای، مثل DNSTT.XYZ؛ مصرف کاربران جدا نیست)"}}
 	fICMPDgram = Field{Key: "icmpDgram", Label: "Apps use the system's ping sockets (phones, macOS, Linux); off: raw pings, for Windows apps", LabelFa: "برنامه‌ها از سوکت پینگ سیستم استفاده کنند (گوشی، macOS، لینوکس)؛ خاموش: پینگ خام، برای برنامه‌های ویندوز", Type: "bool"}
@@ -90,6 +107,7 @@ var (
 	fFakeTLS   = Field{Key: "sni", Label: "Fake TLS domain (the proxy looks like this site)", LabelFa: "دامنهٔ پوششی TLS (پراکسی شبیه این سایت دیده می‌شود)", Type: "text"}
 	fAWGVer    = Field{Key: "version", Label: "Version (3.1: newest apps · 2.0: older apps)", LabelFa: "نسخه (۳٫۱: برنامه‌های جدید · ۲٫۰: برنامه‌های قدیمی‌تر)", Type: "select", Options: []string{"3.1", "2.0"}}
 	fAWGDNS    = Field{Key: "dns", Label: "DNS for clients", LabelFa: "DNS برای کاربران", Type: "text", Advanced: true}
+	fOvpnDNS   = Field{Key: "dns", Label: "DNS for clients (IP addresses, separated by commas)", LabelFa: "DNS برای کاربران (آدرس‌های IP، جدا با ویرگول)", Type: "text", Advanced: true}
 	fAWGI1     = Field{Key: "i1", Label: "I1 signature packet (client side, optional)", LabelFa: "بستهٔ امضای I1 (سمت کاربر، اختیاری)", Type: "text", Advanced: true}
 	fSSHPub    = Field{Key: "hostKeyPub", Label: "Host key (apps pin it; it is made once, from the private key below)", LabelFa: "کلید میزبان (برنامه‌ها آن را ثابت نگه می‌دارند؛ یک بار از کلید خصوصی زیر ساخته می‌شود)", Type: "text", Advanced: true}
 	fSSHKey    = Field{Key: "hostKey", Label: "Host private key (clear it to make a new one; users then update their links)", LabelFa: "کلید خصوصی میزبان (برای ساخت کلید تازه خالی‌اش کنید؛ آن‌وقت کاربران لینکشان را به‌روز کنند)", Type: "secret", Advanced: true}
@@ -166,17 +184,18 @@ var presets = []*Preset{
 	// ------------------------------------------------------------ UDP / QUIC
 	{ID: "hysteria2", Name: "Hysteria2", Engine: "xray", Group: "udp", Network: "udp", DefaultPort: 4444,
 		Security: "tls", Status: "ready", Recommended: true, proto: "hysteria", transport: "hysteria",
-		Desc:   "Very fast on lossy networks. QUIC with optional Salamander obfuscation.",
-		DescFa: "روی شبکه‌های پرافت بسیار سریع. QUIC با مبهم‌سازی Salamander.",
-		Fields: []Field{fSNI, fObfs, fObfsPass, fHop}},
+		Desc:   "Very fast on lossy networks. QUIC with optional obfuscation: Salamander, or Gecko (experimental), which also splits the handshake.",
+		DescFa: "روی شبکه‌های پرافت بسیار سریع. QUIC با مبهم‌سازی اختیاری: Salamander، یا Gecko (آزمایشی) که دست‌دهی را هم تکه‌تکه می‌کند.",
+		Fields: []Field{fSNI, fObfs, fObfsType, fObfsPass, fHop}},
 	{ID: "tuic", Name: "TUIC v5", Engine: "singbox", Group: "udp", Network: "udp", DefaultPort: 4445,
 		Security: "tls", Status: "ready", proto: "tuic",
 		Desc: "QUIC proxy with 0-RTT and BBR.", DescFa: "پروکسی QUIC با BBR.",
 		Fields: []Field{fSNI, fCC}},
 	{ID: "hysteria2-sb", Name: "Hysteria2 · masquerade (sing-box)", Engine: "singbox", Group: "udp", Network: "udp", DefaultPort: 4446,
 		Security: "tls", Status: "ready", proto: "hysteria2",
-		Desc: "Hysteria2 that answers probes with a real website.", DescFa: "Hysteria2 که به کاوش‌ها با یک سایت واقعی پاسخ می‌دهد.",
-		Fields: []Field{fSNI, fObfs, fObfsPass, fMasq, fHop}},
+		Desc:   "Hysteria2 that answers probes with a real website. With obfuscation on (Salamander, or Gecko, experimental) it hides that it is QUIC instead.",
+		DescFa: "Hysteria2 که به کاوش‌ها با یک سایت واقعی پاسخ می‌دهد. با مبهم‌سازی روشن (Salamander، یا Gecko آزمایشی) به‌جایش پنهان می‌کند که QUIC است.",
+		Fields: []Field{fSNI, fObfs, fObfsType, fObfsPass, fMasq, fHop}},
 	{ID: "wireguard", Name: "WireGuard", Engine: "xray", Group: "udp", Network: "udp", DefaultPort: 51820,
 		Security: "none", Status: "ready", proto: "wireguard",
 		Desc: "Full VPN tunnel, one peer per user.", DescFa: "تونل VPN کامل، یک peer برای هر کاربر.",
@@ -259,8 +278,18 @@ var presets = []*Preset{
 	{ID: "amneziawg", Name: "AmneziaWG", Engine: "awg", Group: "udp", Network: "udp", DefaultPort: 51821,
 		Security: "none", Status: "ready", proto: "amneziawg",
 		Desc:   "WireGuard that DPI cannot recognise: junk packets, padded messages, random headers and (3.1) header protection. A full VPN tunnel for the AmneziaWG and AmneziaVPN apps (import the .conf or scan its QR). One per server.",
-		DescFa: "وایرگاردی که DPI تشخیصش نمی‌دهد: بسته‌های بی‌معنی، پیام‌های پرشده، هدرهای تصادفی و (در ۳٫۱) محافظت از هدر. تونل کامل VPN برای برنامه‌های AmneziaWG و AmneziaVPN (فایل .conf را وارد کنید یا QR آن را اسکن کنید). هر سرور یکی.",
+		DescFa: "وایرگاردی که DPI تشخیصش نمی‌دهد: بسته‌های بی‌معنی، پیام‌های پرشده، هدرهای تصادفی و (در ۳٫۱) محافظت از هدر. تونل کامل VPN برای برنامه‌های AmneziaWG و AmneziaVPN (فایل \u200e.conf را وارد کنید یا QR آن را اسکن کنید). هر سرور یکی.",
 		Fields: []Field{fAWGVer, fMTU, fAWGDNS, fAWGI1, fPub, fPriv}},
+	{ID: OvpnUDP, Name: "OpenVPN", Engine: "singbox", Group: "udp", Network: "udp", DefaultPort: 1194,
+		Security: "none", Status: "beta", proto: "openvpn-server",
+		Desc:   "The classic VPN, for OpenVPN Connect, OpenVPN GUI, Tunnelblick and routers: each user imports the .ovpn file and signs in with their name and password. tls-crypt keeps the handshake from probes, yet filters still recognise OpenVPN by its packets, so in Iran use it through a relay. The tunnel leaves through the same routing as the other protocols. Up to 253 devices at once; users with the family filter or a finished plan do not get it.",
+		DescFa: "VPN کلاسیک، برای OpenVPN Connect، OpenVPN GUI، Tunnelblick و روترها: هر کاربر فایل \u200e.ovpn را وارد می‌کند و با نام و رمز خودش وارد می‌شود. tls-crypt دست‌دهی را از کاوشگرها پنهان می‌کند، ولی فیلترها OpenVPN را از بسته‌هایش باز هم می‌شناسند؛ پس در ایران از راه یک رله به کارش ببرید. ترافیک تونل از همان مسیریابی پروتکل‌های دیگر بیرون می‌رود. حداکثر ۲۵۳ دستگاه هم‌زمان؛ کاربرانی که فیلتر خانواده دارند یا بسته‌شان تمام شده آن را نمی‌گیرند.",
+		Fields: []Field{fOvpnDNS}},
+	{ID: OvpnTCP, Name: "OpenVPN · TCP", Engine: "singbox", Group: "classic", Network: "tcp", DefaultPort: 1195,
+		Security: "none", Status: "beta", proto: "openvpn-server",
+		Desc:   "OpenVPN over TCP, for networks that drop UDP: the same .ovpn apps and sign-in, a little slower than UDP. Up to 253 devices at once; users with the family filter or a finished plan do not get it.",
+		DescFa: "OpenVPN روی TCP، برای شبکه‌هایی که UDP را می‌بندند: همان برنامه‌ها، فایل \u200e.ovpn و ورود، کمی کندتر از UDP. حداکثر ۲۵۳ دستگاه هم‌زمان؛ کاربرانی که فیلتر خانواده دارند یا بسته‌شان تمام شده آن را نمی‌گیرند.",
+		Fields: []Field{fOvpnDNS}},
 	{ID: "vmess-kcp", Name: "VMess · mKCP", Engine: "xray", Group: "udp", Network: "udp", DefaultPort: 8390,
 		Security: "none", Status: "beta", proto: "vmess", transport: "kcp",
 		Desc: "UDP transport for unstable links.", DescFa: "ترابری UDP برای لینک‌های ناپایدار.",
@@ -374,6 +403,7 @@ func Defaults(p *Preset, params map[string]any, domain string) map[string]any {
 	switch p.ID {
 	case "hysteria2", "hysteria2-sb":
 		set("obfs", false)
+		set("obfsType", ObfsSalamander)
 		set("obfsPassword", util.RandomString(16))
 		if p.ID == "hysteria2-sb" {
 			set("masquerade", "https://www.bing.com")
@@ -381,13 +411,13 @@ func Defaults(p *Preset, params map[string]any, domain string) map[string]any {
 	case "tuic":
 		set("congestion", "bbr")
 	case "vless-xdns":
-		set("resolver", "8.8.8.8")
+		set("resolver", DefaultResolver)
 		vlessEncKeys(params)
 	case "vless-xicmp":
 		set("icmpDgram", true)
 		vlessEncKeys(params)
 	case "dnstt", "slipstream", "vaydns":
-		set("resolver", "8.8.8.8")
+		set("resolver", DefaultResolver)
 		set("signIn", "user")
 		if p.ID != "slipstream" {
 			dnsttKeys(params) // VayDNS uses dnstt's kind of key
@@ -397,6 +427,8 @@ func Defaults(p *Preset, params map[string]any, domain string) map[string]any {
 		}
 	case "amneziawg":
 		awgDefaults(params)
+	case OvpnUDP, OvpnTCP:
+		ovpnDefaults(params)
 	case "mieru", "mieru-udp":
 		mieruDefaults(params)
 	case "ssh":

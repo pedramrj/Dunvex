@@ -203,7 +203,7 @@ func (s *Server) analytics(w http.ResponseWriter, r *http.Request) {
 	if l := s.Mgr.Live(); len(l) > 0 {
 		liveUp, liveDown = l[len(l)-1].Up, l[len(l)-1].Down
 	}
-	servers := []map[string]any{{"id": 0, "name": s.serverName(), "kind": "local", "online": true, "bytes": serverBytes[0],
+	servers := []map[string]any{{"id": 0, "name": s.serverName(), "cc": s.ccOf(0), "kind": "local", "online": true, "bytes": serverBytes[0],
 		"users": serverUsers[0], "rateUp": liveUp, "rateDown": liveDown, "cpu": sys.CPU, "mem": pct(sys.MemUsed, sys.MemTotal), "inbounds": countInbounds(inbounds, 0)}}
 	for _, n := range nodes {
 		v := s.viewNode(n, inbounds)
@@ -218,7 +218,7 @@ func (s *Server) analytics(w http.ResponseWriter, r *http.Request) {
 			bytesN, usersN = part.Bytes, part.Who
 		}
 		row := map[string]any{"id": n.ID, "name": n.Name, "kind": kind, "online": v.Online, "enabled": n.Enabled, "bytes": bytesN,
-			"users": usersN, "rateUp": v.RateUp, "rateDown": v.RateDown, "inbounds": v.Inbounds, "target": n.RelayTarget, "targetName": v.TargetName}
+			"users": usersN, "rateUp": v.RateUp, "rateDown": v.RateDown, "inbounds": v.Inbounds, "target": n.RelayTarget, "targetName": v.TargetName, "cc": v.CC}
 		if v.Status != nil {
 			row["cpu"] = v.Status.CPU
 			if v.Status.MemTotal > 0 {
@@ -308,14 +308,6 @@ func firstNonEmpty(a, b string) string {
 		return a
 	}
 	return b
-}
-
-// serverName is what the panel calls this server.
-func (s *Server) serverName() string {
-	if n := strings.TrimSpace(s.St.GetSetting("server_name", "")); n != "" {
-		return n
-	}
-	return ""
 }
 
 // devicesNow sorts the devices seen in the last five minutes by country,

@@ -176,7 +176,7 @@ function Stored({ info, reload }: { info: BackupInfo; reload: () => void }) {
                 {f.encrypted ? <Lock className="size-4" /> : f.safety ? <RotateCcw className="size-4" /> : <HardDriveDownload className="size-4" />}
               </span>
               <div className="min-w-0 flex-1">
-                <bdi dir="ltr" className="block mono text-[12.5px] truncate">{f.name}</bdi>
+                <bdi dir="ltr" className="block mono text-[12.5px] ui-edge [overflow-wrap:anywhere]">{f.name}</bdi>
                 <div className="text-[12px] text-ink3 flex flex-wrap gap-x-2">
                   <span>{ago(f.at, lang)}</span><span aria-hidden className="self-center w-px h-3 bg-[var(--border2)]" /><span className="num">{bytes(f.size, lang)}</span>
                   {f.safety && <><span>·</span><span className="text-warn">{t("bkSafety")}</span></>}

@@ -67,6 +67,18 @@
   --glow3: rgba(61, 139, 255, 0.03);
   --grid: transparent;
   --logo-filter: none;
+  /* the instruments (live map, globe): a night sea and graphite land (OLED too) */
+  --map-sea-a: #12161d;
+  --map-sea-b: #07080a;
+  --map-grid: #1a1d22;
+  --map-land: #1b1e24;
+  --map-coast: #363b44;
+  --map-border: #2b2f36;
+  --map-halo: #08090b;
+  --map-ink: #ece9e2;
+  --map-off: #3a3d44;
+  --map-packet: #ffffff;
+  --map-place: #ffb23f;
 }
 :root[data-theme="oled"] {
   /* the console on a true black ground: the same graphite panels, warm ink and lights */
@@ -104,7 +116,7 @@
      the same action blue and the state colours deepened to hold their contrast */
   color-scheme: light;
   --bg: #eeeff1;
-  --bg2: #e6e7ea;
+  --bg2: #f6f7f9;
   --surface: #ffffff;
   --surface2: #f7f7f8;
   --surface3: #efeff1;
@@ -124,6 +136,18 @@
   --fam-udp: #8a5a0f;
   --fam-classic: #0b7a5c;
   --fam-violet: #6a4fd6;
+  /* the instruments in daylight: a pale sea, white land, graphite ink and packets */
+  --map-sea-a: #f6f7f9;
+  --map-sea-b: #e3e6eb;
+  --map-grid: #d6dae0;
+  --map-land: #ffffff;
+  --map-coast: #b6bcc6;
+  --map-border: #d8dce2;
+  --map-halo: #ffffff;
+  --map-ink: #23262b;
+  --map-off: #9ea3ab;
+  --map-packet: #16171a;
+  --map-place: #d98200;
   --fg: #16171a;
   --card-top: rgba(255, 255, 255, 0.9);
   --card-a: #ffffff;
@@ -453,6 +477,10 @@ select.chip:hover {
   -webkit-backdrop-filter: blur(22px) saturate(140%);
   box-shadow: inset 0 1px 0 var(--edge), 0 40px 100px -30px rgba(0, 0, 0, 0.6);
 }
+/* by day the floating glass casts a soft graphite shadow, not a black one */
+:root[data-theme="light"] .glass-strong {
+  box-shadow: inset 0 1px 0 var(--edge), 0 1px 2px rgba(20, 22, 26, 0.05), 0 24px 60px -32px rgba(20, 22, 26, 0.28);
+}
 .edge {
   position: relative;
 }
@@ -715,35 +743,59 @@ select.chip:hover {
   .spot:hover::after {
     opacity: 1;
   }
-  .tip[data-tip]:hover::before {
-    content: attr(data-tip);
-    position: absolute;
-    bottom: calc(100% + 7px);
-    left: 50%;
-    transform: translateX(-50%);
-    white-space: nowrap;
-    padding: 4px 9px;
-    border-radius: 8px;
-    font-size: 11.5px;
-    font-weight: 500;
-    background: var(--surface3);
-    color: var(--text);
-    border: 1px solid var(--border2);
-    box-shadow: var(--shadow);
-    pointer-events: none;
-    z-index: 60;
-    animation: fade-in 0.15s ease-out 0.4s both;
-  }
-  .tip-side[data-tip]:hover::before {
-    bottom: auto;
-    top: 50%;
-    left: auto;
-    inset-inline-start: calc(100% + 10px);
-    transform: translateY(-50%);
-  }
 }
 .tip {
   position: relative;
+}
+/* the one tooltip bubble (components/Tooltips.tsx): fixed above every layer */
+.tooltip {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 120;
+  width: max-content;
+  max-width: min(260px, calc(100vw - 16px));
+  padding: 4px 9px;
+  border-radius: 8px;
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1.5;
+  text-wrap: balance;
+  background: var(--surface3);
+  color: var(--text);
+  border: 1px solid var(--border2);
+  box-shadow: var(--shadow);
+  pointer-events: none;
+  transform-origin: 50% 100%;
+}
+.tooltip[hidden] {
+  display: none;
+}
+.tooltip[data-side="bottom"] {
+  transform-origin: 50% 0;
+}
+.tooltip[data-side="right"] {
+  transform-origin: 0 50%;
+}
+.tooltip[data-side="left"] {
+  transform-origin: 100% 50%;
+}
+.tooltip.in {
+  animation: tip-in 0.14s var(--ease-out);
+}
+@keyframes tip-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tooltip.in {
+    animation-name: fade-in;
+  }
+}
+:root[data-motion="reduced"] .tooltip.in {
+  animation-name: fade-in;
 }
 
 /* ================================================================= interface guidelines */
@@ -956,6 +1008,7 @@ svg:has(.topo-node:hover) .topo-node:not(:hover) {
   flex: 1;
   white-space: nowrap;
   height: 30px;
+  padding-inline: 10px;
   border-radius: 7px;
   display: inline-flex;
   align-items: center;
@@ -966,6 +1019,36 @@ svg:has(.topo-node:hover) .topo-node:not(:hover) {
   cursor: pointer;
 }
 .seg > button.on { background: var(--surface3); color: var(--text); box-shadow: inset 0 1px 0 var(--edge); }
+/* by day a recess (a switch's track, a sunken field) is a shade of the ground, not a dark pit,
+   and the chosen segment is a white key standing on it */
+:root[data-theme="light"] :is(.seg, .field-recess, .kpi-icon) { background: var(--surface3); }
+:root[data-theme="light"] :is(.field-recess, .kpi-icon) { box-shadow: inset 0 1px 2px rgba(20, 22, 26, 0.08); }
+:root[data-theme="light"] .field-recess:focus-within { box-shadow: inset 0 1px 2px rgba(20, 22, 26, 0.08), 0 0 0 3px color-mix(in oklab, var(--primary2) 22%, transparent); }
+:root[data-theme="light"] .seg > button.on { background: var(--surface); box-shadow: 0 1px 2px rgba(20, 22, 26, 0.14), 0 0 0 1px rgba(20, 22, 26, 0.05); }
+/* the pill tabs (ui.tsx Tabs) and the inbox's count tabs keep the same daylight grammar:
+   the track a shade of the ground, the chosen tab a white key standing on it */
+:root[data-theme="light"] :is(.ui-tabs, .count-tabs) {
+  background: var(--surface3);
+  border-color: transparent;
+  box-shadow: inset 0 1px 2px rgba(20, 22, 26, 0.08);
+}
+:root[data-theme="light"] :is(.ui-tabs-pill, .count-tabs > [aria-selected="true"]) {
+  background: var(--surface);
+  box-shadow: 0 1px 2px rgba(20, 22, 26, 0.14), 0 0 0 1px rgba(20, 22, 26, 0.05);
+}
+/* A name cut to fit, in whichever script it is written: the cut element carries the
+   name's own direction (dir="auto" or "ltr"), so a Latin name in the Persian interface
+   loses its end, not its start ("Falkenst…", never "…stein"), and still sits on the
+   interface's edge. .ui-edge is the alignment alone, for wrapped or clamped text. */
+.name-cut { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:root[dir="rtl"] :is(.name-cut, .ui-edge) { text-align: right; }
+:root[dir="ltr"] :is(.name-cut, .ui-edge) { text-align: left; }
+/* a country's flag beside a server's name: sized to its text, with a hairline so
+   white flags keep their edge (in the components layer: utilities still win) */
+@layer components {
+  .flag { display: inline-block; flex: none; width: 1.15em; height: .86em; object-fit: cover; border-radius: 2px; vertical-align: -.1em;
+    margin-inline-end: .4em; outline: 1px solid color-mix(in srgb, currentColor 18%, transparent); outline-offset: -1px; }
+}
 .row-btn {
   display: flex;
   align-items: center;
@@ -1025,3 +1108,128 @@ svg:has(.topo-node:hover) .topo-node:not(:hover) {
 
 /* a relay's trunk: its packets run faster than one place's arc */
 .earth-trunk { animation-duration: 1.6s !important; }
+
+/* ================================================================= Settings › About
+   The nameplate: the membership plate's brushed graphite and chamfer (rasters,
+   their URLs given by the page), the approved mark, the running version as its
+   one figure, the fields printed in mono capitals. By day it turns to brushed
+   aluminium with graphite ink, like the rack units. */
+.np {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  border-radius: 24px;
+  padding: 28px 30px 18px;
+  color: #ece9e2;
+  background:
+    radial-gradient(60% 90% at var(--mx, 16%) var(--my, 0%), rgba(255, 255, 255, 0.1), transparent 62%),
+    linear-gradient(162deg, rgba(168, 186, 220, 0.1), rgba(0, 0, 0, 0) 36%, rgba(0, 0, 0, 0.46) 100%),
+    var(--metal) 0 0 / 320px 160px repeat,
+    #17191d;
+  border: 1px solid transparent;
+  border-image-source: var(--bevel);
+  border-image-slice: 48;
+  border-image-width: 24px;
+  border-image-repeat: stretch;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.9), 0 34px 64px -34px rgba(0, 0, 0, 0.98), 0 12px 26px -14px rgba(0, 0, 0, 0.85);
+}
+:root[data-theme="light"] .np {
+  color: var(--text);
+  background: linear-gradient(162deg, #ffffff, #f6f7f9 38%, #e8eaee 100%);
+  border: 1px solid var(--border2);
+  border-image: none;
+  box-shadow: inset 0 1px 0 #ffffff, 0 1px 2px rgba(20, 22, 26, 0.06), 0 30px 56px -34px rgba(20, 24, 32, 0.3), 0 10px 22px -14px rgba(20, 24, 32, 0.14);
+}
+/* the night raster turned light, then the light that follows the mouse over it */
+:root[data-theme="light"] .np::before,
+:root[data-theme="light"] .np::after { content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none; }
+:root[data-theme="light"] .np::before { background: var(--metal) 0 0 / 320px 160px repeat; filter: invert(1); opacity: 0.3; }
+:root[data-theme="light"] .np::after { background: radial-gradient(60% 90% at var(--mx, 16%) var(--my, 0%), rgba(255, 255, 255, 0.8), transparent 62%); }
+.np .ss { color: #a3a096; }
+.np-head { display: flex; align-items: center; gap: 20px; }
+.np-em { flex: none; height: 74px; filter: drop-shadow(0 10px 24px rgba(47, 106, 240, 0.3)); }
+.np-id { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; min-width: 0; }
+.np-by { margin: 0; font: 500 13px/1.3 "DVX Geist", system-ui, sans-serif; letter-spacing: 0.01em; color: #a3a096; }
+.np-ver { margin-inline-start: auto; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; text-align: end; min-width: 0; }
+.np-fig { display: inline-flex; align-items: baseline; gap: 2px; font: 400 46px/1 "DVX Geist", system-ui, sans-serif; letter-spacing: -0.03em; color: #ece9e2; white-space: nowrap; }
+.np-fig small { font-size: 19px; font-weight: 500; letter-spacing: 0; color: #a3a096; }
+.np-state { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; line-height: 1.4; color: #d9d6ce; white-space: nowrap; }
+.np-go {
+  margin-inline-start: 4px; padding: 3px 9px; border-radius: 7px; font: inherit; font-weight: 600; color: #8fb8ff;
+  background: rgba(61, 139, 255, 0.14); border: 1px solid rgba(61, 139, 255, 0.4);
+  transition: background-color 0.15s ease, transform 0.16s var(--ease-out);
+}
+.np-go:hover { background: rgba(61, 139, 255, 0.24); }
+.np-go:active { transform: scale(0.97); }
+.np-fields { display: grid; grid-template-columns: repeat(3, auto); justify-content: start; gap: 12px 56px; margin: 24px 0 0; padding-top: 18px; border-top: 1px solid rgba(255, 255, 255, 0.08); }
+.np-fields > div { min-width: 0; }
+.np-fields dd { margin: 8px 0 0; font: 500 14px/1.35 "DVX Geist", system-ui, sans-serif; color: #e6e3dc; overflow-wrap: anywhere; }
+.np-fields .mono { font-size: 13px; font-weight: 400; }
+.np-link { display: inline-flex; align-items: center; gap: 6px; color: inherit; text-decoration: none; border-radius: 6px; transition: color 0.15s ease; }
+.np-link svg { width: 14px; height: 14px; flex: none; color: #a3a096; transition: transform 0.2s var(--ease-out), color 0.15s ease; }
+.np-link:hover, .np-link:hover svg { color: #fff; }
+.np-link:hover svg { transform: translate(2px, -2px); }
+.np :focus-visible { outline: 2px solid #3d8bff; outline-offset: 3px; }
+.np-foot { margin: 18px 0 0; padding-top: 12px; border-top: 1px solid rgba(255, 255, 255, 0.06); font: 400 12px/1.5 "DVX Geist", system-ui, sans-serif; color: #8d8a82; }
+@media (max-width: 719px) {
+  .np { padding: 22px 20px 16px; }
+  .np-head { flex-wrap: wrap; gap: 14px 16px; }
+  .np-em { height: 58px; }
+  .np-ver { flex-basis: 100%; margin-inline-start: 0; align-items: flex-start; text-align: start; padding-top: 16px; border-top: 1px solid rgba(255, 255, 255, 0.08); }
+  .np-fig { font-size: 40px; }
+  .np-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 20px; margin-top: 18px; }
+  .np-fields > div:last-child { grid-column: 1 / -1; }
+}
+:root[data-theme="light"] :is(.np .ss, .np-by, .np-fig small, .np-link svg) { color: var(--text3); }
+:root[data-theme="light"] :is(.np-fig, .np-fields dd) { color: var(--text); }
+:root[data-theme="light"] .np-state { color: var(--text2); }
+:root[data-theme="light"] :is(.np-fields, .np-foot, .np-ver) { border-color: var(--border); }
+:root[data-theme="light"] .np-foot { color: var(--text3); }
+:root[data-theme="light"] :is(.np-link:hover, .np-link:hover svg) { color: var(--primary2); }
+:root[data-theme="light"] .np-go { color: var(--primary2); background: color-mix(in oklab, var(--primary2) 8%, transparent); border-color: color-mix(in oklab, var(--primary2) 36%, transparent); }
+:root[data-theme="light"] .np-go:hover { background: color-mix(in oklab, var(--primary2) 14%, transparent); }
+:root[data-theme="light"] .np :focus-visible { outline-color: var(--primary2); }
+:root[data-theme="light"] .np-em { filter: drop-shadow(0 8px 18px rgba(47, 106, 240, 0.22)); }
+
+/* the colophon: what each thing is, said once, in plain words */
+.ab-sheet { margin: 0; }
+.ab-row { display: grid; gap: 6px 28px; padding: 18px 0; border-top: 1px solid var(--border); }
+.ab-row:first-child { border-top: 0; padding-top: 2px; }
+.ab-row:last-child { padding-bottom: 2px; }
+@media (min-width: 768px) { .ab-row { grid-template-columns: 148px minmax(0, 1fr); } }
+.ab-row > dt { font-size: 13px; font-weight: 600; line-height: 1.75; color: var(--text3); }
+.ab-row > dd { margin: 0; display: flex; flex-direction: column; gap: 8px; max-width: 68ch; font-size: 14px; line-height: 1.8; color: var(--text2); }
+.ab-row > dd p { margin: 0; }
+.ab-lead { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; color: var(--text); font-weight: 600; }
+.ab-terms { margin: 0; display: grid; gap: 6px; }
+.ab-terms > div { display: grid; grid-template-columns: 116px minmax(0, 1fr); gap: 14px; }
+.ab-terms dt { color: var(--text3); font-size: 13px; line-height: 1.85; }
+.ab-terms dd { margin: 0; }
+@media (max-width: 519px) { .ab-terms > div { grid-template-columns: minmax(0, 1fr); gap: 0; } }
+.ab-tag {
+  display: inline-flex; align-items: center; height: 22px; padding: 0 7px; border-radius: 6px; flex: none;
+  border: 1px solid var(--border2); background: color-mix(in oklab, var(--fg) 3%, transparent);
+  font-size: 11.5px; font-weight: 500; line-height: 1; color: var(--text2); white-space: nowrap;
+}
+:root[lang="fa"] .ab-tag:not(.mono) { font-size: 13px; height: 24px; }
+.ab-links { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 20px; }
+.ab-link { display: inline-flex; align-items: center; gap: 6px; font-size: 13.5px; font-weight: 500; color: var(--primary2); text-decoration: none; text-underline-offset: 3px; border-radius: 6px; }
+.ab-link:hover { text-decoration: underline; }
+.ab-link .mono { font-size: 12.5px; }
+.ab-link:focus-visible, .ab-credits a:focus-visible { outline: 2px solid var(--primary2); outline-offset: 2px; }
+
+/* the credits: each name links to its project, its license beside it */
+.ab-credits { display: grid; gap: 22px; }
+/* two balanced columns: a group never splits, the long list of cores beside the short ones */
+@media (min-width: 768px) {
+  .ab-credits { display: block; columns: 2; column-gap: 36px; }
+  .ab-credits > section { break-inside: avoid; padding-bottom: 22px; }
+}
+.ab-credits h3 { margin: 0 0 4px; font-size: 13px; font-weight: 600; color: var(--text3); }
+.ab-credits ul { margin: 0; padding: 0; list-style: none; }
+.ab-credits li { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 40px; border-top: 1px solid var(--border); }
+.ab-credits li:first-child { border-top: 0; }
+.ab-credits a { font-size: 13.5px; font-weight: 500; color: var(--text); text-decoration: none; text-underline-offset: 3px; border-radius: 4px; transition: color 0.15s ease; }
+.ab-credits a:hover { color: var(--primary2); text-decoration: underline; }
+.ab-more { margin: 18px 0 0; padding-top: 14px; border-top: 1px solid var(--border); display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 13px; color: var(--text3); }
+@media (min-width: 768px) { .ab-more { margin-top: 0; } }

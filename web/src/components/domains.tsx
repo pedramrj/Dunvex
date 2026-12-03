@@ -147,9 +147,10 @@ export function Fact({ label, children, tone }: { label: ReactNode; children: Re
   return (
     <div className="min-w-0 flex flex-col gap-1 py-1">
       <span className="text-[11.5px] text-ink3">{label}</span>
-      <span className="text-[13.5px] font-medium text-ink flex items-center gap-2 min-w-0">
-        {tone && <Dot color={toneColor(tone)} size={7} pulse={tone === "busy"} />}
-        <span className="truncate">{children}</span>
+      {/* a long reading takes a second line rather than losing its end; the LED stays on the first */}
+      <span className="text-[13.5px] leading-[22px] font-medium text-ink flex items-start gap-2 min-w-0">
+        {tone && <span className="flex shrink-0 mt-[7.5px]"><Dot color={toneColor(tone)} size={7} pulse={tone === "busy"} /></span>}
+        <span className="min-w-0 text-pretty">{children}</span>
       </span>
     </div>
   );

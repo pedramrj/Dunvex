@@ -10,6 +10,7 @@ import (
 	"github.com/pedramrj/dunvex/internal/bridge"
 	"github.com/pedramrj/dunvex/internal/node"
 	"github.com/pedramrj/dunvex/internal/relay"
+	"github.com/pedramrj/dunvex/internal/routing"
 	"github.com/pedramrj/dunvex/internal/store"
 )
 
@@ -104,7 +105,10 @@ func (h *nodeHub) setSeedServer(id int64, name string) {
 	st := &node.Status{Version: "1.40.1", Hostname: name, PublicIP: "198.51.100.2" + fmt.Sprint(k), Uptime: 86400 * 11,
 		CPU: float64(14 + (now%9)*k), MemUsed: (700 + uint64(now%50)) << 20, MemTotal: 4 << 30, DiskUsed: 11 << 30, DiskTotal: 80 << 30,
 		NetUp: uint64(900_000 / k), NetDown: uint64(9_000_000 / k), OS: "linux", Arch: "amd64", Time: now,
-		CoreErrors: map[string]string{}, InboundErrors: map[int64]string{}}
+		CoreErrors: map[string]string{}, InboundErrors: map[int64]string{}, Warp: &node.WarpState{}}
+	if name == "Frankfurt" { // its own WARP device; Helsinki has none yet
+		st.Warp.Device = &routing.Device{Transport: "masque", Type: "free", AddressV4: "172.16.0.2", AddressV6: "2606:4700:110:8d4e::2", Created: now - 6*86400}
+	}
 	l := h.state(id)
 	h.mu.Lock()
 	l.Status, l.Error, l.Fails, l.LastOK, l.LastTry = st, "", 0, now, now

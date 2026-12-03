@@ -191,8 +191,8 @@ export function Tabs<T extends string>({ value, onChange, items, className }: { 
     return () => ro.disconnect();
   }, [value, items.length]);
   return (
-    <div ref={wrap} className={cx("relative flex gap-1 overflow-x-auto p-1 rounded-2xl glass w-fit max-w-full", className)} role="tablist">
-      {pill && <span className="absolute top-1 bottom-1 rounded-xl bg-fg/[.08] shadow-[inset_0_1px_0_var(--edge)] transition-[left,width] duration-250 ease-out" style={{ left: pill.x, width: pill.w }} aria-hidden />}
+    <div ref={wrap} className={cx("ui-tabs relative flex gap-1 overflow-x-auto p-1 rounded-2xl glass w-fit max-w-full", className)} role="tablist">
+      {pill && <span className="ui-tabs-pill absolute top-1 bottom-1 rounded-xl bg-fg/[.08] shadow-[inset_0_1px_0_var(--edge)] transition-[left,width] duration-250 ease-out" style={{ left: pill.x, width: pill.w }} aria-hidden />}
       {items.map((it) => (
         <button
           key={it.id}
@@ -447,12 +447,12 @@ export function Panel({ title, sub, icon, action, children, className, pad = tru
   return (
     <section id={id} className={cx("spot glass edge rounded-[18px] min-w-0", className)}>
       {(title || action) && (
-        <header className="flex items-center justify-between gap-3 px-[var(--pad)] pt-[calc(var(--pad)*.85)] pb-1">
-          <div className="flex items-center gap-3 min-w-0">
+        <header className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2.5 px-[var(--pad)] pt-[calc(var(--pad)*.85)] pb-1">
+          <div className={cx("flex items-center gap-3 min-w-0 flex-1", title ? "basis-48" : undefined)}>
             {icon && <span className="grid place-items-center size-8 rounded-lg bg-fg/[.05] border border-hair text-ink2 shrink-0">{icon}</span>}
             <div className="min-w-0">
               <h2 className="text-[14.5px] font-semibold truncate">{title}</h2>
-              {sub && <div className="text-[12px] text-ink3 truncate">{sub}</div>}
+              {sub && <div className="text-[12px] leading-5 text-ink3 text-pretty">{sub}</div>}
             </div>
           </div>
           {action}
@@ -477,8 +477,8 @@ export function StatCard({ icon, label, value, sub, accent = "var(--primary2)", 
     <Tag type={onClick ? "button" : undefined} onClick={onClick} title={tip} style={{ ["--k" as string]: accent }}
       className={cx("lux-kpi text-start min-w-0", onClick && "is-link", className)}>
       <div className="flex items-center gap-2 min-w-0">
-        <span className={cx("lux-kpi-icon", dense && "max-sm:hidden")} aria-hidden>{icon}</span>
-        <span className="text-[13px] text-ink2 truncate">{label}</span>
+        <span className={cx("lux-kpi-icon", dense && "is-dense")} aria-hidden>{icon}</span>
+        <span className="text-[13px] leading-snug text-ink2 line-clamp-2">{label}</span>
         {trend !== undefined && trend !== null && Number.isFinite(trend) && (
           <span className={cx("ms-auto text-[12px] font-semibold num rounded-full px-2 py-0.5 shrink-0", trend >= 0 ? "text-online bg-online/12" : "text-bad bg-bad/12")} dir="ltr">
             {trend >= 0 ? "+" : "\u2212"}{pc(Math.abs(trend), 0)}
@@ -486,7 +486,7 @@ export function StatCard({ icon, label, value, sub, accent = "var(--primary2)", 
         )}
       </div>
       <div className="lux-figure mt-2.5 min-w-0">{value}</div>
-      {sub && <div className="text-[13px] text-ink3 mt-1.5 num truncate">{sub}</div>}
+      {sub && <div className="text-[13px] leading-snug text-ink3 mt-1.5 num line-clamp-2">{sub}</div>}
       {children && <div className="mt-auto pt-3 w-full">{children}</div>}
       {foot && <div className={cx("w-full", !children && "mt-auto pt-3")}>{foot}</div>}
     </Tag>
@@ -562,11 +562,13 @@ export function Timeline({ items, dense }: { items: TimelineItem[]; dense?: bool
   );
 }
 
-export function KV({ label, children, className }: { label: ReactNode; children: ReactNode; className?: string }) {
+/** A labelled reading. A value in another script than the interface (a Latin city, a
+ *  host) passes dir, so it is cut at its own end and still sits on the interface's edge. */
+export function KV({ label, children, className, dir }: { label: ReactNode; children: ReactNode; className?: string; dir?: "ltr" | "auto" }) {
   return (
     <div className={cx("min-w-0", className)}>
       <div className="text-[11.5px] text-ink3 mb-0.5">{label}</div>
-      <div className="text-[13.5px] font-medium truncate">{children}</div>
+      <div className={cx("text-[13.5px] font-medium", dir ? "name-cut" : "truncate")} dir={dir}>{children}</div>
     </div>
   );
 }

@@ -281,7 +281,7 @@ function StatusPanel({ st, busy, onOpen, onPoint, onRenew }: { st: State; busy: 
   const unchecked = st.domains.filter((d) => !d.check).length;
   return (
     <Panel pad>
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-x-6 gap-y-3">
+      <div className="grid grid-cols-2 2xl:grid-cols-4 gap-x-6 gap-y-3">
         <Fact label={t("dmMain")} tone={main ? "ok" : "idle"}>{main ? <DomainName name={main.name} truncate /> : t("dmNoMain")}</Fact>
         <Fact label={t("dmCertTitle")} tone={have ? leftTone(end, life) : c.running ? "busy" : "idle"}>
           {c.running ? t("dmRenewing") : have ? <>{have.issuer || "—"} · {left(end)}</> : t(("dmCertMode_" + c.mode) as Key)}

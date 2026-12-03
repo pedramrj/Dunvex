@@ -79,6 +79,7 @@ func (s *Server) apiMux() http.Handler {
 	h("GET /nodes/joins/{id}", O, s.joinState)     // waiting, joined or expired
 	h("DELETE /nodes/joins/{id}", O, s.cancelJoin) // take the code back
 	h("PUT /nodes/{id}", O, s.updateNode)
+	h("PUT /server/name", O, s.renameServer) // this server's own name, as a node has one
 	h("DELETE /nodes/{id}", O, s.deleteNode)
 	h("POST /nodes/{id}/sync", A, s.syncNodeNow)
 	h("PUT /nodes/{id}/names", O, s.putNodeNames)
@@ -377,6 +378,8 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
 		"inbounds":    len(inbounds),
 		"inboundsOn":  enabledIn,
 		"version":     s.Version,
+		"serverName":  s.serverName(), // the owner's name for this server ("": its host name)
+		"serverCC":    s.ccOf(0),      // its country, from where its address is
 	})
 }
 
@@ -898,11 +901,12 @@ func (s *Server) configsFor(u *store.User) []ConfigEntry {
 	inbounds, _ := s.St.Inbounds()
 	local, nodes := s.Env(), s.nodeMap()
 	title := s.St.GetSetting("sub_title", "Dunvex")
+	flags := s.configFlags()
 	cl := s.cdnLinks(local)
 	out := []ConfigEntry{}
 	restricted := s.restricted(u)
 	for _, in := range inbounds {
-		if !in.Enabled || !u.AllowsInbound(in.ID) {
+		if !in.Enabled || !u.AllowsIn(in) {
 			continue
 		}
 		p := protocol.Get(in.Preset)
@@ -914,12 +918,14 @@ func (s *Server) configsFor(u *store.User) []ConfigEntry {
 		}
 		env := s.frontEnv(in, s.envFor(in, local, nodes), inbounds)
 		relays := relaysFor(in, p, nodes)
+		fl := flags[in.NodeID] // the flag of the server its traffic leaves from, through a relay or the CDN too
+		straight := false      // the file straight to the server is given (one per route: its name is the inbound's)
 		if !onlyViaRelay(relays) && cl.direct(in, p) && !namesOnly(in, nodes) && usesName(in, keyDirect) {
-			name := remarkFor(in, p, u, title, nodes)
+			name := fl + remarkFor(in, p, u, title, nodes)
 			if l := protocol.Link(p, in, u, directEnv(in, env), name); l != "" {
 				c := ConfigEntry{InboundID: in.ID, Preset: in.Preset, Name: name, Link: l, Note: protocol.Details(p, in, u, directEnv(in, env))}
-				if strings.HasPrefix(l, "[Interface]") {
-					c.File, c.QR = confName(title, in.ID), QRSVG(l)
+				if c.File = configFile(p, l, title, in.ID, 0); c.File != "" {
+					c.QR, straight = fileQR(c.File, l), true
 				}
 				out = append(out, c)
 				out = append(out, sshExtras(c, p, in, u, directEnv(in, env))...)
@@ -933,24 +939,38 @@ func (s *Server) configsFor(u *store.User) []ConfigEntry {
 			if !usesName(in, v.key) {
 				continue // the protocol gives no config through this name
 			}
-			if l := protocol.Link(p, v.in, u, v.env, v.name); l != "" && !strings.HasPrefix(l, "[Interface]") {
-				c := ConfigEntry{InboundID: in.ID, Preset: in.Preset, Name: v.name, Link: l, Via: v.via, Note: protocol.Details(p, v.in, u, v.env)}
-				out = append(out, c)
-				out = append(out, sshExtras(c, p, v.in, u, v.env)...)
+			name := fl + v.name
+			l := protocol.Link(p, v.in, u, v.env, name)
+			if l == "" {
+				continue
 			}
+			c := ConfigEntry{InboundID: in.ID, Preset: in.Preset, Name: name, Link: l, Via: v.via, Note: protocol.Details(p, v.in, u, v.env)}
+			if c.File = configFile(p, l, title, in.ID, 0); c.File != "" {
+				// an .ovpn of a server given only at its names goes to the first of them;
+				// a .conf only ever to the address itself
+				if straight || !protocol.IsOpenVPN(p) || (v.via != "name" && v.via != "domain") {
+					continue
+				}
+				c.QR, straight = fileQR(c.File, l), true
+			}
+			out = append(out, c)
+			out = append(out, sshExtras(c, p, v.in, u, v.env)...)
 		}
 		for _, r := range relays {
 			for i, rc := range relayCopies(in, p, title, r) {
-				l := protocol.Link(p, rc.in, u, env, rc.name)
+				name := fl + rc.name
+				l := protocol.Link(p, rc.in, u, env, name)
 				if l == "" {
 					continue
 				}
-				c := ConfigEntry{InboundID: in.ID, Preset: in.Preset, Name: rc.name, Link: l, RelayID: r.ID, Note: protocol.Details(p, rc.in, u, env)}
-				if strings.HasPrefix(l, "[Interface]") {
-					if i > 0 || rc.in.Str("address") != r.Address {
-						continue // one .conf per relay: the one at its address
+				c := ConfigEntry{InboundID: in.ID, Preset: in.Preset, Name: name, Link: l, RelayID: r.ID, Note: protocol.Details(p, rc.in, u, env)}
+				if c.File = configFile(p, l, title, in.ID, r.ID); c.File != "" {
+					// one file per relay: a .conf at its address, an .ovpn at the first
+					// address it is given (a relay given only by its names has no other)
+					if i > 0 || (!protocol.IsOpenVPN(p) && rc.in.Str("address") != r.Address) {
+						continue
 					}
-					c.File, c.QR = confNameVia(title, in.ID, r.ID), QRSVG(l)
+					c.QR = fileQR(c.File, l)
 				}
 				out = append(out, c)
 				out = append(out, sshExtras(c, p, rc.in, u, env)...)
@@ -1091,6 +1111,11 @@ func (s *Server) pickPort(nodeID int64, p *protocol.Preset, sni string) int {
 
 // checkServer validates the server an inbound is put on.
 func (s *Server) checkServer(nodeID int64, p *protocol.Preset) string {
+	if protocol.IsOpenVPN(p) {
+		if msg := s.ovpnBlocked(nodeID); msg != "" {
+			return msg
+		}
+	}
 	if nodeID == 0 {
 		return ""
 	}
@@ -1118,141 +1143,66 @@ func (s *Server) domainOf(nodeID int64) string {
 	return ""
 }
 
+// inboundRequest is a protocol to add.
+type inboundRequest struct {
+	Preset string         `json:"preset"`
+	Port   int            `json:"port"`
+	Remark string         `json:"remark"`
+	Params map[string]any `json:"params"`
+	NodeID int64          `json:"nodeId"`
+	prefer int            // a copy: its original's port, taken where it is free
+}
+
 func (s *Server) createInbound(w http.ResponseWriter, r *http.Request) {
-	var in struct {
-		Preset string         `json:"preset"`
-		Port   int            `json:"port"`
-		Remark string         `json:"remark"`
-		Params map[string]any `json:"params"`
-		NodeID int64          `json:"nodeId"`
-	}
+	var in inboundRequest
 	if err := readJSON(r, &in); err != nil {
 		fail(w, 400, "bad request")
 		return
 	}
+	ib, code, msg := s.addInbound(in)
+	if msg != "" {
+		fail(w, code, msg)
+		return
+	}
+	s.KickNodes()
+	if err := s.Mgr.Apply(); err != nil {
+		writeJSON(w, 200, map[string]any{"inbound": ib, "warning": err.Error()})
+		return
+	}
+	writeJSON(w, 200, map[string]any{"inbound": ib})
+}
+
+// addInbound checks and stores a new protocol; the caller applies it. On a
+// failure it returns the status and why.
+func (s *Server) addInbound(in inboundRequest) (*store.Inbound, int, string) {
 	p := protocol.Get(in.Preset)
 	if p == nil {
-		fail(w, 400, "unknown protocol")
-		return
+		return nil, 400, "unknown protocol"
 	}
 	if msg := s.checkServer(in.NodeID, p); msg != "" {
-		fail(w, 400, msg)
-		return
+		return nil, 400, msg
 	}
-	if p.Engine == "mtg" {
-		for _, x := range s.inboundsOn(in.NodeID) {
-			if x.Preset == p.ID {
-				fail(w, 400, "this server already has a Telegram proxy; one per server")
-				return
-			}
-		}
-		// mtg arrives with the first Telegram proxy (older installs do not have it)
-		if in.NodeID == 0 && !s.Mgr.MTG.Installed() {
-			if _, err := coremgr.InstallMTG(s.Mgr.MTG.BinDir); err != nil {
-				fail(w, 502, "could not download mtg (the Telegram proxy): "+err.Error())
-				return
-			}
-		}
+	if msg := s.onePerServer(p, in.NodeID); msg != "" {
+		return nil, 400, msg
 	}
-	if p.Engine == "trusttunnel" {
-		for _, x := range s.inboundsOn(in.NodeID) {
-			if x.Preset == p.ID {
-				fail(w, 400, "this server already has a TrustTunnel; one per server, because it serves every user on its port")
-				return
-			}
-		}
-		// the endpoint arrives with the first TrustTunnel inbound
-		if in.NodeID == 0 && !s.Mgr.TT.Installed() {
-			if _, err := coremgr.InstallTrustTunnel(s.Mgr.TT.BinDir); err != nil {
-				fail(w, 502, "could not download the TrustTunnel endpoint: "+err.Error())
-				return
-			}
-		}
-	}
-	if protocol.IsXICMP(p) {
-		for _, x := range s.inboundsOn(in.NodeID) {
-			if x.Preset == p.ID {
-				fail(w, 400, "this server already has an xICMP; one per server, because it reads every ping the server gets")
-				return
-			}
-		}
-	}
-	if p.Engine == "slipstream" {
-		for _, x := range s.inboundsOn(in.NodeID) {
-			if x.Preset == p.ID {
-				fail(w, 400, "this server already has a Slipstream; one per server. Add dnstt for another tunnel domain")
-				return
-			}
-		}
-		// the Slipstream server arrives with the first Slipstream inbound
-		if in.NodeID == 0 && !s.Mgr.Slip.Installed() {
-			if _, err := coremgr.InstallSlipstream(s.Mgr.Slip.BinDir); err != nil {
-				fail(w, 502, "could not download the Slipstream server: "+err.Error())
-				return
-			}
-		}
-	}
-	if p.Engine == "vaydns" {
-		for _, x := range s.inboundsOn(in.NodeID) {
-			if x.Preset == p.ID {
-				fail(w, 400, "this server already has a VayDNS; one per server. Add dnstt for another tunnel domain")
-				return
-			}
-		}
-		// the VayDNS server arrives with the first VayDNS inbound
-		if in.NodeID == 0 && !s.Mgr.Vay.Installed() {
-			if _, err := coremgr.InstallVaydns(s.Mgr.Vay.BinDir); err != nil {
-				fail(w, 502, "could not download the VayDNS server: "+err.Error())
-				return
-			}
-		}
-	}
-	if p.Engine == "mita" {
-		for _, x := range s.inboundsOn(in.NodeID) {
-			if q := protocol.Get(x.Preset); protocol.IsMieru(q) {
-				fail(w, 400, "this server already has a Mieru ("+q.Name+"); one per server, because it serves every user on its port")
-				return
-			}
-		}
-		// mita arrives with the first Mieru inbound
-		if in.NodeID == 0 && !s.Mgr.Mita.Installed() {
-			if _, err := coremgr.InstallMita(s.Mgr.Mita.BinDir); err != nil {
-				fail(w, 502, "could not download mita (the Mieru server): "+err.Error())
-				return
-			}
-		}
-	}
-	if protocol.IsSSH(p) {
-		for _, x := range s.inboundsOn(in.NodeID) {
-			if x.Preset == p.ID {
-				fail(w, 400, "this server already has an SSH; one per server, because it serves every user on its port")
-				return
-			}
-		}
-	}
-	if p.Engine == "awg" {
-		for _, x := range s.inboundsOn(in.NodeID) {
-			if x.Preset == p.ID {
-				fail(w, 400, "this server already has an AmneziaWG; one per server (it serves every user)")
-				return
-			}
-		}
-		// amneziawg-go arrives with the first AmneziaWG inbound
-		if in.NodeID == 0 && !s.Mgr.AWG.Installed() {
-			if _, err := coremgr.InstallAWG(s.Mgr.AWG.BinDir); err != nil {
-				fail(w, 502, "could not download amneziawg-go: "+err.Error())
-				return
-			}
-		}
+	if msg := s.installFor(p, in.NodeID); msg != "" {
+		return nil, 502, msg
 	}
 	if in.NodeID == 0 && p.NeedsDomain && strings.TrimSpace(s.St.GetSetting("domain", "")) == "" {
-		fail(w, 400, p.Name+" needs a domain. Set your domain in Settings first.")
-		return
+		return nil, 400, p.Name + " needs a domain. Set your domain in Settings first."
 	}
 	// read before the defaults fill it in: did the owner choose the hostname?
 	given := in.Params["sni"] != nil && strings.TrimSpace(fmt.Sprint(in.Params["sni"])) != ""
-	ib := &store.Inbound{Preset: p.ID, Remark: strings.TrimSpace(in.Remark), Enabled: true, NodeID: in.NodeID,
-		Params: protocol.Defaults(p, in.Params, s.domainOf(in.NodeID))}
+	params := protocol.Defaults(p, in.Params, s.domainOf(in.NodeID))
+	if err := protocol.CheckParams(p, params); err != nil {
+		return nil, 400, err.Error()
+	}
+	ib := &store.Inbound{Preset: p.ID, Remark: strings.TrimSpace(in.Remark), Enabled: true, NodeID: in.NodeID, Params: params}
+	if protocol.IsGecko(p, ib) {
+		if msg := s.geckoBlocked(in.NodeID, p); msg != "" {
+			return nil, 400, msg
+		}
+	}
 	port := in.Port
 	if protocol.IsTrustTunnel(p) {
 		if port == 0 && in.NodeID == 0 && s.panelPort() == 443 {
@@ -1267,34 +1217,105 @@ func (s *Server) createInbound(w http.ResponseWriter, r *http.Request) {
 		s.ttHostFor(ib, given)
 	}
 	sni := protocol.RouteName(ib) // its SNI, or a DNS tunnel's domain
+	if port == 0 && in.prefer != 0 && s.portTaken(in.NodeID, in.prefer, 0, p, sni) == "" && !s.portBusy(in.NodeID, in.prefer, p) {
+		port = in.prefer
+	}
 	if port == 0 {
 		port = s.pickPort(in.NodeID, p, sni)
 	}
 	if msg := s.portTaken(in.NodeID, port, 0, p, sni); msg != "" {
-		fail(w, 400, msg)
-		return
+		return nil, 400, msg
 	}
 	ib.Port = port
 	if msg := s.sharedPortCheck(ib, p); msg != "" {
-		fail(w, 400, msg)
-		return
+		return nil, 400, msg
 	}
 	if in.Port != 0 && s.portBusy(in.NodeID, port, p) {
-		fail(w, 400, fmt.Sprintf("port %d is used by another program on this server", port))
-		return
+		return nil, 400, fmt.Sprintf("port %d is used by another program on this server", port)
 	}
 	ib.Port = port
 	if err := s.St.CreateInbound(ib); err != nil {
-		fail(w, 500, err.Error())
-		return
+		return nil, 500, err.Error()
 	}
 	s.St.Log("inbound", "%s added on port %d", p.Name, port)
-	s.KickNodes()
-	if err := s.Mgr.Apply(); err != nil {
-		writeJSON(w, 200, map[string]any{"inbound": ib, "warning": err.Error()})
-		return
+	return ib, 200, ""
+}
+
+// onePerServer says why p cannot be added on server nodeID: protocols that
+// serve every user on their port, or read all of a kind of traffic, come once
+// per server ("" = it can be added).
+func (s *Server) onePerServer(p *protocol.Preset, nodeID int64) string {
+	for _, x := range s.inboundsOn(nodeID) {
+		same := x.Preset == p.ID
+		switch {
+		case p.Engine == "mtg" && same:
+			return "this server already has a Telegram proxy; one per server"
+		case p.Engine == "trusttunnel" && same:
+			return "this server already has a TrustTunnel; one per server, because it serves every user on its port"
+		case protocol.IsXICMP(p) && same:
+			return "this server already has an xICMP; one per server, because it reads every ping the server gets"
+		case p.Engine == "slipstream" && same:
+			return "this server already has a Slipstream; one per server. Add dnstt for another tunnel domain"
+		case p.Engine == "vaydns" && same:
+			return "this server already has a VayDNS; one per server. Add dnstt for another tunnel domain"
+		case p.Engine == "mita":
+			if q := protocol.Get(x.Preset); protocol.IsMieru(q) {
+				return "this server already has a Mieru (" + q.Name + "); one per server, because it serves every user on its port"
+			}
+		case protocol.IsSSH(p) && same:
+			return "this server already has an SSH; one per server, because it serves every user on its port"
+		case p.Engine == "awg" && same:
+			return "this server already has an AmneziaWG; one per server (it serves every user)"
+		}
 	}
-	writeJSON(w, 200, map[string]any{"inbound": ib})
+	return ""
+}
+
+// installFor downloads the program p runs on, on this server, with the first
+// protocol of its kind (older installs do not have them). Another server gets
+// its programs when it applies. It returns why a download failed ("" = ready).
+func (s *Server) installFor(p *protocol.Preset, nodeID int64) string {
+	if nodeID != 0 {
+		return ""
+	}
+	var err error
+	what := ""
+	switch p.Engine {
+	case "mtg":
+		if !s.Mgr.MTG.Installed() {
+			what = "mtg (the Telegram proxy)"
+			_, err = coremgr.InstallMTG(s.Mgr.MTG.BinDir)
+		}
+	case "trusttunnel":
+		if !s.Mgr.TT.Installed() {
+			what = "the TrustTunnel endpoint"
+			_, err = coremgr.InstallTrustTunnel(s.Mgr.TT.BinDir)
+		}
+	case "slipstream":
+		if !s.Mgr.Slip.Installed() {
+			what = "the Slipstream server"
+			_, err = coremgr.InstallSlipstream(s.Mgr.Slip.BinDir)
+		}
+	case "vaydns":
+		if !s.Mgr.Vay.Installed() {
+			what = "the VayDNS server"
+			_, err = coremgr.InstallVaydns(s.Mgr.Vay.BinDir)
+		}
+	case "mita":
+		if !s.Mgr.Mita.Installed() {
+			what = "mita (the Mieru server)"
+			_, err = coremgr.InstallMita(s.Mgr.Mita.BinDir)
+		}
+	case "awg":
+		if !s.Mgr.AWG.Installed() {
+			what = "amneziawg-go"
+			_, err = coremgr.InstallAWG(s.Mgr.AWG.BinDir)
+		}
+	}
+	if err != nil {
+		return "could not download " + what + ": " + err.Error()
+	}
+	return ""
 }
 
 func (s *Server) updateInbound(w http.ResponseWriter, r *http.Request) {
@@ -1309,16 +1330,22 @@ func (s *Server) updateInbound(w http.ResponseWriter, r *http.Request) {
 		Enabled *bool          `json:"enabled"`
 		Params  map[string]any `json:"params"`
 		NodeID  *int64         `json:"nodeId"`
+		Servers *[]int64       `json:"servers"` // the other servers it runs on (copies.go)
 	}
 	if err := readJSON(r, &in); err != nil {
 		fail(w, 400, "bad request")
 		return
 	}
 	oldPort, oldSNI, oldNode := ib.Port, protocol.RouteName(ib), ib.NodeID
+	wasGecko := protocol.IsGecko(protocol.Get(ib.Preset), ib)
 	if in.Port != nil {
 		ib.Port = *in.Port
 	}
 	if in.NodeID != nil && *in.NodeID != ib.NodeID {
+		if s.copiesOf(ib.ID)[*in.NodeID] != nil {
+			fail(w, 400, "this protocol already runs on that server, as its copy: untick that server under its names first")
+			return
+		}
 		if msg := s.checkServer(*in.NodeID, protocol.Get(ib.Preset)); msg != "" {
 			fail(w, 400, msg)
 			return
@@ -1340,6 +1367,25 @@ func (s *Server) updateInbound(w http.ResponseWriter, r *http.Request) {
 				delete(ib.Params, "privateKey") // empty = regenerate
 			}
 			ib.Params = protocol.Defaults(p, ib.Params, s.domainOf(ib.NodeID))
+			if err := protocol.CheckParams(p, ib.Params); err != nil {
+				fail(w, 400, err.Error())
+				return
+			}
+		}
+	}
+	if p := protocol.Get(ib.Preset); protocol.IsGecko(p, ib) && (!wasGecko || ib.NodeID != oldNode) {
+		// Gecko turned on, or moved: its server and its copies' must run it
+		servers := []int64{ib.NodeID}
+		if !wasGecko {
+			for id := range s.copiesOf(ib.ID) {
+				servers = append(servers, id)
+			}
+		}
+		for _, id := range servers {
+			if msg := s.geckoBlocked(id, p); msg != "" {
+				fail(w, 400, s.nameOf(id)+": "+msg)
+				return
+			}
 		}
 	}
 	if sni := protocol.RouteName(ib); ib.Port != oldPort || ib.NodeID != oldNode || (sni != oldSNI && (protocol.DNSRouted(protocol.Get(ib.Preset)) || protocol.PathRouted(protocol.Get(ib.Preset)) || ib.NodeID == 0 && ib.Port == s.panelPort())) {
@@ -1360,9 +1406,18 @@ func (s *Server) updateInbound(w http.ResponseWriter, r *http.Request) {
 		fail(w, 500, err.Error())
 		return
 	}
+	var warn []string
+	if in.Servers != nil {
+		warn = s.setCopies(ib, *in.Servers)
+	}
+	s.syncCopies(ib)
+	s.KickNodes()
 	s.Mgr.ClearPortErrors()
 	if err := s.Mgr.Apply(); err != nil {
-		writeJSON(w, 200, map[string]any{"inbound": ib, "warning": err.Error()})
+		warn = append(warn, err.Error())
+	}
+	if len(warn) > 0 {
+		writeJSON(w, 200, map[string]any{"inbound": ib, "warning": strings.Join(warn, "\n")})
 		return
 	}
 	writeJSON(w, 200, map[string]any{"inbound": ib})
@@ -1374,8 +1429,10 @@ func (s *Server) deleteInbound(w http.ResponseWriter, r *http.Request) {
 		fail(w, 404, "inbound not found")
 		return
 	}
+	s.dropCopies(ib) // the same protocol on other servers goes with it
 	s.St.DeleteInbound(ib.ID)
 	s.St.Log("inbound", "inbound on port %d removed", ib.Port)
+	s.KickNodes()
 	s.Mgr.Apply()
 	writeJSON(w, 200, map[string]bool{"ok": true})
 }
@@ -1384,7 +1441,7 @@ func (s *Server) deleteInbound(w http.ResponseWriter, r *http.Request) {
 
 var editableSettings = []string{"host", "domain", "sub_title", "sub_update_hours", "support_url", "sub_base_url",
 	"block_torrent", "panel_port", "panel_path", "sub_path", "cert_mode", "cert_file", "key_file", "acme_email",
-	"sub_info_entry", "announce", "panel_tls", "ip_pause_minutes", "sub_accent", healthHoursSetting,
+	"sub_info_entry", subFlagsSetting, "announce", "panel_tls", "ip_pause_minutes", "sub_accent", healthHoursSetting,
 	"tg_token", "tg_admins", "tg_lang", "tg_daily_hour", "tg_backup", "tg_user_bot", "tg_api", ispOrderSetting}
 
 func init() { editableSettings = append(editableSettings, trickSettings...) } // the anti-censorship ones (tricks.go)
@@ -1396,7 +1453,7 @@ func (s *Server) getSettings(w http.ResponseWriter, r *http.Request) {
 		out[k] = all[k]
 	}
 	defaults := map[string]string{"sub_title": "Dunvex", "sub_update_hours": "12", "block_torrent": "true",
-		"cert_mode": "self", "panel_path": s.PanelPath(), "sub_path": s.SubPath(), "sub_info_entry": "true",
+		"cert_mode": "self", "panel_path": s.PanelPath(), "sub_path": s.SubPath(), "sub_info_entry": "true", subFlagsSetting: "true",
 		"ip_pause_minutes": "10", healthHoursSetting: healthDefaultHours, "tg_lang": "fa",
 		"tg_daily_hour": "9", "tg_backup": "true", "tg_user_bot": "true"}
 	for k, v := range trickDefaults {
@@ -1488,6 +1545,10 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 			needRestart = needRestart || v != s.St.GetSetting("panel_port", "")
+		case subFlagsSetting:
+			if v != "false" {
+				v = "true"
+			}
 		case "panel_tls":
 			if v != "true" {
 				v = "false"
@@ -1641,7 +1702,11 @@ func (s *Server) core(name string) interface{ Logs() []string } {
 }
 
 func (s *Server) coreLogs(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, 200, s.core(r.PathValue("name")).Logs())
+	lines := s.core(r.PathValue("name")).Logs()
+	if lines == nil {
+		lines = []string{} // a core that never ran has no lines: an empty list, not null
+	}
+	writeJSON(w, 200, lines)
 }
 
 func (s *Server) coreConfig(w http.ResponseWriter, r *http.Request) {

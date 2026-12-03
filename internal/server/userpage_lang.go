@@ -148,6 +148,7 @@ var pageText = map[string][2]string{
 	"configs":      {"کانفیگ‌ها", "Configs"},
 	"download":     {"دانلود", "Download"},
 	"amneziaHint":  {"در برنامهٔ AmneziaVPN یا AmneziaWG فایل را وارد کنید یا کد QR را اسکن کنید.", "Import the file in AmneziaVPN or AmneziaWG, or scan the QR code."},
+	"ovpnHint":     {"فایل را در OpenVPN Connect (یا OpenVPN GUI و Tunnelblick) وارد کنید؛ وقتی نام کاربری و رمز خواست، این‌ها را بزنید:", "Import the file in OpenVPN Connect (or OpenVPN GUI, Tunnelblick); when it asks for a username and password, type these:"},
 	"sshHint":      {"در برنامهٔ Hiddify این لینک را وارد کنید (یا لینک اشتراک را). در NetMod، HTTP Injector و برنامه‌های دیگر SSH این مشخصات را دستی وارد کنید:", "Import this link in the Hiddify app (or the subscription link). In NetMod, HTTP Injector and other SSH apps, type these details in by hand:"},
 	"slipHint":     {"در برنامهٔ SlipNet لینک را وارد کنید (Import) یا کد QR را اسکن کنید.", "Import the link in SlipNet or scan the QR code."},
 	"slipByHand":   {" در DNSTT.XYZ هم می‌توانید این مشخصات را دستی وارد کنید:", " You can also type these details into DNSTT.XYZ by hand:"},
@@ -200,6 +201,7 @@ var pageText = map[string][2]string{
 	"rankGood":     {"پیشنهاد برای شبکهٔ شما", "Recommended on your network"},
 	"rankWeak":     {"روی شبکهٔ شما ضعیف بوده", "Weak on your network lately"},
 	"details":      {"QR و جزئیات", "QR and details"},
+	"detailsOnly":  {"جزئیات", "Details"}, // a line with no QR code (an .ovpn file)
 	"qrFail":       {"کد QR بارگذاری نشد؛ دوباره باز کنید.", "The QR code did not load; open it again."},
 	"hide":         {"بستن", "Close"},
 	"findLine":     {"جستجوی خط", "Find a line"},

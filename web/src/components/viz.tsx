@@ -3,6 +3,7 @@ import { ArrowDownRight, ArrowUpRight, Minus } from "lucide-react";
 import { cx } from "../lib/format";
 import { useI18n, type Lang } from "../lib/i18n";
 import { usePrefs } from "../lib/prefs";
+import { Flag } from "./Flag";
 
 /* =================================================================== the chart kit
    One quiet system for every chart in the panel: thin marks, hairline grid, the
@@ -267,16 +268,13 @@ export function TimeChart({
                 <rect x="0" y="0" height={H} width={drawn ? W : 0} className="viz-sweep" />
               </clipPath>
             </defs>
-            {ticks.map((v) => (
-              <g key={v}>
-                <line x1={left} x2={W - right} y1={y(v)} y2={y(v)} className="viz-grid" />
-                {v > 0 && <text x={left + 2} y={y(v) - 5} className="viz-axis">{axisF(v)}</text>}
-              </g>
-            ))}
+            {ticks.map((v) => <line key={v} x1={left} x2={W - right} y1={y(v)} y2={y(v)} className="viz-grid" />)}
             <g clipPath={`url(#${id}-clip)`}>
               {paths.map((p, i) => !off.has(i) && <path key={"a" + i} d={p.area} fill={`url(#${id}-g${i})`} />)}
               {paths.map((p, i) => !off.has(i) && <path key={"l" + i} d={p.line} fill="none" stroke={series[i].color} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />)}
             </g>
+            {/* the values ride above the series, haloed in the card's colour, so a line never crosses their digits */}
+            {ticks.map((v) => v > 0 && <text key={"y" + v} x={left + 2} y={y(v) - 5} className="viz-axis viz-axis-y">{axisF(v)}</text>)}
             {xTicks.map((i) => (
               <text key={i} x={x(i)} y={H - 6} textAnchor={x(i) < 30 ? "start" : x(i) > W - 30 ? "end" : "middle"} className="viz-axis">{timeLabel(data[i].t, step, lang, false, span)}</text>
             ))}
@@ -383,11 +381,17 @@ export function LiveChart({ samples, height = 180, interval = 3000, series, form
 
 export interface BarItem {
   key: string;
+  /** plain text (or a span without dir): the bar's own <bdi> finds its direction, so a
+   *  Latin name in the Persian interface is cut at its end, never at its start */
   label: ReactNode;
+  /** force the label's direction; omitted, it follows the label's first letter */
+  dir?: "ltr" | "rtl";
   sub?: ReactNode;
   value: number;
   color?: string;
   icon?: ReactNode;
+  /** a country's two-letter code: its flag goes before the label */
+  flag?: string;
   onClick?: () => void;
   extra?: ReactNode;
 }
@@ -420,7 +424,8 @@ export function BarList({ items, format, max, total, limit = 8, emptyText, showS
               <Tag type={it.onClick ? "button" : undefined} onClick={it.onClick} className={cx("viz-bar-row w-full text-start", it.onClick && "is-link")}>
                 <div className="flex items-center gap-2 text-[13px] mb-1.5 min-w-0">
                   {it.icon}
-                  <span className="truncate min-w-0 text-ink">{it.label}</span>
+                  {it.flag && <Flag cc={it.flag} className="me-0" />}
+                  <bdi className="name-cut min-w-0 text-ink" dir={it.dir}>{it.label}</bdi>
                   {it.sub && <span className="text-[11.5px] text-ink3 truncate shrink-0">{it.sub}</span>}
                   <span className="ms-auto shrink-0 font-semibold num text-ink">{format(it.value)}</span>
                   {showShare && sum > 0 && <span className="shrink-0 w-11 text-end text-[11.5px] text-ink3 num">{pc((it.value / sum) * 100, it.value / sum < 0.1 ? 1 : 0)}</span>}
@@ -470,12 +475,7 @@ export function Columns({ data, format, step, height = 180, color = "var(--viz-1
     <div ref={box} className="relative" style={{ height }} dir="ltr" onPointerLeave={() => setHover(null)}>
       {W > 0 && (
         <svg width={W} height={height} className="block overflow-visible">
-          {ticks.map((v) => (
-            <g key={v}>
-              <line x1={0} x2={W} y1={y(v)} y2={y(v)} className="viz-grid" />
-              {v > 0 && <text x={2} y={y(v) - 5} className="viz-axis">{format(v)}</text>}
-            </g>
-          ))}
+          {ticks.map((v) => <line key={v} x1={0} x2={W} y1={y(v)} y2={y(v)} className="viz-grid" />)}
           {data.map((d, i) => {
             const v = drawn ? vals[i] ?? 0 : 0;
             const hh = Math.max(0, height - bottom - y(v));
@@ -492,6 +492,7 @@ export function Columns({ data, format, step, height = 180, color = "var(--viz-1
             );
           })}
           {data.map((d, i) => shown(d, i) && <text key={"x" + i} x={i * band + band / 2} y={height - 6} textAnchor="middle" className="viz-axis">{timeLabel(d.t, step, lang, false, span)}</text>)}
+          {ticks.map((v) => v > 0 && <text key={"y" + v} x={2} y={y(v) - 5} className="viz-axis viz-axis-y">{format(v)}</text>)}
         </svg>
       )}
       {data.length === 0 && <div className="absolute inset-0 grid place-items-center text-[13px] text-ink3">{t("vzNoData")}</div>}

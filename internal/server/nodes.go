@@ -57,6 +57,11 @@ type nodeLive struct {
 
 const nodeOffline = 3 // failed rounds before a node counts as offline
 
+// liveOnline reports whether a node answers now.
+func liveOnline(n *store.Node, l nodeLive) bool {
+	return n.Enabled && l.Status != nil && l.Fails < nodeOffline && time.Now().Unix()-l.LastOK < 60
+}
+
 func (s *Server) hub() *nodeHub {
 	s.nodeOnce.Do(func() {
 		s.nodes = &nodeHub{s: s, kick: make(chan struct{}, 1), clients: map[int64]*node.Client{}, live: map[int64]*nodeLive{}}
@@ -182,7 +187,7 @@ func (h *nodeHub) round() {
 func (s *Server) desired(n *store.Node) node.State {
 	st := node.State{Inbounds: []*store.Inbound{}, Users: []node.User{}, Settings: map[string]string{
 		"block_torrent":           s.St.GetSetting("block_torrent", "true"),
-		"routing":                 s.St.GetSetting("routing", ""),
+		"routing":                 s.routingFor(n.ID),                           // with its own WARP choice
 		engine.HealthKeySetting:   s.St.GetSetting(engine.HealthKeySetting, ""), // the config check's user
 		engine.NoticeBrandSetting: s.noticeBrandJSON(),                          // what the notice pages are signed with
 	}}
@@ -226,13 +231,13 @@ func (s *Server) desired(n *store.Node) node.State {
 		}
 		uses := false
 		for _, in := range st.Inbounds {
-			if in.Enabled && u.AllowsInbound(in.ID) {
+			if in.Enabled && u.AllowsIn(in) {
 				uses = true
 				break
 			}
 		}
 		if uses {
-			st.Users = append(st.Users, node.User{Name: u.Name, UUID: u.UUID, Password: u.Password, InboundIDs: u.InboundIDs,
+			st.Users = append(st.Users, node.User{Name: u.Name, UUID: u.UUID, Password: u.Password, InboundIDs: withCopies(u.InboundIDs, st.Inbounds),
 				WGPrivate: u.WGPrivate, WGPublic: u.WGPublic, WGIndex: u.WGIndex, Tags: tags})
 		}
 	}
@@ -472,13 +477,15 @@ type nodeView struct {
 	Update         *nodeUpdate     `json:"update,omitempty"` // the node runs another version than the panel
 	// what each of its names' DNS says (the node's domain and its other names)
 	NameChecks map[string]*domains.Check `json:"nameChecks,omitempty"`
+	CC         string                    `json:"cc,omitempty"` // its country, from where its address is
 }
 
 func (s *Server) viewNode(n *store.Node, inbounds []*store.Inbound) nodeView {
 	l := s.hub().snapshot(n.ID)
 	v := nodeView{Node: n, Paired: n.Paired(), Error: l.Error, LastTry: l.LastTry, Status: l.Status, RateUp: l.RateUp, RateDown: l.RateDown,
 		Link: s.links().session(n.Fingerprint) != nil}
-	v.Online = n.Enabled && l.Status != nil && l.Fails < nodeOffline && time.Now().Unix()-l.LastOK < 60
+	v.Online = liveOnline(n, l)
+	v.CC = s.ccOf(n.ID)
 	if l.Status != nil {
 		v.Update = s.updateFor(l.Status)
 	}

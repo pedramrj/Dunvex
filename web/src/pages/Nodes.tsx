@@ -3,9 +3,10 @@ import { ArrowRightLeft, CircleArrowUp, Cpu, Globe, HardDrive, LayoutGrid, Link2
 import { api, type BridgeCarrierPref, type BridgeSettings, type CarrierStat, type Geo, type NodeView, type Overview, type RelayStat, type ServerVersion, type Versions } from "../lib/api";
 import { ago, bytes, cx, date, duration, speed } from "../lib/format";
 import { useI18n } from "../lib/i18n";
-import { Badge, Button, ConfirmButton, CopyField, Dialog, Dot, ErrorState, IconButton, Input, KV, Label, Meter, Panel, Segmented, Select, Skeleton, Textarea, Toggle, useToast } from "../components/ui";
+import { Badge, Button, ConfirmButton, CopyField, Dialog, Dot, ErrorState, IconButton, Input, KV, Label, Panel, Segmented, Select, Skeleton, Textarea, Toggle, useToast } from "../components/ui";
 import { Spark } from "../components/charts";
 import { Logo } from "../components/Logo";
+import { Flag } from "../components/Flag";
 import { PageHead, useSession } from "../App";
 import { ErrText } from "../components/ErrText";
 import { NameState, ServerNamesDialog } from "../components/ServerNames";
@@ -32,6 +33,9 @@ export function NodesPage() {
   const [updatingAll, setUpdatingAll] = useState(false);
   const [vers, setVers] = useState<Versions | null>(null);
   const [selfBusy, setSelfBusy] = useState(false);
+  const [renaming, setRenaming] = useState(false); // this server's own name, as a node's
+  const [name, setName] = useState("");
+  const [naming, setNaming] = useState(false);
   const toast = useToast();
   const iran = useIran(); // seen from Iran, and each address's wear
   const loadVersions = useCallback((check = false) => api<Versions>("versions" + (check ? "?check=1" : "")).then(setVers).catch(() => {}), []);
@@ -75,18 +79,26 @@ export function NodesPage() {
     setSelfBusy(true);
     api("update", { method: "POST", body: {} }).then(() => toast(t("restartPanel"))).catch((e) => toast(e.message, "error")).finally(() => setSelfBusy(false));
   };
+  const mainName = d.serverName || s.hostname || "Dunvex";
+  const saveName = () => {
+    setNaming(true);
+    api<{ name: string }>("server/name", { method: "PUT", body: { name: name.trim() } })
+      .then((r) => { setD((o) => o && { ...o, serverName: r.name }); setRenaming(false); toast(t("saved")); loadVersions(); })
+      .catch((e) => toast(e.message, "error")).finally(() => setNaming(false));
+  };
 
   const local = (
     <Panel className="rack-mod">
       <div className="flex flex-wrap items-center gap-4 mb-5">
         <span className="grid place-items-center size-14 rounded-2xl bg-primary/12 border border-primary/30"><Logo part="emblem" width={42} /></span>
         <div className="min-w-0">
-          <div className="text-[18px] font-bold" dir="ltr">{s.hostname || "Dunvex"}</div>
+          <div className="flex items-center gap-2 min-w-0"><Flag cc={d.serverCC} className="me-0 text-[18px]" /><div className="text-[18px] font-bold truncate" dir="auto" title={d.serverName && s.hostname ? s.hostname : undefined}>{mainName}</div></div>
           <div className="text-[12.5px] text-ink3"><span className="mono sensitive" dir="ltr">{s.publicIp}</span>{geo ? ` · ${geo.city ? geo.city + ", " : ""}${geo.country}` : ""}{self ? <> · <span dir="ltr">Dunvex {self.version}</span> <VersionBadge v={self} latest={vers?.latest} /></> : null}</div>
         </div>
-        <div className="ms-auto flex flex-wrap gap-2">
+        <div className="ms-auto flex flex-wrap items-center gap-1.5">
           <Badge color={problems ? "var(--bad)" : "var(--ok)"}><Dot color={problems ? "var(--bad)" : "var(--ok)"} size={6} pulse={!problems} />{problems ? t("issues") : t("healthy")}</Badge>
           <Badge color="var(--primary2)">{t("thisServer")}</Badge>
+          {owner && <IconButton label={t("rename")} onClick={() => { setName(d.serverName ?? ""); setRenaming(true); }}><Pencil className="size-4" /></IconButton>}
         </div>
       </div>
       {self?.behind && (
@@ -118,7 +130,6 @@ export function NodesPage() {
           <Badge key={c.name} color={c.running ? "var(--ok)" : "var(--text3)"}><Dot color={c.running ? "var(--ok)" : "var(--text3)"} size={6} /><span dir="ltr">{c.name} {c.version}</span></Badge>
         ))}
       </div>
-      <div className="mt-4"><Meter value={s.diskUsed} max={s.diskTotal} /></div>
     </Panel>
   );
 
@@ -129,7 +140,7 @@ export function NodesPage() {
   return (
     <div>
       <PageHead title={t("nodes")} sub={t("nodesSub")} action={
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {owner && canUpdate.length > 0 && <Button variant="soft" icon={<CircleArrowUp className="size-4" />} loading={updatingAll} onClick={updateAll}>{t("nodeUpdateAll")}{sep}{n(canUpdate.length)}</Button>}
           {owner && <Button variant="primary" icon={<Plus className="size-4" />} onClick={() => setAdding(true)}>{t("addServer")}</Button>}
           <Segmented value={mode} onChange={setMode} options={[{ value: "grid", label: <LayoutGrid className="size-4" /> }, { value: "list", label: <List className="size-4" /> }]} />
@@ -146,7 +157,7 @@ export function NodesPage() {
             <thead className="text-ink3 text-[12px]"><tr className="border-b border-hair">{[t("name"), t("status"), t("version"), "IP", t("cpu"), t("ram"), t("disk"), t("uptime"), t("protocols")].map((h) => <th key={h} className="text-start font-medium px-4 h-11">{h}</th>)}</tr></thead>
             <tbody>
               <tr className="border-b border-hair">
-                <td className="px-4 h-14"><span className="inline-flex items-center gap-2"><Server className="size-4 text-primary2" /><span dir="ltr">{s.hostname}</span><Badge color="var(--primary2)">{t("thisServer")}</Badge></span></td>
+                <td className="px-4 h-14"><span className="inline-flex items-center gap-2"><Server className="size-4 text-primary2" /><span className="inline-flex items-center"><Flag cc={d.serverCC} /><span dir="auto">{mainName}</span></span><Badge color="var(--primary2)">{t("thisServer")}</Badge></span></td>
                 <td className="px-4"><Badge color={problems ? "var(--bad)" : "var(--ok)"}>{problems ? t("issues") : t("healthy")}</Badge></td>
                 <td className="px-4 whitespace-nowrap"><span dir="ltr" className="mono text-[12px]">{self?.version ?? "—"}</span> {self && <VersionBadge v={self} latest={vers?.latest} />}</td>
                 <td className="px-4 mono sensitive" dir="ltr">{s.publicIp}</td>
@@ -160,7 +171,7 @@ export function NodesPage() {
                 const st = state(x), ns = x.status;
                 return (
                   <tr key={x.id} className="border-b border-hair last:border-0">
-                    <td className="px-4 h-14"><span className="inline-flex items-center gap-2">{x.role === "relay" ? <ArrowRightLeft className="size-4 text-violet" /> : <Server className="size-4 text-cyan" />}<span dir="ltr">{x.name}</span></span></td>
+                    <td className="px-4 h-14"><span className="inline-flex items-center gap-2">{x.role === "relay" ? <ArrowRightLeft className="size-4 text-violet" /> : <Server className="size-4 text-cyan" />}<span className="inline-flex items-center"><Flag cc={x.cc} /><span dir="auto">{x.name}</span></span></span></td>
                     <td className="px-4"><Badge color={st.c}>{t(st.k)}</Badge></td>
                     <td className="px-4 whitespace-nowrap"><span dir="ltr" className="mono text-[12px]">{ns?.version ?? "—"}</span> {verOf(x.id) && <VersionBadge v={verOf(x.id)!} latest={vers?.latest} />}</td>
                     <td className="px-4 mono sensitive" dir="ltr">{x.address}</td>
@@ -188,6 +199,16 @@ export function NodesPage() {
         <p className="inline-flex items-start gap-1.5"><ArrowRightLeft className="size-4 shrink-0 text-violet" />{t("relayNote")}</p>
       </div>
       {owner && <AddServerDialog open={adding} servers={servers} onClose={() => setAdding(false)} onDone={() => { setAdding(false); loadNodes(); }} />}
+      {owner && (
+        <Dialog open={renaming} onClose={() => setRenaming(false)} title={t("rename")}
+          footer={<><Button variant="quiet" onClick={() => setRenaming(false)}>{t("cancel")}</Button>
+            <Button variant="primary" loading={naming} onClick={saveName}>{t("save")}</Button></>}>
+          <form onSubmit={(e) => { e.preventDefault(); saveName(); }}>
+            <label><Label>{t("serverName")}</Label><Input value={name} maxLength={32} placeholder={s.hostname || "Dunvex"} onChange={(e) => setName(e.target.value)} dir="auto" autoFocus /></label>
+            <p className="mt-2.5 text-[12px] leading-5 text-ink3 text-pretty">{t("mainNameHint")}</p>
+          </form>
+        </Dialog>
+      )}
     </div>
   );
 }
@@ -275,7 +296,7 @@ function NodeCard({ node: x, ver, latest, servers, owner, onChange, iran, onRese
           ? <span className="grid place-items-center size-14 rounded-2xl bg-violet/10 border border-violet/30 text-violet"><ArrowRightLeft className="size-6" /></span>
           : <span className="grid place-items-center size-14 rounded-2xl bg-cyan/10 border border-cyan/30 text-cyan"><Server className="size-6" /></span>}
         <div className="min-w-0">
-          <div className="text-[18px] font-bold truncate" dir="ltr">{x.name}</div>
+          <div className="flex items-center gap-2 min-w-0"><Flag cc={x.cc} className="me-0 text-[18px]" /><div className="text-[18px] font-bold truncate" dir="auto">{x.name}</div></div>
           <div className="text-[12.5px] text-ink3"><span className="mono sensitive" dir="ltr">{x.address}</span>{x.domain ? <> · <span className="mono" dir="ltr">{x.domain}</span></> : null}{ns ? <> · <span dir="ltr">Dunvex {ns.version}</span> {ver && <VersionBadge v={ver} latest={latest} />}</> : null}</div>
         </div>
         <div className="ms-auto flex flex-wrap items-center gap-1.5">
@@ -358,7 +379,7 @@ function NodeCard({ node: x, ver, latest, servers, owner, onChange, iran, onRese
                 <KV label={t("protocols")}><span className="num">{n(x.inbounds)}</span></KV>
               </>
             )}
-            <KV label={t("ram")}><span className="num">{bytes(ns.memUsed, lang)} / {bytes(ns.memTotal, lang)}</span></KV>
+            <KV label={t("ram")}><span className="num flex flex-wrap gap-x-1 whitespace-normal"><span>{bytes(ns.memUsed, lang)}</span><span>/ {bytes(ns.memTotal, lang)}</span></span></KV>
             {isRelay
               ? <KV label={t("relayShift")}><span className="num" dir="ltr">{x.relayShift > 0 ? "+" : ""}{n(x.relayShift)}</span></KV>
               : <KV label={t("nodeCert")}>{ns.realCert
@@ -662,12 +683,12 @@ function BridgeConsole({ carriers }: { carriers: CarrierStat[] }) {
               <span className="text-[11.5px] text-ink3">{c.up ? t("bridgeCarrierUp") : t("bridgeCarrierDown")}</span>
               {!!c.capMBps && <span className="ms-auto text-[11px] text-ink3 num">{t("bridgeCap")} {n(c.capMBps)} MB/s</span>}
             </div>
-            <div className="mt-2 grid grid-cols-3 gap-2 text-[11.5px]">
-              <KV label={t("bridgeThroughput")}><span className="num whitespace-nowrap">↓{speed(c.rateDown, lang)} ↑{speed(c.rateUp, lang)}</span></KV>
+            <div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-2 text-[11.5px]">
+              <KV label={t("bridgeThroughput")} className="col-span-2"><span className="num flex flex-wrap gap-x-3 whitespace-normal"><span>↓ {speed(c.rateDown, lang)}</span><span>↑ {speed(c.rateUp, lang)}</span></span></KV>
               <KV label={t("bridgeRtt")}><span className="num">{c.rttMs > 0 ? `${n(c.rttMs)} ms` : c.rttMs < 0 ? <span className="text-bad">—</span> : "—"}</span></KV>
               <KV label={t("bridgeLoss")}><span className="num" style={c.lossPct >= 30 ? { color: "var(--warn)" } : undefined}>{pc(c.lossPct, 0)}</span></KV>
             </div>
-            {c.lastErr && <div className="mt-2 text-[11px] text-bad"><bdi dir="ltr" className="break-words">{t("bridgeLastFail")}: {c.lastErr}</bdi></div>}
+            {c.lastErr && <div className="mt-2 text-[11px] leading-5 text-bad">{t("bridgeLastFail")}: <bdi dir="ltr" className="break-words">{c.lastErr}</bdi></div>}
           </div>
         );
       })}

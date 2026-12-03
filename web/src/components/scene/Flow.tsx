@@ -10,16 +10,17 @@ import { useI18n, type Key } from "../../lib/i18n";
 import { operatorName } from "../../lib/operators";
 import { shortName } from "../NetworkMap";
 import { usePoll, useScene } from "./state";
+import { Flag } from "../Flag";
 
 type Dim = "server" | "proto" | "op" | "cc";
-interface Part { key: string; label: string; bytes: number; users: number; sel: string | null; ltr?: boolean }
+interface Part { key: string; label: string; bytes: number; users: number; sel: string | null; cc?: string }
 
 const dims: [Dim, Key][] = [["server", "flServer"], ["proto", "flProto"], ["op", "flOp"], ["cc", "flCountry"]];
 const ranges: [ARange, Key][] = [["24h", "r24h"], ["7d", "r7d"], ["30d", "r30d"]];
 const color = (i: number) => (i < 6 ? `var(--viz-${i + 1})` : "color-mix(in oklab, var(--text3) 45%, transparent)");
 
 export function FlowPanel({ className }: { className?: string }) {
-  const { sel, select, admin } = useScene();
+  const { sel, select, admin, machines } = useScene();
   const { t, lang, n, pc } = useI18n();
   const [dim, setDim] = useState<Dim>("server");
   const [range, setRange] = useState<ARange>("24h");
@@ -29,17 +30,17 @@ export function FlowPanel({ className }: { className?: string }) {
   const parts = useMemo<Part[]>(() => {
     if (!a) return [];
     let list: Part[] = [];
-    if (dim === "server") list = a.servers.map((s) => ({ key: "s" + s.id, label: s.name, bytes: s.bytes, users: s.users, sel: "s:" + s.id, ltr: true }));
-    if (dim === "proto") list = a.protocols.map((p) => ({ key: "p" + p.id, label: p.remark || shortName[p.preset] || p.name, bytes: p.bytes, users: p.users, sel: null, ltr: true }));
+    if (dim === "server") list = a.servers.map((s) => ({ key: "s" + s.id, label: s.name || machines.find((m) => m.id === s.id)?.name || (s.id === 0 ? t("rsMain") : "#" + s.id), bytes: s.bytes, users: s.users, sel: "s:" + s.id, cc: s.cc || machines.find((m) => m.id === s.id)?.cc }));
+    if (dim === "proto") list = a.protocols.map((p) => ({ key: "p" + p.id, label: p.remark || shortName[p.preset] || p.name, bytes: p.bytes, users: p.users, sel: null }));
     if (dim === "op") list = a.operators.map((o) => ({ key: "o" + o.asn, label: operatorName(o.asn, o.org, lang) || "AS" + o.asn, bytes: o.bytes, users: o.users, sel: "op:" + o.asn }));
-    if (dim === "cc") list = a.countries.map((c) => ({ key: "c" + c.key, label: regionName(c.cc ?? c.key, lang), bytes: c.bytes, users: c.users, sel: null }));
+    if (dim === "cc") list = a.countries.map((c) => ({ key: "c" + c.key, label: regionName(c.cc ?? c.key, lang), bytes: c.bytes, users: c.users, sel: null, cc: c.cc ?? c.key }));
     list = list.filter((p) => p.bytes > 0).sort((x, y) => y.bytes - x.bytes);
     if (list.length > 7) {
       const rest = list.slice(6);
       list = [...list.slice(0, 6), { key: "rest", label: t("flOther"), bytes: rest.reduce((s, p) => s + p.bytes, 0), users: rest.reduce((s, p) => s + p.users, 0), sel: null }];
     }
     return list;
-  }, [a, dim, lang, t]);
+  }, [a, dim, lang, t, machines]);
   const total = parts.reduce((s, p) => s + p.bytes, 0);
   const isOn = (p: Part) => (p.sel ? sel === p.sel : mark === p.key);
   const pick = (p: Part) => {
@@ -79,7 +80,7 @@ export function FlowPanel({ className }: { className?: string }) {
               <li key={p.key}>
                 <button className={cx("row-btn w-full !py-2 gap-3", isOn(p) && "on")} onClick={() => pick(p)} disabled={p.key === "rest"} aria-pressed={isOn(p)}>
                   <i className="size-2.5 rounded-[3px] shrink-0" style={{ background: color(i) }} aria-hidden />
-                  <span className="min-w-0 flex-1 text-start truncate font-medium text-[13.5px]"><bdi dir={p.ltr ? "ltr" : undefined}>{p.label}</bdi></span>
+                  <span className="flex items-center min-w-0 flex-1 font-medium text-[13.5px]"><Flag cc={p.cc} /><bdi className="name-cut min-w-0">{p.label}</bdi></span>
                   <span className="num text-[13px] text-ink3 shrink-0">{n(p.users)} {t("mapStatUsers")}</span>
                   <span className="num text-[13px] text-ink2 shrink-0 w-[5.5em] text-end">{bytes(p.bytes, lang)}</span>
                   <span className="lux-figure !text-[17px] shrink-0 w-[3.6em] text-end">{pc((p.bytes / total) * 100, 0)}</span>

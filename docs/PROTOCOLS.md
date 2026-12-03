@@ -19,11 +19,11 @@ Status: ✅ = built into Dunvex (passes the core config test) · 🧪 = experime
 | Trojan | TLS / Reality / WS | ✅ | |
 | Shadowsocks 2022 | blake3-aes-128/256, chacha20 | ✅ | Multi-user |
 | Shadowsocks | aes-256-gcm / chacha20 | ✅ | Compatible with Outline |
-| Hysteria2 | QUIC + Salamander | ✅ | Hysteria2 inbound is new in Xray 26.3 |
+| Hysteria2 | QUIC + Salamander or Gecko | ✅ | Hysteria2 inbound is new in Xray 26.3. Gecko (experimental: Salamander that also splits the QUIC handshake into padded pieces of random size) needs Xray 26.6.1 on the server and in Xray apps; see the sing-box row for where it is offered |
 | WireGuard | Userspace, per-user peers | ✅ | Per-user stats via email |
 | SOCKS5 / HTTP | With authentication | ✅ | |
 | MASQUE | CONNECT-IP over HTTP/3 | 🗺 | New in Xray 26; few clients |
-| XDNS | DNS tunnel (FinalMask + mKCP) | ✅ | For shutdowns: VLESS over mKCP inside DNS queries (EDNS0 1232, server MTU 900). Needs a domain whose NS record points to the server; links dial a public resolver (8.8.8.8 by default) or the server directly, with the mask in the `fm` parameter. On port 53 Dunvex binds the outward address, beside systemd-resolved. Tested end to end with real Xray (direct mode) |
+| XDNS | DNS tunnel (FinalMask + mKCP) | ✅ | For shutdowns: VLESS over mKCP inside DNS queries (EDNS0 1232, server MTU 900). Needs a domain whose NS record points to the server; links dial a public resolver (8.8.8.8 by default, or one of your own) or the server directly, with the mask in the `fm` parameter. On port 53 Dunvex binds the outward address, beside systemd-resolved. Tested end to end with real Xray (direct mode) |
 | XICMP | Ping tunnel (FinalMask + mKCP) | ✅ | For networks where only ping works: VLESS over mKCP inside ICMP echo packets. No domain and no port (the server reads pings with a raw socket, so one per server). Links carry the mask in `fm`, with the apps' system ping sockets on by default (phones, macOS, Linux; off means raw pings, for Windows apps). Dunvex checks raw ICMP sockets before Xray starts, so a server without them only parks this protocol. Tested with real Xray in both ping modes (v1.22). See [XICMP.md](XICMP.md) |
 | Sudoku | FinalMask obfuscation, TCP/UDP | 🗺 | |
 | XDRIVE | Tunnel through cloud storage (S3/Drive) | 🗺 | Newest Xray feature (26.10) |
@@ -33,12 +33,12 @@ Status: ✅ = built into Dunvex (passes the core config test) · 🧪 = experime
 |---|---|---|
 | VLESS Reality Vision (universal) | ✅ | **Default.** Works with both Xray and sing-box apps |
 | TUIC v5 | ✅ | QUIC, BBR |
-| Hysteria2 (masquerade + Gecko) | ✅ | Gecko obfs is new in 1.14 |
+| Hysteria2 (masquerade, Salamander or Gecko) | ✅ | Gecko is experimental and needs sing-box 1.14 on the server. A server takes it only when its core and, on a node, its Dunvex (v1.44.2) can run it. Apps get it where they can open it: links carry `obfs=gecko` (Hysteria 2.9.2, v2rayNG/Xray 26.6.1), Clash profiles only for mihomo 1.19.26 and newer, sing-box profiles only for sing-box 1.14 and newer; an older app's profile leaves it out instead of failing to load. Tested with real Xray 26.11.9 and sing-box 1.14.4 in all four directions, and a Gecko server refuses Salamander-only apps (v1.44.2) |
 | NaiveProxy | ✅ | Real Chrome fingerprint, needs a domain |
 | ShadowTLS v3 | ✅ | Paired with Shadowsocks 2022 |
 | AnyTLS | ✅ | Defeats TLS-in-TLS detection |
 | Snell v5/v6 | 🗺 | New in 1.14 (Surge clients) |
-| OpenVPN server | 🗺 | New in 1.14 |
+| OpenVPN (UDP or TCP) | 🧪 | sing-box's own OpenVPN server (1.14, built `with_openvpn`, as Dunvex's build is), for the apps people already know: OpenVPN Connect, OpenVPN GUI, Tunnelblick and routers. Each user downloads an `.ovpn` file (user page and panel, `/sub/<token>/conf`, served as `application/x-openvpn-profile`) and signs in with their name and password, which the file does not hold. The file pins a certificate authority made for the inbound (its key is thrown away once the server's certificate is signed) and wraps the handshake in tls-crypt, so a probe without the file gets no answer; the data channel is AES-256-GCM. Usage, online state and devices per user, although sing-box does not say whose a tunnel's connection is: each tunnel address goes back through a counting SOCKS inbound on loopback as a user of its own, and the "peer connected" lines of sing-box's log tell who holds it. Up to 253 devices at once per inbound. Users under the family filter or on the recharge notice do not get it (per-user rules cannot reach inside the tunnel). Never among the links or in Clash profiles; in sing-box profiles only for sing-box 1.14 apps. A server takes it only when its sing-box can run it and, on a node, its Dunvex (v1.44.2); through a relay, each relay gets its own `.ovpn`. Filters recognise OpenVPN by its packets, so in Iran it belongs behind a relay. Tested with real sing-box 1.14.4 against its own client (per-user counts, child and finished plan refused) and the official OpenVPN 2.6.19 client over UDP and TCP with the full pushed routes, DNS through the tunnel and a wrong password refused (v1.44.2). On Linux and macOS the 2.6 client logs that `block-outside-dns` (pushed for Windows, where it stops DNS leaks) is Windows-only; the connection is not affected |
 | Hysteria v1 | — | Deprecated in 1.14 |
 
 ## Independent / lesser-known protocols (sidecars)

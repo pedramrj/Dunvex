@@ -114,12 +114,12 @@ export function FilteringPage() {
         {summary.map((x) => (
           <button key={x.target} type="button" onClick={() => document.getElementById(x.target)?.scrollIntoView({ behavior: "smooth", block: "start" })}
             className="spot glass edge rounded-[18px] p-4 text-start flex items-center gap-3 min-w-0 hover:bg-fg/[.03] transition-colors">
-            <span className="grid place-items-center size-10 rounded-xl border border-hair shrink-0"
+            <span className="max-sm:hidden grid place-items-center size-10 rounded-xl border border-hair shrink-0"
               style={{ color: x.on ? x.tone : "var(--text3)", background: x.on ? `color-mix(in oklab, ${x.tone} 12%, transparent)` : undefined }}>
               <x.icon className="size-5" />
             </span>
             <span className="min-w-0">
-              <span className="block text-[12px] text-ink3 truncate">{t(x.label)}</span>
+              <span className="block text-[12px] leading-snug text-ink3 line-clamp-2">{t(x.label)}</span>
               <span className={cx("block text-[14px] font-semibold truncate", !x.on && "text-ink3")}>{x.value}</span>
             </span>
             <span className="ms-auto size-2 rounded-full shrink-0" style={{ background: x.on ? x.tone : "var(--border2)", boxShadow: x.on ? `0 0 10px ${x.tone}` : undefined }} />

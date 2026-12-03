@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log"
 	"net"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"sort"
@@ -135,6 +136,9 @@ type Manager struct {
 	sshIn  int64            // its inbound (guarded by mu)
 
 	decoy front.Decoy // the decoy HTTPS site of Reality inbounds that steal this server's own name
+
+	ovpnMu     sync.Mutex
+	ovpnLeases map[string]map[netip.Addr]ovpnLease // OpenVPN inbound tag → tunnel address → who holds it (openvpn.go)
 }
 
 // NewManager wires a manager for the given home directory.
@@ -168,7 +172,8 @@ func NewManager(st *store.Store, binDir, runDir string, env func() protocol.Env)
 	}
 	m.Xray.Live = m.xrayLive
 	m.Mita.Live = m.mitaLive
-	m.SingBox.OnLine = m.dev.singboxLine
+	m.SingBox.OnLine = func(line string) bool { return m.ovpnLine(line) || m.dev.singboxLine(line) }
+	m.dev.slot = m.ovpnSlot
 	m.dev.alias = func(ip string) (string, int64, bool) {
 		if m.Alias != nil {
 			return m.Alias(ip)
@@ -311,6 +316,8 @@ type built struct {
 	notice        map[string]bool       // users kept on the recharge notice
 	decoy         string                // the decoy HTTPS site of the Reality inbounds that steal this server's name ("" = none)
 	decoyIn       []int64               // those inbounds (for errors)
+	ovpn          *ovpnPart             // the OpenVPN inbounds' part of sing-box's config (nil: none)
+	ovpnPort      int                   // the port of their counting inbound
 	hops          []porthop.Rule        // Hysteria2's port hopping: UDP ranges sent to its port
 	hopIn         []int64               // their inbounds (for errors)
 	fronts        map[int][]front.Route // shared TLS ports → the CDN protocols on them, by path
@@ -489,7 +496,7 @@ func (m *Manager) build() (b built, err error) {
 		}
 		var us []*store.User
 		for _, u := range users {
-			if !u.AllowsInbound(in.ID) {
+			if !u.AllowsIn(in) {
 				continue
 			}
 			kid := isKid(u, kidsTag)
@@ -681,6 +688,25 @@ func (m *Manager) build() (b built, err error) {
 			if len(us) == 0 {
 				continue // sing-box refuses user-based inbounds without users
 			}
+			if protocol.IsOpenVPN(p) {
+				// an endpoint, never without users: with none, sing-box's
+				// OpenVPN would let in anyone holding a profile
+				if e := m.ovpnProblem(); e != "" {
+					b.errs[in.ID] = e
+					continue
+				}
+				ep, e := protocol.OpenVPNEndpoint(p, in, us, env)
+				if e != nil {
+					b.errs[in.ID] = e.Error()
+					continue
+				}
+				if b.ovpn == nil {
+					b.ovpn, b.ovpnPort = &ovpnPart{}, m.internalPort(ovpnCountKey, used)
+				}
+				b.ovpn.add(in, ep, b.ovpnPort)
+				sTags = append(sTags, in.Tag())
+				continue
+			}
 			ibs, e := protocol.SingboxInbounds(p, in, us, env)
 			if e != nil {
 				b.errs[in.ID] = e.Error()
@@ -717,9 +743,9 @@ func (m *Manager) build() (b built, err error) {
 			}
 		}
 	}
-	if len(sin) > 0 {
+	if len(sin) > 0 || b.ovpn != nil {
 		sort.Strings(sUsers)
-		b.singbox, _ = json.MarshalIndent(m.singboxConfig(sin, sTags, sUsers, rp), "", "  ")
+		b.singbox, _ = json.MarshalIndent(m.singboxConfig(sin, sTags, sUsers, rp, b.ovpn), "", "  ")
 	}
 	return
 }
@@ -741,13 +767,23 @@ func (m *Manager) xrayConfig(inbounds []obj, rp *routePlan, mitaOrTT bool) obj {
 	}
 }
 
-func (m *Manager) singboxConfig(inbounds []obj, tags, users []string, rp *routePlan) obj {
+func (m *Manager) singboxConfig(inbounds []obj, tags, users []string, rp *routePlan, ovpn *ovpnPart) obj {
 	torrent := m.Store.GetSetting("block_torrent", "true") == "true"
 	rules, ruleSets, endpoints, outs, final, resolver, err := m.singboxRouting(rp, torrent)
 	if err != nil {
 		// the site lists could not be read: keep the basic rules rather than stop the core
 		log.Printf("sing-box routing: %v", err)
 		rules, ruleSets, endpoints, outs, final, resolver, _ = m.singboxRouting(&routePlan{set: routing.Defaults()}, torrent)
+	}
+	if ovpn != nil {
+		// the OpenVPN tunnels first go round through the counting inbound, as
+		// one user per tunnel address; the routing then takes them like any
+		// other user's traffic
+		inbounds = append(inbounds, ovpn.count)
+		rules = append(append([]obj{}, ovpn.rules...), rules...)
+		outs = append(outs, ovpn.outbounds...)
+		endpoints = append(endpoints, ovpn.endpoints...)
+		users = append(append([]string{}, users...), ovpn.names...)
 	}
 	route := obj{"rules": rules, "final": final}
 	if len(ruleSets) > 0 {
@@ -964,7 +1000,7 @@ func (m *Manager) collect() bool {
 	}
 	if m.SingBox.Running() && m.SingBox.HasTag("with_v2ray_api") {
 		if s, err := QueryStats("127.0.0.1:"+strconv.Itoa(m.SingBox.APIPort), "v2ray.core.app.stats.command.StatsService", true); err == nil {
-			for k, v := range s {
+			for k, v := range m.ovpnCounters(s) { // OpenVPN's tunnel addresses become their users
 				raw[k] += v
 				if c, ok := ParseCounter(k); ok && c.Kind == "user" && v > 0 {
 					sbU[c.Name] += v
@@ -1228,7 +1264,7 @@ func (m *Manager) maintenance() bool {
 func (m *Manager) Live() []Sample {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return append([]Sample(nil), m.live...)
+	return append([]Sample{}, m.live...) // a list even before the first sample (JSON [] not null)
 }
 
 // OnlineUsers returns user ids that moved traffic within the last `within` seconds.

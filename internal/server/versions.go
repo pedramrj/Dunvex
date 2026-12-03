@@ -102,13 +102,7 @@ type versionsView struct {
 func (s *Server) versionsState(wait bool) versionsView {
 	latest, checked, e := s.latestRelease(wait)
 	v := versionsView{Latest: latest, Checked: checked, Error: e, Pending: s.St.GetSetting(pendingNodesSetting, "")}
-	self := serverVersion{Version: s.Version, Online: true}
-	if s.Sys != nil {
-		self.Name = s.Sys.Get().Hostname
-	}
-	if self.Name == "" {
-		self.Name = "Dunvex"
-	}
+	self := serverVersion{Version: s.Version, Online: true, Name: s.mainName()}
 	self.Behind = latest != "" && compareVersions(s.Version, latest) < 0
 	if self.Behind {
 		if strings.HasPrefix(s.Version, "v") {

@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { AlertTriangle, ChevronDown, CircleCheck, CircleSlash, CircleX, Globe2, Plus, Radar, RefreshCw, Server, Sparkles, Trash2 } from "lucide-react";
+import { AlertTriangle, ChevronDown, CircleCheck, CircleSlash, CircleX, Globe2, Link2, Plus, Radar, RefreshCw, Server, Sparkles, Trash2 } from "lucide-react";
 import { api, type Field, type Group, type HealthResult, type Inbound, type NodeView, type Preset } from "../lib/api";
 import { ago, bytes, cx, groupColor, groups } from "../lib/format";
 import { msColor, useHealth, worstByInbound } from "../lib/health";
 import { iranByInbound, useIran } from "../lib/iran";
 import { IranBadge } from "../components/IranSignals";
 import { useI18n, type Key } from "../lib/i18n";
+import { Flag } from "../components/Flag";
 import { Badge, Button, ConfirmButton, Empty, Input, Label, SectionTitle, Select, Sheet, Skeleton, Toggle, useToast } from "../components/ui";
 import { PageHead, navigate } from "../App";
 import { shortName } from "../components/NetworkMap";
@@ -123,6 +124,11 @@ export function ProtocolsPage({ arg }: { arg?: string }) {
                                 <bdi dir="ltr">{i.nodeId ? nodeName(i.nodeId) : t("thisServer")}</bdi>
                               </Badge>
                             )}
+                            {!!i.params?.copyOf && (
+                              <span data-tip={t("pnCopyTip").replace("{name}", inbounds?.find((x) => x.id === i.params.copyOf)?.remark || p?.name || "")}>
+                                <Badge color="var(--color-cyan)" icon={<Link2 className="size-3" />}>{t("pnCopyBadge")}</Badge>
+                              </span>
+                            )}
                             {i.enabled && worst[i.id] && <HealthBadge r={worst[i.id]} />}
                             {i.enabled && fromIran[i.id] && <IranBadge s={fromIran[i.id]} />}
                           </div>
@@ -152,7 +158,8 @@ export function ProtocolsPage({ arg }: { arg?: string }) {
       )}
 
       <AddSheet open={!!adding} group={addGroup} presets={presets} nodes={nodes} onClose={close} onDone={() => { load(); close(); }} />
-      {editing && byId[editing.preset] && <EditSheet key={editing.id} inbound={editing} preset={byId[editing.preset]} nodes={nodes} onClose={close} onDone={() => { load(); }} />}
+      {editing && byId[editing.preset] && <EditSheet key={editing.id} inbound={editing} preset={byId[editing.preset]} nodes={nodes}
+        original={editing.params?.copyOf ? inbounds?.find((x) => x.id === editing.params.copyOf) : undefined} onClose={close} onDone={() => { load(); }} />}
     </div>
   );
 }
@@ -258,7 +265,7 @@ function AddSheet({ open, group, presets, nodes, onClose, onDone }: { open: bool
             <label><Label hint={pick.defaultPort ? String(pick.defaultPort) : t("randomPort")}>{t("port")}</Label><Input type="number" value={port} placeholder={pick.defaultPort ? String(pick.defaultPort) : t("randomPort")} onChange={(e) => setPort(e.target.value)} className="num" /></label>
             <label><Label>{t("remark")}</Label><Input value={remark} onChange={(e) => setRemark(e.target.value)} dir="ltr" /></label>
           </div>
-          <Params fields={pick.fields} values={params} onChange={setParams} group={pick.group} />
+          <Params key={pick.id} fields={pick.fields} values={params} onChange={setParams} group={pick.group} />
         </div>
       )}
     </Sheet>
@@ -267,18 +274,25 @@ function AddSheet({ open, group, presets, nodes, onClose, onDone }: { open: bool
 
 // ---------------------------------------------------------------- edit
 
-function EditSheet({ inbound, preset, nodes, onClose, onDone }: { inbound: Inbound; preset: Preset; nodes: NodeView[]; onClose: () => void; onDone: () => void }) {
+function EditSheet({ inbound, preset, nodes, original, onClose, onDone }: { inbound: Inbound; preset: Preset; nodes: NodeView[]; original?: Inbound; onClose: () => void; onDone: () => void }) {
   const { t, lang } = useI18n();
   const toast = useToast();
   const [server, setServer] = useState(String(inbound.nodeId ?? 0));
+  const isCopy = !!inbound.params?.copyOf;
+  // the other servers it runs on (copies), as loaded and as ticked; sent only when changed
+  const [servers, setServers] = useState<number[] | null>(null);
+  const [servers0, setServers0] = useState<number[] | null>(null);
+  const onServers = (v: number[], initial?: boolean) => { if (initial) setServers0(v); setServers(v); };
+  const serversChanged = !!servers && !!servers0 && [...servers].sort().join() !== [...servers0].sort().join();
+  const [rev, setRev] = useState(0); // reloads the names after a save: which servers now run it
   const [port, setPort] = useState(String(inbound.port));
   const [remark, setRemark] = useState(inbound.remark);
   const [params, setParams] = useState<Record<string, any>>(inbound.params);
   const [busy, setBusy] = useState(false);
   const save = () => {
     setBusy(true);
-    api<{ warning?: string }>(`inbounds/${inbound.id}`, { method: "PUT", body: { port: +port, remark, params, nodeId: +server } })
-      .then((r) => { r.warning ? toast(r.warning, "error") : toast(t("saved")); onDone(); })
+    api<{ warning?: string }>(`inbounds/${inbound.id}`, { method: "PUT", body: { port: +port, remark, params, nodeId: +server, ...(serversChanged ? { servers } : {}) } })
+      .then((r) => { r.warning ? toast(r.warning, "error") : toast(t("saved")); if (serversChanged) setRev((x) => x + 1); onDone(); })
       .catch((e) => toast(e.message, "error"))
       .finally(() => setBusy(false));
   };
@@ -294,14 +308,26 @@ function EditSheet({ inbound, preset, nodes, onClose, onDone }: { inbound: Inbou
         <p className="text-ink2 text-[13.5px] -mt-1">{lang === "fa" ? preset.descFa : preset.desc}</p>
         <PresetHelp id={preset.id} />
         {inbound.error && <div className="rounded-xl border border-bad/40 bg-bad/[.07] px-3 py-2"><ErrText raw={inbound.error} /></div>}
-        {nodes.length > 0 && <div className="grid sm:grid-cols-2 gap-3"><ServerPick nodes={nodes} value={server} onChange={setServer} /></div>}
+        {isCopy && (
+          <div className="flex items-start gap-3 rounded-xl border border-cyan/30 bg-cyan/[.06] px-3.5 py-3">
+            <Link2 className="size-4 shrink-0 mt-0.5 text-cyan" />
+            <p className="flex-1 text-[12.5px] text-ink2 leading-6">{t("pnCopyOf").replace("{name}", original?.remark || preset.name)}</p>
+            {original && <Button size="sm" variant="soft" onClick={() => navigate("protocols", String(original.id))}>{t("pnOpenOriginal")}</Button>}
+          </div>
+        )}
+        {nodes.length > 0 && !isCopy && (
+          <div className="grid sm:grid-cols-2 gap-3 items-end">
+            <ServerPick nodes={nodes} value={server} onChange={setServer} />
+            <p className="text-[12px] text-ink3 pb-1 leading-5">{t("pnMoveHint")}</p>
+          </div>
+        )}
         <div className="grid grid-cols-2 gap-3">
           <label><Label>{t("port")}</Label><Input type="number" value={port} onChange={(e) => setPort(e.target.value)} className="num" /></label>
           <label><Label>{t("remark")}</Label><Input value={remark} onChange={(e) => setRemark(e.target.value)} dir="ltr" /></label>
         </div>
         <Params fields={preset.fields} values={params} onChange={setParams} group={preset.group} />
         {inbound.shared && <p className="text-[12.5px] text-ink3 leading-6">{t("pnSharedHint")}</p>}
-        <NamesPick id={inbound.id} value={Array.isArray(params.names) ? params.names : []} onChange={(v) => setParams({ ...params, names: v })} />
+        <NamesPick id={inbound.id} rev={rev} value={Array.isArray(params.names) ? params.names : []} onChange={(v) => setParams({ ...params, names: v })} servers={servers} onServers={onServers} />
         <div className="grid grid-cols-2 gap-3 text-[12.5px] text-ink2 pt-2">
           <div>↓ <span className="num text-ink">{bytes(inbound.down, lang)}</span></div>
           <div>↑ <span className="num text-ink">{bytes(inbound.up, lang)}</span></div>
@@ -313,41 +339,107 @@ function EditSheet({ inbound, preset, nodes, onClose, onDone }: { inbound: Inbou
 
 // ---------------------------------------------------------------- names in configs
 
-interface NameOption { key: string; kind: "direct" | "cdn" | "mirror" | "name" | "relay"; name: string; label?: string; server: string }
+interface NameOption {
+  key: string;
+  kind: "direct" | "cdn" | "mirror" | "name" | "relay" | "node" | "main";
+  name: string;
+  label?: string;
+  server: string;
+  /** that server's country */
+  cc?: string;
+  /** another server (node, or main: this panel's own): the protocol runs there as a copy when on */
+  nodeId?: number;
+  on?: boolean;
+  copy?: number;
+  note?: string;
+}
 
-/** Which of the ways to reach a protocol users get configs for: all (nothing picked) or the ones ticked. */
-function NamesPick({ id, value, onChange }: { id: number; value: string[]; onChange: (v: string[]) => void }) {
+const isServerOpt = (o: NameOption) => o.kind === "node" || o.kind === "main";
+
+/** Why a server cannot take the protocol, in the reader's language (the server says it in English). */
+function noteKey(note: string): Key | null {
+  if (/DNS tunnel/i.test(note)) return "pnNoteDNS";
+  if (/already has/i.test(note)) return "pnNoteOne";
+  if (/domain/i.test(note)) return "pnNoteDomain";
+  return null;
+}
+
+/**
+ * Which of the ways to reach a protocol users get configs for: all (nothing
+ * picked) or the ones ticked. Under them, every other server, ticked as a relay
+ * is: a ticked server runs this same protocol too (a copy that follows it), so
+ * users get configs from it as well. Servers change on save.
+ */
+function NamesPick({ id, rev, value, onChange, servers, onServers }: {
+  id: number; rev: number; value: string[]; onChange: (v: string[]) => void;
+  servers: number[] | null; onServers: (v: number[], initial?: boolean) => void;
+}) {
   const { t } = useI18n();
   const [opts, setOpts] = useState<NameOption[] | null>(null);
-  useEffect(() => { api<{ options: NameOption[] }>(`inbounds/${id}/names`).then((r) => setOpts(r.options)).catch(() => setOpts([])); }, [id]);
-  if (!opts || opts.length < 2) return null;
+  useEffect(() => {
+    api<{ options: NameOption[] }>(`inbounds/${id}/names`)
+      .then((r) => {
+        setOpts(r.options);
+        onServers(r.options.filter((o) => isServerOpt(o) && o.on).map((o) => o.nodeId ?? 0), true);
+      })
+      .catch(() => setOpts([]));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id, rev]);
+  if (!opts) return null;
+  const names = opts.filter((o) => !isServerOpt(o));
+  const others = opts.filter(isServerOpt);
+  if (names.length < 2 && others.length === 0) return null;
+  const pickable = names.length > 1;
   const all = value.length === 0;
   const on = (k: string) => all || value.includes(k.toLowerCase());
   const toggle = (k: string) => {
-    const cur = all ? opts.map((o) => o.key.toLowerCase()) : value;
+    const cur = all ? names.map((o) => o.key.toLowerCase()) : value;
     const next = cur.includes(k.toLowerCase()) ? cur.filter((x) => x !== k.toLowerCase()) : [...cur, k.toLowerCase()];
-    onChange(next.length === opts.length ? [] : next);
+    onChange(next.length === names.length ? [] : next);
   };
+  const chosen = servers ?? others.filter((o) => o.on).map((o) => o.nodeId ?? 0);
+  const flip = (sid: number) => onServers(chosen.includes(sid) ? chosen.filter((x) => x !== sid) : [...chosen, sid]);
   const kindLabel = (o: NameOption) => t(("pnKind_" + o.kind) as Key);
+  const tone = (o: NameOption) =>
+    o.kind === "cdn" ? "var(--cyan)" : o.kind === "relay" ? "var(--color-violet)" : isServerOpt(o) ? "var(--color-cyan)" : "var(--primary2)";
   return (
     <div className="rounded-2xl border border-hair p-3">
       <div className="flex items-center gap-3 mb-2">
         <span className="text-[13.5px] font-medium flex-1">{t("pnTitle")}</span>
-        <Toggle checked={all} onChange={(v) => onChange(v ? [] : opts.map((o) => o.key.toLowerCase()))} label={t("pnAll")} />
+        {pickable && <Toggle checked={all} onChange={(v) => onChange(v ? [] : names.map((o) => o.key.toLowerCase()))} label={t("pnAll")} />}
       </div>
       <p className="text-[12px] text-ink3 mb-3 leading-6">{t("pnHint")}</p>
       <div className="grid gap-1">
-        {opts.map((o) => (
-          <label key={o.key} className={cx("flex items-center gap-3 min-h-10 px-2.5 rounded-xl cursor-pointer hover:bg-fg/[.04]", all && "opacity-70")}>
-            <input type="checkbox" className="accent-[var(--primary)] size-4 shrink-0" checked={on(o.key)} onChange={() => toggle(o.key)} />
-            <Badge color={o.kind === "cdn" ? "var(--cyan)" : o.kind === "relay" ? "var(--color-violet)" : "var(--primary2)"}>{kindLabel(o)}</Badge>
+        {names.map((o) => (
+          <label key={o.key} className={cx("flex items-center gap-3 min-h-10 px-2.5 rounded-xl", pickable ? "cursor-pointer hover:bg-fg/[.04]" : "cursor-default", all && "opacity-70")}>
+            <input type="checkbox" className="accent-[var(--primary)] size-4 shrink-0" checked={!pickable || on(o.key)} disabled={!pickable} onChange={() => toggle(o.key)} />
+            <Badge color={tone(o)}>{kindLabel(o)}</Badge>
             <bdi dir="ltr" className="mono text-[12.5px] truncate">{o.name}</bdi>
             {o.label && <span className="text-[12px] text-ink3 truncate">{o.label}</span>}
-            <span className="ms-auto text-[12px] text-ink3 truncate" dir="auto">{o.server}</span>
+            <span className="ms-auto flex items-center min-w-0 text-[12px] text-ink3"><Flag cc={o.cc} /><span className="truncate" dir="auto">{o.server}</span></span>
           </label>
         ))}
+        {others.map((o) => {
+          const sid = o.nodeId ?? 0;
+          const ticked = chosen.includes(sid);
+          const blocked = !o.on && !!o.note;
+          const why = o.note ? noteKey(o.note) : null;
+          return (
+            <div key={o.key} className="rounded-xl">
+              <label className={cx("flex items-center gap-3 min-h-10 px-2.5 rounded-xl", blocked ? "cursor-not-allowed opacity-60" : "cursor-pointer hover:bg-fg/[.04]")}>
+                <input type="checkbox" className="accent-[var(--primary)] size-4 shrink-0" checked={ticked} disabled={blocked && !ticked} onChange={() => flip(sid)} />
+                <Badge color={tone(o)} icon={<Server className="size-3" />}>{kindLabel(o)}</Badge>
+                <bdi dir="ltr" className="mono text-[12.5px] truncate">{o.name}</bdi>
+                <span className="ms-auto flex items-center min-w-0 text-[12px] text-ink3"><Flag cc={o.cc} /><span className="truncate" dir="auto">{o.server}</span></span>
+              </label>
+              {blocked && <p className="ps-[42px] pe-2.5 -mt-1 pb-1.5 text-[11.5px] text-ink3 leading-5" dir={why ? undefined : "ltr"}>{why ? t(why) : o.note}</p>}
+              {!o.on && ticked && <p className="ps-[42px] pe-2.5 -mt-1 pb-1.5 text-[11.5px] text-ok leading-5">{t("pnWillAdd")}</p>}
+              {o.on && !ticked && <p className="ps-[42px] pe-2.5 -mt-1 pb-1.5 text-[11.5px] text-warn leading-5">{t("pnWillRemove")}</p>}
+            </div>
+          );
+        })}
       </div>
-      {!all && value.length === 0 && <p className="text-[12px] text-bad mt-2">{t("pnNone")}</p>}
+      {pickable && !all && value.length === 0 && <p className="text-[12px] text-bad mt-2">{t("pnNone")}</p>}
     </div>
   );
 }
@@ -361,14 +453,18 @@ function Params({ fields, values, onChange, group }: { fields: Field[]; values: 
   const advanced = fields.filter((f) => f.advanced);
   const set = (k: string, v: unknown) => onChange({ ...values, [k]: v });
   const render = (f: Field) => {
+    if (f.when && !isOn(values[f.when])) return null;
     const label = lang === "fa" ? f.labelFa : f.label;
+    const hint = lang === "fa" ? f.hintFa : f.hint;
     const v = values[f.key];
     if (f.type === "bool") return <Toggle key={f.key} checked={!!v} onChange={(x) => set(f.key, x)} label={label} />;
+    if (f.type === "select" && f.custom) return <OwnSelect key={f.key} field={f} label={label} value={v == null ? "" : String(v)} onChange={(x) => set(f.key, x)} />;
     if (f.type === "select")
       return (
         <label key={f.key}>
           <Label>{label}</Label>
           <Select value={v ?? f.options?.[0] ?? ""} onChange={(x) => set(f.key, x)} options={(f.options ?? []).map((o, i) => ({ value: o, label: (lang === "fa" ? f.optionLabelsFa : f.optionLabels)?.[i] ?? o }))} />
+          {hint && <span className="block mt-1.5 text-[12px] leading-5 text-ink3">{hint}</span>}
         </label>
       );
     return (
@@ -392,6 +488,39 @@ function Params({ fields, values, onChange, group }: { fields: Field[]; values: 
           </button>
           {adv && <div className="flex flex-col gap-4 px-3.5 pb-4">{advanced.map(render)}</div>}
         </div>
+      )}
+    </div>
+  );
+}
+
+const OWN = "__own__"; // never a real value
+
+/** an on/off parameter, however it was stored */
+const isOn = (x: unknown) => x === true || x === "true" || x === 1;
+
+/** A select whose options are suggestions: "Your own…" opens a box for any value. */
+function OwnSelect({ field: f, label, value, onChange }: { field: Field; label: string; value: string; onChange: (v: string) => void }) {
+  const { t, lang } = useI18n();
+  const opts = f.options ?? [];
+  const [own, setOwn] = useState(() => value !== "" && !opts.includes(value));
+  const names = lang === "fa" ? f.optionLabelsFa : f.optionLabels;
+  const hint = lang === "fa" ? f.hintFa : f.hint;
+  const pick = (x: string) => {
+    setOwn(x === OWN);
+    onChange(x === OWN ? "" : x);
+  };
+  return (
+    <div>
+      <label>
+        <Label>{label}</Label>
+        <Select value={own ? OWN : value || opts[0] || ""} onChange={pick}
+          options={[...opts.map((o, i) => ({ value: o, label: names?.[i] ?? o })), { value: OWN, label: t("optOwn") }]} />
+      </label>
+      {own && (
+        <>
+          <Input className="mt-2 mono text-[13px]" dir="ltr" value={value} onChange={(e) => onChange(e.target.value)} placeholder={f.placeholder} aria-label={label} autoFocus />
+          {hint && <p className="mt-1.5 text-[12px] leading-5 text-ink3">{hint}</p>}
+        </>
       )}
     </div>
   );

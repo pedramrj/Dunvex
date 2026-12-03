@@ -124,7 +124,7 @@ function Tile({ r, name }: { r: HealthResult; name: string }) {
   return (
     <li>
       <button onClick={() => navigate("protocols", String(r.inboundId))}
-        className={cx("w-full text-start rounded-2xl border px-3 py-2.5 transition-colors hover:bg-fg/[.04]",
+        className={cx("w-full h-full flex flex-col text-start rounded-2xl border px-3 py-2.5 transition-colors hover:bg-fg/[.04]",
           failed ? "border-bad/35 bg-bad/[.06]" : "border-hair bg-fg/[.02]")}>
         <div className="flex items-center gap-2 min-w-0">
           {failed ? <CircleX className="size-4 shrink-0 text-bad" /> : <CircleCheck className="size-4 shrink-0 text-online" />}

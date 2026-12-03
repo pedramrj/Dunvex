@@ -26,6 +26,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/pedramrj/dunvex/internal/util"
 )
 
 // Threats is what the warning needs from the threat lists and the settings.
@@ -330,7 +332,7 @@ func (s *Server) warnHandler() http.Handler {
 			"Kind": Warning, "Fear": !calm, "Lang": lang, "Dir": dir, "Brand": b.Title, "Accent": template.CSS(accent),
 			"Code": t.code, "Headline": t.headline, "Host": domain, "Foot": t.foot,
 			"Support": safeURL(b.Support), "SupportLabel": t.support,
-			"Emblem": emblemB64, "Font": fontB64, "Big": "!",
+			"Emblem": emblemB64, "Font": fontB64, "Big": "!", "Version": util.VersionLabel(Version),
 			"Why": ww["why"], "Reason": ww[list], "Tip": ww["tip"], "BackLabel": ww["back"], "Understand": ww["ok"],
 			"Proceed": ww["go"], "StrictNote": ww["strict"], "Risk": ww["risk"], "High": ww["high"],
 			"Strict": strict, "Preview": preview, "Token": s.guard.token(domain, time.Now()), "Domain": domain, "Back": back,

@@ -85,7 +85,10 @@ func (s *Server) mapServers() []mapServer {
 	if time.Since(s.srvAt) < 2*time.Minute && s.srvCache != nil {
 		return s.srvCache
 	}
-	name := domains.Load(s.St).MainName() // a provider's host name (vm-x7f3…) means nothing on a map
+	name := s.serverName() // the owner's name for it (Servers page)
+	if name == "" {
+		name = domains.Load(s.St).MainName() // a provider's host name (vm-x7f3…) means nothing on a map
+	}
 	if name == "" {
 		name = s.Sys.Get().Hostname
 	}
@@ -125,6 +128,12 @@ func (s *Server) mapServers() []mapServer {
 		}
 	}
 	s.srvCache, s.srvAt = out, time.Now()
+	if out[0].ip == "" {
+		// this server's own address is not known yet (it was just started): look
+		// again in ten seconds, not two minutes, or its place and the flag in
+		// its configs' names would be missing until then
+		s.srvAt = s.srvAt.Add(-2*time.Minute + 10*time.Second)
+	}
 	return out
 }
 

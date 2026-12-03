@@ -16,6 +16,7 @@ import (
 
 	"github.com/pedramrj/dunvex/internal/billing"
 	"github.com/pedramrj/dunvex/internal/store"
+	"github.com/pedramrj/dunvex/internal/util"
 )
 
 // The shop is public, under the subscription path (…/sub/shop/), so the
@@ -94,6 +95,7 @@ type shopPage struct {
 	lang                                            pageLang
 	Lead, Heading, CardLead                         string // sentences with names and amounts in them
 	Title, Currency, Support, FontBase, Brand, Base string
+	Version                                         string // the running build, at the foot of the page
 	Accent                                          template.CSS
 	Mode                                            string // plans | buy | order | closed
 	Renew, RenewToken                               string
@@ -132,7 +134,8 @@ func (s *Server) shopBase(set billing.Settings, l pageLang) shopPage {
 		title = s.St.GetSetting("sub_title", "Dunvex")
 	}
 	return shopPage{L: l.code(), Dir: l.dir(), T: l.shopTexts(), lang: l, Title: title, Currency: set.Currency, Support: set.Support, FontBase: s.SubPath() + "_font/",
-		Brand: s.SubPath() + "_brand/", Base: s.ShopPath(), Accent: template.CSS(accentOr(s.St.GetSetting("sub_accent", "")))}
+		Brand: s.SubPath() + "_brand/", Base: s.ShopPath(), Accent: template.CSS(accentOr(s.St.GetSetting("sub_accent", ""))),
+		Version: util.VersionLabel(s.Version)}
 }
 
 func (s *Server) renderShop(w http.ResponseWriter, code int, p shopPage) {

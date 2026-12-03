@@ -32,7 +32,10 @@ const (
 )
 
 // userRules reports whether a protocol's core takes routing rules per user.
-func userRules(p *protocol.Preset) bool { return p.Engine == "xray" || p.Engine == "singbox" }
+func userRules(p *protocol.Preset) bool {
+	// OpenVPN's tunnels reach the routing as addresses, not as their users
+	return (p.Engine == "xray" || p.Engine == "singbox") && !protocol.IsOpenVPN(p)
+}
 
 // UserRules is userRules for the subscription: the only protocols a child or
 // a user on the recharge notice is given.
