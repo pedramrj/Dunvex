@@ -85,7 +85,8 @@ MASQUE is the IETF's VPN inside HTTP: CONNECT-IP ([RFC 9484](https://www.rfc-edi
 |---|---|
 | v2rayNG 2.4.0 to 2.4.4 (pre-releases) | The `masque://` link or its QR code, or the Xray JSON subscription |
 | v2rayN 8.0 (pre-release) | A MASQUE server added by hand with the details from the user page (server, port, username, password, path, SNI, ALPN, and the certificate's SHA-256 when it is self-signed), or the Xray JSON subscription |
-| Stable v2rayNG (2.3.15), v2rayN (7.25.6) and the other apps | None. Plain subscriptions carry the link to every app, as they carry `tt://` and `ssh://`; Clash and sing-box profiles leave it out |
+| Stable v2rayNG (2.3.15), v2rayN (7.25.6) and the other apps | None. Plain subscriptions carry the link to them too, as they carry `tt://` and `ssh://`; Clash and sing-box profiles leave it out |
+| Hiddify | None, and its lists leave the link out (plain, or while the user sees the recharge page): its link reader (ray2sing) takes every `masque://` link for a Cloudflare WARP device, which cannot sign in here, and one line its core refuses fails the whole profile |
 | sing-box 1.15 (alpha) | Has a `masque-client` outbound; Dunvex does not offer it yet |
 
 **The link.** `masque://<server>:<port>?type=masque&security=tls&sni=<name>&alpn=h3&path=<path>&headers={"Authorization":"Basic <name@id:password in base64>"}#<remark>`, with every value percent-encoded. `fp=chrome` comes only with `alpn=h2` (HTTP/3 has no TLS fingerprint to borrow), and `pcs` only with a self-signed certificate. v2rayNG's link has no place for a name and password (its user part is a WARP private key), so the sign-in rides in `headers` as the Authorization header Xray sends. A space is written `%20`, because v2rayNG reads `+` as a plus. Dunvex reads its own links the way v2rayNG does, for config health and the Xray JSON subscription, and refuses WARP links.
@@ -93,7 +94,7 @@ MASQUE is the IETF's VPN inside HTTP: CONNECT-IP ([RFC 9484](https://www.rfc-edi
 **Limits**
 - Devices show under their tunnel address (10.68.x.x), not their real one: each tunnel counts once toward the device limit, and the map cannot place them.
 - Users of one MASQUE protocol can reach each other's tunnel address, because Xray passes packets between tunnel addresses itself, outside the routing. Xray-based apps accept nothing from the tunnel.
-- **Tested** in unit tests (the inbound, the link, live user changes and where it may run), built against Xray's own MASQUE config code and v2rayNG 2.4's link reader. Not yet traffic-tested with a real Xray core or app.
+- **Tested** in unit tests (the inbound, the link, live user changes, where it may run and which apps' lists carry it), built against Xray's own MASQUE config code and v2rayNG 2.4's link reader. Not yet traffic-tested with a real Xray core or app.
 
 ---
 
@@ -120,7 +121,8 @@ MASQUE استاندارد IETF برای VPN داخل HTTP است: CONNECT-IP ([R
 |---|---|
 | v2rayNG نسخهٔ ۲٫۴٫۰ تا ۲٫۴٫۴ (پیش‌انتشار) | لینک `masque://` یا کد QR آن، یا اشتراک Xray JSON |
 | v2rayN نسخهٔ ۸٫۰ (پیش‌انتشار) | ساختن دستی یک سرور MASQUE با مشخصات صفحهٔ کاربر (سرور، پورت، نام کاربری، رمز، مسیر، SNI، ALPN و برای گواهی خودامضا SHA-256 آن)، یا اشتراک Xray JSON |
-| نسخه‌های پایدار v2rayNG (۲٫۳٫۱۵)، v2rayN (۷٫۲۵٫۶) و برنامه‌های دیگر | هیچ. اشتراک ساده لینک را مثل `tt://` و `ssh://` به همهٔ برنامه‌ها می‌دهد؛ پروفایل‌های Clash و sing-box آن را ندارند |
+| نسخه‌های پایدار v2rayNG (۲٫۳٫۱۵)، v2rayN (۷٫۲۵٫۶) و برنامه‌های دیگر | هیچ. اشتراک ساده لینک را مثل `tt://` و `ssh://` به این‌ها هم می‌دهد؛ پروفایل‌های Clash و sing-box آن را ندارند |
+| Hiddify | هیچ، و فهرست‌هایی که می‌گیرد لینک را ندارند (فهرست معمولی، یا وقتی کاربر صفحهٔ تمدید را می‌بیند): خوانندهٔ لینکش (ray2sing) هر لینک `masque://` را دستگاه WARP مربوط به Cloudflare می‌خواند که اینجا نمی‌تواند وارد شود، و اگر هسته‌اش یک خط را نپذیرد کل پروفایل باز نمی‌شود |
 | sing-box نسخهٔ ۱٫۱۵ (آلفا) | خروجی `masque-client` دارد؛ Dunvex هنوز آن را نمی‌دهد |
 
 **لینک.** `masque://<server>:<port>?type=masque&security=tls&sni=<name>&alpn=h3&path=<path>&headers={"Authorization":"Basic <name@id:password in base64>"}#<remark>` که همهٔ مقدارهایش percent-encode می‌شوند. `fp=chrome` فقط با `alpn=h2` می‌آید (HTTP/3 اثرانگشت TLS ندارد) و `pcs` فقط با گواهی خودامضا. لینک v2rayNG جایی برای نام و رمز ندارد (بخش کاربرش کلید خصوصی WARP است)، پس ورود در `headers` می‌نشیند، به شکل همان هدر Authorization که Xray می‌فرستد. فاصله `%20` نوشته می‌شود، چون v2rayNG علامت `+` را به‌علاوه می‌خواند، نه فاصله. Dunvex لینک‌های خودش را همان‌طور که v2rayNG می‌خواند برای سلامت کانفیگ‌ها و اشتراک Xray JSON می‌خواند و لینک‌های WARP را نمی‌پذیرد.
@@ -128,4 +130,4 @@ MASQUE استاندارد IETF برای VPN داخل HTTP است: CONNECT-IP ([R
 **محدودیت‌ها**
 - دستگاه‌ها با نشانی داخل تونل (10.68.x.x) دیده می‌شوند، نه نشانی واقعی: هر تونل یک بار در محدودیت دستگاه شمرده می‌شود و نقشه جایشان را نمی‌داند.
 - کاربران یک پروتکل MASQUE به نشانی تونل یکدیگر دسترسی دارند، چون Xray بسته‌های بین نشانی‌های تونل را خودش و بیرون از مسیریابی جابه‌جا می‌کند. برنامه‌های مبتنی بر Xray چیزی از داخل تونل نمی‌پذیرند.
-- **آزمایش‌شده** در تست‌های واحد (ورودی، لینک، تغییر زندهٔ کاربران و جاهایی که اجرا می‌شود)، بر پایهٔ کد پیکربندی MASQUE خود Xray و خوانندهٔ لینک v2rayNG نسخهٔ ۲٫۴. هنوز با هستهٔ واقعی Xray یا برنامهٔ واقعی ترافیک‌آزمایی نشده است.
+- **آزمایش‌شده** در تست‌های واحد (ورودی، لینک، تغییر زندهٔ کاربران، جاهایی که اجرا می‌شود و فهرست‌هایی که لینک را دارند)، بر پایهٔ کد پیکربندی MASQUE خود Xray و خوانندهٔ لینک v2rayNG نسخهٔ ۲٫۴. هنوز با هستهٔ واقعی Xray یا برنامهٔ واقعی ترافیک‌آزمایی نشده است.
