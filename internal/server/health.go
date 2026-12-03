@@ -111,6 +111,9 @@ func (s *Server) healthTargets(hu *store.User) []health.Target {
 	nodes := s.nodeMap()
 	var out []health.Target
 	for _, it := range s.items(hu) {
+		if strings.HasPrefix(it.via, entryVia) {
+			continue // its first hop is in the app (entries.go)
+		}
 		t := health.Target{Config: health.Config{InboundID: it.in.ID, Preset: it.p.ID, Name: it.name, Via: it.via}}
 		if n := nodes[it.in.NodeID]; it.in.NodeID != 0 && n != nil {
 			t.Server = n.Name

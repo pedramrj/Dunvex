@@ -37,6 +37,8 @@ func (s *Server) serveSub(w http.ResponseWriter, r *http.Request, rest string) {
 		switch {
 		case strings.Contains(r.Header.Get("Accept"), "text/html") && strings.Contains(ua, "mozilla"):
 			format = "html"
+		case strings.Contains(ua, "hiddify"):
+			format = "links" // "HiddifyNext/… like ClashMeta …": it reads links best, chains included (entries.go)
 		case containsAny(ua, "clash", "mihomo", "stash", "flclash", "koala"):
 			format = "clash"
 		case containsAny(ua, "sing-box", "sfa/", "sfi/", "sfm/", "sft/"):
@@ -177,6 +179,9 @@ func (s *Server) subLinks(r *http.Request, u *store.User, now int64) []string {
 		if strings.HasPrefix(c.Link, "tg://") || strings.HasPrefix(c.Link, "slipnet://") || c.File != "" {
 			continue // Telegram proxies, SlipNet profiles and .conf files are not for these VPN apps (all are on the user page)
 		}
+		if strings.HasPrefix(c.Via, entryVia) && !entryForHiddify(r, c.Via) {
+			continue // a chain only Hiddify reads (entries.go)
+		}
 		out = append(out, c.Link)
 	}
 	return out
@@ -245,7 +250,7 @@ func (s *Server) items(u *store.User) []profileItem {
 			}
 		}
 	}
-	return out
+	return s.entryItems(u, out) // entries.go
 }
 
 func (s *Server) clashProfile(r *http.Request, u *store.User, now int64) []byte {
@@ -253,14 +258,26 @@ func (s *Server) clashProfile(r *http.Request, u *store.User, now int64) []byte 
 	var names []string
 	if s.cutReason(u, now) == "" {
 		gecko := appOpensGecko(r, "clash")
+		hops := s.entryHops(r, u, "clash")
 		for _, it := range s.orderedItems(r, u) {
 			if protocol.IsGecko(it.p, it.in) && !gecko {
 				continue // an older core would refuse the whole profile
 			}
 			if c := protocol.Clash(it.p, it.in, u, it.env, it.name); c != nil {
+				hop, ok := hops.hop(it)
+				if !ok {
+					continue
+				}
+				if hop != "" {
+					c["dialer-proxy"] = hop // through an entry network (entries.go)
+				}
 				proxies = append(proxies, c)
 				names = append(names, it.name)
 			}
+		}
+		if len(names) > 0 {
+			outs, _ := hops.list()
+			proxies = append(proxies, outs...) // the first hops, in no group
 		}
 	}
 	var b bytes.Buffer
@@ -326,13 +343,22 @@ func (s *Server) xrayProfile(r *http.Request, u *store.User, now int64) []byte {
 		if s.St.GetSetting("sub_info_entry", "true") == "true" {
 			placeholder(statusLine(u, now))
 		}
+		hops := s.entryHops(r, u, "xray")
 		for _, it := range s.orderedItems(r, u) {
 			o, err := protocol.XrayOutbound(protocol.Link(it.p, it.in, u, it.env, it.name), "proxy")
 			if err != nil {
 				continue
 			}
+			hop, ok := hops.hop(it)
+			if !ok {
+				continue
+			}
 			protocol.XrayExtras(o, it.p, it.env) // the fragment (VMess too) and Mux.Cool
-			out = append(out, protocol.XrayClientConfig(it.name, o, domains, ips))
+			cfg := protocol.XrayClientConfig(it.name, o, domains, ips)
+			if hop != "" {
+				hops.chainXray(cfg, o, it) // through an entry network (entries.go)
+			}
+			out = append(out, cfg)
 		}
 	}
 	b, _ := json.MarshalIndent(out, "", "  ")
@@ -344,6 +370,7 @@ func (s *Server) singboxProfile(r *http.Request, u *store.User, now int64) []byt
 	var tags []string
 	if s.cutReason(u, now) == "" {
 		gecko, ovpn := appOpensGecko(r, "singbox"), appOpensOpenVPN(r)
+		hops := s.entryHops(r, u, "singbox")
 		for _, it := range s.orderedItems(r, u) {
 			if protocol.IsGecko(it.p, it.in) && !gecko || protocol.IsOpenVPN(it.p) && !ovpn {
 				continue // an older sing-box, or one built without it, would refuse the whole profile
@@ -352,6 +379,15 @@ func (s *Server) singboxProfile(r *http.Request, u *store.User, now int64) []byt
 			if len(items) == 0 {
 				continue
 			}
+			hop, ok := hops.hop(it)
+			if !ok {
+				continue
+			}
+			for _, o := range items {
+				if hop != "" && o["tag"] == it.name {
+					o["detour"] = hop
+				}
+			}
 			tags = append(tags, it.name)
 			if kind == "endpoint" {
 				endpoints = append(endpoints, items...)
@@ -359,6 +395,8 @@ func (s *Server) singboxProfile(r *http.Request, u *store.User, now int64) []byt
 				outbounds = append(outbounds, items...)
 			}
 		}
+		o, e := hops.list() // the first hops of the entry configs (entries.go), in no group
+		outbounds, endpoints = append(outbounds, o...), append(endpoints, e...)
 	}
 	blocked := len(tags) == 0 // no config this account can use: refuse traffic, never send it straight
 	var all []obj
@@ -568,6 +606,8 @@ func (s *Server) subPage(w http.ResponseWriter, r *http.Request, u *store.User) 
 				continue
 			}
 			switch {
+			case strings.HasPrefix(c.Via, entryVia):
+				ln.Hint = l.t("entry_" + strings.TrimPrefix(c.Via, entryVia)) // entries_page.go
 			case strings.HasPrefix(c.Link, "ssh://"):
 				ln.Hint = l.t("sshHint")
 			case strings.HasPrefix(c.Link, "slipnet://"):

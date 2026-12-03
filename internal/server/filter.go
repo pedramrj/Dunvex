@@ -79,6 +79,9 @@ func (s *Server) noticeLinks(r *http.Request, u *store.User, reason string) []st
 		if strings.HasPrefix(c.Link, "tg://") || strings.HasPrefix(c.Link, "slipnet://") || c.File != "" {
 			continue
 		}
+		if strings.HasPrefix(c.Via, entryVia) && !entryForHiddify(r, c.Via) {
+			continue
+		}
 		out = append(out, c.Link)
 	}
 	return out
