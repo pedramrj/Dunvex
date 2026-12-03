@@ -192,7 +192,7 @@ function AudienceCard({ on, onClick, icon, color, label, count, title, className
         on ? "border-primary/50 bg-primary/12" : "border-hair bg-fg/[.02] hover:bg-fg/[.05]")}>
       <div className="flex items-center gap-2 text-[13px] font-medium">
         <span className="grid place-items-center size-7 rounded-lg shrink-0" style={{ color, background: `color-mix(in oklab, ${color} 14%, transparent)` }}>{icon}</span>
-        <span className="truncate">{label}</span>
+        <span className="leading-snug line-clamp-2">{label}</span>
       </div>
       <div className="mt-2 num text-[20px] font-bold leading-none">{count ? n(count.linked) : "—"}
         <span className="text-[12px] font-normal text-ink3"> / {count ? n(count.users) : "—"}</span>

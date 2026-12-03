@@ -39,6 +39,10 @@ type devices struct {
 	// resolve turns a loopback address the edge router dialed from into the
 	// real client IP (sing-box sees only the router)
 	resolve func(addr string) string
+
+	// slot turns an OpenVPN slot (the user an address's traffic is counted
+	// as) into the user holding the address, their device and the inbound
+	slot func(name string) (user, ip string, inbound int64, ok bool)
 }
 
 func newDevices() *devices {
@@ -254,7 +258,19 @@ func (d *devices) singboxLine(line string) bool {
 	if inbound > 0 {
 		d.sbIn[inbound] = true
 	}
+	slot := d.slot
 	d.mu.Unlock()
+	if slot != nil && strings.HasPrefix(user, "ovpn:") {
+		// an OpenVPN tunnel address coming back in to be counted: whoever holds
+		// it, from the device the session came from
+		var ok bool
+		if user, ip, inbound, ok = slot(user); !ok {
+			return true
+		}
+		d.mu.Lock()
+		d.sbIn[inbound] = true
+		d.mu.Unlock()
+	}
 	if user != "" && ip != "" {
 		d.record(user, ip, time.Now().Unix(), 0, inbound, 0)
 	}

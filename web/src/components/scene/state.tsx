@@ -86,8 +86,10 @@ export function usePoll<T>(path: string | null, every: number): T | null {
 
 const SEL_KEY = "dvx-scene-sel";
 
-/** The panel's own name reads better than a provider's host name (vm-x7f3…). */
+/** The owner's name for this server; else the panel's own name, which reads
+ * better than a provider's host name (vm-x7f3…). */
 export function serverName(d: Overview): string {
+  if (d.serverName) return d.serverName;
   const host = typeof location !== "undefined" ? location.hostname : "";
   return (host && host !== "localhost" && !/^[\d.:[\]]+$/.test(host) ? host : "") || d.system.hostname || d.system.publicIp || "Dunvex";
 }
@@ -97,7 +99,7 @@ export function machinesOf(d: Overview, nodes: NodeView[] | null, map: UserMap |
   const pct = (a?: number, b?: number) => (a != null && b ? (a / b) * 100 : undefined);
   const sys = d.system, last = d.live[d.live.length - 1] ?? { up: 0, down: 0 }, me = where.get(0);
   const out: Machine[] = [{
-    id: 0, name: me?.name || serverName(d), role: "server", online: true, city: me?.place?.city, cc: me?.place?.cc,
+    id: 0, name: me?.name || serverName(d), role: "server", online: true, city: me?.place?.city, cc: me?.place?.cc || d.serverCC,
     cpu: sys.cpu, mem: pct(sys.memUsed, sys.memTotal), disk: pct(sys.diskUsed, sys.diskTotal),
     memUsed: sys.memUsed, memTotal: sys.memTotal, diskUsed: sys.diskUsed, diskTotal: sys.diskTotal,
     up: last.up, down: last.down, uptime: sys.uptime, inbounds: d.inboundsOn, tcp: sys.tcp, udp: sys.udp,
@@ -108,7 +110,7 @@ export function machinesOf(d: Overview, nodes: NodeView[] | null, map: UserMap |
       const st = n.status, p = where.get(n.id);
       out.push({
         id: n.id, name: n.name, role: n.role, target: n.role === "relay" ? n.relayTarget : undefined, online: n.online,
-        city: p?.place?.city, cc: p?.place?.cc,
+        city: p?.place?.city, cc: p?.place?.cc || n.cc,
         cpu: st?.cpu, mem: pct(st?.memUsed, st?.memTotal), disk: pct(st?.diskUsed, st?.diskTotal),
         memUsed: st?.memUsed, memTotal: st?.memTotal, diskUsed: st?.diskUsed, diskTotal: st?.diskTotal,
         up: n.rateUp, down: n.rateDown, uptime: st?.uptime, seen: n.lastSeen, inbounds: n.inbounds,

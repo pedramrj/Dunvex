@@ -33,8 +33,9 @@ Users who carry the children's tag (`kids` by default; set it on the Users page,
 rules: the lists and domains chosen for children, on top of everything blocked for everyone. Their blocked web pages
 show the same "not available" page.
 
-Children get only Xray and sing-box protocols (in the subscription and in the servers' configs): only those take rules
-per user, so a child can't skip the rules on AmneziaWG or Mieru. Blocking the browsers' encrypted DNS and the other
+Children get only the Xray and sing-box protocols that take rules per user (in the subscription and in the servers'
+configs), so a child can't skip the rules on AmneziaWG, Mieru or OpenVPN (sing-box's OpenVPN server does not say
+which user a connection belongs to, so it is left out like the others). Blocking the browsers' encrypted DNS and the other
 VPNs is on by default for children for the same reason.
 
 ## Plan ended
@@ -47,8 +48,8 @@ until the next recharge), but:
 - the panel's own names and address, the shop's and support's, and the domains you list still open;
 - everything else is cut.
 
-Their subscription keeps the reason at the top and the Xray and sing-box configs, so the app stays connected and shows
-the page. After the days are over the user is off as before.
+Their subscription keeps the reason at the top and the Xray and sing-box configs (OpenVPN aside, for the same reason as
+for children), so the app stays connected and shows the page. After the days are over the user is off as before.
 
 ## Security engine
 

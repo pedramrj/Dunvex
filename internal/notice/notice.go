@@ -16,6 +16,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/pedramrj/dunvex/internal/util"
 )
 
 //go:embed page.html
@@ -32,6 +34,10 @@ var (
 	emblemB64 = base64.StdEncoding.EncodeToString(emblem)
 	fontB64   = base64.StdEncoding.EncodeToString(font)
 )
+
+// Version is the running build, signed at the foot of every page: main sets
+// it before anything is served, so a page shows the version that serves it.
+var Version = "dev"
 
 // Kinds of notice.
 const (
@@ -134,7 +140,7 @@ func Handler(kind string, brand func() Brand) http.Handler {
 			"Kind": kind, "Lang": lang, "Dir": dir, "Brand": b.Title, "Accent": template.CSS(accent),
 			"Code": t.code, "Headline": t.headline, "Body": t.body, "Host": host,
 			"Shop": safeURL(shop), "ShopLabel": t.shop, "Support": safeURL(b.Support), "SupportLabel": t.support, "Foot": t.foot,
-			"Emblem": emblemB64, "Font": fontB64, "Big": big,
+			"Emblem": emblemB64, "Font": fontB64, "Big": big, "Version": util.VersionLabel(Version),
 		})
 	})
 }

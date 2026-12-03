@@ -2,6 +2,7 @@ package node
 
 import (
 	"context"
+	"encoding/json"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -13,8 +14,10 @@ import (
 	"github.com/pedramrj/dunvex/internal/engine"
 	"github.com/pedramrj/dunvex/internal/pgtest"
 	"github.com/pedramrj/dunvex/internal/protocol"
+	"github.com/pedramrj/dunvex/internal/routing"
 	"github.com/pedramrj/dunvex/internal/store"
 	"github.com/pedramrj/dunvex/internal/sysinfo"
+	"github.com/pedramrj/dunvex/internal/warp"
 )
 
 // startNode runs an agent (no cores installed) behind real TLS.
@@ -184,4 +187,35 @@ func TestStateAndExactlyOnceTraffic(t *testing.T) {
 		t.Fatal("unknown preset should fail")
 	}
 	_ = http.StatusOK
+}
+
+// A node reports its own WARP device (never its keys) and why it has none;
+// it applies exactly the routing the panel sent, whatever it held before.
+func TestNodeReportsItsWarp(t *testing.T) {
+	a, tok, dir := startNode(t)
+	ctx := context.Background()
+	panel, _, _ := LoadOrCreateCert(filepath.Join(dir, "panel"), "panel-client", "dunvex-panel")
+	c := NewClient(tok.Addr, tok.Fingerprint, panel)
+	if err := c.Pair(ctx, tok.Secret); err != nil {
+		t.Fatal(err)
+	}
+	st := a.Status()
+	if st.Warp == nil || st.Warp.Device != nil {
+		t.Fatalf("no device yet: %+v", st.Warp)
+	}
+	routing.SaveAccount(a.St, &warp.Account{ID: "d", Token: "secret-token", PrivateKey: "secret-key", PeerKey: "p", AddressV4: "172.16.0.9", Transport: warp.MASQUE, Type: "free"})
+	a.St.SetSetting(routing.ServersKey, `{"0":{"warp":"all"}}`) // left over from a panel this server once was
+	if _, err := c.Push(ctx, State{Settings: map[string]string{"routing": `{"iran":"direct","warp":"off"}`}}); err != nil {
+		t.Fatal(err)
+	}
+	st = a.Status()
+	if st.Warp == nil || st.Warp.Device == nil || st.Warp.Device.AddressV4 != "172.16.0.9" || st.Warp.Device.Transport != warp.MASQUE {
+		t.Fatalf("device: %+v", st.Warp)
+	}
+	if raw, _ := json.Marshal(st); strings.Contains(string(raw), "secret-") {
+		t.Error("the device's token or key left the node")
+	}
+	if routing.For(a.St, 0).UsesWarp() {
+		t.Error("a choice the panel did not send still applies")
+	}
 }

@@ -69,6 +69,7 @@ type pageLine struct {
 	Group          string        // reality | cdn | udp | classic
 	Net            string        // TCP or UDP
 	Server, CC     string        // the server it reaches, and its country
+	Flag           string        // that country's flag (an image under the subscription path), "" when not known
 	Srv, Rly       int           // the server's and the relay's place in the routes map (-1: none)
 	Relay          string        // the relay it goes through ("" straight)
 	CDN            bool
@@ -79,6 +80,7 @@ type pageLine struct {
 	Link, File     string
 	Download, Hint string
 	Note           string
+	NoQR           bool // an .ovpn: imported as a file, never scanned
 }
 
 // routeMap is the map of the visitor's own routes: the servers their lines
@@ -225,9 +227,10 @@ func (s *Server) pageLines(r *http.Request, u *store.User, entries []ConfigEntry
 			ccs[sv.ID] = sv.Place.CC
 		}
 	}
+	flagBase := s.SubPath() + "_flag/"
 	out := make([]pageLine, 0, len(entries))
 	for i, c := range entries {
-		ln := pageLine{I: i, Name: c.Name, NameWrap: nameParts(c.Name), Link: c.Link, Note: c.Note, CDN: c.Via != "", Srv: -1, Rly: -1}
+		ln := pageLine{I: i, Name: c.Name, NameWrap: nameParts(c.Name, flagBase), Link: c.Link, Note: c.Note, CDN: c.Via != "", Srv: -1, Rly: -1}
 		if p := protocol.Get(c.Preset); p != nil {
 			ln.Proto, ln.Group, ln.Net = p.Name, p.Group, strings.ToUpper(p.Network)
 			ln.Desc = p.Desc
@@ -237,6 +240,9 @@ func (s *Server) pageLines(r *http.Request, u *store.User, entries []ConfigEntry
 		}
 		nid := node[c.InboundID]
 		ln.Server, ln.CC = names[nid], ccs[nid]
+		if flagEmoji(ln.CC) != "" {
+			ln.Flag = flagBase + strings.ToLower(ln.CC) + ".svg"
+		}
 		if j, ok := srvIdx[nid]; ok {
 			ln.Srv = j
 		}
@@ -258,7 +264,10 @@ func (s *Server) pageLines(r *http.Request, u *store.User, entries []ConfigEntry
 
 // nameParts sets a line's name as pieces that never break inside: the first
 // part, then each " · part" (escaped; html/template trusts the result).
-func nameParts(name string) template.HTML {
+func nameParts(name, flagBase string) template.HTML {
+	// a flag the apps draw from its two letters is drawn here as an image:
+	// Windows has no flag emoji and would show the letters
+	cc, name := splitFlag(name)
 	parts := strings.Split(name, " · ")
 	var b strings.Builder
 	for i, p := range parts {
@@ -266,6 +275,9 @@ func nameParts(name string) template.HTML {
 			b.WriteString(" ")
 		}
 		b.WriteString(`<span class="np">`)
+		if i == 0 && cc != "" {
+			b.WriteString(`<img class="fl" src="` + template.HTMLEscapeString(flagBase+strings.ToLower(cc)) + `.svg" alt="" width="16" height="12">`)
+		}
 		if i > 0 {
 			b.WriteString("·\u00a0")
 		}

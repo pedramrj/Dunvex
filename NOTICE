@@ -38,6 +38,9 @@ time and keep their own licenses:
   - Slipstream server (Apache-2.0)  https://github.com/EndPositive/slipstream
     (by EndPositive; downloaded unchanged from its v0.1.1 release, checked
     against a pinned SHA-256, with the first Slipstream)
+  - VayDNS server (CC0 1.0)  https://github.com/net2share/vaydns  (a dnstt
+    fork; downloaded unchanged from its v0.2.8 release, checked against a
+    pinned SHA-256, with the first VayDNS)
   - amneziawg-go  (MIT)  https://github.com/amnezia-vpn/amneziawg-go  (the
     AmneziaWG server; Dunvex release assets include it built without changes
     from the upstream v3 tag, see scripts/build-release.sh)
@@ -60,6 +63,8 @@ SSH menu: Bubble Tea, Lip Gloss and Bubbles by Charm (MIT).
 Panel libraries: React (MIT), Motion (MIT), Magic UI components (MIT),
 Lucide icons (ISC), clsx (MIT), tailwind-merge (MIT), GSAP (Standard License,
 see above). World map land shapes: Natural Earth (public domain) via world-atlas.
+Country flags: flag-icons 7.6.0 by Panayiotis Lipiridis (MIT, licence text in
+web/public/flags/LICENSE), the 4:3 set with its two-letter country codes.
 Go modules keep their own licenses.
 
 Data

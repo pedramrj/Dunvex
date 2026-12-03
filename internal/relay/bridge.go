@@ -12,8 +12,11 @@ package relay
 // links instead of the TLS tunnel's.
 
 import (
+	"crypto/sha256"
 	"crypto/tls"
 	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
 	"log"
 	"net"
 	"sort"
@@ -67,9 +70,12 @@ type BridgeClientConfig struct {
 	Ports     []int               `json:"ports"` // the only local ports the relay may reach
 }
 
+// key is the whole of a link's settings: a change to any of them (a carrier,
+// its port, zone or ECH, the DNS key) starts a new link with them.
 func (c BridgeClientConfig) key() string {
-	b, _ := marshalInts(c.Ports)
-	return c.RelayHost + "|" + c.StaticPub + "|" + c.PSK + "|" + b
+	b, _ := json.Marshal(c)
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:])
 }
 
 func decodeKey32(b64 string) ([32]byte, bool) {

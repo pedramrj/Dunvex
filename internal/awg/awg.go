@@ -146,7 +146,7 @@ func (s *Server) Uptime() int64 {
 func (s *Server) Logs() []string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return append([]string(nil), s.logs...)
+	return append([]string{}, s.logs...)
 }
 
 func (s *Server) fail(err error) error {

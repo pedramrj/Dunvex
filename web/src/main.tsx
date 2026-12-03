@@ -7,6 +7,7 @@ import App from "./App";
 import { I18nProvider } from "./lib/i18n";
 import { PrefsProvider } from "./lib/prefs";
 import { ToastProvider } from "./components/ui";
+import { Tooltips } from "./components/Tooltips";
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
@@ -15,6 +16,7 @@ createRoot(document.getElementById("root")!).render(
         <ToastProvider>
           <App />
         </ToastProvider>
+        <Tooltips />
       </I18nProvider>
     </PrefsProvider>
   </StrictMode>,

@@ -4,7 +4,8 @@
 leaves through Cloudflare WARP instead of the server's own address.
 
 The rules run in Xray and sing-box. Mieru and TrustTunnel send their traffic through a local Xray port whenever a
-rule is on, so they follow the same rules. AmneziaWG (a network interface) and the Telegram proxy are not covered.
+rule is on, so they follow the same rules; OpenVPN runs inside sing-box and follows them too. AmneziaWG (a network
+interface) and the Telegram proxy are not covered.
 Other servers (nodes) get the same rules from the panel.
 
 ## Blocking
@@ -59,6 +60,14 @@ A device made by v1.14.0 or v1.14.1 (WireGuard) is moved to MASQUE with **Move t
 Each node registers its own WARP device the first time the panel's rules need it (one device cannot be used from
 two servers at once).
 
+### Per server (v1.44.2)
+
+With nodes, each server can have WARP of its own. **All servers** holds the shared choice, and every server without
+a choice of its own follows it. Picking a server shows its WARP device, or why it has none (offline, an older
+Dunvex, a registration that failed), and **Its own setting** gives it off, chosen sites or everything, with its own
+domains. A server whose own setting is off sends Iranian sites that would go through WARP straight instead; the
+other servers keep theirs. **Remove WARP** turns WARP off on this server only and deletes its device.
+
 From SSH: `dunvex warp` shows the device, `dunvex warp on` registers it, `dunvex warp check` shows the address seen
 through WARP, `dunvex warp license <key>` adds a WARP+ key and `dunvex warp off` removes it.
 
@@ -71,9 +80,9 @@ gets the same lists as rule-set files that Dunvex writes from them, so both core
 
 | Method | Path | Role | What it does |
 |---|---|---|---|
-| GET | `/routing` | O | The rules, the WARP device (without its keys) and the site groups |
-| PUT | `/routing` | O | Save: `{"blockTorrent":true,"settings":{"blockAds":true,"iran":"block","clientIran":true,"warp":"sites","warpGroups":["ai"],"warpDomains":["grok.com"],"blockDomains":[],"directDomains":[]}}` |
-| POST | `/routing/warp` | O | Register the WARP device |
-| DELETE | `/routing/warp` | O | Turn WARP off and remove the device |
+| GET | `/routing` | O | The rules, this server's WARP device (without its keys), every server's WARP state and own choice (`servers`), and the site groups |
+| PUT | `/routing` | O | Save: `{"blockTorrent":true,"settings":{"blockAds":true,"iran":"block","clientIran":true,"warp":"sites","warpGroups":["ai"],"warpDomains":["grok.com"],"blockDomains":[],"directDomains":[]},"servers":{"0":{"warp":"off"},"2":{"warp":"all","directDomains":["mybank.com"]}}}`. `servers` lists the servers with a choice of their own (`0` is this one); the others follow `settings`. Leave it out to keep the choices as they are |
+| POST | `/routing/warp` | O | Register this server's WARP device |
+| DELETE | `/routing/warp` | O | Turn WARP off on this server and remove its device; the other servers keep theirs |
 | POST | `/routing/warp/license` | O | Add a WARP+ key: `{"license":"…"}` |
 | POST | `/routing/warp/check` | O | The address seen through WARP and directly |

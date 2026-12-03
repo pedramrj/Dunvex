@@ -14,9 +14,12 @@ import { usePrefs } from "../lib/prefs";
 
 const W = WORLD.w, H = WORLD.h;
 export const SERVER_COLORS = ["#3d8bff", "#24cfd2", "#a48bff", "#3ad48a", "#ff8fb1", "#f2c94c", "#7fd1ff"];
-export const serverColor = (servers: MapServer[], id: number) => {
-  const i = servers.findIndex((s) => s.id === id);
-  return SERVER_COLORS[(i < 0 ? 0 : i) % SERVER_COLORS.length];
+/** The same seven a step deeper, for the light theme's pale map, globe and rack. */
+export const SERVER_COLORS_LIGHT = ["#1f63d6", "#0a8a8d", "#6e4fe0", "#12965a", "#d1436f", "#a87d00", "#1782c0"];
+/** A server's colour, the same everywhere (its place in the list); light: the light theme's set. */
+export const serverColor = (servers: MapServer[], id: number, light = false) => {
+  const i = servers.findIndex((s) => s.id === id), set = light ? SERVER_COLORS_LIGHT : SERVER_COLORS;
+  return set[(i < 0 ? 0 : i) % set.length];
 };
 
 type View = { k: number; x: number; y: number };
@@ -67,7 +70,8 @@ interface Props {
 
 export function Earth({ data, focusUser, hl, setHl, height = 520, compact, follow, fill }: Props) {
   const { t, lang, n, sep } = useI18n();
-  const { prefs } = usePrefs();
+  const { prefs, resolvedTheme } = usePrefs();
+  const light = resolvedTheme === "light";
   const [view, setViewState] = useState<View>(FULL);
   const viewRef = useRef<View>(FULL);
   const tween = useRef(0);
@@ -129,18 +133,18 @@ export function Earth({ data, focusUser, hl, setHl, height = 520, compact, follo
       for (const [sid, count] of per) {
         const pin = pinOf.get(sid);
         if (!pin || Math.hypot(pin[0] - at[0], pin[1] - at[1]) < 2) continue;
-        out.push({ key: placeKey(p) + ">" + sid, d: arc(at, pin), color: serverColor(servers, sid), place: placeKey(p), server: sid, w: Math.min(3, 0.8 + Math.log2(1 + count) * 0.6) });
+        out.push({ key: placeKey(p) + ">" + sid, d: arc(at, pin), color: serverColor(servers, sid, light), place: placeKey(p), server: sid, w: Math.min(3, 0.8 + Math.log2(1 + count) * 0.6) });
       }
     }
     for (const sv of servers) if (sv.role === "relay") ride(sv.id, sv.target ?? 0, 0);
     for (const [k, tr] of trunks) {
       const a = pinOf.get(tr.from), b = pinOf.get(tr.to);
       if (!a || !b || Math.hypot(a[0] - b[0], a[1] - b[1]) < 2) continue;
-      out.push({ key: "t:" + k, d: arc(a, b), color: serverColor(servers, tr.to), place: "", server: tr.to, trunk: true, idle: tr.count === 0,
+      out.push({ key: "t:" + k, d: arc(a, b), color: serverColor(servers, tr.to, light), place: "", server: tr.to, trunk: true, idle: tr.count === 0,
         w: tr.count ? Math.min(3.6, 1.1 + Math.log2(1 + tr.count) * 0.7) : 1 });
     }
     return out;
-  }, [places, pinOf, servers]);
+  }, [places, pinOf, servers, light]);
 
   // the drawer's map opens on its user
   useEffect(() => {
@@ -211,8 +215,9 @@ export function Earth({ data, focusUser, hl, setHl, height = 520, compact, follo
   const litPlace = (p: MapPlace) => isHl(placeKey(p), p.devices.map((d) => d.uid), p.devices.flatMap((d) => (d.relay ? [...d.via, d.relay] : d.via)), p.devices.map((d) => d.asn ?? 0));
 
   // place names, placed on every draw: the lit and busier places first, each right of its dot (else
-  // left of it), inside the view and clear of every name already placed and of the servers' pins and
-  // names; a name that fits nowhere is left off (its light, the lists and the tooltip still name it)
+  // left of it), inside the view and clear of every name already placed, of every place's light and
+  // of the servers' pins and names; a name that fits nowhere is left off (its light, the lists and
+  // the tooltip still name it)
   const names = new Map<string, { x: number; right: boolean }>();
   if (!compact) {
     const taken: [number, number, number, number][] = [];
@@ -221,6 +226,10 @@ export function Earth({ data, focusUser, hl, setHl, height = 520, compact, follo
       if (!pin) continue;
       const z = 6 * s, w = sv.name.length * 6.6 * s, ny = pin[1] - z * 2.6;
       taken.push([pin[0] - z, pin[1] - z, pin[0] + z, pin[1] + z], [pin[0] - w / 2, ny - 9 * s, pin[0] + w / 2, ny + 3 * s]);
+    }
+    for (const p of places) {
+      const [x, y] = toXY(p.lon, p.lat), r = (2.2 + 4.5 * Math.sqrt(p.devices.length / maxDev)) * s;
+      taken.push([x - r, y - r, x + r, y + r]);
     }
     const ranked = places.map((p) => ({ p, on: litPlace(p) })).sort((a, b) => Number(b.on) - Number(a.on) || b.p.devices.length - a.p.devices.length);
     for (const { p } of ranked) {
@@ -238,6 +247,12 @@ export function Earth({ data, focusUser, hl, setHl, height = 520, compact, follo
     }
   }
 
+  const placeEvents = (p: MapPlace, key: string) => ({
+    onPointerEnter: (e: React.PointerEvent) => { const b = box.current!.getBoundingClientRect(); setTip({ x: e.clientX - b.left, y: e.clientY - b.top, p }); },
+    onPointerLeave: () => setTip(null),
+    onClick: (e: React.MouseEvent) => { e.stopPropagation(); setHl?.(hl === key ? null : key); },
+  });
+
   return (
     <div ref={box} className="relative overflow-hidden select-none earth" style={height === "auto" ? { aspectRatio: "2 / 1", touchAction: "none" } : { height, touchAction: "none" }}
       onPointerDown={(e) => { (e.target as Element).setPointerCapture?.(e.pointerId); drag.current = { px: e.clientX, py: e.clientY, v: view }; }}
@@ -251,15 +266,15 @@ export function Earth({ data, focusUser, hl, setHl, height = 520, compact, follo
       onDoubleClick={(e) => { const r = box.current!.getBoundingClientRect(); zoomAt(1.8, (e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height); }}>
       <svg viewBox={`${view.x} ${view.y} ${W / k} ${vh(k, aspect)}`} preserveAspectRatio="xMidYMid meet" className="w-full h-full block" role="img" aria-label={t("liveMap")}>
         <defs>
-          <radialGradient id="earthGlow" cx="50%" cy="45%" r="60%"><stop offset="0" stopColor="#12161d" /><stop offset="1" stopColor="#07080a" /></radialGradient>
+          <radialGradient id="earthGlow" cx="50%" cy="45%" r="60%"><stop offset="0" stopColor="var(--map-sea-a)" /><stop offset="1" stopColor="var(--map-sea-b)" /></radialGradient>
           <filter id="earthSoft" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="2.2" /></filter>
         </defs>
         <rect x={0} y={0} width={W} height={H} fill="url(#earthGlow)" />
-        <g opacity={0.5} stroke="#1a1d22" strokeWidth={0.5} vectorEffect="non-scaling-stroke" fill="none">
+        <g opacity={0.5} stroke="var(--map-grid)" strokeWidth={0.5} vectorEffect="non-scaling-stroke" fill="none">
           {[-60, -30, 0, 30, 60].map((lat) => { const a = toXY(-180, lat), b = toXY(180, lat); return <line key={lat} x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} vectorEffect="non-scaling-stroke" />; })}
         </g>
-        <path d={LAND} fill="#1b1e24" stroke="#363b44" strokeWidth={0.6} vectorEffect="non-scaling-stroke" />
-        <path d={BORDERS} fill="none" stroke="#2b2f36" strokeWidth={0.5} vectorEffect="non-scaling-stroke" />
+        <path d={LAND} fill="var(--map-land)" stroke="var(--map-coast)" strokeWidth={0.6} vectorEffect="non-scaling-stroke" />
+        <path d={BORDERS} fill="none" stroke="var(--map-border)" strokeWidth={0.5} vectorEffect="non-scaling-stroke" />
 
         {/* arcs, then the packets riding them */}
         <g fill="none">
@@ -271,27 +286,20 @@ export function Earth({ data, focusUser, hl, setHl, height = 520, compact, follo
               <g key={a.key} opacity={on ? 1 : 0.12} style={{ transition: "opacity .3s" }}>
                 <path d={a.d} stroke={a.color} strokeWidth={a.w} strokeOpacity={a.idle ? 0.3 : 0.45} vectorEffect="non-scaling-stroke" className="earth-arc"
                   strokeDasharray={a.trunk ? "4 3" : undefined} />
-                {!a.idle && <path d={a.d} stroke="#fff" strokeWidth={a.w * 0.9} strokeOpacity={0.85} vectorEffect="non-scaling-stroke" strokeLinecap="round" className={a.trunk ? "earth-packet earth-trunk" : "earth-packet"} pathLength={100} />}
+                {!a.idle && <path d={a.d} stroke="var(--map-packet)" strokeWidth={a.w * 0.9} strokeOpacity={0.85} vectorEffect="non-scaling-stroke" strokeLinecap="round" className={a.trunk ? "earth-packet earth-trunk" : "earth-packet"} pathLength={100} />}
               </g>
             );
           })}
         </g>
 
-        {/* places */}
+        {/* places: their lights here; their names last, over every light and pin */}
         {places.map((p) => {
           const [x, y] = toXY(p.lon, p.lat), key = placeKey(p);
           const r = (2.2 + 4.5 * Math.sqrt(p.devices.length / maxDev)) * s;
-          const on = litPlace(p), lab = names.get(key);
           return (
-            <g key={key} opacity={on ? 1 : 0.25} style={{ transition: "opacity .3s", cursor: "pointer" }}
-              onPointerEnter={(e) => { const b = box.current!.getBoundingClientRect(); setTip({ x: e.clientX - b.left, y: e.clientY - b.top, p }); }}
-              onPointerLeave={() => setTip(null)}
-              onClick={(e) => { e.stopPropagation(); setHl?.(hl === key ? null : key); }}>
-              <circle cx={x} cy={y} r={r * 2.4} fill="#ffb23f" opacity={0.18} filter="url(#earthSoft)" />
-              <circle cx={x} cy={y} r={r} fill="#ffb23f" stroke="#08090b" strokeWidth={0.8} vectorEffect="non-scaling-stroke" className="earth-place" />
-              {lab && (
-                <text x={lab.x} y={y + 3.5 * s} textAnchor={lab.right ? "start" : "end"} fontSize={10.5 * s} fill="#ece9e2" stroke="#08090b" strokeWidth={2.6 * s} paintOrder="stroke" style={{ direction: "ltr" }}>{p.city || regionName(p.cc, lang)}</text>
-              )}
+            <g key={key} opacity={litPlace(p) ? 1 : 0.25} style={{ transition: "opacity .3s", cursor: "pointer" }} {...placeEvents(p, key)}>
+              <circle cx={x} cy={y} r={r * 2.4} fill="var(--map-place)" opacity={0.18} filter="url(#earthSoft)" />
+              <circle cx={x} cy={y} r={r} fill="var(--map-place)" stroke="var(--map-halo)" strokeWidth={0.8} vectorEffect="non-scaling-stroke" className="earth-place" />
             </g>
           );
         })}
@@ -300,13 +308,24 @@ export function Earth({ data, focusUser, hl, setHl, height = 520, compact, follo
         {servers.map((sv) => {
           const pin = pinOf.get(sv.id);
           if (!pin) return null;
-          const c = serverColor(servers, sv.id), [x, y] = pin, z = 6 * s;
+          const c = serverColor(servers, sv.id, light), [x, y] = pin, z = 6 * s;
           const on = !hl || hl === "s:" + sv.id || !hl.startsWith("s:");
           return (
             <g key={sv.id} opacity={on ? 1 : 0.3} style={{ cursor: "pointer" }} onClick={(e) => { e.stopPropagation(); setHl?.(hl === "s:" + sv.id ? null : "s:" + sv.id); }}>
               <circle cx={x} cy={y} r={z * 2.2} fill="none" stroke={c} strokeOpacity={0.5} strokeWidth={1} vectorEffect="non-scaling-stroke" strokeDasharray={sv.role === "relay" ? "3 3" : undefined} className={sv.online ? "earth-ring" : undefined} />
-              <path d={`M${x},${y - z} L${x + z},${y} L${x},${y + z} L${x - z},${y} Z`} fill={sv.online ? c : "#3a3d44"} stroke="#08090b" strokeWidth={1} vectorEffect="non-scaling-stroke" />
-              {!compact && <text x={x} y={y - z * 2.6} textAnchor="middle" fontSize={10.5 * s} fontWeight={600} fill={c} stroke="#08090b" strokeWidth={2.8 * s} paintOrder="stroke" style={{ direction: "ltr" }}>{sv.name}</text>}
+              <path d={`M${x},${y - z} L${x + z},${y} L${x},${y + z} L${x - z},${y} Z`} fill={sv.online ? c : "var(--map-off)"} stroke="var(--map-halo)" strokeWidth={1} vectorEffect="non-scaling-stroke" />
+              {!compact && <text x={x} y={y - z * 2.6} textAnchor="middle" fontSize={10.5 * s} fontWeight={600} fill={light ? "var(--map-ink)" : c} stroke="var(--map-halo)" strokeWidth={2.8 * s} paintOrder="stroke" style={{ direction: "ltr" }}>{sv.name}</text>}
+            </g>
+          );
+        })}
+
+        {places.map((p) => {
+          const key = placeKey(p), lab = names.get(key);
+          if (!lab) return null;
+          const y = toXY(p.lon, p.lat)[1];
+          return (
+            <g key={"n:" + key} opacity={litPlace(p) ? 1 : 0.25} style={{ transition: "opacity .3s", cursor: "pointer" }} {...placeEvents(p, key)}>
+              <text x={lab.x} y={y + 3.5 * s} textAnchor={lab.right ? "start" : "end"} fontSize={10.5 * s} fill="var(--map-ink)" stroke="var(--map-halo)" strokeWidth={2.6 * s} paintOrder="stroke" style={{ direction: "ltr" }}>{p.city || regionName(p.cc, lang)}</text>
             </g>
           );
         })}
@@ -335,6 +354,7 @@ export function Earth({ data, focusUser, hl, setHl, height = 520, compact, follo
 /** The whole page: the map with its categorised side lists. */
 export function EarthView({ height = "auto" }: { height?: number | string }) {
   const { t, lang, n, sep } = useI18n();
+  const light = usePrefs().resolvedTheme === "light";
   const [data, setData] = useState<UserMap | null>(null);
   const [err, setErr] = useState("");
   const [hl, setHl] = useState<string | null>(null);
@@ -439,7 +459,7 @@ export function EarthView({ height = "auto" }: { height?: number | string }) {
           ))}
           {tab === "server" && byServer.map(({ s, devices, users }) => (
             <button key={s.id} onClick={() => setHl(hl === "s:" + s.id ? null : "s:" + s.id)} className={cx("row-btn py-2.5", hl === "s:" + s.id && "on")}>
-              <span className="size-3 rotate-45 rounded-[2px] shrink-0" style={{ background: s.online ? serverColor(data!.servers, s.id) : "#3a3d44" }} />
+              <span className="size-3 rotate-45 rounded-[2px] shrink-0" style={{ background: s.online ? serverColor(data!.servers, s.id, light) : "var(--map-off)" }} />
               <span className="min-w-0 text-start"><b className="block font-semibold truncate" dir="ltr">{s.name}</b><span className="block text-[12px] text-ink3 truncate">{s.place ? (s.place.city ? s.place.city + " · " : "") + regionName(s.place.cc, lang) : t("mapUnknownCity")}{s.role === "relay" ? " · " + t("mapRelay") : ""}</span></span>
               <span className="ms-auto text-end text-[12.5px] text-ink2 num whitespace-nowrap">{n(users)} {t("mapStatUsers")}<span className="block text-ink3">{n(devices)} {t("mapStatDevices")}</span></span>
             </button>
@@ -467,7 +487,9 @@ export function EarthView({ height = "auto" }: { height?: number | string }) {
         <div className="px-3 py-2.5 border-t border-hair text-[11.5px] text-ink3 leading-6">
           {data && (data.relayed > 0 || data.unplaced > 0) && <div>{data.relayed > 0 && t("mapRelayed").replace("{n}", n(data.relayed))}{data.relayed > 0 && data.unplaced > 0 && sep}{data.unplaced > 0 && t("mapUnplaced").replace("{n}", n(data.unplaced))}</div>}
           {data && !data.city && <div>{t("mapNoCity")}</div>}
-          <div>{t("mapSource").replace("{src}", data?.source || "DB-IP")}</div>
+          {/* the source's own (Latin) name in its own direction, the map's credit on a line of its own */}
+          <div>{t("mapSource").split("{src}")[0]}<bdi>{data?.source || "DB-IP"}</bdi>{t("mapSource").split("{src}")[1]}</div>
+          <div>{t("mapCoasts")}</div>
         </div>
       </aside>
     </div>

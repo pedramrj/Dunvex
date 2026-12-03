@@ -195,12 +195,13 @@ func (s *Server) items(u *store.User) []profileItem {
 	inbounds, _ := s.St.Inbounds()
 	restricted := s.restricted(u)
 	title := s.St.GetSetting("sub_title", "Dunvex")
+	flags := s.configFlags()
 	local, nodes := s.Env(), s.nodeMap()
 	cl := s.cdnLinks(local)
 	var out []profileItem
 	seen := map[string]int{}
 	for _, in := range inbounds {
-		if !in.Enabled || !u.AllowsInbound(in.ID) {
+		if !in.Enabled || !u.AllowsIn(in) {
 			continue
 		}
 		p := protocol.Get(in.Preset)
@@ -212,8 +213,9 @@ func (s *Server) items(u *store.User) []profileItem {
 		}
 		env := s.frontEnv(in, s.envFor(in, local, nodes), inbounds)
 		relays := relaysFor(in, p, nodes)
+		fl := flags[in.NodeID] // the flag of the server its traffic leaves from (as configsFor names it)
 		if !onlyViaRelay(relays) && cl.direct(in, p) && !namesOnly(in, nodes) && usesName(in, keyDirect) {
-			name := remarkFor(in, p, u, title, nodes)
+			name := fl + remarkFor(in, p, u, title, nodes)
 			if seen[name]++; seen[name] > 1 {
 				name = fmt.Sprintf("%s %d", name, seen[name])
 			}
@@ -227,7 +229,7 @@ func (s *Server) items(u *store.User) []profileItem {
 			if !usesName(in, v.key) {
 				continue // the protocol gives no config through this name
 			}
-			name := v.name
+			name := fl + v.name
 			if seen[name]++; seen[name] > 1 {
 				name = fmt.Sprintf("%s %d", name, seen[name])
 			}
@@ -235,7 +237,7 @@ func (s *Server) items(u *store.User) []profileItem {
 		}
 		for _, r := range relays {
 			for _, c := range relayCopies(in, p, title, r) {
-				name := c.name
+				name := fl + c.name
 				if seen[name]++; seen[name] > 1 {
 					name = fmt.Sprintf("%s %d", name, seen[name])
 				}
@@ -250,7 +252,11 @@ func (s *Server) clashProfile(r *http.Request, u *store.User, now int64) []byte 
 	var proxies []obj
 	var names []string
 	if s.cutReason(u, now) == "" {
+		gecko := appOpensGecko(r, "clash")
 		for _, it := range s.orderedItems(r, u) {
+			if protocol.IsGecko(it.p, it.in) && !gecko {
+				continue // an older core would refuse the whole profile
+			}
 			if c := protocol.Clash(it.p, it.in, u, it.env, it.name); c != nil {
 				proxies = append(proxies, c)
 				names = append(names, it.name)
@@ -337,7 +343,11 @@ func (s *Server) singboxProfile(r *http.Request, u *store.User, now int64) []byt
 	var outbounds, endpoints []obj
 	var tags []string
 	if s.cutReason(u, now) == "" {
+		gecko, ovpn := appOpensGecko(r, "singbox"), appOpensOpenVPN(r)
 		for _, it := range s.orderedItems(r, u) {
+			if protocol.IsGecko(it.p, it.in) && !gecko || protocol.IsOpenVPN(it.p) && !ovpn {
+				continue // an older sing-box, or one built without it, would refuse the whole profile
+			}
 			kind, items := protocol.SingboxOutbound(it.p, it.in, u, it.env, it.name)
 			if len(items) == 0 {
 				continue
@@ -421,7 +431,8 @@ func (s *Server) singboxProfile(r *http.Request, u *store.User, now int64) []byt
 	return b
 }
 
-// confFile sends one AmneziaWG .conf of the user (?i=inbound id, else the first).
+// confFile sends one file config of the user, an AmneziaWG .conf or an
+// OpenVPN .ovpn (?i=inbound id, else the first; &r=relay id through a relay).
 func (s *Server) confFile(w http.ResponseWriter, r *http.Request, u *store.User, now int64) {
 	if reason := blockedReason(u, now); reason != "" {
 		http.Error(w, reason, http.StatusForbidden)
@@ -432,7 +443,11 @@ func (s *Server) confFile(w http.ResponseWriter, r *http.Request, u *store.User,
 		if c.File == "" || (want != "" && want != fmt.Sprint(c.InboundID)) || (via != "" && via != fmt.Sprint(c.RelayID)) || (via == "" && want != "" && c.RelayID != 0) {
 			continue
 		}
-		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		ct := "text/plain; charset=utf-8"
+		if strings.HasSuffix(c.File, ".ovpn") {
+			ct = "application/x-openvpn-profile" // the type phones hand to OpenVPN Connect
+		}
+		w.Header().Set("Content-Type", ct)
 		w.Header().Set("Content-Disposition", `attachment; filename="`+c.File+`"`)
 		w.Write([]byte(c.Link))
 		return
@@ -547,6 +562,9 @@ func (s *Server) subPage(w http.ResponseWriter, r *http.Request, u *store.User) 
 				if c.RelayID != 0 {
 					ln.Download += "&r=" + fmt.Sprint(c.RelayID)
 				}
+				if strings.HasSuffix(c.File, ".ovpn") {
+					ln.Hint, ln.NoQR = l.t("ovpnHint"), true
+				}
 				continue
 			}
 			switch {
@@ -561,7 +579,8 @@ func (s *Server) subPage(w http.ResponseWriter, r *http.Request, u *store.User) 
 		}
 	}
 	data := map[string]any{
-		"Title": title, "User": u, "View": v, "Sub": sub, "SubQR": template.HTML(QRSVG(sub)),
+		"Version": util.VersionLabel(s.Version),
+		"Title":   title, "User": u, "View": v, "Sub": sub, "SubQR": template.HTML(QRSVG(sub)),
 		"Used": util.HumanBytes(u.Used()), "Limit": limitText(u.DataLimit), "Pct": fmt.Sprintf("%.1f", pct),
 		"Expire": expire, "Reason": pageReason(u, now, l), "Apps": appLinks(sub, title), "AppGet": appGet,
 		"Support": s.St.GetSetting("support_url", ""), "Announce": s.St.GetSetting("announce", ""),

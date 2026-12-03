@@ -236,7 +236,7 @@ func TestPrivateNamesRefusedOnRealCores(t *testing.T) {
 					"sniffing": obj{"enabled": true, "destOverride": []string{"http", "tls", "quic"}, "routeOnly": true}}}, rp, false)
 			} else {
 				core = m.SingBox
-				cfg = m.singboxConfig([]obj{{"type": "mixed", "tag": "in-test", "listen": "127.0.0.1", "listen_port": socks}}, nil, nil, rp)
+				cfg = m.singboxConfig([]obj{{"type": "mixed", "tag": "in-test", "listen": "127.0.0.1", "listen_port": socks}}, nil, nil, rp, nil)
 				delete(cfg, "experimental")
 			}
 			b, _ := json.MarshalIndent(cfg, "", "  ")

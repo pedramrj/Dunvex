@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import {
-  ArrowDownUp, Bot, EyeOff, Layers, Palette, Sparkles, Cpu, Globe, HardDriveDownload, KeyRound, LayoutPanelLeft, Link2, Plus, RefreshCw, Scissors, ScrollText, Send, ShieldCheck, ShieldOff, Trash2,
+  ArrowDownUp, Bot, EyeOff, Info as InfoIcon, Layers, Palette, Sparkles, Cpu, Globe, HardDriveDownload, KeyRound, LayoutPanelLeft, Link2, Plus, RefreshCw, Scissors, ScrollText, Send, ShieldCheck, ShieldOff, Trash2,
   Search, UserCog, Users as UsersIcon, Waves, Webhook,
 } from "lucide-react";
 import { api, VERSION, type Admin, type CoreStatus, type Role } from "../lib/api";
@@ -16,6 +16,7 @@ import { TrialPanel } from "../components/Trial";
 import { SupportSettingsPanel } from "../components/SupportSettings";
 import { Logo } from "../components/Logo";
 import { IntegrationsTab } from "./Integrations";
+import { AboutTab } from "../components/About";
 import { ErrText } from "../components/ErrText";
 
 type S = Record<string, string>;
@@ -29,7 +30,7 @@ type Info = {
   telegram?: { running: boolean; configured: boolean; username: string; error: string; admins: number };
   tricks?: Tricks;
 };
-type TabId = "appearance" | "server" | "sub" | "brand" | "panel" | "security" | "admins" | "telegram" | "integrations" | "cores" | "backup";
+type TabId = "appearance" | "server" | "sub" | "brand" | "panel" | "security" | "admins" | "telegram" | "integrations" | "cores" | "backup" | "about";
 
 const tabs: { id: TabId; key: Key; icon: typeof Globe; need: Role }[] = [
   { id: "server", key: "serverAddress", icon: Globe, need: "owner" },
@@ -44,6 +45,8 @@ const tabs: { id: TabId; key: Key; icon: typeof Globe; need: Role }[] = [
   { id: "backup", key: "backup", icon: HardDriveDownload, need: "owner" },
   // how this browser shows the panel: last, it is set once
   { id: "appearance", key: "appearance", icon: Palette, need: "reseller" },
+  // the nameplate: version, license, copyright, maker
+  { id: "about", key: "about", icon: InfoIcon, need: "reseller" },
 ];
 
 /** The translation key of a settings tab, for the breadcrumb. */
@@ -86,6 +89,7 @@ export function SettingsPage({ arg }: { arg?: string }) {
           {tab === "cores" && <CoresPanel />}
           {tab === "backup" && <BackupsTab />}
           {tab === "integrations" && <IntegrationsTab />}
+          {tab === "about" && <AboutTab admin={can(role, "admin")} />}
         </div>
       </div>
     </div>
@@ -179,7 +183,8 @@ function OwnerSettings({ tab }: { tab: TabId }) {
         </div>
         <div className="mt-5"><Toggle checked={s.sub_info_entry !== "false"} onChange={(v) => set("sub_info_entry", String(v))} label={t("infoEntry")} /></div>
         <div className="mt-3"><Toggle checked={s.sub_isp_order !== "false"} onChange={(v) => set("sub_isp_order", String(v))} label={t("ispOrder")} hint={t("ispOrderHint")} /></div>
-        <SaveBar keys={["sub_title", "sub_update_hours", "support_url", "announce", "sub_base_url", "sub_info_entry", "sub_isp_order"]} />
+        <div className="mt-3"><Toggle checked={s.sub_flags !== "false"} onChange={(v) => set("sub_flags", String(v))} label={t("subFlags")} hint={t("subFlagsHint")} /></div>
+        <SaveBar keys={["sub_title", "sub_update_hours", "support_url", "announce", "sub_base_url", "sub_info_entry", "sub_isp_order", "sub_flags"]} />
       </Panel>
       <Panel icon={<Scissors className="size-4" />} title={t("fragment")} sub={t("fragmentSub")}
         action={<Badge color={s.fragment === "true" ? "var(--color-online)" : "var(--color-ink3)"}>{s.fragment === "true" ? t("on") : t("off")}</Badge>}>

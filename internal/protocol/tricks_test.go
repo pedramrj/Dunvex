@@ -286,6 +286,9 @@ func TestTricksOnServer(t *testing.T) {
 				t.Errorf("%s: echServerKeys %v", p.ID, keys)
 			}
 		case "singbox":
+			if IsOpenVPN(p) {
+				continue // an endpoint, with neither ECH nor multiplex
+			}
 			ibs, err := SingboxInbounds(p, in, []*store.User{u}, env)
 			if err != nil {
 				t.Fatal(p.ID, err)

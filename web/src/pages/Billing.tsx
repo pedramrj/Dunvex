@@ -158,7 +158,7 @@ function Orders({ currency, onChange }: { currency: string; onChange: () => void
               <button onClick={() => setOpen(o)} className="w-full text-start flex flex-wrap items-center gap-x-4 gap-y-1 px-[var(--pad)] py-3 hover:bg-fg/[.03] transition-colors">
                 <span className="mono text-[13px] font-semibold w-24" dir="ltr">{o.code}</span>
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-[13.5px] font-medium">{t(("orderKind_" + o.kind) as Key)}{o.planName && " · " + o.planName}</span>
+                  <span className="line-clamp-2 text-[13.5px] font-medium">{t(("orderKind_" + o.kind) as Key)}{o.planName && " · " + o.planName}</span>
                   <span className="block truncate text-[12px] text-ink3" dir="auto">{o.userName || o.adminName || o.contact || "—"}</span>
                 </span>
                 <span className="num text-[13.5px] font-semibold">{n(o.amount)} <span className="text-ink3 font-normal text-[12px]">{currency}</span></span>

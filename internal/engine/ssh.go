@@ -56,7 +56,7 @@ type sshLogs struct{}
 func (sshLogs) Logs() []string {
 	sshLog.mu.Lock()
 	defer sshLog.mu.Unlock()
-	return append([]string(nil), sshLog.logs...)
+	return append([]string{}, sshLog.logs...)
 }
 
 // SSHLogger is the panel's handle on the SSH server's log lines.

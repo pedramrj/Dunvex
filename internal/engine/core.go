@@ -368,7 +368,7 @@ func (c *Core) readLogs(r io.Reader) {
 func (c *Core) Logs() []string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return append([]string(nil), c.logs...)
+	return append([]string{}, c.logs...) // [] not null when it has not run
 }
 
 // Status is a JSON-friendly snapshot.

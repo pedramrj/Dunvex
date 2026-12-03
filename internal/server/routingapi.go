@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -14,20 +15,23 @@ import (
 	"github.com/pedramrj/dunvex/internal/warp"
 )
 
-type warpView struct {
-	Transport string `json:"transport"` // masque or wireguard
-	Type      string `json:"type"`
-	AddressV4 string `json:"addressV4"`
-	AddressV6 string `json:"addressV6"`
-	Endpoint  string `json:"endpoint"`
-	Created   int64  `json:"created"`
-	License   bool   `json:"license"` // a WARP+ key is bound
+// warpServer is one server's WARP: its own choice or the shared one, and its device.
+type warpServer struct {
+	ID       int64           `json:"id"` // 0: this server
+	Name     string          `json:"name"`
+	CC       string          `json:"cc,omitempty"`
+	Own      *routing.Choice `json:"own"`             // nil: it follows the shared choice
+	Device   *routing.Device `json:"device"`          // its WARP device, as it last told (nil: none yet)
+	Error    string          `json:"error,omitempty"` // why it has none
+	Reported bool            `json:"reported"`        // it tells its device (nodes from before v1.44.2 do not)
+	Online   bool            `json:"online"`
 }
 
 type routingView struct {
 	Settings     routing.Settings `json:"settings"`
 	BlockTorrent bool             `json:"blockTorrent"`
-	Warp         *warpView        `json:"warp"`
+	Warp         *routing.Device  `json:"warp"` // this server's device
+	Servers      []warpServer     `json:"servers"`
 	Groups       []string         `json:"groups"`
 	Geo          bool             `json:"geo"`        // the site and country lists are on the server
 	Nodes        int              `json:"nodes"`      // other servers (each registers its own WARP device)
@@ -39,6 +43,47 @@ type routingView struct {
 
 func (s *Server) warpClient() *warp.Client { return &warp.Client{Base: s.WarpAPI} }
 
+// warpServers are this server and the nodes that serve protocols (a relay
+// only forwards), each with its WARP.
+func (s *Server) warpServers() []warpServer {
+	choices := routing.Choices(s.St)
+	own := func(id int64) *routing.Choice {
+		if c, ok := choices[id]; ok {
+			return &c
+		}
+		return nil
+	}
+	here := warpServer{ID: 0, Name: s.mainName(), CC: s.ccOf(0), Own: own(0), Device: routing.DeviceOf(routing.Account(s.St)), Reported: true, Online: true}
+	if s.Mgr != nil {
+		here.Error = s.Mgr.WarpError()
+	}
+	out := []warpServer{here}
+	nodes, _ := s.St.Nodes()
+	for _, n := range nodes {
+		if n.IsRelay() {
+			continue
+		}
+		l := s.hub().snapshot(n.ID)
+		v := warpServer{ID: n.ID, Name: n.Name, CC: s.ccOf(n.ID), Own: own(n.ID), Online: liveOnline(n, l)}
+		if l.Status != nil && l.Status.Warp != nil {
+			v.Reported, v.Device, v.Error = true, l.Status.Warp.Device, l.Status.Warp.Error
+		}
+		out = append(out, v)
+	}
+	return out
+}
+
+// routingFor is the routing node id is sent: the shared settings, with its
+// own WARP choice when it has one.
+func (s *Server) routingFor(id int64) string {
+	c, own := routing.Choices(s.St)[id]
+	if !own {
+		return s.St.GetSetting(routing.Key, "")
+	}
+	b, _ := json.Marshal(routing.Load(s.St).With(c))
+	return string(b)
+}
+
 func fileExists(p string) bool { _, err := os.Stat(p); return err == nil }
 
 func (s *Server) routingState() routingView {
@@ -46,9 +91,8 @@ func (s *Server) routingState() routingView {
 	for _, g := range routing.Groups {
 		v.Groups = append(v.Groups, g.ID)
 	}
-	if a := routing.Account(s.St); a != nil {
-		v.Warp = &warpView{Transport: map[bool]string{true: warp.MASQUE, false: warp.WireGuard}[a.Masque()], Type: a.Type, AddressV4: a.AddressV4, AddressV6: a.AddressV6, Endpoint: a.Endpoint, Created: a.Created, License: a.License != ""}
-	}
+	v.Warp = routing.DeviceOf(routing.Account(s.St))
+	v.Servers = s.warpServers()
 	if s.Mgr != nil {
 		v.Geo = fileExists(filepath.Join(s.Mgr.Xray.BinDir, "geosite.dat")) && fileExists(filepath.Join(s.Mgr.Xray.BinDir, "geoip.dat"))
 	}
@@ -92,6 +136,9 @@ func (s *Server) putRouting(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Settings     routing.Settings `json:"settings"`
 		BlockTorrent *bool            `json:"blockTorrent"`
+		// each server's own WARP choice (null: it follows the shared one);
+		// left out, the choices stay as they are
+		Servers map[int64]*routing.Choice `json:"servers"`
 	}
 	if err := readJSON(r, &in); err != nil {
 		fail(w, 400, "bad request")
@@ -101,19 +148,49 @@ func (s *Server) putRouting(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, err.Error())
 		return
 	}
-	if in.Settings.UsesWarp() && routing.Account(s.St) == nil {
-		fail(w, 400, "turn WARP on first: the server has no WARP connection yet")
+	choices := routing.Choices(s.St)
+	if in.Servers != nil {
+		names := map[int64]string{}
+		for _, v := range s.warpServers() {
+			names[v.ID] = v.Name
+		}
+		choices = map[int64]routing.Choice{}
+		for id, c := range in.Servers {
+			name, ok := names[id]
+			if !ok || c == nil {
+				continue // a server that is gone, a relay, or one on the shared choice
+			}
+			if err := c.Clean(); err != nil {
+				fail(w, 400, name+": "+err.Error())
+				return
+			}
+			choices[id] = *c
+		}
+	}
+	here := in.Settings
+	if c, ok := choices[0]; ok {
+		here = here.With(c)
+	}
+	if here.UsesWarp() && routing.Account(s.St) == nil {
+		fail(w, 400, "turn WARP on first: this server has no WARP connection yet")
 		return
 	}
 	if _, err := routing.Save(s.St, in.Settings); err != nil {
 		fail(w, 500, err.Error())
 		return
 	}
+	if in.Servers != nil {
+		if _, err := routing.SaveChoices(s.St, choices); err != nil {
+			fail(w, 500, err.Error())
+			return
+		}
+	}
 	if in.BlockTorrent != nil {
 		s.St.SetSetting("block_torrent", strconv.FormatBool(*in.BlockTorrent))
 	}
 	s.St.Log("settings", "%s changed the routing", adminOf(r).Username)
 	s.Mgr.RequestApply()
+	s.KickNodes()      // the nodes' WARP choices
 	s.Mgr.GuardCheck() // the threat lists, when the warning was just turned on
 	writeJSON(w, 200, s.routingState())
 }
@@ -154,18 +231,31 @@ func (s *Server) registerWarp(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, s.routingState())
 }
 
-// removeWarp stops using WARP and removes the device from Cloudflare.
+// removeWarp stops using WARP on this server and removes its device from
+// Cloudflare. Other servers on the shared choice keep theirs.
 func (s *Server) removeWarp(w http.ResponseWriter, r *http.Request) {
-	set := routing.Load(s.St)
-	if set.UsesWarp() {
+	set, choices := routing.Load(s.St), routing.Choices(s.St)
+	followers := 0 // other servers on the shared choice
+	for _, v := range s.warpServers() {
+		if _, own := choices[v.ID]; v.ID != 0 && !own {
+			followers++
+		}
+	}
+	var err error
+	if c, own := choices[0]; own || (set.UsesWarp() && followers > 0) {
+		c.Warp = routing.WarpOff // its lists stay for another time
+		choices[0] = c
+		_, err = routing.SaveChoices(s.St, choices)
+	} else if set.UsesWarp() {
 		set.Warp = routing.WarpOff
 		if set.Iran == routing.IranWarp {
 			set.Iran = routing.IranDirect
 		}
-		if _, err := routing.Save(s.St, set); err != nil {
-			fail(w, 500, err.Error())
-			return
-		}
+		_, err = routing.Save(s.St, set)
+	}
+	if err != nil {
+		fail(w, 500, err.Error())
+		return
 	}
 	if a := routing.Account(s.St); a != nil {
 		ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
@@ -173,8 +263,9 @@ func (s *Server) removeWarp(w http.ResponseWriter, r *http.Request) {
 		cancel()
 	}
 	routing.SaveAccount(s.St, nil)
-	s.St.Log("settings", "%s turned WARP off", adminOf(r).Username)
+	s.St.Log("settings", "%s turned WARP off on this server", adminOf(r).Username)
 	s.Mgr.RequestApply()
+	s.KickNodes()
 	writeJSON(w, 200, s.routingState())
 }
 

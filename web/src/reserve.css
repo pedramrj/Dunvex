@@ -138,6 +138,15 @@
   width: 14px;
   height: 14px;
 }
+/* a dense readout on a phone (two to a row) gives the icon's room to its words: this
+   sits here, not as a Tailwind max-sm:hidden, because the rule above (unlayered) would win */
+@media (max-width: 639.98px) {
+  .lux-kpi-icon.is-dense { display: none; }
+}
+/* by day the well is pressed in by a hair, not shaded dark */
+:root[data-theme="light"] .lux-kpi-icon {
+  box-shadow: inset 0 1px 2px rgba(20, 22, 26, 0.1);
+}
 .lux-figure {
   font-size: clamp(21px, 1.2vw + 13px, 28px);
   line-height: 1.05;
@@ -191,6 +200,10 @@
 .lux-tabs::-webkit-scrollbar {
   display: none;
 }
+:root[data-theme="light"] .lux-tabs {
+  background: var(--surface3);
+  box-shadow: inset 0 1px 2px rgba(20, 22, 26, 0.08);
+}
 .lux-tabs > button {
   display: inline-flex;
   align-items: center;
@@ -243,6 +256,15 @@
   font-size: 10.5px;
   font-family: var(--font-sans-stack);
 }
+/* a value label drawn over the series: a halo of the card's own colour keeps its digits
+   clear of any line or bar that passes behind it, and it never takes the pointer */
+.viz-axis-y {
+  paint-order: stroke fill;
+  stroke: var(--card-a);
+  stroke-width: 3px;
+  stroke-linejoin: round;
+  pointer-events: none;
+}
 .viz-cross {
   stroke: color-mix(in oklab, var(--fg) 28%, transparent);
   stroke-width: 1;
@@ -275,6 +297,10 @@
   -webkit-backdrop-filter: blur(14px) saturate(140%);
   box-shadow: 0 14px 32px -12px rgba(0, 0, 0, 0.7);
   transform: translateY(-100%);
+}
+:root[data-theme="light"] .viz-tip {
+  background: color-mix(in oklab, var(--surface) 96%, transparent);
+  box-shadow: 0 1px 2px rgba(20, 22, 26, 0.06), 0 14px 32px -14px rgba(20, 22, 26, 0.3);
 }
 .viz-key {
   display: inline-block;

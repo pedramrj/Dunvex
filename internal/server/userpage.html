@@ -274,6 +274,7 @@ textarea.copy{display:block;height:auto;padding:10px 12px;resize:vertical;white-
 .fam.fa{font:500 13px/1 var(--ui);letter-spacing:0;text-transform:none}
 .ls{font-size:14px;color:var(--ink)}
 .ls .cc{color:var(--ink3)}
+.fl{display:inline-block;width:16px;height:12px;border-radius:2px;vertical-align:-1px;object-fit:cover;margin-inline-end:6px;outline:1px solid color-mix(in srgb,currentColor 16%,transparent);outline-offset:-1px}
 .lp{font-size:13px;color:var(--ink3)}
 .rank{display:flex;align-items:flex-start;gap:8px;font-size:13px;line-height:1.7;margin-top:2px}
 .rank .led{margin-top:7px}
@@ -361,6 +362,11 @@ textarea.copy{display:block;height:auto;padding:10px 12px;resize:vertical;white-
 .supe{color:var(--red);font-size:13.5px;margin:8px 0 0}
 .links{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
 footer{text-align:center;margin-top:32px}
+.sig{display:inline-flex;align-items:center;gap:8px;margin:0;font:500 11.5px/1.3 var(--mono);letter-spacing:.02em;color:var(--ink3);unicode-bidi:isolate}
+.sig a{display:grid;place-items:center;width:24px;height:24px;margin:-6px;border-radius:6px;color:inherit;opacity:.7;transition:opacity .15s,color .15s}
+.sig a:hover,.sig a:focus-visible{opacity:1;color:var(--ink2)}
+.sig a:focus-visible{outline:2px solid var(--ink2);outline-offset:1px}
+.sig svg{width:12px;height:12px;fill:currentColor}
 
 /* ---- one authored entrance: the plate powers on, the map draws its routes ---- */
 html.mo .rise{animation:rise .6s var(--ease) both;animation-delay:calc(var(--i,0) * 90ms + 40ms)}
@@ -379,6 +385,7 @@ html.mo .led.live.boot{animation:boot .7s steps(1,end) .38s both,pulse 2.4s ease
   <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.2 4.2L19 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
   <symbol id="i-chev" viewBox="0 0 24 24"><path d="M14.5 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
   <symbol id="i-dl" viewBox="0 0 24 24"><path d="M12 4v11m0 0l-4.5-4.5M12 15l4.5-4.5M5 19.5h14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-doc" viewBox="0 0 24 24"><path d="M14 4H8a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V8zM14 4v4h4M9.5 12.5h5M9.5 16h5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
 </svg>
 <div class="page">
 <header class="bar"><div class="em" role="img" aria-label="Dunvex"></div><b>{{.Title}}</b><span class="sp"></span><a class="lang" href="{{.T.otherHref}}" title="{{.T.otherName}}" lang="{{if eq .L "fa"}}en{{else}}fa{{end}}">{{.T.otherLang}}</a></header>
@@ -459,20 +466,20 @@ html.mo .led.live.boot{animation:boot .7s steps(1,end) .38s both,pulse 2.4s ease
         <button class="lsel" type="button" aria-pressed="false">
           <span class="lt"><b><bdi>{{.NameWrap}}</bdi></b>{{if .Tag}}<span class="ltag">{{.Tag}}</span>{{end}}</span>
           <span class="lproto"><span>{{.Proto}}{{if .Net}} · {{.Net}}{{end}}</span>{{if .Group}}<span class="fam{{if eq .Group "classic"}}{{if eq $.L "fa"}} fa{{end}}{{end}}">{{index $.T (printf "fam_%s" .Group)}}</span>{{end}}</span>
-          <span class="ls"><bdi>{{if .Server}}{{.Server}}{{else}}{{$.Title}}{{end}}</bdi> <span class="cc" data-cc="{{.CC}}"></span></span>
+          <span class="ls">{{if .Flag}}<img class="fl" src="{{.Flag}}" alt="" width="16" height="12">{{end}}<bdi>{{if .Server}}{{.Server}}{{else}}{{$.Title}}{{end}}</bdi> <span class="cc" data-cc="{{.CC}}"></span></span>
           <span class="lp">{{if .Relay}}{{$.T.viaRelay}} <bdi>{{.Relay}}</bdi>{{else if .CDN}}{{$.T.viaCDN}}{{else}}{{$.T.direct}}{{end}}</span>
           {{if .Why}}<span class="rank {{.Rank}}"><span class="led {{if eq .Rank "good"}}on{{else}}am{{end}}"></span><span>{{.Why}}</span></span>{{end}}
         </button>
         <div class="lacts">
           {{if .File}}<a class="btn sm" href="{{safeURL .Download}}" download="{{.File}}"><svg aria-hidden="true"><use href="#i-dl"/></svg>{{$.T.download}}</a>{{else}}<button class="btn sm" type="button" data-copy="c{{.I}}"><svg aria-hidden="true"><use href="#i-copy"/></svg><span>{{$.T.copy}}</span></button>{{end}}
-          <button class="btn sm" type="button" data-more="lm{{.I}}" aria-expanded="false" aria-controls="lm{{.I}}"><svg aria-hidden="true"><use href="#i-qr"/></svg><span>{{$.T.details}}</span></button>
+          <button class="btn sm" type="button" data-more="lm{{.I}}" aria-expanded="false" aria-controls="lm{{.I}}">{{if .NoQR}}<svg aria-hidden="true"><use href="#i-doc"/></svg><span>{{$.T.detailsOnly}}</span>{{else}}<svg aria-hidden="true"><use href="#i-qr"/></svg><span>{{$.T.details}}</span>{{end}}</button>
         </div>
         <div class="lmore" id="lm{{.I}}" hidden>
           {{if .Desc}}<p class="hint">{{.Desc}}</p>{{end}}
-          {{if .File}}<textarea class="copy" id="c{{.I}}" readonly rows="7">{{.Link}}</textarea><p class="hint">{{$.T.amneziaHint}}</p>
+          {{if .File}}<textarea class="copy" id="c{{.I}}" readonly rows="7">{{.Link}}</textarea><p class="hint">{{if .Hint}}{{.Hint}}{{else}}{{$.T.amneziaHint}}{{end}}</p>{{if .Note}}<textarea class="copy" readonly rows="2" style="white-space:pre-wrap;word-break:break-all">{{.Note}}</textarea>{{end}}
           {{else}}<div class="subrow"><input class="copy" id="c{{.I}}" readonly value="{{.Link}}" aria-label="{{.Name}}"></div>
           {{if .Hint}}<p class="hint">{{.Hint}}</p>{{end}}{{if .Note}}<textarea class="copy" readonly rows="4" style="white-space:pre-wrap;word-break:break-all">{{.Note}}</textarea>{{end}}{{end}}
-          <div class="qr" data-qr></div>
+          {{if not .NoQR}}<div class="qr" data-qr></div>{{end}}
         </div>
       </article>{{end}}
     </div>
@@ -542,11 +549,11 @@ html.mo .led.live.boot{animation:boot .7s steps(1,end) .38s both,pulse 2.4s ease
   </section>{{end}}
 </div>{{end}}
 
-<footer><span class="ss">DUNVEX · POWERED BY PEDRAM</span></footer>
+<footer><p class="sig" dir="ltr" translate="no"><span>Dunvex · Powered by Pedram · <span class="sig-v">{{.Version}}</span></span><a href="https://github.com/pedramrj/Dunvex" target="_blank" rel="noopener noreferrer" aria-label="Dunvex on GitHub" title="GitHub"><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M8 0c4.42 0 8 3.58 8 8a8.013 8.013 0 0 1-5.45 7.59c-.4.08-.55-.17-.55-.38 0-.27.01-1.13.01-2.2 0-.75-.25-1.23-.54-1.48 1.78-.2 3.65-.88 3.65-3.95 0-.88-.31-1.59-.82-2.15.08-.2.36-1.02-.08-2.12 0 0-.67-.22-2.2.82-.64-.18-1.32-.27-2-.27-.68 0-1.36.09-2 .27-1.53-1.03-2.2-.82-2.2-.82-.44 1.1-.16 1.92-.08 2.12-.51.56-.82 1.28-.82 2.15 0 3.06 1.86 3.75 3.64 3.95-.23.2-.44.55-.51 1.07-.46.21-1.61.55-2.33-.66-.15-.24-.6-.83-1.23-.82-.67.01-.27.38.01.53.34.19.73.9.82 1.13.16.45.68 1.31 2.69.94 0 .67.01 1.3.01 1.49 0 .21-.15.45-.55.38A7.995 7.995 0 0 1 0 8c0-4.42 3.58-8 8-8Z"/></svg></a></p></footer>
 </div>
 <script>
 var L={{.L}},FA=L==='fa',R={{.Routes}},C={{.Chart}},DEV={{.Devices}},GET={{.AppGet}},STORE={ios:{{.T.storeIos}},android:{{.T.storeAndroid}},desk:{{.T.storeDesk}}};
-var TX={copy:{{.T.copy}},copied:{{.T.copied}},details:{{.T.details}},hide:{{.T.hide}},qrFail:{{.T.qrFail}},all:{{.T.all}},direct:{{.T.direct}},relay:{{.T.pathRelay}},cdn:{{.T.pathCDN}},
+var TX={copy:{{.T.copy}},copied:{{.T.copied}},hide:{{.T.hide}},qrFail:{{.T.qrFail}},all:{{.T.all}},direct:{{.T.direct}},relay:{{.T.pathRelay}},cdn:{{.T.pathCDN}},
   country:{{.T.country}},find:{{.T.findLine}},showAll:{{.T.showAll}},of:{{.T.shownOf}},upd:{{.T.upd}},stale:{{.T.stale}},avg:{{.T.avgDay}},timeEnds:{{.T.timeEnds}},dataEnds:{{.T.dataEnds}},
   dataLasts:{{.T.dataLasts}},used:{{.T.used}},none:{{.T.connsNone}},server:{{.T.server}},unknown:{{.T.unknownPlace}},hourly:{{.T.usageHourly}},noRange:{{.T.noUseRange}},
   runsOut:{{.T.rwShort}},fcast:{{.T.fcast}},pace:{{.T.paceLbl}},dataOut:{{.T.dataOut}},
@@ -762,8 +769,8 @@ var drawConns=(function(){
   cards.forEach(function(c){var b=c.querySelector('.lsel'),i=+c.dataset.i;
     b.addEventListener('click',function(){select(SEL&&SEL.line===i?null:{line:i,srv:+c.dataset.srv,rly:+c.dataset.rly})});
     var cp=c.querySelector('[data-copy]');if(cp)cp.addEventListener('click',function(){copyTo(document.getElementById(cp.dataset.copy).value,cp)});
-    var mo=c.querySelector('[data-more]'),panel=document.getElementById(mo.dataset.more),lab=mo.querySelector('span'),q=panel.querySelector('.qr[data-qr]'),src=document.getElementById('c'+c.dataset.i);
-    mo.addEventListener('click',function(){var open=panel.hidden;panel.hidden=!open;mo.setAttribute('aria-expanded',open);lab.textContent=open?TX.hide:TX.details;
+    var mo=c.querySelector('[data-more]'),panel=document.getElementById(mo.dataset.more),lab=mo.querySelector('span'),shut=lab.textContent,q=panel.querySelector('.qr[data-qr]'),src=document.getElementById('c'+c.dataset.i);
+    mo.addEventListener('click',function(){var open=panel.hidden;panel.hidden=!open;mo.setAttribute('aria-expanded',open);lab.textContent=open?TX.hide:shut;
       if(open&&q&&src&&(!q.firstChild||q.querySelector('.qrfail')))loadQR(q,src.value)})});
   // a line's QR code comes when its card is first opened (the page does not carry them all): the page
   // posts the text the card shows, so the code always matches it

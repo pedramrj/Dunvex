@@ -148,7 +148,7 @@ func TestRoutingOnRealCores(t *testing.T) {
 	}
 	// sing-box with a mixed port in front of the same rules
 	ss := nextFree(42240)
-	scfg := m.singboxConfig([]obj{{"type": "mixed", "tag": "in-test", "listen": "127.0.0.1", "listen_port": ss}}, nil, nil, rp)
+	scfg := m.singboxConfig([]obj{{"type": "mixed", "tag": "in-test", "listen": "127.0.0.1", "listen_port": ss}}, nil, nil, rp, nil)
 	delete(scfg, "experimental")
 	scfg["log"] = obj{"level": "warn"}
 	sfile := filepath.Join(dir, "sing-box.json")

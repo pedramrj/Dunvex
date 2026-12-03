@@ -219,8 +219,8 @@ func XrayInbound(p *Preset, in *store.Inbound, users []*store.User, env Env) (ob
 	case "hysteria":
 		stream["network"] = "hysteria"
 		stream["hysteriaSettings"] = obj{"version": 2}
-		if in.Bool("obfs") {
-			stream["finalmask"] = obj{"udp": []obj{{"type": "salamander", "settings": obj{"password": in.Str("obfsPassword")}}}}
+		if kind := ObfsKind(in); kind != "" {
+			stream["finalmask"] = obj{"udp": []obj{salamanderMask(in.Str("obfsPassword"), kind)}}
 		}
 	}
 	switch p.Security {
@@ -335,8 +335,8 @@ func SingboxInbounds(p *Preset, in *store.Inbound, users []*store.User, env Env)
 		}
 		base["users"] = us
 		base["tls"] = t
-		if in.Bool("obfs") {
-			base["obfs"] = obj{"type": "salamander", "password": in.Str("obfsPassword")}
+		if kind := ObfsKind(in); kind != "" {
+			base["obfs"] = singboxObfs(kind, in.Str("obfsPassword"))
 		} else if m := in.Str("masquerade"); m != "" {
 			base["masquerade"] = m
 		}

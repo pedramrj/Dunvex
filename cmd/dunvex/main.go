@@ -30,6 +30,7 @@ import (
 	"github.com/pedramrj/dunvex/internal/engine"
 	"github.com/pedramrj/dunvex/internal/geoip"
 	"github.com/pedramrj/dunvex/internal/jobs"
+	"github.com/pedramrj/dunvex/internal/notice"
 	"github.com/pedramrj/dunvex/internal/pgbus"
 	"github.com/pedramrj/dunvex/internal/protocol"
 	"github.com/pedramrj/dunvex/internal/relay"
@@ -79,6 +80,7 @@ func main() {
 	}
 	var err error
 	coremgr.Running = Version // the rollback marker names the version an update came from
+	notice.Version = Version  // the blocked, plan-ended and warning pages sign with it
 	switch cmd {
 	case "serve", "run":
 		selfupdate.Guard() // a new version that keeps failing to come up gives way to the previous one

@@ -243,6 +243,14 @@ export interface Field {
   optionLabels?: string[];
   optionLabelsFa?: string[];
   advanced?: boolean;
+  /** the options are suggestions: the form offers a box for a value of one's own */
+  custom?: boolean;
+  placeholder?: string;
+  /** what goes into the field (or that box) */
+  hint?: string;
+  hintFa?: string;
+  /** shown only while this other (on/off) field is on */
+  when?: string;
 }
 
 export type Group = "reality" | "cdn" | "udp" | "classic";
@@ -646,6 +654,8 @@ export interface RelayStat {
 export interface NodeView {
   id: number;
   name: string;
+  /** its country, from where its address is ("" or absent: not known) */
+  cc?: string;
   address: string;
   agentPort: number;
   fingerprint: string;
@@ -765,6 +775,10 @@ export interface Overview {
   inbounds: number;
   inboundsOn: number;
   version: string;
+  /** the owner's name for this server (Servers page); empty: its host name */
+  serverName?: string;
+  /** this server's country, from where its address is */
+  serverCC?: string;
 }
 
 export interface ConfigEntry {
@@ -933,7 +947,7 @@ export interface AMoney { t: number; amount: number; count: number }
 export interface AMoneyPart { key: string; label?: string; amount: number; count: number }
 export interface AProtocol { id: number; preset: string; name: string; group: Group; remark: string; port: number; node: number; nodeName: string; enabled: boolean; bytes: number; users: number; lifetime: number; rateUp: number; rateDown: number }
 export interface ACarrier { name: string; up: boolean; rttMs: number; lossPct: number; rateDown?: number; rateUp?: number; lastErr?: string }
-export interface AServer { id: number; name: string; kind: "local" | "server" | "relay" | "bridge"; online: boolean; enabled?: boolean; bytes: number; users: number; rateUp: number; rateDown: number; cpu?: number; mem?: number; inbounds: number; target?: number; targetName?: string; carriers?: ACarrier[] }
+export interface AServer { id: number; name: string; kind: "local" | "server" | "relay" | "bridge"; online: boolean; enabled?: boolean; bytes: number; users: number; rateUp: number; rateDown: number; cpu?: number; mem?: number; inbounds: number; target?: number; targetName?: string; carriers?: ACarrier[]; cc?: string }
 export interface AKV { key: string; label?: string; cc?: string; n: number }
 export interface AHitDay { day: number; kind: string; n: number }
 export interface AHost { host: string; kind: string; n: number }

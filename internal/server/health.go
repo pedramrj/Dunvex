@@ -116,6 +116,11 @@ func (s *Server) healthTargets(hu *store.User) []health.Target {
 			t.Server = n.Name
 		}
 		healthClient(&t, it, hu)
+		if protocol.IsOpenVPN(it.p) && t.Skip == "" {
+			if why := s.ovpnBlocked(0); why != "" {
+				t.Skip = "the check's own sing-box cannot open OpenVPN: " + why // not a broken config
+			}
+		}
 		if it.p.Network == "tcp" && it.p.Engine != "dnstt" {
 			t.Addr = net.JoinHostPort(protocol.LinkHost(it.in, it.env), strconv.Itoa(it.in.Port))
 		}

@@ -7,9 +7,11 @@ import { useMemo, type CSSProperties } from "react";
 import { ArrowDown, ArrowUp } from "lucide-react";
 import { cx, regionName, speed } from "../../lib/format";
 import { useI18n } from "../../lib/i18n";
+import { usePrefs } from "../../lib/prefs";
 import { Cells } from "../Rack";
 import { serverColor } from "../Earth";
 import { useScene, type Machine } from "./state";
+import { Flag } from "../Flag";
 
 function Meter({ label, pct }: { label: string; pct?: number }) {
   const { pc } = useI18n();
@@ -26,6 +28,7 @@ function Meter({ label, pct }: { label: string; pct?: number }) {
 export default function Gear() {
   const { machines, map, sel, select } = useScene();
   const { t, lang, n } = useI18n();
+  const light = usePrefs().resolvedTheme === "light";
   const servers = map?.servers ?? [];
   // servers first (the main one on top), each followed by the relays in front of it
   const order = useMemo(() => {
@@ -45,15 +48,18 @@ export default function Gear() {
       <ul className="gear-rack">
         {order.map(({ m, relay }) => {
           const on = sel === "s:" + m.id, live = m.online && m.up + m.down > 2048;
-          const color = serverColor(servers, relay ? m.target ?? 0 : m.id);
-          const where = [m.city, m.cc ? regionName(m.cc, lang) : ""].filter(Boolean).join(" · ");
+          const color = serverColor(servers, relay ? m.target ?? 0 : m.id, light);
+          // the place as a reader writes it: Persian from the country in, English from the city out
+          const region = m.cc ? regionName(m.cc, lang) : "";
+          const where = (lang === "fa" ? [region, m.city] : [m.city, region]).filter(Boolean).join(" · ");
           const role = m.id === 0 ? t("gearDirect") : relay ? t("gearTrunk").replace("{name}", nameOf(m.target ?? 0)) : t("rsServer");
           return (
             <li key={m.id} className={cx("gear-slot", relay && "is-relay", relay && live && "is-flow")} style={{ "--c": color } as CSSProperties}>
               <button className={cx("gear-unit", on && "on", !m.online && "off")} onClick={() => select(on ? null : "s:" + m.id)} aria-pressed={on}>
                 <span className="gear-id">
-                  <span className="flex items-center gap-2 min-w-0"><span className={cx("led shrink-0", !m.online ? "rd" : live ? "on live" : "on")} /><b className="truncate" dir="ltr">{m.name}</b>{relay && <span className="ss shrink-0">RELAY</span>}</span>
-                  <span className="gear-meta"><bdi>{role}</bdi>{where && <> · <bdi>{where}</bdi></>}</span>
+                  <span className="flex items-center gap-2 min-w-0"><span className={cx("led shrink-0", !m.online ? "rd" : live ? "on live" : "on")} /><Flag cc={m.cc} className="me-0" /><b className="truncate" dir="auto">{m.name}</b>{relay && <span className="ss shrink-0">RELAY</span>}</span>
+                  <span className="gear-meta"><bdi>{role}</bdi></span>
+                  {where && <span className="gear-meta"><bdi>{where}</bdi></span>}
                 </span>
                 <span className="gear-meters">
                   <Meter label="CPU" pct={m.online ? m.cpu : undefined} />

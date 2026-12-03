@@ -12,6 +12,7 @@ import { isBlocked } from "../../lib/iran";
 import { operatorName } from "../../lib/operators";
 import { Sheet } from "../ui";
 import { usePoll, useScene, type Machine } from "./state";
+import { Flag } from "../Flag";
 
 type Test = { state: "open" | "blocked" | "mixed" | "down"; results: IranResult[] };
 type Week = { cls: "good" | "weak" | ""; users: number; paths: OperatorPath[] };
@@ -104,7 +105,7 @@ export default function QualityTable({ onClose }: { onClose: () => void }) {
               <thead>
                 <tr>
                   <th scope="col" className="qm-corner">{t("qmNet")}</th>
-                  {cols.map((c) => <th key={c.id} scope="col"><span className="flex items-center gap-1.5 justify-center"><span className={cx("led", c.online ? "on" : "rd")} /><bdi dir="ltr">{c.name}</bdi></span></th>)}
+                  {cols.map((c) => <th key={c.id} scope="col"><span className="flex items-center gap-1.5 justify-center"><span className={cx("led", c.online ? "on" : "rd")} /><Flag cc={c.cc} className="me-0" /><bdi dir="auto">{c.name}</bdi></span></th>)}
                 </tr>
               </thead>
               <tbody>

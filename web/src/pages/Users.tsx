@@ -13,6 +13,7 @@ import {  Avatar, Badge, Button, Chip, ChipSelect, ConfirmButton, CopyField, Dia
 import { UsageChart } from "../components/charts";
 import { ShareSheet } from "../components/ShareSheet";
 import { PageHead, can, eventMeta, navigate, scoped, useSession } from "../App";
+import { FlagName } from "../components/Flag";
 
 type Filter = "" | "online" | Status;
 type SortKey = "created" | "name" | "status" | "usage" | "expiry" | "devices" | "speed";
@@ -427,16 +428,16 @@ function UserRow({ u, checked, onCheck, onQr, onCopy, onTag, activeTags, viewOnl
           <a href={`#/users/${u.id}`} className="min-w-0 flex items-center gap-3 group">
             <Avatar name={u.name} size={38} online={u.online} />
             <span className="min-w-0">
-              <span className="flex items-center gap-2 min-w-0"><span className="font-semibold truncate group-hover:text-primary2" dir="ltr">{u.name}</span>{u.status !== "active" && <StatusBadge status={u.status} />}</span>
-              <span className="block text-[12px] text-ink3 truncate">
+              <span className="flex flex-wrap items-center gap-x-2 gap-y-1 min-w-0"><span className="font-semibold truncate group-hover:text-primary2" dir="ltr">{u.name}</span>{u.status !== "active" && <StatusBadge status={u.status} />}</span>
+              <span className="block text-[12px] text-ink3 name-cut" dir="auto">
                 {u.note || (u.online ? <span className="text-online">{t("online")}</span> : ago(u.lastOnlineAt, lang))}
                 {u.owner && <span className="text-violet"> · {u.owner}</span>}
               </span>
               {u.loc && (u.loc.city || u.loc.cc) && (
                 <span className="flex items-center gap-1.5 text-[12px] text-ink2 truncate">
                   <span className="led on" style={{ width: 5, height: 5 }} />
-                  <bdi className="truncate">{u.loc.city || regionName(u.loc.cc!, lang)}</bdi>
-                  {u.loc.org && <bdi className="text-ink3 truncate">{operatorName(undefined, u.loc.org, lang)}</bdi>}
+                  <bdi className="truncate shrink-0 max-w-[55%]">{u.loc.city || regionName(u.loc.cc!, lang)}</bdi>
+                  {u.loc.org && <bdi className="text-ink3 truncate min-w-0">{operatorName(undefined, u.loc.org, lang)}</bdi>}
                   {/* no "·" before a count: beside a Persian digit it reads as a zero */}
                   {u.loc.places > 1 && <bdi className="text-warn shrink-0">{t("connPlaces").replace("{n}", n(u.loc.places))}</bdi>}
                 </span>
@@ -921,10 +922,10 @@ function UserDetail({ u, onClose, onChanged, tagSuggest }: { u: User; onClose: (
               {cfg.configs.map((c, i) => (
                 <li key={i} className="rounded-xl bg-fg/[.03] border border-hair">
                   <div className="flex items-center gap-2 ps-3.5 pe-1 h-12">
-                    <span className="flex-1 min-w-0 truncate text-[13px]" dir="ltr">{c.name}</span>
-                    <IconButton label="QR" onClick={() => setOpenQr(openQr === i ? null : i)}><QrCode className="size-4" /></IconButton>
+                    <span className="flex-1 min-w-0 truncate text-[13px]" dir="ltr"><FlagName name={c.name} /></span>
+                    {!(c.file && !c.qr) && <IconButton label="QR" onClick={() => setOpenQr(openQr === i ? null : i)}><QrCode className="size-4" /></IconButton>}
                     {c.file && <IconButton label={`${t("download")} ${c.file}`} onClick={() => saveText(c.file!, c.link)}><Download className="size-4" /></IconButton>}
-                    {c.note && <IconButton label={t("copyTunnelDetails")} onClick={() => copyText(c.note!).then(() => toast(t("copied")))}><FileText className="size-4" /></IconButton>}
+                    {c.note && <IconButton label={t(c.file ? "copySignIn" : "copyTunnelDetails")} onClick={() => copyText(c.note!).then(() => toast(t("copied")))}><FileText className="size-4" /></IconButton>}
                     <IconButton label={t("copy")} onClick={() => copyText(c.link).then(() => toast(t("copied")))}><Copy className="size-4" /></IconButton>
                   </div>
                   {openQr === i && <div className="px-3 pb-3 flex justify-center"><div className="rounded-2xl bg-white p-2">

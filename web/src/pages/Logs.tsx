@@ -38,9 +38,9 @@ export function LogsPage() {
     let alive = true;
     const load = async () => {
       const [x, s, ev] = await Promise.all([
-        api<string[]>("cores/xray/logs").catch(() => [] as string[]),
-        api<string[]>("cores/sing-box/logs").catch(() => [] as string[]),
-        api<Event[]>("events?limit=200").catch(() => [] as Event[]),
+        api<string[] | null>("cores/xray/logs").then((r) => r ?? []).catch(() => [] as string[]),
+        api<string[] | null>("cores/sing-box/logs").then((r) => r ?? []).catch(() => [] as string[]),
+        api<Event[] | null>("events?limit=200").then((r) => r ?? []).catch(() => [] as Event[]),
       ]);
       if (!alive) return;
       const mk = (src: Source) => (line: string, i: number): Row => {

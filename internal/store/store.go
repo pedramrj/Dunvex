@@ -479,6 +479,12 @@ func (u *User) CanConnect(now int64) bool {
 	return st == StatusActive || st == StatusPending
 }
 
+// AllowsIn reports whether the user may use inbound in: a protocol's copy on
+// another server comes with the protocol.
+func (u *User) AllowsIn(in *Inbound) bool {
+	return u.AllowsInbound(in.ID) || in.CopyOf() != 0 && u.AllowsInbound(in.CopyOf())
+}
+
 // AllowsInbound reports whether the user may use the given inbound.
 func (u *User) AllowsInbound(id int64) bool {
 	if len(u.InboundIDs) == 0 {
@@ -828,6 +834,14 @@ type Inbound struct {
 // Tag is the core-side tag of the inbound.
 func (in *Inbound) Tag() string { return fmt.Sprintf("in-%d", in.ID) }
 
+// CopyOfParam marks an inbound that runs another one on one more server: the
+// original's ID. Its choices follow the original's, and users who may use the
+// original may use it (User.AllowsIn).
+const CopyOfParam = "copyOf"
+
+// CopyOf is the inbound this one is a copy of (0 = none).
+func (in *Inbound) CopyOf() int64 { return int64(in.Int(CopyOfParam)) }
+
 // Str returns a string parameter.
 func (in *Inbound) Str(key string) string {
 	if v, ok := in.Params[key]; ok {
@@ -868,6 +882,8 @@ func (in *Inbound) Int(key string) int {
 		return int(x)
 	case int:
 		return x
+	case int64:
+		return int(x) // set in Go, before a trip through JSON
 	case string:
 		var n int
 		fmt.Sscanf(x, "%d", &n)

@@ -49,9 +49,10 @@ export function OverviewPage() {
   const live = d.live.slice(-60);
   const last = live[live.length - 1] ?? { up: 0, down: 0 };
   const hist = d.history.slice(-90);
-  // the panel's own name reads better than a provider's host name (vm-x7f3…)
+  // the owner's name for it; else the panel's own name, which reads better
+  // than a provider's host name (vm-x7f3…)
   const host = typeof location !== "undefined" ? location.hostname : "";
-  const server = (host && host !== "localhost" && !/^[\d.:\[\]]+$/.test(host) ? host : "") || sys.hostname || sys.publicIp || "Dunvex";
+  const server = d.serverName || (host && host !== "localhost" && !/^[\d.:\[\]]+$/.test(host) ? host : "") || sys.hostname || sys.publicIp || "Dunvex";
   const coreErr = Object.entries(d.coreErrors ?? {});
   const problems = coreErr.length + (d.inboundErrs ?? 0);
   const pct = (a: number, b: number) => (b > 0 ? (a / b) * 100 : 0);
@@ -111,7 +112,7 @@ export function OverviewPage() {
             </Panel>
           )}
           {show("health") && (
-            <Panel className="xl:col-span-4" icon={<Cpu className="size-4" />} title={t("serverHealth")} sub={<span dir="ltr" className="mono">{server}</span>}>
+            <Panel className="xl:col-span-4" icon={<Cpu className="size-4" />} title={t("serverHealth")} sub={<span dir="auto" className={d.serverName ? undefined : "mono"}>{server}</span>}>
               <ArcGauge value={sys.cpu} label={t("cpu")} sub={`${n(sys.cores)} ${t("coresUnit")}`} />
               <div className="mt-4 grid grid-cols-2 gap-3">
                 <Res label={t("ram")} value={pct(sys.memUsed, sys.memTotal)} sub={`${bytes(sys.memUsed, lang, 1)} / ${bytes(sys.memTotal, lang, 0)}`} />
@@ -149,7 +150,7 @@ export function OverviewPage() {
           <div style={order("network")}>
           <Panel icon={<Network className="size-4" />} title={t("network")} sub={<span className="num">{n(d.inboundsOn)} / {n(d.inbounds)} {t("stations")}</span>}
             action={isAdmin && <a href="#/network" className="text-[13px] text-primary2 hover:underline">{t("networkCenter")}</a>}>
-            <NetworkMap lines={d.lines} online={d.online} server={server} onStation={(id) => navigate("protocols", String(id))} onAdd={(g: Group) => navigate("protocols", "add-" + g)} />
+            <NetworkMap lines={d.lines} online={d.online} server={server} cc={d.serverCC} onStation={(id) => navigate("protocols", String(id))} onAdd={(g: Group) => navigate("protocols", "add-" + g)} />
           </Panel>
           </div>
         )}

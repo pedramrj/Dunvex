@@ -17,6 +17,7 @@ import { eventText } from "./lib/events";
 import { Logo, Wordmark } from "./components/Logo";
 import { Intro, introDue } from "./components/Intro";
 import { Login } from "./pages/Login";
+import { Signature } from "./components/Signature";
 import { ConnectionBar, Unreachable } from "./components/Connection";
 import { StepUp } from "./components/StepUp";
 import { OverviewPage } from "./pages/Overview";
@@ -252,7 +253,7 @@ function Shell({ me, reload, onOut }: { me: Me; reload: () => void; onOut: () =>
               {page === "sales" && <BillingPage />}
               {page === "wallet" && <WalletPage />}
             </div>
-            <footer className="mt-12 text-center text-[11.5px] text-ink3">Dunvex · Powered by Pedram · <span className="mono" dir="ltr">{VERSION_LABEL}</span></footer>
+            <footer className="mt-12"><Signature /></footer>
           </main>
         </div>
 

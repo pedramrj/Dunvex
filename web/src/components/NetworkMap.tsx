@@ -1,10 +1,11 @@
 import { useId, useMemo, useState } from "react";
 import { Plus } from "lucide-react";
 import type { Group, Line } from "../lib/api";
-import { bytes, groups, speed } from "../lib/format";
+import { bytes, cx, groups, speed } from "../lib/format";
 import { useI18n } from "../lib/i18n";
 import { usePrefs } from "../lib/prefs";
 import { Logo } from "./Logo";
+import { Flag } from "./Flag";
 
 export const shortName: Record<string, string> = {
   "vless-xdns": "XDNS", "vless-xicmp": "xICMP", "dnstt": "dnstt", "slipstream": "Slipstream", "vaydns": "VayDNS", "mtproto": "Telegram", "amneziawg": "AmneziaWG", "mieru": "Mieru", "mieru-udp": "Mieru UDP", "trusttunnel": "TrustTunnel", "ssh": "SSH",
@@ -34,7 +35,7 @@ function packetDur(rate: number) {
   return Math.max(0.9, 6 - (l - 3) * 1.1);
 }
 
-export function NetworkMap({ lines, online, server, onStation, onAdd, height }: { lines: Line[]; online: number; server: string; onStation: (id: number) => void; onAdd: (g: Group) => void; height?: number }) {
+export function NetworkMap({ lines, online, server, cc, onStation, onAdd, height }: { lines: Line[]; online: number; server: string; cc?: string; onStation: (id: number) => void; onAdd: (g: Group) => void; height?: number }) {
   const { t, lang, n } = useI18n();
   const { prefs } = usePrefs();
   const uid = useId().replace(/:/g, "");
@@ -112,16 +113,23 @@ export function NetworkMap({ lines, online, server, onStation, onAdd, height }: 
               </g>
             );
           })}
-          {/* the interchange: this server, marked with the emblem */}
-          <rect x={430} y={142} width={140} height={76} rx={38} fill="var(--bg)" stroke="var(--border2)" strokeWidth={2} />
-          <rect x={430} y={142} width={140} height={76} rx={38} fill="none" stroke="var(--primary2)" strokeWidth={2.5} opacity={0.8} />
-          <foreignObject x={442} y={150} width={44} height={60}>
-            <div className="w-full h-full grid place-items-center"><Logo part="emblem" width={42} /></div>
+          {/* the interchange: this server, marked with the emblem. Its words are HTML laid
+              out left to right beside the mark, each in its own direction: an SVG text
+              would take the Persian page's direction and run back over the emblem */}
+          <rect x={400} y={142} width={200} height={76} rx={38} fill="var(--bg)" stroke="var(--border2)" strokeWidth={2} />
+          <rect x={400} y={142} width={200} height={76} rx={38} fill="none" stroke="var(--primary2)" strokeWidth={2.5} opacity={0.8} />
+          <foreignObject x={412} y={146} width={178} height={68}>
+            <div dir="ltr" className="w-full h-full flex items-center gap-2.5 pe-4">
+              <Logo part="emblem" width={42} className="shrink-0" />
+              <div className="min-w-0 flex flex-col gap-1">
+                <span className="flex items-center min-w-0 text-[14px] leading-tight"><Flag cc={cc} className="me-1.5" /><span className="truncate font-bold text-ink" dir="auto" style={{ fontFamily: '"DVX Geist", var(--font-fa), sans-serif' }} data-tip={server.length > 14 ? server : undefined}>{server}</span></span>
+                <span className="flex items-center gap-1.5 min-w-0 text-[14px] leading-tight text-online">
+                  <span className={cx("led", online > 0 && "on live")} />
+                  <bdi className="truncate">{n(online)} {t("online")}</bdi>
+                </span>
+              </div>
+            </div>
           </foreignObject>
-          <text x={490} y={175} textAnchor="start" direction="ltr" fill="var(--text)" fontSize={12.5} fontWeight={700} style={{ fontFamily: "DVX Geist, sans-serif" }}>
-            {server.length > 9 ? server.slice(0, 8) + "…" : server}
-          </text>
-          <text x={490} y={196} textAnchor="start" fill="var(--ok)" fontSize={11.5} style={{ fontFamily: "DVX Geist, sans-serif" }}>● {n(online)} {t("online")}</text>
         </svg>
         {hovered && <StationCard l={hovered} lang={lang} />}
       </div>
@@ -130,8 +138,8 @@ export function NetworkMap({ lines, online, server, onStation, onAdd, height }: 
       <div className="md:hidden flex flex-col gap-4">
         <div className="flex items-center gap-3 rounded-xl border border-hair px-3 py-2.5">
           <Logo part="emblem" height={22} />
-          <span className="font-semibold truncate" dir="ltr">{server}</span>
-          <span className="ms-auto text-online text-[13px] num">● {n(online)} {t("online")}</span>
+          <span className="flex items-center gap-1.5 min-w-0"><Flag cc={cc} className="me-0" /><span className="font-semibold truncate" dir="auto">{server}</span></span>
+          <span className="ms-auto flex items-center gap-1.5 text-online text-[13px]"><span className={cx("led", online > 0 && "on live")} /><bdi>{n(online)} {t("online")}</bdi></span>
         </div>
         {groups.map(({ id, color, label: lk }) => {
           const list = byGroup[id];

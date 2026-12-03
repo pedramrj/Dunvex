@@ -20,6 +20,7 @@ import { eventMeta, navigate, useSession } from "../../App";
 import { SceneProvider, selServer, useScene, type Machine, type Sel } from "./state";
 import { FlowPanel } from "./Flow";
 import type { Overview } from "../../lib/api";
+import { Flag } from "../Flag";
 
 const Globe = lazy(() => import("./Globe"));
 const Gear = lazy(() => import("./Gear"));
@@ -222,7 +223,7 @@ export function Resources({ className }: { className?: string }) {
         <span className="text-[13px] text-ink3 ms-auto">{role}</span>
       </header>
       <div className="min-w-0">
-        <div className="flex items-center gap-2 min-w-0"><span className={cx("led shrink-0", ledOf(m))} /><b className="font-semibold truncate" dir="ltr">{m.name}</b></div>
+        <div className="flex items-center gap-2 min-w-0"><span className={cx("led shrink-0", ledOf(m))} /><Flag cc={m.cc} className="me-0" /><b className="font-semibold truncate" dir="auto">{m.name}</b></div>
         {where && <div className="text-[13px] text-ink3 mt-0.5 truncate"><bdi>{where}</bdi></div>}
       </div>
       {m.online && m.cpu != null ? (
@@ -250,7 +251,7 @@ export function Resources({ className }: { className?: string }) {
                   <button onClick={() => select(sel === "s:" + x.id ? null : "s:" + x.id)} aria-pressed={sel === "s:" + x.id}
                     className={cx("row-btn w-full !py-2 gap-2.5", on && "on")}>
                     <span className={cx("led shrink-0", ledOf(x))} />
-                    <span className="min-w-0 flex-1 text-start"><b className="block font-medium truncate text-[13.5px]" dir="ltr" style={{ textAlign: lang === "fa" ? "right" : "left" }}>{x.name}</b></span>
+                    <Flag cc={x.cc} className="me-0" /><span className="min-w-0 flex-1 text-start"><b className="block font-medium truncate text-[13.5px]" dir="auto" style={{ textAlign: lang === "fa" ? "right" : "left" }}>{x.name}</b></span>
                     {x.role === "relay" && <span className="ss shrink-0">RELAY</span>}
                     <span className="w-[56px] shrink-0"><Cells lit={x.cpu == null ? 0 : Math.round(x.cpu / 10)} n={10} c={(x.cpu ?? 0) >= 90 ? "var(--bad)" : "var(--ok)"} /></span>
                   </button>

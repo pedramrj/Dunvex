@@ -66,7 +66,7 @@ export function Rack({ d, server }: { d: Overview; server: string }) {
       <div className="hidden md:flex flex-col gap-3 p-4">
         <div className="rounded-[12px] border border-hair2 px-4 py-3 bg-gradient-to-b from-panel3 to-panel2 shadow-[inset_0_1px_0_var(--edge)] grid grid-cols-[minmax(0,1.3fr)_auto_minmax(0,1fr)_minmax(0,1fr)] items-center gap-5">
           <div className="min-w-0">
-            <div className="flex items-center gap-2 min-w-0"><Logo part="emblem" height={20} /><span className="text-[13.5px] font-semibold truncate" dir="ltr">{server}</span><span className="led on shrink-0" /></div>
+            <div className="flex items-center gap-2 min-w-0"><Logo part="emblem" height={20} /><span className="text-[13.5px] font-semibold truncate" dir="auto">{server}</span><span className="led on shrink-0" /></div>
             <div className="mt-1 text-[12px] text-ink3 truncate">{t("rackActive").replace("{n}", n(running)).replace("{m}", n(on))}</div>
           </div>
           <div className="flex items-baseline gap-1.5" dir="ltr"><b className="mono text-[22px] font-semibold">{speed(live.up + live.down, "en").split(" ")[0]}</b><span className="ss">{speed(live.up + live.down, "en").split(" ")[1] ?? ""}</span></div>

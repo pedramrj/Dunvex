@@ -56,8 +56,11 @@ Routing rules (WARP, blocked sites…) apply to both, as to every Xray protocol.
   the subscription for Xray and sing-box apps, which cannot read them.
 - **DNSTT.XYZ** (open tunnels): the user's page also shows the domain, the DNS address and, for dnstt, the public
   key, to type in. In the panel, the user's configs have a button that copies them.
-- In the link, the resolver is the one chosen on the protocol (8.8.8.8 by default), or the server itself
-  ("direct", marked as authoritative so the app may query faster).
+- In the link, the resolver is the one chosen on the protocol: 8.8.8.8 (the default), 1.1.1.1, 9.9.9.9, one of
+  your own, or the server itself ("direct", marked as authoritative so the app may query faster). **Your own…**
+  takes any plain DNS server as an IPv4 address or a name, with `:port` when it is not 53: an operator's or a
+  domestic resolver that still answers during a shutdown, for example. Only plain DNS over UDP works in these
+  links, so a DoH, DoT or DoQ address is refused. SlipNet's links cannot carry an IPv6 resolver; XDNS can.
 
 ## Limits
 

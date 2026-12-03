@@ -19,6 +19,7 @@ import (
 	"github.com/pedramrj/dunvex/internal/engine"
 	"github.com/pedramrj/dunvex/internal/protocol"
 	"github.com/pedramrj/dunvex/internal/relay"
+	"github.com/pedramrj/dunvex/internal/routing"
 	"github.com/pedramrj/dunvex/internal/store"
 	"github.com/pedramrj/dunvex/internal/sysinfo"
 	"github.com/pedramrj/dunvex/internal/util"
@@ -218,6 +219,9 @@ func (a *Agent) Status() Status {
 		Users: len(users), Inbounds: len(inbounds), Time: time.Now().Unix(), OS: runtime.GOOS, Arch: runtime.GOARCH,
 	}
 	a.certStatus(&st, env)
+	if a.Mgr != nil {
+		st.Warp = &WarpState{Device: routing.DeviceOf(routing.Account(a.St)), Error: a.Mgr.WarpError()}
+	}
 	if a.Relay != nil {
 		st.Forwards, st.Tunnel, st.Bridge = a.Relay.Stats(), a.Relay.TunnelStat(), a.Relay.BridgeStat()
 	}
@@ -311,6 +315,9 @@ func (a *Agent) Apply(s State) error {
 		if v, ok := s.Settings[k]; ok {
 			a.St.SetSetting(k, v)
 		}
+	}
+	if a.St.GetSetting(routing.ServersKey, "") != "" {
+		a.St.SetSetting(routing.ServersKey, "") // the routing sent is this server's already: no choice kept from a panel it once was applies
 	}
 	a.setDomain(s.Domain, s.ACMEEmail)
 	if a.Relay != nil {

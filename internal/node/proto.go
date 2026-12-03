@@ -35,6 +35,7 @@ import (
 
 	"github.com/pedramrj/dunvex/internal/engine"
 	"github.com/pedramrj/dunvex/internal/relay"
+	"github.com/pedramrj/dunvex/internal/routing"
 	"github.com/pedramrj/dunvex/internal/store"
 )
 
@@ -200,6 +201,14 @@ type Status struct {
 	CertExpiry int64  `json:"certExpiry,omitempty"` // when it expires
 	CertError  string `json:"certError,omitempty"`  // why there is none yet
 	CertBusy   bool   `json:"certBusy,omitempty"`   // one is being issued now
+	// the node's own WARP device (nodes from before v1.44.2 send none)
+	Warp *WarpState `json:"warp,omitempty"`
+}
+
+// WarpState is a node's own WARP device and why it has none.
+type WarpState struct {
+	Device *routing.Device `json:"device"`          // nil: none registered yet
+	Error  string          `json:"error,omitempty"` // why registering one failed last
 }
 
 // Batch is the traffic since the last acknowledged batch.

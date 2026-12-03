@@ -882,7 +882,11 @@ func (b *Bot) statusText() string {
 		return used * 100 / total
 	}
 	var sb strings.Builder
-	fmt.Fprintf(&sb, "🖥 <b>%s</b> · Dunvex %s\n\n", esc(sys.Hostname), esc(b.d.Version))
+	name := strings.TrimSpace(b.d.St.GetSetting("server_name", "")) // the owner's name for it (Servers page)
+	if name == "" {
+		name = sys.Hostname
+	}
+	fmt.Fprintf(&sb, "🖥 <b>%s</b> · Dunvex %s\n\n", esc(name), esc(b.d.Version))
 	fmt.Fprintf(&sb, "⚙️ CPU %.0f%% · RAM %d%% · %s %d%%\n", sys.CPU, pct(sys.MemUsed, sys.MemTotal), b.t("disk"), pct(sys.DiskUsed, sys.DiskTotal))
 	fmt.Fprintf(&sb, "🌐 ↑ %s/s · ↓ %s/s\n", util.HumanBytes(int64(sys.NetUp)), util.HumanBytes(int64(sys.NetDown)))
 	fmt.Fprintf(&sb, "⏱ %s: %s\n\n", b.t("uptime"), dur(int64(sys.Uptime), b.language()))
