@@ -318,14 +318,14 @@ func (s *Server) orderedConfigs(r *http.Request, u *store.User) []ConfigEntry {
 	list := s.configsFor(u)
 	ranks := s.ranksFor(r, u)
 	if len(ranks) == 0 {
-		return list
+		return append(list, s.emergencyConfigs(u)...) // the emergency configs always come last
 	}
 	idx := ispOrder(len(list), func(i int) pathKey { return pathKey{list[i].InboundID, list[i].RelayID} }, ranks)
 	out := make([]ConfigEntry, len(list))
 	for i, j := range idx {
 		out[i] = list[j]
 	}
-	return out
+	return append(out, s.emergencyConfigs(u)...)
 }
 
 // orderedItems is items, best for the user's operator first.
@@ -333,14 +333,14 @@ func (s *Server) orderedItems(r *http.Request, u *store.User) []profileItem {
 	list := s.items(u)
 	ranks := s.ranksFor(r, u)
 	if len(ranks) == 0 {
-		return list
+		return append(list, s.emergencyItems(u)...) // the emergency configs always come last
 	}
 	idx := ispOrder(len(list), func(i int) pathKey { return pathKey{list[i].in.ID, list[i].relay} }, ranks)
 	out := make([]profileItem, len(list))
 	for i, j := range idx {
 		out[i] = list[j]
 	}
-	return out
+	return append(out, s.emergencyItems(u)...)
 }
 
 // operatorPath is one protocol and path in the Operators view.

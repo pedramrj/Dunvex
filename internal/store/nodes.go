@@ -110,6 +110,7 @@ type BridgeCarrierPref struct {
 	CapMBps        int    `json:"capMBps,omitempty"`
 	Port           int    `json:"port,omitempty"`
 	ServerRequests bool   `json:"serverRequests,omitempty"` // icmp: the relay sends the echo requests
+	When           int    `json:"when,omitempty"`           // the least network state it runs in (0 = always; see relay.NetState)
 }
 
 // BridgeSettings is the panel-side Bridge configuration kept on a bridge relay.
@@ -117,6 +118,7 @@ type BridgeSettings struct {
 	Carriers  []BridgeCarrierPref `json:"carriers"`
 	TLSDomain string              `json:"tlsDomain,omitempty"` // the relay's CDN-fronted domain for the tls-cdn carrier
 	DNSZone   string              `json:"dnsZone,omitempty"`   // the tunnel zone for the dns carrier
+	Shutdown  ShutdownSettings    `json:"shutdown"`            // carriers, watch and emergency configs for shutdowns (shutdown.go)
 }
 
 // DefaultBridgeSettings turns on the carriers that need no extra setup, with
@@ -143,10 +145,13 @@ func (n *Node) Bridge() BridgeSettings {
 		if json.Unmarshal([]byte(n.BridgeJSON), &got) == nil && len(got.Carriers) > 0 {
 			bs.Carriers = got.Carriers
 			bs.TLSDomain, bs.DNSZone = got.TLSDomain, got.DNSZone
+			bs.Shutdown = got.Shutdown
 		} else if json.Unmarshal([]byte(n.BridgeJSON), &got) == nil {
 			bs.TLSDomain, bs.DNSZone = got.TLSDomain, got.DNSZone
+			bs.Shutdown = got.Shutdown
 		}
 	}
+	bs.Carriers = withNewCarriers(bs.Carriers)
 	return bs
 }
 

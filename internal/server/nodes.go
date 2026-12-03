@@ -197,7 +197,8 @@ func (s *Server) desired(n *store.Node) node.State {
 	if n.IsRelay() {
 		// a relay forwards ports; it needs no protocols, users, routing or domain
 		st.Settings["routing"] = ""
-		st.Forwards = s.relayForwards(n)
+		st.Forwards = append(s.relayForwards(n), s.hopForwards(n)...) // and the chains it carries as a hop
+		st.Net = s.netConfig(n)                                       // its network watch, emergency configs
 		if n.Reverse() {
 			st.Tunnel = &relay.TunnelServer{Port: n.RelayPort, Secret: n.RelaySecret}
 		}
@@ -209,6 +210,7 @@ func (s *Server) desired(n *store.Node) node.State {
 	}
 	st.Tunnels = s.tunnelLinks(n.ID)
 	st.Bridges = s.bridgeLinks(n.ID)
+	st.Emergency = s.emergencyInbounds(n.ID) // where its relays' emergency configs end
 	if st.Domain = n.Domain; st.Domain != "" {
 		st.ACMEEmail = s.St.GetSetting("acme_email", "")
 	}
@@ -246,7 +248,7 @@ func (s *Server) desired(n *store.Node) node.State {
 
 func stateHash(st node.State) string {
 	// counters change all the time and say nothing about what to serve
-	clean := node.State{Users: st.Users, Settings: st.Settings, Forwards: st.Forwards, Tunnel: st.Tunnel, Tunnels: st.Tunnels, BridgeServer: st.BridgeServer, Bridges: st.Bridges, Domain: st.Domain, ACMEEmail: st.ACMEEmail, Probe: st.Probe, Link: st.Link}
+	clean := node.State{Users: st.Users, Settings: st.Settings, Forwards: st.Forwards, Tunnel: st.Tunnel, Tunnels: st.Tunnels, BridgeServer: st.BridgeServer, Bridges: st.Bridges, Domain: st.Domain, ACMEEmail: st.ACMEEmail, Probe: st.Probe, Link: st.Link, Net: st.Net, Emergency: st.Emergency}
 	for _, in := range st.Inbounds {
 		c := *in
 		c.Up, c.Down = 0, 0
@@ -354,6 +356,14 @@ func (h *nodeHub) sync(n *store.Node) {
 		l.probeAt = status.Probe.At
 		h.mu.Unlock()
 	}
+
+	h.mu.Lock()
+	var prevNet *relay.NetReport
+	if l.Status != nil {
+		prevNet = l.Status.Net
+	}
+	h.mu.Unlock()
+	s.noteNetState(n, prevNet, status.Net) // a relay's changes of network state, in the event log
 
 	h.mu.Lock()
 	back := l.Fails >= nodeOffline
@@ -597,6 +607,9 @@ func (s *Server) newNodeFrom(in nodeInput) (*store.Node, string) {
 		if msg := checkBridge(n); msg != "" {
 			return nil, msg
 		}
+		if msg := s.settleShutdown(n); msg != "" {
+			return nil, msg
+		}
 	}
 	return n, ""
 }
@@ -743,6 +756,10 @@ func (s *Server) updateNode(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if msg := checkBridge(n); msg != "" {
+			fail(w, 400, msg)
+			return
+		}
+		if msg := s.settleShutdown(n); msg != "" {
 			fail(w, 400, msg)
 			return
 		}

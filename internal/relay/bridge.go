@@ -43,7 +43,19 @@ type BridgeCarrierSpec struct {
 	ECH        string `json:"ech,omitempty"`        // tls-cdn: CDN ECH config list (base64)
 	PinSHA     string `json:"pinSha,omitempty"`     // tls-cdn: pin the relay cert when no real CDN
 
-	Zone string `json:"zone,omitempty"` // dns: tunnel zone
+	Zone string `json:"zone,omitempty"` // dns, rdns: tunnel zone
+
+	URL       string   `json:"url,omitempty"`       // poll, relay side: the target's address, https://name[:port]
+	Plain     bool     `json:"plain,omitempty"`     // poll, target side: plain HTTP, for a CDN that ends TLS in front
+	Dial      string   `json:"dial,omitempty"`      // connect here instead: a hop on the way, or one of the target's addresses
+	Resolvers []string `json:"resolvers,omitempty"` // rdns, relay side: resolvers it asks ("ip:53"); none = the system's
+	Local     string   `json:"local,omitempty"`     // target side: its own address to send from
+	Peers     []string `json:"peers,omitempty"`     // udp, relay side: target addresses that get a carrier each
+	Lanes     []string `json:"lanes,omitempty"`     // poll, target side: one lane per address of its own, in order
+	Lane      int      `json:"lane,omitempty"`      // poll, relay side: the lane it polls
+	Budget    string   `json:"budget,omitempty"`    // the foreign address whose volume budget it counts against
+	When      int      `json:"when,omitempty"`      // relay side: the least network state it runs in (0 = always)
+	Name      string   `json:"name,omitempty"`      // the name it reports, when not its kind
 }
 
 // BridgeServerConfig is what the relay inside Iran listens with.
@@ -56,6 +68,13 @@ type BridgeServerConfig struct {
 	// relay-sends-requests mode uses it: it must know where to send before any
 	// frame arrives. Empty means learn it from the first authenticated session.
 	TargetIP string `json:"targetIp,omitempty"`
+
+	RDNSPub    string `json:"rdnsPub,omitempty"`    // the target's dnstt public key (hex), for the reverse DNS carrier
+	BudgetGB   int    `json:"budgetGb,omitempty"`   // volume one target address may carry in the window (0 = no budget)
+	BudgetDays int    `json:"budgetDays,omitempty"` // the window, in days (0 = 4)
+	// Level is the network state the relay sees now (NetState severity). The
+	// relay sets it itself; carriers with a higher When stay off until then.
+	Level int `json:"level,omitempty"`
 }
 
 // BridgeClientConfig is what the target abroad dials a relay with.
@@ -68,6 +87,10 @@ type BridgeClientConfig struct {
 	DNSPub    string              `json:"dnsPub"`    // dnstt public key (hex)
 	Carriers  []BridgeCarrierSpec `json:"carriers"`
 	Ports     []int               `json:"ports"` // the only local ports the relay may reach
+
+	RDNSPriv   string `json:"rdnsPriv,omitempty"`   // dnstt private key (hex) of the reverse DNS zone it answers
+	BudgetGB   int    `json:"budgetGb,omitempty"`   // volume one of its addresses may carry in the window (0 = none)
+	BudgetDays int    `json:"budgetDays,omitempty"` // the window, in days (0 = 4)
 }
 
 // key is the whole of a link's settings: a change to any of them (a carrier,
@@ -91,8 +114,17 @@ func decodeKey32(b64 string) ([32]byte, bool) {
 // ---------------------------------------------------------------- relay side
 
 // ApplyBridgeServer opens, changes or (with nil) closes the Bridge listener.
-// Call it before Apply, so forwards know to route through the Bridge.
+// Call it before Apply, so forwards know to route through the Bridge. Its
+// carriers that wait for a worse network wake with the state (SetNetState).
 func (r *Relay) ApplyBridgeServer(cfg *BridgeServerConfig) {
+	r.sd.mu.Lock()
+	r.sd.brBase = cfg
+	lvl := r.sd.level
+	r.sd.mu.Unlock()
+	r.applyBridgeServer(cfg.atLevel(lvl))
+}
+
+func (r *Relay) applyBridgeServer(cfg *BridgeServerConfig) {
 	r.mu.Lock()
 	cur := r.brCfgHash
 	next := hashBridgeServer(cfg)
@@ -373,10 +405,18 @@ func serverCarriers(cfg *BridgeServerConfig, cert *tls.Certificate) ([]bridge.Ca
 	icmpID := bridge.DeriveICMPID(psk)
 	cdnPath := bridge.DeriveCDNPath(psk)
 	var opts []bridge.CarrierOpt
+	budgets := newBudgets(cfg.BudgetGB, cfg.BudgetDays)
 	for _, s := range cfg.Carriers {
+		if s.When > cfg.Level {
+			continue // dormant until the network gets this bad
+		}
 		var c bridge.Carrier
 		switch s.Kind {
 		case "udp":
+			if len(s.Peers) > 0 {
+				opts = append(opts, udpPerAddress(s, budgets)...)
+				continue
+			}
 			c = bridge.NewUDPServer(":" + strconv.Itoa(s.Port))
 		case "icmp":
 			c = bridge.NewICMPServer(s.ServerRequests, icmpID, cfg.TargetIP)
@@ -390,9 +430,16 @@ func serverCarriers(cfg *BridgeServerConfig, cert *tls.Certificate) ([]bridge.Ca
 		case "dns":
 			c = bridge.NewDNSServer(":"+strconv.Itoa(s.Port), cfg.DNSPriv, s.Zone)
 		default:
-			continue
+			var err error
+			if c, err = moreServerCarrier(cfg, s); err != nil {
+				log.Printf("bridge relay: %s carrier: %v", s.Kind, err)
+				continue
+			}
+			if c == nil {
+				continue
+			}
 		}
-		opts = append(opts, bridge.CarrierOpt{Carrier: c, Priority: s.Priority, CapMBps: s.CapMBps})
+		opts = append(opts, bridge.CarrierOpt{Carrier: c, Priority: s.Priority, CapMBps: s.CapMBps, Budget: budgets.For(s.Budget)})
 	}
 	if len(opts) == 0 {
 		return nil, errNoCarriers
@@ -420,12 +467,20 @@ func clientCarriers(cfg BridgeClientConfig) ([]bridge.CarrierOpt, error) {
 	icmpID := bridge.DeriveICMPID(psk)
 	cdnPath := bridge.DeriveCDNPath(psk)
 	var opts []bridge.CarrierOpt
+	budgets := newBudgets(cfg.BudgetGB, cfg.BudgetDays)
 	for _, s := range cfg.Carriers {
 		var c bridge.Carrier
 		var err error
 		switch s.Kind {
 		case "udp":
-			c, err = bridge.NewUDPClient(net.JoinHostPort(host, strconv.Itoa(s.Port)))
+			to := net.JoinHostPort(host, strconv.Itoa(s.Port))
+			if s.Dial != "" {
+				to = s.Dial // through a hop
+			}
+			var u *bridge.UDPCarrier
+			if u, err = bridge.NewUDPClientFrom(s.Local, to); err == nil {
+				c = u.Named(nameOr(s, "udp"))
+			}
 		case "icmp":
 			if ip == "" {
 				continue
@@ -441,18 +496,34 @@ func clientCarriers(cfg BridgeClientConfig) ([]bridge.CarrierOpt, error) {
 			if name == "" {
 				name = host
 			}
-			url := "wss://" + net.JoinHostPort(name, strconv.Itoa(s.Port)) + cdnPath
-			c, err = bridge.NewTLSCDNClient(url, name, s.ECH, s.PinSHA)
+			at := net.JoinHostPort(name, strconv.Itoa(s.Port))
+			if s.Dial != "" {
+				at = s.Dial // through a hop: the TLS name stays the relay's
+			}
+			c, err = bridge.NewTLSCDNClient("wss://"+at+cdnPath, name, s.ECH, s.PinSHA)
 		case "dns":
 			c = bridge.NewDNSClient(net.JoinHostPort(host, strconv.Itoa(s.Port)), s.Zone, cfg.DNSPub)
+		case "poll":
+			if len(s.Lanes) > 1 {
+				lanes, lerr := pollLanes(cfg, s, budgets)
+				if lerr != nil {
+					log.Printf("bridge target %s: poll carrier: %v", cfg.Name, lerr)
+				}
+				opts = append(opts, lanes...)
+				continue
+			}
+			c, err = moreClientCarrier(cfg, s)
 		default:
-			continue
+			c, err = moreClientCarrier(cfg, s)
 		}
 		if err != nil {
 			log.Printf("bridge target %s: %s carrier: %v", cfg.Name, s.Kind, err)
 			continue
 		}
-		opts = append(opts, bridge.CarrierOpt{Carrier: c, Priority: s.Priority, CapMBps: s.CapMBps})
+		if c == nil {
+			continue
+		}
+		opts = append(opts, bridge.CarrierOpt{Carrier: c, Priority: s.Priority, CapMBps: s.CapMBps, Budget: budgets.For(s.Budget)})
 	}
 	if len(opts) == 0 {
 		return nil, errNoCarriers
