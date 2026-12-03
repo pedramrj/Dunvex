@@ -96,6 +96,24 @@ type carrierState struct {
 	misses   atomic.Int64 // probes missed in a row
 	loss     lossRing
 	down     atomic.Bool // scheduler's verdict (probes), separate from the carrier's own Up()
+	budget   *Budget     // the volume budget of its foreign address (nil = none)
+
+	lastProbe time.Time // probeLoop only
+}
+
+// slowCarrier is a carrier whose round trip is long by nature (DNS, where an
+// answer waits for the next query): its probes get that long to come back
+// before they count as missed, and go out less often.
+type slowCarrier interface{ ProbeTimeout() time.Duration }
+
+// probeLimit is how long a probe on cs may take before it counts as missed.
+func (cs *carrierState) probeLimit() time.Duration {
+	if sc, ok := cs.c.(slowCarrier); ok {
+		if d := sc.ProbeTimeout(); d > probeEvery {
+			return d
+		}
+	}
+	return probeEvery
 }
 
 func (cs *carrierState) healthy() bool { return cs.c.Up() && !cs.down.Load() }
@@ -154,8 +172,8 @@ func (tr *Transport) feed(i int, frame []byte, src any) {
 	if s == nil {
 		if tr.role == roleServer {
 			tr.tryInit(i, frame, src)
-		} else {
-			tr.tryResp(frame)
+		} else if tr.tryResp(frame) {
+			cs.c.SetPeer(src) // the Resp authenticated: answer on the stream it came by
 		}
 		return
 	}
@@ -170,6 +188,7 @@ func (tr *Transport) feed(i int, frame []byte, src any) {
 		return
 	}
 	cs.c.SetPeer(src) // authenticated record: bind (or refresh, e.g. NAT rebind) the peer
+	cs.budget.Add(len(frame))
 	tr.handleInner(i, pt)
 }
 
@@ -310,17 +329,18 @@ func (tr *Transport) gcSeen(now time.Time) {
 	}
 }
 
-func (tr *Transport) tryResp(frame []byte) {
+func (tr *Transport) tryResp(frame []byte) bool {
 	if tr.pending == nil || tr.confirmOK.Load() {
-		return
+		return false
 	}
 	if err := readResp(tr.pending, frame); err != nil {
-		return
+		return false
 	}
 	tr.sess.Store(tr.pending)
 	if tr.confirmOK.CompareAndSwap(false, true) {
 		close(tr.confirmed)
 	}
+	return true
 }
 
 // clientHandshake sends Init across the carriers until a Resp arrives.
@@ -371,6 +391,7 @@ func (tr *Transport) sendInner(carrier int, plaintext []byte) {
 	}
 	cs.ct.sent.Add(1)
 	cs.ct.sentB.Add(int64(len(frame)))
+	cs.budget.Add(len(frame))
 }
 
 // pick chooses the carrier for one outgoing frame of n bytes: the healthiest
@@ -379,12 +400,22 @@ func (tr *Transport) sendInner(carrier int, plaintext []byte) {
 // it, so a carrier's cap is a real ceiling even when it is the only path up —
 // the ICMP cap, for example, keeps that carrier under the reported ~30 MB/s
 // reroute trigger.
+//
+// A carrier whose address used up its volume budget is passed over while
+// another healthy one has room; when none has, the best one carries on, since
+// a link that stops is worse than one address over its budget.
 func (tr *Transport) pick(n int) int {
 	order := tr.order()
-	best := -1
+	best, spentBest := -1, -1
 	for _, i := range order {
 		cs := tr.carriers[i]
 		if !cs.healthy() {
+			continue
+		}
+		if cs.budget.Spent() {
+			if spentBest < 0 {
+				spentBest = i
+			}
 			continue
 		}
 		if best < 0 {
@@ -393,6 +424,9 @@ func (tr *Transport) pick(n int) int {
 		if cs.cap == nil || cs.cap.take(n) {
 			return i
 		}
+	}
+	if best < 0 {
+		best = spentBest
 	}
 	if best >= 0 {
 		if c := tr.carriers[best].cap; c != nil {
@@ -416,6 +450,9 @@ func (tr *Transport) order() []int {
 		if ca.priority != cb.priority {
 			return ca.priority > cb.priority
 		}
+		if ta, tb := ca.budget.tenth(), cb.budget.tenth(); ta != tb {
+			return ta < tb // spread volume over addresses: the least used first
+		}
 		return ca.ct.rttMs.Load() < cb.ct.rttMs.Load()
 	})
 	return idx
@@ -437,9 +474,9 @@ func (tr *Transport) probeLoop() {
 		// time out probes that never got a pong
 		tr.probes.Range(func(k, v any) bool {
 			p := v.(probeSent)
-			if now.Sub(p.at) > probeEvery {
+			c := tr.carriers[p.carrier]
+			if now.Sub(p.at) > c.probeLimit() {
 				tr.probes.Delete(k)
-				c := tr.carriers[p.carrier]
 				c.loss.add(false)
 				c.ct.lossPct.Store(int64(c.loss.lossPct()))
 				if c.misses.Add(1) >= probeMiss {
@@ -454,6 +491,10 @@ func (tr *Transport) probeLoop() {
 				cs.down.Store(true)
 				continue
 			}
+			if lim := cs.probeLimit(); lim > probeEvery && now.Sub(cs.lastProbe) < lim/4 {
+				continue // a slow carrier: fewer probes, each with longer to come back
+			}
+			cs.lastProbe = now
 			id := tr.nextID.Add(1)
 			tr.probes.Store(id, probeSent{carrier: i, at: now})
 			pr := make([]byte, 9)
@@ -486,7 +527,11 @@ func (tr *Transport) rateLoop() {
 func (tr *Transport) Stats() []CarrierStat {
 	out := make([]CarrierStat, 0, len(tr.carriers))
 	for _, cs := range tr.carriers {
-		out = append(out, cs.ct.stat(cs.c.Name(), cs.healthy(), cs.capMBps))
+		st := cs.ct.stat(cs.c.Name(), cs.healthy(), cs.capMBps)
+		if cs.budget != nil {
+			st.Address, st.BudgetUsed, st.BudgetLimit = cs.budget.Key, cs.budget.Used(), cs.budget.Limit()
+		}
+		out = append(out, st)
 	}
 	return out
 }
@@ -524,6 +569,7 @@ func (tr *Transport) WriteTo(p []byte, _ net.Addr) (int, error) {
 	}
 	cs.ct.sent.Add(1)
 	cs.ct.sentB.Add(int64(len(frame)))
+	cs.budget.Add(len(frame))
 	return len(p), nil
 }
 

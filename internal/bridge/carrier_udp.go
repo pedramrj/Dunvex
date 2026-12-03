@@ -15,9 +15,14 @@ import (
 // UDPCarrier moves frames as UDP datagrams. On the client it dials the relay;
 // on the server it binds and answers whoever proved the key.
 type UDPCarrier struct {
+	name   string
 	client bool
 	target *net.UDPAddr // client: the relay's udp address
+	local  *net.UDPAddr // client: the address to send from (one of several), or nil
 	bind   string       // server: listen address
+
+	shared *udpShared // server: a socket it shares with carriers for other peer addresses
+	only   string     // server on a shared socket: the peer address it takes ("" = any other)
 
 	conn atomic.Pointer[net.UDPConn]
 	peer atomic.Pointer[net.UDPAddr] // server: the client's address, bound only after a frame authenticates
@@ -34,21 +39,44 @@ func NewUDPClient(target string) (*UDPCarrier, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &UDPCarrier{client: true, target: ua}, nil
+	return &UDPCarrier{name: "udp", client: true, target: ua}, nil
+}
+
+// NewUDPClientFrom is NewUDPClient sending from the local address local (an IP
+// of this server), so a server with several addresses spreads its traffic.
+func NewUDPClientFrom(local, target string) (*UDPCarrier, error) {
+	u, err := NewUDPClient(target)
+	if err != nil {
+		return nil, err
+	}
+	if local != "" {
+		ip := net.ParseIP(local)
+		if ip == nil {
+			return nil, &net.AddrError{Err: "not an IP address", Addr: local}
+		}
+		u.local = &net.UDPAddr{IP: ip}
+	}
+	return u, nil
 }
 
 // NewUDPServer makes the server-side UDP carrier bound to bind (":port").
-func NewUDPServer(bind string) *UDPCarrier { return &UDPCarrier{bind: bind} }
+func NewUDPServer(bind string) *UDPCarrier { return &UDPCarrier{name: "udp", bind: bind} }
 
-func (u *UDPCarrier) Name() string { return "udp" }
+// Named sets the name the carrier reports.
+func (u *UDPCarrier) Named(name string) *UDPCarrier { u.name = name; return u }
+
+func (u *UDPCarrier) Name() string { return u.name }
 func (u *UDPCarrier) Up() bool     { return u.up.Load() }
 
 func (u *UDPCarrier) Start(recv func(frame []byte, src any)) error {
 	u.recv = recv
+	if u.shared != nil {
+		return u.shared.join(u)
+	}
 	var c *net.UDPConn
 	var err error
 	if u.client {
-		c, err = net.DialUDP("udp", nil, u.target)
+		c, err = net.DialUDP("udp", u.local, u.target)
 	} else {
 		var la *net.UDPAddr
 		if la, err = net.ResolveUDPAddr("udp", u.bind); err == nil {
@@ -118,6 +146,10 @@ func (u *UDPCarrier) Close() error {
 	u.closed = true
 	u.mu.Unlock()
 	u.up.Store(false)
+	if u.shared != nil {
+		u.shared.leave(u)
+		return nil
+	}
 	if c := u.conn.Load(); c != nil {
 		return c.Close()
 	}
