@@ -34,6 +34,17 @@ type Server struct {
 	routes map[int][]Route // port → routes, longest path first
 	panel  int             // the panel's port (its HTTPS server asks Handler)
 	lns    map[int]*listener
+
+	// fallback answers what is for no protocol on a port of its own (the
+	// old links of another panel that came to the same port); nil = not found
+	fallback func(w http.ResponseWriter, r *http.Request, port int)
+}
+
+// SetFallback sets what answers a request for no protocol on a shared port of its own.
+func (s *Server) SetFallback(fn func(w http.ResponseWriter, r *http.Request, port int)) {
+	s.mu.Lock()
+	s.fallback = fn
+	s.mu.Unlock()
 }
 
 type listener struct {
@@ -128,11 +139,18 @@ func (s *Server) ServePanel(w http.ResponseWriter, r *http.Request) bool {
 }
 
 // portHandler serves a shared port of its own: a request for no protocol
-// looks like an empty site.
+// goes to the fallback, else looks like an empty site.
 func (s *Server) portHandler(port int) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if rt, ok := s.match(port, r.URL.Path); ok {
 			proxyFor(rt).ServeHTTP(w, r)
+			return
+		}
+		s.mu.RLock()
+		fb := s.fallback
+		s.mu.RUnlock()
+		if fb != nil {
+			fb(w, r, port)
 			return
 		}
 		http.NotFound(w, r)

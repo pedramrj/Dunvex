@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import {
   CalendarClock, CalendarPlus, ChevronDown, SlidersHorizontal, Copy, Download, ExternalLink, FileText, Gauge, KeyRound, Pencil, Play, Power, QrCode, RotateCcw, Search, Smartphone, Trash2, UserPlus,
-  Users as UsersIcon, Megaphone, Tags, Hourglass, Unplug, Infinity as InfinityIcon, FilterX, UserCog, ListFilter,
+  Users as UsersIcon, Megaphone, Tags, Hourglass, Unplug, Infinity as InfinityIcon, FilterX, UserCog, ListFilter, ArrowLeftRight,
 } from "lucide-react";
 import { api, qrURL, saveText, type ConfigEntry, type Event, type Inbound, type DeviceInfo, type Plan, type Status, type TagCount, type User, type UserMap, type WalletInfo } from "../lib/api";
 import { TagChip, TagInput, TagList, hasTag, normalizeTag, sameTag } from "../components/Tags";
@@ -12,6 +12,7 @@ import {  Avatar, Badge, Button, Chip, ChipSelect, ConfirmButton, CopyField, Dia
   Skeleton, StatusBadge, Tabs, Toggle, useToast, ContextMenu, useConfirm, type MenuItem, EventMsg } from "../components/ui";
 import { UsageChart } from "../components/charts";
 import { ShareSheet } from "../components/ShareSheet";
+import { openMigrate } from "../components/Migrate";
 import { PageHead, can, eventMeta, navigate, scoped, useSession } from "../App";
 import { FlagName } from "../components/Flag";
 
@@ -215,6 +216,7 @@ export function UsersPage({ arg }: { arg?: string }) {
           </span>
         }
         action={<>
+          {me.admin.role === "owner" && <Button icon={<ArrowLeftRight className="size-4" />} onClick={openMigrate}>{t("mgUsersEntry")}</Button>}
           <Button icon={<Download className="size-4" />} disabled={!users?.length} onClick={() => users && exportUsers(users)}>{t("usExport")}</Button>
           {!viewOnly && <Button variant="primary" icon={<UserPlus className="size-4" />} onClick={() => navigate("users", "new")}>{t("newUser")}</Button>}
         </>}

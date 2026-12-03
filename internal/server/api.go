@@ -211,6 +211,11 @@ func (s *Server) apiMux() http.Handler {
 	h("GET /backups/pitr", O, s.getPITR)
 	hs("POST /backups/pitr/restore", O, s.restorePITR)
 	h("POST /backups/pitr/backup", O, s.backupPITR)
+	// users from another panel, their old links kept working (migrateapi.go)
+	h("GET /migrate", O, s.getMigrations)
+	h("POST /migrate/read", O, s.readMigration)
+	hs("POST /migrate/import", O, s.importMigration)
+	h("DELETE /migrate/{id}", O, s.deleteMigration)
 	h("GET /update", O, s.checkUpdate)
 	h("GET /versions", A, s.getVersions)
 	h("POST /versions/update", O, s.updateEverything)
@@ -1059,6 +1064,19 @@ func (s *Server) inboundsOn(nodeID int64) []*store.Inbound {
 // with Reality and UDP; on another server the Dunvex agent's port is reserved.
 func (s *Server) portTaken(nodeID int64, port int, except int64, p *protocol.Preset, sni string) string {
 	if nodeID == 0 {
+		// another panel's old links listen here (TCP); a UDP protocol may share
+		// the number, and a protocol that held the port before keeps it
+		if p == nil || strings.Contains(protocol.Networks(p), "tcp") && !protocol.HoldsNoPort(p) {
+			held := false
+			if except != 0 {
+				if in, err := s.St.InboundByID(except); err == nil && in.Port == port {
+					held = true
+				}
+			}
+			if why := s.oldLinkPortUse(port); why != "" && !held {
+				return why
+			}
+		}
 		return protocol.PortConflict(s.inboundsOn(0), s.panelPort(), port, except, p, sni)
 	}
 	if n, err := s.St.NodeByID(nodeID); err == nil && port == n.AgentPort {

@@ -26,17 +26,37 @@ func (s *Server) serveSub(w http.ResponseWriter, r *http.Request, rest string) {
 	token, format, _ := strings.Cut(rest, "/")
 	u, err := s.St.UserByToken(token)
 	if err != nil || len(token) < 8 {
+		// another panel's old link whose path starts like Dunvex's own ("/sub/")
+		if s.serveOldLink(w, r, s.panelPort()) {
+			return
+		}
 		decoy(w)
 		return
+	}
+	s.serveSubUser(w, r, u, format)
+}
+
+// serveSubUser serves a user's subscription in format ("" = what the app or
+// browser that asks reads best; "app/<id>" = that app's own, apps.go).
+func (s *Server) serveSubUser(w http.ResponseWriter, r *http.Request, u *store.User, format string) {
+	ua := strings.ToLower(r.UserAgent())
+	if id, ok := strings.CutPrefix(format, "app/"); ok {
+		format = ""
+		if a := appByID[id]; a != nil && !isBrowser(r, ua) { // a browser gets the user page
+			format, r = a.Format, withApp(r, a, true)
+		}
 	}
 	if f := r.URL.Query().Get("format"); f != "" {
 		format = f
 	}
-	ua := strings.ToLower(r.UserAgent())
 	if format == "" {
 		switch {
-		case strings.Contains(r.Header.Get("Accept"), "text/html") && strings.Contains(ua, "mozilla"):
+		case isBrowser(r, ua):
 			format = "html"
+		case isHiddify(ua):
+			// it says "like ClashMeta", but its core reads the plain list best (apps.go);
+			// a Hiddify too old for Gecko gets the list without it
+			format, r = "links", withApp(r, appByID["hiddify"], false)
 		case containsAny(ua, "clash", "mihomo", "stash", "flclash", "koala"):
 			format = "clash"
 		case containsAny(ua, "sing-box", "sfa/", "sfi/", "sfm/", "sft/"):
@@ -173,9 +193,13 @@ func (s *Server) subLinks(r *http.Request, u *store.User, now int64) []string {
 	if s.St.GetSetting("sub_info_entry", "true") == "true" {
 		out = append(out, dummyLink(statusLine(u, now)))
 	}
+	skip := s.appSkips(r)
 	for _, c := range s.orderedConfigs(r, u) {
 		if strings.HasPrefix(c.Link, "tg://") || strings.HasPrefix(c.Link, "slipnet://") || c.File != "" {
 			continue // Telegram proxies, SlipNet profiles and .conf files are not for these VPN apps (all are on the user page)
+		}
+		if skip(c.InboundID) {
+			continue // the app this address is for does not open it (apps.go)
 		}
 		out = append(out, c.Link)
 	}
@@ -257,6 +281,9 @@ func (s *Server) clashProfile(r *http.Request, u *store.User, now int64) []byte 
 			if protocol.IsGecko(it.p, it.in) && !gecko {
 				continue // an older core would refuse the whole profile
 			}
+			if appLeavesOut(r, configKind(it.p, it.in)) {
+				continue // the app this address is for does not open it (apps.go)
+			}
 			if c := protocol.Clash(it.p, it.in, u, it.env, it.name); c != nil {
 				proxies = append(proxies, c)
 				names = append(names, it.name)
@@ -327,6 +354,9 @@ func (s *Server) xrayProfile(r *http.Request, u *store.User, now int64) []byte {
 			placeholder(statusLine(u, now))
 		}
 		for _, it := range s.orderedItems(r, u) {
+			if appLeavesOut(r, configKind(it.p, it.in)) {
+				continue // the app this address is for does not open it (apps.go)
+			}
 			o, err := protocol.XrayOutbound(protocol.Link(it.p, it.in, u, it.env, it.name), "proxy")
 			if err != nil {
 				continue
@@ -347,6 +377,9 @@ func (s *Server) singboxProfile(r *http.Request, u *store.User, now int64) []byt
 		for _, it := range s.orderedItems(r, u) {
 			if protocol.IsGecko(it.p, it.in) && !gecko || protocol.IsOpenVPN(it.p) && !ovpn {
 				continue // an older sing-box, or one built without it, would refuse the whole profile
+			}
+			if appLeavesOut(r, configKind(it.p, it.in)) {
+				continue // the app this address is for does not open it (apps.go)
 			}
 			kind, items := protocol.SingboxOutbound(it.p, it.in, u, it.env, it.name)
 			if len(items) == 0 {
@@ -487,44 +520,6 @@ func (s *Server) subQR(w http.ResponseWriter, r *http.Request, u *store.User, no
 
 // ---------------------------------------------------------------- user page
 
-type appLink struct {
-	Name, OS, URL string
-}
-
-func appLinks(sub, name string) []appLink {
-	e := url.QueryEscape(sub)
-	n := url.PathEscape(name)
-	b64 := base64.StdEncoding.EncodeToString([]byte(sub))
-	return []appLink{
-		{"Hiddify", "all", "hiddify://import/" + sub + "#" + n},
-		{"v2rayNG", "android", "v2rayng://install-config?url=" + e + "#" + n},
-		{"v2rayNG · Xray JSON", "android", "v2rayng://install-config?url=" + url.QueryEscape(sub+"/xray") + "#" + n},
-		{"Happ", "all", "happ://add/" + sub},
-		{"NekoBox", "android", "sn://subscription?url=" + e + "&name=" + n},
-		{"Streisand", "ios", "streisand://import/" + sub + "#" + n},
-		{"V2Box", "ios", "v2box://install-sub?url=" + e + "&name=" + n},
-		{"Shadowrocket", "ios", "sub://" + b64 + "#" + n},
-		{"sing-box", "all", "sing-box://import-remote-profile?url=" + e + "#" + n},
-		{"Clash / FlClash", "all", "clash://install-config?url=" + e + "&name=" + n},
-	}
-}
-
-// appGet is where each app is installed from, by system: the official store
-// page or the project's own releases (the connect guide's first step).
-var appGet = map[string]map[string]string{
-	"Hiddify": {"ios": "https://apps.apple.com/app/hiddify-proxy-vpn/id6596777532",
-		"android": "https://play.google.com/store/apps/details?id=app.hiddify.com",
-		"desk":    "https://github.com/hiddify/hiddify-app/releases/latest"},
-	"Streisand":       {"ios": "https://apps.apple.com/app/streisand/id6450534064"},
-	"V2Box":           {"ios": "https://apps.apple.com/app/v2box-v2ray-client/id6446814690"},
-	"Shadowrocket":    {"ios": "https://apps.apple.com/app/shadowrocket/id932747118"},
-	"Happ":            {"ios": "https://apps.apple.com/app/happ-proxy-utility/id6504287215", "android": "https://play.google.com/store/apps/developer?id=HappDev"},
-	"sing-box":        {"ios": "https://apps.apple.com/app/sing-box-vt/id6673731168", "android": "https://github.com/SagerNet/sing-box/releases/latest"},
-	"v2rayNG":         {"android": "https://github.com/2dust/v2rayNG/releases/latest"},
-	"NekoBox":         {"android": "https://github.com/MatsuriDayo/NekoBoxForAndroid/releases/latest"},
-	"Clash / FlClash": {"android": "https://github.com/chen08209/FlClash/releases/latest", "desk": "https://github.com/chen08209/FlClash/releases/latest"},
-}
-
 func (s *Server) subPage(w http.ResponseWriter, r *http.Request, u *store.User) {
 	now := time.Now().Unix()
 	sub := s.SubURL(r, u)
@@ -582,7 +577,7 @@ func (s *Server) subPage(w http.ResponseWriter, r *http.Request, u *store.User) 
 		"Version": util.VersionLabel(s.Version),
 		"Title":   title, "User": u, "View": v, "Sub": sub, "SubQR": template.HTML(QRSVG(sub)),
 		"Used": util.HumanBytes(u.Used()), "Limit": limitText(u.DataLimit), "Pct": fmt.Sprintf("%.1f", pct),
-		"Expire": expire, "Reason": pageReason(u, now, l), "Apps": appLinks(sub, title), "AppGet": appGet,
+		"Expire": expire, "Reason": pageReason(u, now, l),
 		"Support": s.St.GetSetting("support_url", ""), "Announce": s.St.GetSetting("announce", ""),
 		"Days": daysText(v.DaysLeft), "Pending": v.Status == store.StatusPending,
 		"FontBase": s.SubPath() + "_font/", "RingColor": template.CSS(ringColor(pct)), "PctCSS": template.CSS(fmt.Sprintf("%.1f", pct)),
@@ -598,6 +593,11 @@ func (s *Server) subPage(w http.ResponseWriter, r *http.Request, u *store.User) 
 	lines := s.pageLines(r, u, entries, node, srvIdx, l)
 	fill(lines)
 	data["Lines"], data["Routes"] = lines, routes
+	kinds := s.userKinds(u)
+	apps, feat := pageApps(sub, title, kinds, l)
+	sys := pageOS(r)
+	data["Apps"], data["Feat"], data["OS"], data["Guide"] = apps, feat, sys, guideFor(apps, feat, sys)
+	data["Own"] = s.pageOwnApps(sub, kinds, entries, l)
 	data["State"] = s.pageStateOf(u, v, now, l)
 	data["Plate"] = s.pagePlateFor(u, v, l)
 	data["Chart"] = s.pageChartFor(u, time.Unix(now, 0))
