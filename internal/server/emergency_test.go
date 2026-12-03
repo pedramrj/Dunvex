@@ -1,14 +1,18 @@
 package server
 
 import (
+	"encoding/base64"
+	"fmt"
 	"html"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	"github.com/pedramrj/dunvex/internal/engine"
@@ -87,34 +91,17 @@ func TestEmergencyPack(t *testing.T) {
 		t.Fatal("not the Persian pack by default")
 	}
 
-	// nothing in the file makes a request: no resource to load, and a policy
-	// that forbids any, letting only its own style and script run
-	for _, bad := range []string{"src=", "srcset", "<link", "url(", "@import", "<img", "<image", "<use", "<iframe", "<object", "<embed", "<base", "<form", "refresh"} {
-		if strings.Contains(body, bad) {
-			t.Fatalf("the pack holds %q", bad)
-		}
-	}
-	m := regexp.MustCompile(`<meta http-equiv="Content-Security-Policy" content="([^"]*)">`).FindStringSubmatch(body)
-	if m == nil {
-		t.Fatal("no content security policy")
-	}
-	csp := html.UnescapeString(m[1])
-	if !strings.HasPrefix(csp, "default-src 'none';") {
-		t.Fatalf("policy %q", csp)
-	}
-	style := regexp.MustCompile(`(?s)<style>(.*?)</style>`).FindStringSubmatch(body)
-	script := regexp.MustCompile(`(?s)<script>(.*?)</script>`).FindStringSubmatch(body)
-	if style == nil || script == nil || !strings.Contains(csp, "style-src '"+cspHash(style[1])+"'") || !strings.Contains(csp, "script-src '"+cspHash(script[1])+"'") {
-		t.Fatalf("the policy does not let the file's own style and script run: %q", csp)
-	}
-	if strings.Count(body, "<script") != 1 || strings.Count(body, "<style") != 1 {
-		t.Fatal("more than one script or style")
-	}
+	packOffline(t, body)
 
-	// the routes, in the order to try them: everyday lines, then the DNS tunnels
-	day, dns := strings.Index(body, ">خط‌های روزمره<span"), strings.Index(body, ">تونل‌های DNS<span")
+	// the routes, in the order to try them: everyday lines, then the DNS
+	// tunnels; the cover counts the lines for a shutdown, and the order says
+	// which kinds the pack does not carry
+	day, dns := strings.Index(body, `id="g-day"`), strings.Index(body, `id="g-dns"`)
 	if day < 0 || dns < 0 || day > dns {
 		t.Fatalf("sections: everyday at %d, DNS at %d", day, dns)
+	}
+	if !strings.Contains(body, "۲ خط برای قطعی") || !strings.Contains(body, string(packTexts(pageLang{})["notIn"])) {
+		t.Fatal("the cover or the order does not say what the pack carries")
 	}
 	if !strings.Contains(body, "slipnet://") || !strings.Contains(body, protocol.Get("vless-xdns").Name) {
 		t.Fatal("a DNS tunnel is missing")
@@ -139,9 +126,40 @@ func TestEmergencyPack(t *testing.T) {
 
 	// in English when asked, and the user page offers it in the page's language
 	_, en := packGet(t, ts, path+"/emergency?lang=en")
-	if !strings.Contains(en, `<html lang="en" dir="ltr">`) || !strings.Contains(en, "Emergency pack") {
+	if !strings.Contains(en, `<html lang="en" dir="ltr">`) || !strings.Contains(en, "Emergency pack") || !strings.Contains(en, "2 lines for a shutdown") {
 		t.Fatal("no English pack")
 	}
+	packOffline(t, en)
+
+	// with the built panel, its own fonts (Persian or English) and the
+	// plate's metal ride inside the file as data
+	srv.UI = fstest.MapFS{
+		"assets/Vazirmatn-Variable-a1.woff2": {Data: []byte("vazirmatn")},
+		"assets/Estedad-Variable-b2.woff2":   {Data: []byte("estedad")},
+		"assets/Geist-Variable-c3.woff2":     {Data: []byte("geist")},
+		"brand/dunvex-emblem.webp":           {Data: []byte("emblem")},
+		"brand/plate-brushed.jpg":            {Data: []byte("brushed")},
+		"brand/plate-bevel.png":              {Data: []byte("bevel")},
+	}
+	b64 := func(s string) string { return base64.StdEncoding.EncodeToString([]byte(s)) }
+	_, rich := packGet(t, ts, path+"/emergency")
+	packOffline(t, rich)
+	for _, want := range []string{`<html lang="fa" dir="rtl" class="metal">`, `class="em"`, "url(data:font/woff2;base64," + b64("vazirmatn") + ")",
+		"url(data:font/woff2;base64," + b64("estedad") + ")", "url(data:image/webp;base64," + b64("emblem") + ")",
+		"url(data:image/jpeg;base64," + b64("brushed") + ")", "url(data:image/png;base64," + b64("bevel") + ")"} {
+		if !strings.Contains(rich, want) {
+			t.Fatalf("the Persian pack lacks %s", want)
+		}
+	}
+	if strings.Contains(rich, b64("geist")) {
+		t.Fatal("the Persian pack carries the English font")
+	}
+	_, richEn := packGet(t, ts, path+"/emergency?lang=en")
+	packOffline(t, richEn)
+	if !strings.Contains(richEn, b64("geist")) || strings.Contains(richEn, b64("vazirmatn")) || strings.Contains(richEn, b64("estedad")) {
+		t.Fatal("the English pack carries the wrong fonts")
+	}
+	srv.UI = nil
 	if _, page := packGet(t, ts, path+"?lang=en"); !strings.Contains(page, path+"/emergency?lang=en") {
 		t.Fatal("the user page does not offer the pack")
 	}
@@ -180,6 +198,50 @@ func TestEmergencyPack(t *testing.T) {
 	}
 	if _, page := packGet(t, ts, path); strings.Contains(page, "/emergency") {
 		t.Fatal("the page offers a pack that is off")
+	}
+}
+
+// packOffline fails t unless page needs nothing from the network: nothing to
+// load but data inside it, and a policy that forbids every request, lets only
+// the file's own style and script run and takes fonts and pictures only from
+// inside the file.
+func packOffline(t *testing.T, page string) {
+	t.Helper()
+	for _, bad := range []string{"src=", "srcset", "<link", "@import", "<img", "<image", "<use", "<iframe", "<object", "<embed", "<base", "<form", "refresh"} {
+		if strings.Contains(page, bad) {
+			t.Fatalf("the pack holds %q", bad)
+		}
+	}
+	if strings.Count(page, "url(") != strings.Count(page, "url(data:") {
+		t.Fatal("the pack loads something that is not inside it")
+	}
+	m := regexp.MustCompile(`<meta http-equiv="Content-Security-Policy" content="([^"]*)">`).FindStringSubmatch(page)
+	if m == nil {
+		t.Fatal("no content security policy")
+	}
+	csp := html.UnescapeString(m[1])
+	if !strings.HasPrefix(csp, "default-src 'none';") {
+		t.Fatalf("policy %q", csp)
+	}
+	for _, d := range strings.Split(csp, ";") {
+		f := strings.Fields(d)
+		if len(f) == 0 {
+			continue
+		}
+		for _, src := range f[1:] {
+			data := src == "data:" && (f[0] == "font-src" || f[0] == "img-src")
+			if src != "'none'" && !data && !strings.HasPrefix(src, "'sha256-") {
+				t.Fatalf("the policy lets %s %s in", f[0], src)
+			}
+		}
+	}
+	style := regexp.MustCompile(`(?s)<style>(.*?)</style>`).FindStringSubmatch(page)
+	script := regexp.MustCompile(`(?s)<script>(.*?)</script>`).FindStringSubmatch(page)
+	if style == nil || script == nil || !strings.Contains(csp, "style-src '"+cspHash(style[1])+"'") || !strings.Contains(csp, "script-src '"+cspHash(script[1])+"'") {
+		t.Fatalf("the policy does not let the file's own style and script run: %q", csp)
+	}
+	if strings.Count(page, "<script") != 1 || strings.Count(page, "<style") != 1 {
+		t.Fatal("more than one script or style")
 	}
 }
 
@@ -235,6 +297,38 @@ func TestPackTexts(t *testing.T) {
 	for _, k := range []string{"emTitle", "emBody", "emGet", "emKey"} {
 		if v := pageText[k]; v[0] == "" || v[1] == "" || strings.ContainsAny(v[0], "يك") {
 			t.Errorf("page text %s: %q", k, v)
+		}
+	}
+
+	// every text the page and the code ask for is there
+	src, err := os.ReadFile("emergency.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]bool{}
+	for _, m := range regexp.MustCompile(`\.T\.(\w+)`).FindAllStringSubmatch(packHTML, -1) {
+		want[m[1]] = true
+	}
+	for _, m := range regexp.MustCompile(`T\["(\w+)"\]`).FindAllStringSubmatch(string(src), -1) {
+		want[m[1]] = true
+	}
+	for _, kind := range []string{"day", "relay", "cdn", "dns", "ping"} {
+		for _, p := range []string{"k_", "g_", "w_", "sp_", "d_"} {
+			want[p+kind] = true
+		}
+	}
+	for i := 1; i <= 6; i++ {
+		want[fmt.Sprintf("q%d", i)], want[fmt.Sprintf("a%d", i)] = true, true
+		if i <= 5 {
+			want[fmt.Sprintf("r%dT", i)], want[fmt.Sprintf("rule%d", i)] = true, true
+		}
+	}
+	for _, k := range []string{"prepToc", "useToc", "routesToc", "toolsToc", "faqToc", "privToc", "pInT", "pIn", "pOffT", "pOff", "pDelT", "keyDelete"} {
+		want[k] = true
+	}
+	for k := range want {
+		if _, ok := packText[k]; !ok {
+			t.Errorf("no text %q", k)
 		}
 	}
 }

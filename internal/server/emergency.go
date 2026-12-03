@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"fmt"
 	"html/template"
+	"io/fs"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -22,16 +23,17 @@ import (
 // internet shutdown: the routes that can outlast one (DNS tunnels, the ping
 // tunnel, copies through relays and through the CDN), the two lines that did
 // best on their network this week, what to install and import on each device
-// while that is still possible, and how to reach Psiphon and Tor, which do
-// not depend on the subscription.
+// while that is still possible, how to reach Psiphon and Tor, which do not
+// depend on the subscription, and answers to what people ask in a shutdown.
 //
 // It is made to be opened later with no network at all. Everything is in the
-// file: no fonts, pictures or scripts to fetch, and a Content-Security-Policy
-// inside it forbids every request. It reads fine without JavaScript (the
-// Files app on iOS shows HTML in a viewer that runs none); the copy buttons
-// are its only script. The server sends it as a download that no cache keeps,
-// and only to a user whose subscription is live. The profiles in it are
-// static: nothing in the file updates itself or probes the lines.
+// file: the panel's own fonts and the plate's metal ride inside it as data,
+// and a Content-Security-Policy inside it forbids every request. It reads
+// fine without JavaScript (the Files app on iOS shows HTML in a viewer that
+// runs none); the copy buttons are its only script. The server sends it as a
+// download that no cache keeps, and only to a user whose subscription is
+// live. The profiles in it are static: nothing in the file updates itself or
+// probes the lines.
 
 // emergencySetting turns the pack on or off: on unless set to "false".
 const emergencySetting = "sub_emergency"
@@ -45,6 +47,9 @@ var packOrder = []string{"", "relay", "cdn", "dns", "ping"}
 // packCaps is the most lines of each kind the pack carries, best for the
 // user's network first: a second and a third try, in a file that stays small.
 var packCaps = map[string]int{"": 2, "relay": 4, "cdn": 4, "dns": 6, "ping": 2}
+
+// packSpeed is how fast each kind of route is, as five cells.
+var packSpeed = map[string]int{"day": 5, "relay": 4, "cdn": 4, "dns": 2, "ping": 1}
 
 // packKind is the shutdown route a config is: a DNS tunnel (XDNS, dnstt,
 // Slipstream, VayDNS), the ping tunnel, a copy through a relay or through the
@@ -75,28 +80,46 @@ type packApp struct {
 
 // packDevice is what to install on one kind of device.
 type packDevice struct {
-	Name template.HTML
-	Apps []packApp
-	Note template.HTML
+	Name, Icon template.HTML
+	Apps       []packApp
+	Note       template.HTML
 }
 
 // packLine is one line of the pack.
 type packLine struct {
-	ID, Name, Proto string
-	Apps            template.HTML // the apps that take it, and how
-	Note            string        // the details an app without links needs typed in
-	Link            string        // the link, or a file config's whole text
-	File            string        // a file config's name (.conf, .ovpn)
-	Download        template.URL  // that file as a data: address, which its link saves
-	QR              template.HTML
-	Why             string // how it did on the user's network this week
+	ID, Num, Name, Proto string        // its copy field's id, its place in its group, its name and protocol
+	Apps                 template.HTML // the apps that take it, and how
+	Note                 string        // the details an app without links needs typed in
+	Link                 string        // the link, or a file config's whole text
+	File                 string        // a file config's name (.conf, .ovpn)
+	Download             template.URL  // that file as a data: address, which its link saves
+	QR                   template.HTML
+	Why                  string // how it did on the user's network this week
 }
 
-// packGroup is one section of lines.
+// packGroup is one kind of route and its lines.
 type packGroup struct {
+	ID, Num, Count   string // its anchor, its place in the order to try, how many lines
 	Title, Tag, Desc template.HTML
 	Warn             bool
 	Lines            []packLine
+}
+
+// packRung is one kind of route as the cover and the order to try show it,
+// whether or not the pack carries lines of it.
+type packRung struct {
+	ID, Num, Count           string // the anchor of its lines, its place in the order, how many ("" for none)
+	Short, Name, When, Speed template.HTML
+	Cells                    []bool // its speed as five cells
+}
+
+// packRow is a titled paragraph: a way to import, a rule, a question.
+type packRow struct{ Icon, Title, Text template.HTML }
+
+// packPart is one part of the pack, as its contents list it.
+type packPart struct {
+	ID, Num     string
+	Title, Desc template.HTML
 }
 
 // packNeeds is which kinds of app the pack's lines need.
@@ -115,21 +138,81 @@ type packNeeds struct {
 var packHTML string
 
 //go:embed emergency.css
-var packCSS string
+var packStyle string
+
+// packCSS is the pack's style without its comments, which the file need not
+// carry.
+var packCSS = regexp.MustCompile(`(?s)/\*.*?\*/\n?`).ReplaceAllString(packStyle, "")
 
 //go:embed emergency.js
 var packJS string
 
 var packTmpl = template.Must(template.New("pack").Parse(packHTML))
 
-// packCSP lets the file run its own style and script and nothing else: no
-// request leaves it, whatever is in it.
-var packCSP = "default-src 'none'; style-src '" + cspHash(packCSS) + "'; script-src '" + cspHash(packJS) +
-	"'; base-uri 'none'; form-action 'none'"
+// packScript is the hash of the pack's one script.
+var packScript = cspHash(packJS)
+
+// packPolicy lets the file run its own style and script, and take fonts and
+// pictures only from inside itself: no request leaves it, whatever is in it.
+func packPolicy(css string) string {
+	return "default-src 'none'; style-src '" + cspHash(css) + "'; script-src '" + packScript +
+		"'; font-src data:; img-src data:; base-uri 'none'; form-action 'none'"
+}
 
 func cspHash(s string) string {
 	h := sha256.Sum256([]byte(s))
 	return "sha256-" + base64.StdEncoding.EncodeToString(h[:])
+}
+
+// packFace is the head of the pack's style: the owner's accent, the panel's
+// own fonts for l and the plate's metal, inside the file as data. emblem and
+// metal say whether the logo and the metal are there: without the built
+// panel (in tests) the pack keeps the system's fonts and a plain plate.
+func (s *Server) packFace(l pageLang) (css string, emblem, metal bool) {
+	var b strings.Builder
+	read := func(name string) string {
+		if s.UI == nil {
+			return ""
+		}
+		f, err := fs.ReadFile(s.UI, name)
+		if err != nil {
+			return ""
+		}
+		return base64.StdEncoding.EncodeToString(f)
+	}
+	font := func(family, prefix string) {
+		if s.UI == nil {
+			return
+		}
+		entries, _ := fs.ReadDir(s.UI, "assets")
+		for _, e := range entries {
+			if strings.HasPrefix(e.Name(), prefix) && strings.HasSuffix(e.Name(), ".woff2") {
+				if d := read("assets/" + e.Name()); d != "" {
+					fmt.Fprintf(&b, `@font-face{font-family:"%s";src:url(data:font/woff2;base64,%s) format("woff2");font-weight:100 900;font-display:swap}`, family, d)
+				}
+				return
+			}
+		}
+	}
+	// Persian text in Vazirmatn, titles and figures in Estedad; English in
+	// Geist. Links and file configs keep the system's monospace.
+	if l.en {
+		font("DVX Geist", "Geist-Variable")
+	} else {
+		font("DVX Vazirmatn", "Vazirmatn-Variable")
+		font("DVX Estedad", "Estedad-Variable")
+	}
+	fmt.Fprintf(&b, ":root{--acc:%s", accentOr(s.St.GetSetting("sub_accent", "")))
+	if d := read("brand/dunvex-emblem.webp"); d != "" {
+		emblem = true
+		fmt.Fprintf(&b, ";--emblem:url(data:image/webp;base64,%s)", d)
+	}
+	if brushed, bevel := read("brand/plate-brushed.jpg"), read("brand/plate-bevel.png"); brushed != "" && bevel != "" {
+		metal = true
+		fmt.Fprintf(&b, ";--brushed:url(data:image/jpeg;base64,%s);--bevel:url(data:image/png;base64,%s)", brushed, bevel)
+	}
+	b.WriteString("}\n")
+	return b.String(), emblem, metal
 }
 
 // packNameRe is what a file name keeps of the panel's title.
@@ -225,7 +308,10 @@ func (s *Server) renderPack(r *http.Request, u *store.User, l pageLang, now time
 		if len(byKind[kind]) >= packCaps[kind] {
 			continue
 		}
-		ln := packLine{ID: fmt.Sprintf("l%d", n), Name: c.Name, Proto: p.Name, Link: c.Link, Note: c.Note}
+		ln := packLine{ID: fmt.Sprintf("l%d", n), Num: l.num(len(byKind[kind]) + 1), Name: c.Name, Proto: p.Name, Link: c.Link, Note: c.Note}
+		if strings.Contains(c.Name, p.Name) {
+			ln.Proto = "" // the name says it already
+		}
 		n++
 		qr := func() {
 			if svg := QRSVG(c.Link); strings.Contains(svg, "<path") { // none for a link too long for a code
@@ -282,25 +368,43 @@ func (s *Server) renderPack(r *http.Request, u *store.User, l pageLang, now time
 		byKind[kind] = append(byKind[kind], ln)
 	}
 
+	// every kind of route has its rung in the order to try, and a group of
+	// lines when the pack carries some
 	var groups []packGroup
+	var rungs []packRung
 	survival := 0
-	for _, kind := range packOrder {
+	for i, kind := range packOrder {
+		k := kind
+		if k == "" {
+			k = "day"
+		}
 		lines := byKind[kind]
+		rung := packRung{ID: "g-" + k, Num: l.num(i + 1), Short: T["k_"+k], Name: T["g_"+k], When: T["w_"+k], Speed: T["sp_"+k], Cells: make([]bool, 5)}
+		for c := 0; c < packSpeed[k]; c++ {
+			rung.Cells[c] = true
+		}
+		if len(lines) > 0 {
+			rung.Count = packCount(l, len(lines))
+		}
+		rungs = append(rungs, rung)
 		if len(lines) == 0 {
 			continue
 		}
 		if kind != "" {
 			survival += len(lines)
 		}
-		k := kind
-		if k == "" {
-			k = "day"
-		}
-		g := packGroup{Title: T["g_"+k], Tag: T["t_"+k], Desc: T["d_"+k], Warn: kind == "", Lines: lines}
-		if kind == "" && len(ranks) == 0 {
-			g.Desc = T["d_day0"] // nothing is known about their network yet
+		g := packGroup{ID: rung.ID, Num: rung.Num, Count: rung.Count, Title: T["g_"+k], Tag: T["sp_"+k], Desc: T["d_"+k], Lines: lines}
+		if kind == "" {
+			g.Tag, g.Warn = T["t_day"], true
+			if len(ranks) == 0 {
+				g.Desc = T["d_day0"] // nothing is known about their network yet
+			}
 		}
 		groups = append(groups, g)
+	}
+	state := T["stNone"]
+	if survival > 0 {
+		state = packEsc(packCount(l, survival)) + " " + T["forShutdown"]
 	}
 
 	ends := T["noEnd"]
@@ -315,17 +419,43 @@ func (s *Server) renderPack(r *http.Request, u *store.User, l pageLang, now time
 		}
 		left = packEsc(l.bytes(x))
 	}
+
+	nums := map[string]string{}
+	var parts []packPart
+	for i, p := range [][3]string{{"prep", "prepTitle", "prepToc"}, {"during", "useTitle", "useToc"}, {"lines", "routesTitle", "routesToc"},
+		{"tools", "toolsTitle", "toolsToc"}, {"faq", "faqTitle", "faqToc"}, {"privacy", "privTitle", "privToc"}} {
+		nums[p[0]] = l.num(i + 1)
+		parts = append(parts, packPart{ID: p[0], Num: nums[p[0]], Title: T[p[1]], Desc: T[p[2]]})
+	}
+	imports := []packRow{{packIcons["link"], T["imLinkT"], T["imLink"]}, {packIcons["qr"], T["imQRT"], T["imQR"]}}
+	if need.conf || need.ovpn {
+		imports = append(imports, packRow{packIcons["file"], T["imFileT"], T["imFile"]})
+	}
+	rows := func(keys ...string) []packRow { // title and text, in pairs
+		var out []packRow
+		for i := 0; i+1 < len(keys); i += 2 {
+			out = append(out, packRow{Title: T[keys[i]], Text: T[keys[i+1]]})
+		}
+		return out
+	}
+
+	css, emblem, metal := s.packFace(l)
+	css += packCSS
 	data := map[string]any{
-		"L": l.code(), "Dir": l.dir(), "T": T, "CSP": packCSP,
-		"CSS": template.CSS(packCSS), "JS": template.JS(packJS),
+		"L": l.code(), "Dir": l.dir(), "T": T, "I": packIcons, "N": nums,
+		"CSP": packPolicy(css), "CSS": template.CSS(css), "JS": template.JS(packJS),
+		"Emblem": emblem, "Metal": metal,
 		"Title": s.St.GetSetting("sub_title", "Dunvex"), "User": u.Name,
 		"Built": l.date(now), "Ends": ends, "Left": left,
-		"Groups": groups, "Survival": survival,
+		"Ready": survival > 0, "State": state, "Rungs": rungs, "Groups": groups, "Parts": parts,
 		"Steps":   []template.HTML{T["step1"], T["step2"], T["step3"], T["step4"]},
 		"Devices": packDevices(need, T),
-		"Rules":   []template.HTML{T["rule1"], T["rule2"], T["rule3"], T["rule4"], T["rule5"], T["rule6"]},
+		"Imports": imports,
+		"Rules":   rows("r1T", "rule1", "r2T", "rule2", "r3T", "rule3", "r4T", "rule4", "r5T", "rule5"),
 		"Psiphon": []template.HTML{T["psi1"], T["psi2"], T["psi3"]},
 		"Tor":     []template.HTML{T["tor1"], T["tor2"], T["tor3"], T["tor4"]},
+		"FAQ":     rows("q1", "a1", "q2", "a2", "q3", "a3", "q4", "a4", "q5", "a5", "q6", "a6"),
+		"Privacy": rows("pInT", "pIn", "pOffT", "pOff", "pDelT", "keyDelete"),
 		"Support": "",
 	}
 	if sup := s.St.GetSetting("support_url", ""); strings.HasPrefix(sup, "https://") || strings.HasPrefix(sup, "http://") {
@@ -336,6 +466,17 @@ func (s *Server) renderPack(r *http.Request, u *store.User, l pageLang, now time
 		return nil, err
 	}
 	return b.Bytes(), nil
+}
+
+// packCount is "۲ خط" or "2 lines".
+func packCount(l pageLang, n int) string {
+	switch {
+	case !l.en:
+		return l.num(n) + " خط"
+	case n == 1:
+		return "1 line"
+	}
+	return fmt.Sprintf("%d lines", n)
 }
 
 // packDevices is what to install on each kind of device, for the lines the
@@ -394,7 +535,8 @@ func packDevices(need packNeeds, T map[string]template.HTML) []packDevice {
 	android = append(android, psiphon, orbot)
 	iphone = append(iphone, psiphon, orbot)
 	desk = append(desk, psiphon, packApp{"Tor Browser", T["fTor"], at("https://www.torproject.org/download/")})
-	out := []packDevice{{Name: T["android"], Apps: android}, {Name: T["iphone"], Apps: iphone}, {Name: T["desk"], Apps: desk}}
+	out := []packDevice{{Name: T["android"], Icon: packIcons["phone"], Apps: android}, {Name: T["iphone"], Icon: packIcons["phone"], Apps: iphone},
+		{Name: T["desk"], Icon: packIcons["laptop"], Apps: desk}}
 	if need.slow {
 		out[1].Note = T["iosSlow"]
 	}
@@ -403,6 +545,25 @@ func packDevices(need packNeeds, T map[string]template.HTML) []packDevice {
 
 // packEsc is text made safe for the pack's HTML.
 func packEsc(s string) template.HTML { return template.HTML(template.HTMLEscapeString(s)) }
+
+// packIcon draws one of the pack's icons: 24-unit strokes in the text's colour.
+func packIcon(paths string) template.HTML {
+	return template.HTML(`<svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">` + paths + `</svg>`)
+}
+
+// packIcons are the few icons the pack draws.
+var packIcons = map[string]template.HTML{
+	"chev":   packIcon(`<path d="m6 9 6 6 6-6"/>`),
+	"out":    packIcon(`<path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>`),
+	"copy":   packIcon(`<rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>`),
+	"save":   packIcon(`<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/>`),
+	"phone":  packIcon(`<rect width="14" height="20" x="5" y="2" rx="2"/><path d="M12 18h.01"/>`),
+	"laptop": packIcon(`<rect width="18" height="12" x="3" y="4" rx="2"/><path d="M2 20h20"/>`),
+	"link":   packIcon(`<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>`),
+	"qr": packIcon(`<rect width="5" height="5" x="3" y="3" rx="1"/><rect width="5" height="5" x="16" y="3" rx="1"/><rect width="5" height="5" x="3" y="16" rx="1"/>` +
+		`<path d="M21 16h-3a2 2 0 0 0-2 2v3"/><path d="M21 21v.01"/><path d="M12 7v3a2 2 0 0 1-2 2H7"/><path d="M3 12h.01"/><path d="M12 3h.01"/><path d="M12 16v.01"/><path d="M16 12h1"/><path d="M21 12v.01"/><path d="M12 21v-1"/>`),
+	"file": packIcon(`<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/>`),
+}
 
 // packTokens are what the pack's texts link to: written once here, in Latin
 // letters that keep their order inside a Persian sentence.
@@ -444,28 +605,47 @@ func packTexts(l pageLang) map[string]template.HTML {
 
 // packText is the pack's own texts: {Persian, English}.
 var packText = map[string][2]string{
-	"title":     {"بستهٔ اضطراری", "Emergency pack"},
-	"made":      {"ساخته‌شده:", "Made"},
-	"ends":      {"پایان اشتراک:", "Subscription ends"},
-	"left":      {"حجم باقی‌مانده:", "Data left"},
-	"noEnd":     {"بدون تاریخ پایان", "no end date"},
-	"unlimited": {"نامحدود", "unlimited"},
-	"keyTitle":  {"این فایل کلید اشتراک شماست.", "This file is the key to your subscription."},
+	// the cover
+	"title":       {"بستهٔ اضطراری", "Emergency pack"},
+	"subtitle":    {"راه‌های اتصال شما برای روزی که اینترنت قطع شود، در یک فایل که بدون اینترنت باز می‌شود.", "Your ways to connect for the day the internet is cut, in one file that opens with no internet at all."},
+	"offline":     {"بدون اینترنت کار می‌کند", "Works offline"},
+	"skip":        {"رفتن به خط‌ها", "Skip to the lines"},
+	"forShutdown": {"برای قطعی", "for a shutdown"},
+	"stNone":      {"بدون مسیر مخصوص قطعی", "No shutdown routes"},
+	"kinds":       {"مسیرهای این بسته", "The routes in this pack"},
+	"none":        {"ندارد", "none"},
+	"fUser":       {"اشتراک", "Subscription"},
+	"fMade":       {"ساخته‌شده", "Made"},
+	"fEnds":       {"پایان اشتراک", "Ends"},
+	"fLeft":       {"حجم باقی‌مانده", "Data left"},
+	"noEnd":       {"بدون تاریخ پایان", "No end date"},
+	"unlimited":   {"نامحدود", "Unlimited"},
+	"keyTitle":    {"این فایل کلید اشتراک شماست.", "This file is the key to your subscription."},
 	"keyBody": {"هر کسی آن را داشته باشد می‌تواند از اشتراک شما استفاده کند. آن را برای کسی نفرستید، در گروه‌ها نگذارید و در پوشهٔ مشترک نگه ندارید.",
 		"Anyone who has it can use your subscription. Do not send it to anyone, post it in a group or keep it in a shared folder."},
-	"keyDelete": {"این بسته روی دستگاه شما فقط همین فایل را می‌گذارد، و ردی در فهرست دانلودهای مرورگر یا پیامی در گفت‌وگو با ربات؛ نه کوکی و نه دادهٔ ذخیره‌شدهٔ سایت. برای پاک کردن، فایل و همان رد یا پیام را حذف کنید. هر بار بستهٔ تازه گرفتید، بستهٔ قبلی را پاک کنید. خط‌ها با پایان اشتراک از کار می‌افتند.",
-		"On your device the pack leaves only this file, and a line in the browser's downloads or a message in your chat with the bot: no cookie, no saved site data. To remove it, delete the file and that line or message. Each time you get a new pack, delete the old one. The lines stop working when your subscription ends."},
+	"keyMore":  {"پاک کردن و حریم خصوصی", "Removing it, and privacy"},
+	"tocTitle": {"در این فایل", "In this file"},
 
-	"prepTitle": {"۱. همین حالا آماده شوید", "1. Get ready now"},
+	// part 1: before
+	"prepTitle": {"همین حالا آماده شوید", "Get ready now"},
+	"prepToc":   {"برنامه‌ها را نصب و خط‌ها را وارد کنید", "Install the apps and import the lines"},
 	"prepIntro": {"تا اینترنت باز است این کارها را انجام دهید؛ در قطعی دیگر نمی‌شود برنامه نصب کرد.", "Do this while the internet is still open: in a shutdown you can no longer install apps."},
 	"step1":     {"برنامه‌های دستگاهتان را از فهرست پایین نصب کنید و هر کدام را یک بار باز کنید.", "Install the apps listed below for your device, and open each one once."},
 	"step2":     {"خط‌های بخش ۳ را در آن‌ها وارد کنید و هر کدام را یک بار امتحان کنید.", "Import the lines in part 3 into them, and try each one once."},
 	"step3": {"به‌روزرسانی خودکار برنامه‌ها و سیستم و پشتیبان‌گیری خودکار (عکس‌ها، پیام‌رسان‌ها) را خاموش کنید؛ در قطعی همین‌ها مسیر کند را پر می‌کنند.",
 		"Turn off automatic app and system updates and automatic backups (photos, messengers): in a shutdown they would fill a slow route."},
-	"step4":   {"این فایل را در Files یا Downloads نگه دارید و یک نسخه هم روی دستگاه دیگر خودتان داشته باشید.", "Keep this file in Files or Downloads, and a copy on another device of your own."},
-	"android": {"اندروید", "Android"},
-	"iphone":  {"آیفون و آیپد", "iPhone and iPad"},
-	"desk":    {"ویندوز و مک", "Windows and Mac"},
+	"step4":       {"این فایل را در Files یا Downloads نگه دارید و یک نسخه هم روی دستگاه دیگر خودتان داشته باشید.", "Keep this file in Files or Downloads, and a copy on another device of your own."},
+	"importTitle": {"وارد کردن یک خط", "Importing a line"},
+	"imLinkT":     {"با لینک", "By link"},
+	"imLink":      {"در هر خط «کپی» را بزنید؛ بعد در برنامه، افزودن از کلیپ‌بورد را انتخاب کنید (معمولاً با دکمهٔ +).", "Press Copy on the line, then in the app choose to add from the clipboard (usually with the + button)."},
+	"imQRT":       {"با کد QR", "By QR code"},
+	"imQR":        {"این فایل را روی صفحهٔ دیگری باز کنید (رایانه یا گوشی دوم) و کد را با اسکنر برنامه بخوانید.", "Open this file on another screen (a computer or a second phone) and scan the code with the app's scanner."},
+	"imFileT":     {"با فایل", "By file"},
+	"imFile":      {"«ذخیرهٔ فایل» را بزنید و فایل ذخیره‌شده را با برنامه‌اش باز کنید.", "Press Save the file, then open the saved file with its app."},
+	"devTitle":    {"برنامه‌های هر دستگاه", "The apps for each device"},
+	"android":     {"اندروید", "Android"},
+	"iphone":      {"آیفون و آیپد", "iPhone and iPad"},
+	"desk":        {"ویندوز و مک", "Windows and Mac"},
 	"iosSlow": {"برای تونل‌های DNS و پینگ این بسته شاید هنوز برنامه‌ای روی آیفون نباشد. اگر برنامهٔ شما آن‌ها را وارد کرد، همین حالا امتحانشان کنید؛ وگرنه Psiphon و Orbot را آماده نگه دارید.",
 		"The DNS and ping tunnels in this pack may have no iPhone app yet. If your app imports them, try them now; if not, keep Psiphon and Orbot ready."},
 	"fXray":     {"برای خط‌های معمولی و تونل‌های XDNS و پینگ", "for ordinary lines and the XDNS and ping tunnels"},
@@ -479,50 +659,82 @@ var packText = map[string][2]string{
 	"fOrbot":    {"Tor برای گوشی، جدا از اشتراک شما؛ بخش ۴ را ببینید", "Tor for phones, apart from your subscription; see part 4"},
 	"fTor":      {"جدا از اشتراک شما؛ بخش ۴ را ببینید", "apart from your subscription; see part 4"},
 
-	"useTitle": {"۲. هنگام قطعی", "2. During a shutdown"},
+	// part 2: during
+	"useTitle":    {"هنگام قطعی", "During a shutdown"},
+	"useToc":      {"به چه ترتیبی امتحان کنید و چه انتظاری داشته باشید", "What to try, in what order, and what to expect"},
+	"useIntro":    {"از بالا شروع کنید و فقط وقتی یک دسته جواب نداد، سراغ دستهٔ بعدی بروید.", "Start at the top, and move down only when a group does not answer."},
+	"orderTitle":  {"ترتیب امتحان", "The order to try"},
+	"k_day":       {"روزمره", "Everyday"},
+	"k_relay":     {"رله", "Relay"},
+	"k_cdn":       {"CDN", "CDN"},
+	"k_dns":       {"تونل DNS", "DNS"},
+	"k_ping":      {"تونل پینگ", "Ping"},
+	"w_day":       {"تا وقتی اینترنت بین‌المللی باز است", "While the international internet is open"},
+	"w_relay":     {"وقتی راه مستقیم به سرورهای خارج بسته است", "When the direct way to servers abroad is blocked"},
+	"w_cdn":       {"در فیلترینگ شدید", "Under heavy filtering"},
+	"w_dns":       {"در قطعی، تا وقتی DNS هنوز جواب می‌دهد", "In a shutdown, while DNS still answers"},
+	"w_ping":      {"وقتی فقط پینگ کار می‌کند", "When only ping still works"},
+	"sp_day":      {"سریع‌ترین", "Fastest"},
+	"sp_relay":    {"سریع", "Fast"},
+	"sp_cdn":      {"سریع", "Fast"},
+	"sp_dns":      {"خیلی کند", "Very slow"},
+	"sp_ping":     {"کندترین", "Slowest"},
+	"notIn":       {"در بستهٔ شما نیست", "Not in your pack"},
+	"expectTitle": {"روی تونل‌های DNS و پینگ", "On the DNS and ping tunnels"},
+	"expectOk":    {"پیام و متن", "Messages and text"},
+	"expectOkW":   {"کار می‌کند", "Works"},
+	"expectNo":    {"ویدیو، تماس تصویری و دانلود", "Video, video calls and downloads"},
+	"expectNoW":   {"کار نمی‌کند", "Does not work"},
+	"expectNote":  {"دانلود خودکار عکس و ویدیو را در پیام‌رسان‌ها خاموش کنید تا همین سرعت کم به پیام‌ها برسد.", "Turn off automatic photo and video downloads in your messengers, so the little speed there is goes to messages."},
+	"rulesTitle":  {"چند قاعده", "A few rules"},
+	"r1T":         {"از بالا، به ترتیب", "From the top, in order"},
 	"rule1": {"دسته‌های بخش ۳ را از بالا به ترتیب امتحان کنید؛ هر خط حداکثر ۳ بار، با یک دقیقه فاصله. اگر اولین خط یک دسته ۳ بار وصل نشد، سراغ دستهٔ بعدی بروید: خط‌های یک دسته معمولاً با هم از کار می‌افتند.",
 		"Try the groups of part 3 in order, from the top: each line at most 3 times, one minute apart. If the first line of a group fails 3 times, go on to the next group: the lines of one group usually stop together."},
-	"rule2": {"اگر هیچ سایت خارجی باز نمی‌شود، مستقیم سراغ تونل‌های DNS بروید.", "If no site abroad opens at all, go straight to the DNS tunnels."},
+	"r2T":   {"وقتی هیچ سایت خارجی باز نمی‌شود", "When no site abroad opens"},
+	"rule2": {"مستقیم سراغ تونل‌های DNS بروید؛ در این حال دسته‌های بالاتر معمولاً جواب نمی‌دهند.", "Go straight to the DNS tunnels: the groups above them usually do not answer then."},
+	"r3T":   {"یکی‌یکی", "One at a time"},
 	"rule3": {"هر بار فقط یک دستگاه و یک برنامه را وصل کنید. در این مسیرها «تست همه» یا «Real delay» برنامه را نزنید: هم‌زمان به همهٔ خط‌ها وصل می‌شود.",
 		"Connect one device and one app at a time. Do not use the app's “test all” or “real delay” on these routes: it connects to every line at once."},
-	"rule4": {"منتظر سرعت کم باشید: تونل‌های DNS و پینگ برای پیام و متن‌اند، نه ویدیو، تماس تصویری یا دانلود. دانلود خودکار عکس و ویدیو را در پیام‌رسان‌ها خاموش کنید.",
-		"Expect it to be slow: the DNS and ping tunnels are for messages and text, not video, video calls or downloads. Turn off automatic photo and video downloads in your messengers."},
-	"rule5": {"در قطعی اشتراک را در برنامه به‌روز نکنید: به سرور نمی‌رسد و خط‌های این فایل از قبل در برنامه هستند.",
+	"r4T": {"اشتراک را به‌روز نکنید", "Do not update the subscription"},
+	"rule4": {"در قطعی اشتراک را در برنامه به‌روز نکنید: به سرور نمی‌رسد و خط‌های این فایل از قبل در برنامه هستند.",
 		"During a shutdown, do not update the subscription in your apps: it cannot reach the server, and the lines in this file are already in the app."},
-	"rule6": {"وقتی اینترنت برگشت، بستهٔ تازه بگیرید: خط‌ها عوض می‌شوند.", "When the internet is back, get a new pack: the lines change."},
+	"r5T":   {"وقتی اینترنت برگشت", "When the internet is back"},
+	"rule5": {"از صفحهٔ اشتراک بستهٔ تازه بگیرید و این یکی را پاک کنید؛ خط‌ها عوض می‌شوند.", "Get a new pack from your subscription page and delete this one: the lines change."},
 
-	"routesTitle": {"۳. خط‌ها، به ترتیب امتحان", "3. The lines, in the order to try them"},
+	// part 3: the lines
+	"routesTitle": {"خط‌ها، به ترتیب امتحان", "The lines, in the order to try them"},
+	"routesToc":   {"هر خط با لینک، کد QR و برنامه‌اش", "Each line with its link, QR code and app"},
+	"routesIntro": {"روی هر خط بزنید تا لینک، کد QR و برنامه‌اش را ببینید.", "Tap a line to see its link, its QR code and the app to use."},
 	"noRoutes": {"سرویس شما فعلاً هیچ مسیر مخصوص قطعی ندارد (تونل DNS، تونل پینگ، رله یا CDN)، پس در قطعی شاید هیچ‌کدام از خط‌های این بسته کار نکند. از پشتیبانی بپرسید و Psiphon و Tor را آماده کنید.",
 		"Your service has no shutdown routes yet (no DNS tunnel, ping tunnel, relay or CDN copy), so in a shutdown none of the lines in this pack may work. Ask support, and get Psiphon and Tor ready."},
 	"g_day":   {"خط‌های روزمره", "Everyday lines"},
-	"t_day":   {"شاید در قطعی کار نکند", "may not work in a shutdown"},
-	"d_day":   {"دو خطی که این هفته روی شبکهٔ شما از بقیه بهتر کار کرده‌اند. تا وقتی اینترنت بین‌المللی باز است، سریع‌ترین راه همین‌هاست.", "The two lines that did best on your network this week. While the international internet is open, they are the fastest way."},
-	"d_day0":  {"دو تا از خط‌های همیشگی شما. تا وقتی اینترنت بین‌المللی باز است، سریع‌ترین راه همین‌هاست.", "Two of your everyday lines. While the international internet is open, they are the fastest way."},
+	"t_day":   {"شاید در قطعی کار نکند", "May not work in a shutdown"},
+	"d_day":   {"خط‌هایی که این هفته روی شبکهٔ شما از بقیه بهتر کار کرده‌اند. تا وقتی اینترنت بین‌المللی باز است، سریع‌ترین راه همین‌هاست.", "The lines that did best on your network this week. While the international internet is open, they are the fastest way."},
+	"d_day0":  {"از خط‌های همیشگی شما. تا وقتی اینترنت بین‌المللی باز است، سریع‌ترین راه همین‌هاست.", "From your everyday lines. While the international internet is open, they are the fastest way."},
 	"g_relay": {"از راه رله", "Through a relay"},
-	"t_relay": {"سریع", "fast"},
 	"d_relay": {"از یک سرور واسط رد می‌شود. وقتی راه مستقیم به سرورهای خارج بسته است، گاهی هنوز کار می‌کند.", "Goes through a middle server. When the direct way to servers abroad is blocked, it sometimes still works."},
 	"g_cdn":   {"از راه CDN", "Through the CDN"},
-	"t_cdn":   {"سریع", "fast"},
 	"d_cdn":   {"از شبکهٔ CDN رد می‌شود و نشانی سرور را پنهان می‌کند. در فیلترینگ شدید اغلب کار می‌کند؛ در قطعی کامل معمولاً نه.", "Goes through a CDN, which hides the server's address. It often works under heavy filtering; usually not in a full shutdown."},
 	"g_dns":   {"تونل‌های DNS", "DNS tunnels"},
-	"t_dns":   {"خیلی کند", "very slow"},
 	"d_dns":   {"ترافیک داخل درخواست‌های DNS پنهان می‌شود. در قطعی‌های گذشته گاهی تنها راهی بود که هنوز کار می‌کرد. فقط برای پیام و متن.", "Traffic hidden inside DNS queries. In past shutdowns it was sometimes the only thing that still worked. For messages and text only."},
 	"g_ping":  {"تونل پینگ", "Ping tunnel"},
-	"t_ping":  {"کندترین", "slowest"},
 	"d_ping":  {"برای وقتی که فقط پینگ کار می‌کند. کندترین راه است و روی گوشی هنوز کامل آزموده نشده.", "For when only ping still works. The slowest route, and not yet fully tested on phones."},
 
-	"aXdns":  {"در v2rayNG (اندروید)، v2rayN (ویندوز) یا برنامهٔ دیگری بر پایهٔ Xray: لینک را وارد کنید یا کد QR را اسکن کنید.", "In v2rayNG (Android), v2rayN (Windows) or another Xray-based app: import the link or scan the QR code."},
-	"aPing":  {"در برنامه‌ای بر پایهٔ Xray نسخهٔ ۲۶٫۳ یا جدیدتر (مثل v2rayNG یا v2rayN): لینک را وارد کنید یا کد QR را اسکن کنید.", "In an app on Xray 26.3 or newer (such as v2rayNG or v2rayN): import the link or scan the QR code."},
-	"aConf":  {"فایل را در برنامهٔ AmneziaVPN یا AmneziaWG وارد کنید، یا کد QR را با آن اسکن کنید.", "Import the file in the AmneziaVPN or AmneziaWG app, or scan the QR code with it."},
-	"aTg":    {"پروکسی تلگرام: لینک را روی دستگاهی باز کنید که تلگرام دارد.", "A Telegram proxy: open the link on a device that has Telegram."},
-	"aLink":  {"در Hiddify، v2rayNG، Streisand یا برنامهٔ مشابه: لینک را وارد کنید یا کد QR را اسکن کنید.", "In Hiddify, v2rayNG, Streisand or a similar app: import the link or scan the QR code."},
-	"link":   {"لینک", "Link"},
-	"copy":   {"کپی", "Copy"},
-	"copied": {"کپی شد", "Copied"},
-	"save":   {"ذخیرهٔ فایل", "Save the file"},
-	"qr":     {"کد QR", "QR code"},
+	"aXdns":   {"در v2rayNG (اندروید)، v2rayN (ویندوز) یا برنامهٔ دیگری بر پایهٔ Xray: لینک را وارد کنید یا کد QR را اسکن کنید.", "In v2rayNG (Android), v2rayN (Windows) or another Xray-based app: import the link or scan the QR code."},
+	"aPing":   {"در برنامه‌ای بر پایهٔ Xray نسخهٔ ۲۶٫۳ یا جدیدتر (مثل v2rayNG یا v2rayN): لینک را وارد کنید یا کد QR را اسکن کنید.", "In an app on Xray 26.3 or newer (such as v2rayNG or v2rayN): import the link or scan the QR code."},
+	"aConf":   {"فایل را در برنامهٔ AmneziaVPN یا AmneziaWG وارد کنید، یا کد QR را با آن اسکن کنید.", "Import the file in the AmneziaVPN or AmneziaWG app, or scan the QR code with it."},
+	"aTg":     {"پروکسی تلگرام: لینک را روی دستگاهی باز کنید که تلگرام دارد.", "A Telegram proxy: open the link on a device that has Telegram."},
+	"aLink":   {"در Hiddify، v2rayNG، Streisand یا برنامهٔ مشابه: لینک را وارد کنید یا کد QR را اسکن کنید.", "In Hiddify, v2rayNG, Streisand or a similar app: import the link or scan the QR code."},
+	"link":    {"لینک", "Link"},
+	"copy":    {"کپی", "Copy"},
+	"copied":  {"کپی شد", "Copied"},
+	"save":    {"ذخیرهٔ فایل", "Save the file"},
+	"qr":      {"کد QR", "QR code"},
+	"details": {"مشخصات برای وارد کردن دستی", "Details to type in by hand"},
 
-	"toolsTitle": {"۴. Psiphon و Tor، جدا از اشتراک شما", "4. Psiphon and Tor, apart from your subscription"},
+	// part 4: apart from the subscription
+	"toolsTitle": {"Psiphon و Tor", "Psiphon and Tor"},
+	"toolsToc":   {"دو راه دیگر، جدا از اشتراک شما", "Two more ways, apart from your subscription"},
 	"toolsIntro": {"این دو به سرورهای ما وابسته نیستند و اگر همهٔ خط‌ها بسته شدند، راه دیگری‌اند. همین حالا نصبشان کنید؛ در قطعی کامل شاید آن‌ها هم کار نکنند.", "These two do not depend on our servers, so they are another way if every line is blocked. Install them now; in a full shutdown they may not work either."},
 	"psi1":       {"اندروید و ویندوز: یک ایمیل خالی به {psimail} بفرستید؛ پاسخ با لینک دانلود از {psireply} می‌آید (پوشهٔ اسپم را هم ببینید).", "Android and Windows: send an empty email to {psimail}; the reply with download links comes from {psireply} (look in spam too)."},
 	"psi2":       {"آیفون: Psiphon را از App Store نصب کنید. سایت رسمی: {psisite}", "iPhone: install Psiphon from the App Store. Official site: {psisite}"},
@@ -533,6 +745,41 @@ var packText = map[string][2]string{
 	"tor4": {"اگر خود Tor بسته است، «پل» لازم دارد. Snowflake در Tor Browser هست (تنظیمات اتصال › پل داخلی). پل WebTunnel یا obfs4 را از {bridgebot} در تلگرام ({webtunnel} یا {obfs4})، از {bridgesite} یا با ایمیل از Gmail یا Riseup به {bridgemail} بگیرید. WebTunnel روی اینترنت همراه هم بیشتر جواب می‌دهد.",
 		"If Tor itself is blocked, it needs a bridge. Snowflake is built into Tor Browser (connection settings › built-in bridge). Get WebTunnel or obfs4 bridges from {bridgebot} on Telegram ({webtunnel} or {obfs4}), from {bridgesite}, or by email from Gmail or Riseup to {bridgemail}. WebTunnel works most widely, mobile data included."},
 
-	"support": {"پشتیبانی (تا وقتی اینترنت باز است):", "Support (while the internet is open):"},
-	"footer":  {"ساخته‌شده برای", "Made for"},
+	// part 5: questions
+	"faqTitle": {"پرسش‌های رایج", "Common questions"},
+	"faqToc":   {"کندی، به‌روزرسانی، اشتراک‌گذاری و آیفون", "Speed, updates, sharing and iPhone"},
+	"q1":       {"چرا تونل DNS این‌قدر کند است؟", "Why is a DNS tunnel so slow?"},
+	"a1": {"هر پرسش و پاسخ DNS فقط کمی داده جا می‌دهد و شبکه فقط تعداد محدودی از آن‌ها را عبور می‌دهد. این برای پیام و متن کافی است، نه برای عکس، ویدیو یا دانلود.",
+		"Each DNS question and answer holds only a little data, and the network lets only so many through. That is enough for messages and text, not for pictures, video or downloads."},
+	"q2": {"هیچ خطی وصل نمی‌شود. چه کنم؟", "No line connects. What now?"},
+	"a2": {"دسته‌ها را یک بار دیگر از بالا امتحان کنید، هر خط ۳ بار با یک دقیقه فاصله. اگر نشد، Psiphon و Tor را امتحان کنید (بخش ۴). اگر آن‌ها هم وصل نشدند، شاید قطعی کامل است: چند ساعت بعد دوباره امتحان کنید. خط‌های این فایل تا پایان اشتراک می‌مانند، مگر سرویس شما آن‌ها را عوض کند.",
+		"Go through the groups once more from the top, each line 3 times, a minute apart. If that fails, try Psiphon and Tor (part 4). If they fail too, the shutdown may be complete: try again in a few hours. The lines in this file last until your subscription ends, unless your service changes them."},
+	"q3": {"این فایل خودش به‌روز می‌شود؟", "Does this file update itself?"},
+	"a3": {"نه. فایلی ثابت است: هیچ‌چیز در آن به اینترنت وصل نمی‌شود یا تغییر نمی‌کند. وقتی اینترنت برگشت، از صفحهٔ اشتراک بستهٔ تازه بگیرید و این یکی را پاک کنید.",
+		"No. It is a fixed file: nothing in it reaches the internet or changes. When the internet is back, get a new pack from your subscription page and delete this one."},
+	"q4": {"می‌توانم این فایل را به خانواده یا دوستم بدهم؟", "Can I give this file to family or a friend?"},
+	"a4": {"نه: خط‌هایش اشتراک خود شماست و هر کس فایل را داشته باشد از حجم و اشتراک شما استفاده می‌کند. Psiphon و Tor برای همه رایگان‌اند؛ دیگران را به آن‌ها راهنمایی کنید یا از پشتیبانی برایشان اشتراک جدا بخواهید.",
+		"No: its lines are your own subscription, and whoever has the file uses your data and your subscription. Psiphon and Tor are free for everyone: point others to them, or ask support for a subscription of their own."},
+	"q5": {"نگه داشتن این فایل روی گوشی امن است؟", "Is it safe to keep this file on my phone?"},
+	"a5": {"نشانی صفحهٔ اشتراک در آن نیست، اما خط‌هایش کلید اشتراک شماست. مثل کلید نگهش دارید: روی دستگاه خودتان، نه در پوشه‌ها و فضای ابری مشترک یا گروه‌ها. اگر کس دیگری ممکن است گوشی‌تان را ببیند، بعد از وارد کردن خط‌ها در برنامه، فایل را پاک کنید.",
+		"Your subscription page's address is not in it, but its lines are the key to your subscription. Keep it like a key: on your own device, not in shared folders, shared cloud storage or groups. If someone else may look through your phone, delete the file once the lines are in your app."},
+	"q6": {"آیفون دارم. کدام خط‌ها به کارم می‌آید؟", "I have an iPhone. Which lines can I use?"},
+	"a6": {"Hiddify و Streisand خط‌های روزمره، رله و CDN را وارد می‌کنند. برای تونل‌های DNS و پینگ شاید هنوز برنامه‌ای روی آیفون نباشد؛ پس Psiphon و Orbot را هم آماده نگه دارید.",
+		"Hiddify and Streisand import the everyday, relay and CDN lines. The DNS and ping tunnels may have no iPhone app yet, so keep Psiphon and Orbot ready too."},
+
+	// part 6: privacy
+	"privTitle": {"حریم خصوصی و پاک کردن", "Privacy and removal"},
+	"privToc":   {"در فایل چه هست و چطور پاکش کنید", "What the file holds, and how to remove it"},
+	"pInT":      {"محتوای فایل", "What it holds"},
+	"pIn": {"خط‌های شما، برنامه‌هایی که لازم دارید و همین راهنما؛ به‌اضافهٔ نام اشتراک، تاریخ پایان و حجم باقی‌مانده در روز ساخت. نشانی صفحهٔ اشتراک در آن نیست.",
+		"Your lines, the apps you need and this guide, plus your subscription's name, end date and data left on the day it was made. Your subscription page's address is not in it."},
+	"pOffT": {"بدون اینترنت", "No internet"},
+	"pOff": {"هیچ‌چیز در این فایل خودبه‌خود به اینترنت وصل نمی‌شود، حتی برای فونت یا تصویر: قاعده‌ای در خود فایل جلوی هر درخواستی را می‌گیرد. فقط پیوندهایی که خودتان می‌زنید صفحه‌ای را باز می‌کنند.",
+		"Nothing in this file reaches the internet on its own, not even for a font or a picture: a rule inside the file blocks every request. Only the links you tap open a page."},
+	"pDelT": {"پاک کردن", "Removing it"},
+	"keyDelete": {"این بسته روی دستگاه شما فقط همین فایل را می‌گذارد، و ردی در فهرست دانلودهای مرورگر یا پیامی در گفت‌وگو با ربات؛ نه کوکی و نه دادهٔ ذخیره‌شدهٔ سایت. برای پاک کردن، فایل و همان رد یا پیام را حذف کنید. هر بار بستهٔ تازه گرفتید، بستهٔ قبلی را پاک کنید. خط‌ها با پایان اشتراک از کار می‌افتند.",
+		"On your device the pack leaves only this file, and a line in the browser's downloads or a message in your chat with the bot: no cookie, no saved site data. To remove it, delete the file and that line or message. Each time you get a new pack, delete the old one. The lines stop working when your subscription ends."},
+	"supportT": {"پشتیبانی", "Support"},
+	"support":  {"تا وقتی اینترنت باز است:", "While the internet is open:"},
+	"footer":   {"ساخته‌شده برای", "Made for"},
 }
