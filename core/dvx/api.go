@@ -223,7 +223,7 @@ func DialContext(ctx context.Context, cfg Config) (*Conn, error) {
 		tr.Close()
 		return nil, err
 	}
-	ks, err := kcp.NewConn2(sessionAddr(tr.sid), nil, 0, 0, tr)
+	ks, err := kcp.NewConn3(convFor(tr.sid), sessionAddr(tr.sid), nil, 0, 0, tr)
 	if err != nil {
 		tr.Close()
 		return nil, err
