@@ -173,9 +173,13 @@ func (s *Server) subLinks(r *http.Request, u *store.User, now int64) []string {
 	if s.St.GetSetting("sub_info_entry", "true") == "true" {
 		out = append(out, dummyLink(statusLine(u, now)))
 	}
+	masque := masqueInList(r)
 	for _, c := range s.orderedConfigs(r, u) {
 		if strings.HasPrefix(c.Link, "tg://") || strings.HasPrefix(c.Link, "slipnet://") || c.File != "" {
 			continue // Telegram proxies, SlipNet profiles and .conf files are not for these VPN apps (all are on the user page)
+		}
+		if !masque && strings.HasPrefix(c.Link, "masque://") {
+			continue // the app would read it as a WARP device (masque.go)
 		}
 		out = append(out, c.Link)
 	}

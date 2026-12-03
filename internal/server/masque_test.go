@@ -112,8 +112,11 @@ func TestMasqueWhereItRuns(t *testing.T) {
 	}
 
 	// the profiles
-	st.CreateUser(&store.User{Name: "sara", UUID: "0c5f3f5e-9a4e-4f57-8d3c-1b2a3c4d5e6f", Password: "sara-pass-0123456789",
-		SubToken: "sara-token-0123456789", Enabled: true, ResetPeriod: "none"})
+	sara := &store.User{Name: "sara", UUID: "0c5f3f5e-9a4e-4f57-8d3c-1b2a3c4d5e6f", Password: "sara-pass-0123456789",
+		SubToken: "sara-token-0123456789", Enabled: true, ResetPeriod: "none"}
+	if err := st.CreateUser(sara); err != nil {
+		t.Fatal(err)
+	}
 	get := func(path, ua string) string {
 		req, _ := http.NewRequest("GET", ts.URL+"/sub/sara-token-0123456789"+path, nil)
 		req.Header.Set("User-Agent", ua)
@@ -158,6 +161,27 @@ func TestMasqueWhereItRuns(t *testing.T) {
 	}
 	if !signIns[auth(here)] || !signIns[auth(there)] {
 		t.Errorf("sign-ins %v", signIns)
+	}
+
+	// Hiddify reads every masque:// link as a WARP device: its list has none,
+	// plain or on the recharge notice, and the other apps keep theirs
+	hiddify := "HiddifyNext/5.9.15 (macos) like ClashMeta v2ray sing-box"
+	if l, _ := base64.StdEncoding.DecodeString(get("/links", hiddify)); strings.Contains(string(l), "masque://") || !strings.Contains(string(l), "vless://") {
+		t.Errorf("Hiddify's list:\n%s", l)
+	}
+	if l, _ := base64.StdEncoding.DecodeString(get("/links", "v2rayNG/2.4.4")); !strings.Contains(string(l), "masque://") {
+		t.Errorf("v2rayNG's list:\n%s", l)
+	}
+	from := func(ua string) *http.Request {
+		r := httptest.NewRequest("GET", "/sub/sara-token-0123456789", nil)
+		r.Header.Set("User-Agent", ua)
+		return r
+	}
+	if l := strings.Join(srv.noticeLinks(from(hiddify), sara, "ended"), "\n"); strings.Contains(l, "masque://") {
+		t.Errorf("Hiddify's notice list:\n%s", l)
+	}
+	if l := strings.Join(srv.noticeLinks(from("v2rayNG/2.4.4"), sara, "ended"), "\n"); !strings.Contains(l, "masque://") {
+		t.Errorf("v2rayNG's notice list:\n%s", l)
 	}
 
 	// the Xray JSON subscription: one whole config per link, MASQUE among them
