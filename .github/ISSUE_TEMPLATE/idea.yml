@@ -1,0 +1,31 @@
+name: Suggest an idea / پیشنهاد یک ایده
+description: Something Dunvex could do, or do better. / کاری که Dunvex می‌تواند بکند، یا بهتر بکند.
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Ideas from the people who run Dunvex every day shape what comes next. Write in English or Persian. This page is public, so leave out addresses, domains and passwords.
+
+        ایده‌های کسانی که هر روز با Dunvex کار می‌کنند مسیر بعدی را می‌سازد. فارسی یا انگلیسی بنویسید. این صفحه عمومی است؛ آدرس، دامنه و رمز ننویسید.
+  - type: textarea
+    id: idea
+    attributes:
+      label: Your idea / ایدهٔ شما
+      description: What Dunvex should do. / Dunvex چه کاری بکند.
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: What would it solve? / چه چیزی را حل می‌کند؟
+      description: For you, or for your users. / برای شما یا برای کاربرانتان.
+  - type: textarea
+    id: today
+    attributes:
+      label: How do you manage today? / الان چطور از پسش برمی‌آیید؟
+  - type: input
+    id: version
+    attributes:
+      label: Dunvex version / نسخهٔ Dunvex
+      placeholder: v1.44.2

@@ -57,6 +57,7 @@ func (s *Server) apiMux() http.Handler {
 
 	h("GET /overview", R, s.overview)
 	h("GET /status", R, s.status)
+	h("GET /diagnostics", R, s.diagnostics) // for a report to the makers of Dunvex (report.go)
 	h("GET /analytics", A, s.analytics)
 	h("GET /analytics/drill", A, s.analyticsDrill)
 	h("GET /analytics/live", A, s.analyticsLive)

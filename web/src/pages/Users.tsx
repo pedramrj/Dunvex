@@ -13,6 +13,7 @@ import {  Avatar, Badge, Button, Chip, ChipSelect, ConfirmButton, CopyField, Dia
 import { UsageChart } from "../components/charts";
 import { ShareSheet } from "../components/ShareSheet";
 import { openMigrate } from "../components/Migrate";
+import { ReportLine } from "../components/Report";
 import { PageHead, can, eventMeta, navigate, scoped, useSession } from "../App";
 import { FlagName } from "../components/Flag";
 
@@ -332,6 +333,9 @@ export function UsersPage({ arg }: { arg?: string }) {
           </div>
         </div>
       )}
+
+      {/* a fault in the panel itself goes to the maker of Dunvex, not to the users' support */}
+      {users && <ReportLine className="mt-[var(--gap)]" />}
 
       <UserForm open={arg === "new"} onClose={close} tagSuggest={allTags.map((x) => x.tag)} onSaved={(u, all) => { load(); reload(); navigate("users"); setShared(all ?? [u]); }} />
       <ShareSheet users={shared} onClose={() => setShared(null)} onOpen={(id) => { setShared(null); navigate("users", String(id)); }} onNext={() => { setShared(null); navigate("users", "new"); }} />
