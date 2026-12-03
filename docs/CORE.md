@@ -143,9 +143,10 @@ lacked.
 **Records.** `header(16, protected) ‖ ChaCha20-Poly1305 ciphertext`. The header
 (session id and sequence) is masked from a sample of the ciphertext, as in QUIC.
 Inside are typed frames: data (with the carrier it was sent on and a data sequence
-number), probe/pong, parity (FEC), report (per-carrier receive counters) and cover.
-Frame sizes come from a per-install set of padding sizes derived from the PSK, not
-the Bridge's six fixed buckets; full-size frames are never padded.
+number), probe/pong, parity (FEC), report (per-carrier receive counters), control
+(fCtl — ACKs and standby, carried unordered so the reorder buffer never holds them)
+and cover. Frame sizes come from a per-install set of padding sizes derived from the
+PSK, not the Bridge's six fixed buckets; full-size frames are never padded.
 
 **Scheduler: earliest delivery first.** Each carrier has a pacer and a running
 estimate of what it really delivers (the peer reports what arrived on each carrier
@@ -171,7 +172,17 @@ from parity that travelled on another, without waiting a round trip.
 **Probes and standby.** Probes go out at random intervals (mean 1 s while active),
 not on an exact one-second clock. In standby the session stays up with a probe
 every ~5–60 s (random), so switching to it is instant: no new handshake, no 25 s
-dial.
+dial. Standby suppresses the receive-report so an idle link is near-silent.
+
+**kcp underneath.** Both ends derive the kcp conversation id from the session id,
+so neither has to carry it on the wire. The responder (the side that only listens
+and opens streams) injects a synthetic kcp window packet the moment the session is
+confirmed, so its kcp listener accepts the conversation before the initiator sends
+its first byte — without it the border side could never be reached first. dvx also
+steers kcp's send window so that kcp keeps little in flight and hands dvx a steady
+trickle: the earliest-delivery scheduler, not kcp, decides how bytes spread across
+carriers, and kcp's fast-resend is shielded from the cross-carrier reordering that
+used to make the Bridge retransmit for no reason.
 
 ## Dunvex Nox — the border tunnel
 
@@ -294,11 +305,49 @@ The relay and the node agent embed the same packages (`core/nox`, `core/velox`,
 - `core/selftest` runs the published detection rules against our own traffic:
   fully-encrypted-traffic exemptions, entropy and popcount, early record sizes for
   TLS-in-TLS, and probe responses compared with the real site.
-- A WSL network-namespace lab with `tc netem` and nftables rules for whitelist,
-  ping-only and DNS-only borders, comparing Nox with the current Bridge on the same
-  carriers (results below once run).
+- A WSL network-namespace lab with `tc netem` and nftables rules over a real `veth`
+  pair, pushing a fixed payload through a Nox forward under several border
+  conditions (results below).
 - Third-party cores are not built or run without the user's approval, and nothing
   touches the production servers without it.
+
+## Lab results
+
+Two kinds of test, both honest about what they prove. None of these touched a
+production server or a real carrier; they measure the `dvx` layer and Nox, not the
+border itself.
+
+**In-memory lab (Go, loopback pipes with injected delay/loss/caps).** This isolates
+the scheduler and FEC from any real NIC. Two *independent* 1.5 MB/s links bonded to
+2.0–2.36 MB/s — the point of bonding, visible only when the links are genuinely
+separate. At 5% loss the pair still carried ~1.7 MB/s where a single ordered stream
+would collapse. A hard per-carrier cap held at 0.96 MB/s. When the active carrier
+was killed mid-flow, a standby carrier took the stream over in ~3.2 s.
+
+**WSL netns lab (real `veth`, `tc netem`, nftables).** A relay (Nox responder) in
+one namespace and a server-abroad (Nox initiator) in another, a fixed payload pulled
+through the forward and timed:
+
+| Scenario | Carriers | netem | Throughput |
+|---|---|---|---|
+| Baseline | 1 × UDP | 20 ms | 7.69 MB/s |
+| Bonded | 2 × UDP | 20 ms | 7.65 MB/s |
+| Lossy | 2 × UDP | 30 ms + 5% loss | 0.63 MB/s |
+| Mixed | UDP + ICMP | 20 ms | 6.79 MB/s |
+| Ping-only | ICMP only | 20 ms | 4.53 MB/s |
+
+Two honest notes. The two veth namespaces share *one* physical link, so the two
+bonded carriers ride the same wire — the baseline and bonded numbers match because
+there is no second path to win on; bonding's throughput gain is the independent-link
+number from the in-memory lab, and its value here is failover and spreading, not
+speed. And the lossy row (0.63 MB/s over a single shared wire at 30 ms + 5% loss)
+still beats a lone TCP stream's ~0.13–0.2 MB/s under the same loss by the Mathis
+formula — FEC and the reorder buffer earning their place. ICMP-only carrying
+4.53 MB/s confirms the shaped ICMP carrier works end to end.
+
+What is **not** yet tested: real carriers against a real border, the full relay/node
+wiring (Lynx driven by the live shutdown detector, per-link engine choice), and
+long-run IP-budget behaviour. Those need the live tests listed for the user.
 
 ## Limits
 
@@ -423,8 +472,9 @@ Nox و Velox دو پروفایل از یک لایهٔ جلسه‌اند (نسخ�
   سکوت)؛ پاسخ‌دهنده هم کلید موقت می‌سازد. کلیدهای جلسه از `psk ‖ es ‖ ee`؛ `ee`
   رازداری پیشرو می‌دهد که پل نداشت.
 - **رکورد**: هدر ۱۶ بایتی محافظت‌شده + ChaCha20-Poly1305. فریم‌ها: داده (با شمارهٔ حامل
-  و شمارهٔ ترتیب داده)، پروب، parity، گزارش دریافت هر حامل، پوشش. اندازه‌های پد برای
-  هر نصب جداگانه از PSK ساخته می‌شود.
+  و شمارهٔ ترتیب داده)، پروب، parity، گزارش دریافت هر حامل، کنترل (fCtl — تأیید و
+  آماده‌باش، بی‌ترتیب تا بافر ترتیب نگه‌شان ندارد)، پوشش. اندازه‌های پد برای هر نصب
+  جداگانه از PSK ساخته می‌شود.
 - **زمان‌بند «زودترین رسیدن»**: هر فریم به حاملی می‌رود که زودتر *می‌رسد*؛ حامل سریع
   اول، و سرریز روی بقیه — یعنی ترکیب (bonding) حامل‌ها. نرخ هر حامل از نرخ تحویل
   واقعی‌اش (گزارش طرف مقابل هر حدود ۲۰۰ میلی‌ثانیه) تنظیم می‌شود و با افت تصادفی عقب
@@ -434,7 +484,15 @@ Nox و Velox دو پروفایل از یک لایهٔ جلسه‌اند (نسخ�
 - **FEC تطبیقی**: Reed–Solomon فقط وقتی افت گزارش شود (زیر ۰٫۵٪ هیچ؛ بعد حدود دو برابر
   نرخ افت؛ حداکثر ۴ فریم parity برای هر ۱۰ فریم).
 - **آماده‌باش**: پروب با فاصلهٔ تصادفی؛ در آماده‌باش هر ۵ تا ۶۰ ثانیه یک پروب، تا جابه‌جایی
-  بدون هندشیک تازه و فوری باشد.
+  بدون هندشیک تازه و فوری باشد. در آماده‌باش گزارش دریافت هم خاموش می‌شود تا لینک بیکار
+  تقریباً ساکت بماند.
+- **kcp زیر دست**: هر دو سر شناسهٔ conversation مربوط به kcp را از شناسهٔ جلسه می‌سازند،
+  پس روی سیم حمل نمی‌شود. پاسخ‌دهنده (طرفی که فقط گوش می‌دهد و استریم باز می‌کند) به‌محض
+  تأیید جلسه یک بستهٔ پنجرهٔ ساختگی kcp تزریق می‌کند تا listener او conversation را پیش
+  از اولین بایت آغازگر بپذیرد — بدون آن، طرف مرز هرگز اول قابل‌دسترسی نمی‌شد. dvx پنجرهٔ
+  ارسال kcp را هم هدایت می‌کند تا kcp کم در پرواز نگه دارد و زمان‌بند «زودترین رسیدن»
+  (نه kcp) پخش بایت‌ها روی حامل‌ها را تعیین کند، و fast-resend از جابه‌جایی ترتیب بین
+  حامل‌ها مصون بماند که پیش‌تر پل را بی‌دلیل به ارسال دوباره وامی‌داشت.
 
 ## Dunvex Nox — تونل مرزی
 
@@ -482,10 +540,51 @@ Lynx خودش شبکه را پروب نمی‌کند: رله آشکارساز ق
 کند. این به اپ Dunvex برای اندروید و iOS نیاز دارد؛ پروتکل آماده است، اپ ساخته نشده و
 تصمیمش با کاربر است.
 
-## آزمون‌ها و محدودیت‌ها
+## آزمون‌ها
 
-آزمون Go برای هر بسته، خودآزمایی تشخیص (`core/selftest`)، و آزمایشگاه namespace در WSL
-با netem و قواعد nftables برای سفیدفهرست، فقط‌پینگ و فقط‌DNS که Nox را روی همان حامل‌ها
-با پل فعلی مقایسه می‌کند. محدودیت‌ها: تقلید ClientHello به خوبی الگوی آن است؛ حامل‌های
-دیتاگرام عمداً تصادفی‌اند؛ بودجه سوختن IP را کند می‌کند نه غیرممکن؛ و در قطع کامل هیچ
-چیز کار نمی‌کند.
+آزمون Go برای هر بسته (هندشیک، رکورد، زمان‌بند، بافر ترتیب، FEC، بودجه، حامل vtls و
+هر گذار Lynx)، خودآزمایی تشخیص (`core/selftest`)، و آزمایشگاه namespace در WSL روی یک
+جفت `veth` واقعی با `tc netem` و قواعد nftables که حجم ثابتی را از یک forwardِ Nox زیر
+چند شرط مرزی عبور می‌دهد. هیچ کد شخص ثالثی بدون اجازهٔ کاربر ساخته یا اجرا نشد و هیچ
+چیز به سرورهای تولید دست نزد.
+
+## نتایج آزمایشگاه
+
+دو نوع آزمون، هر دو صادق دربارهٔ آنچه ثابت می‌کنند. هیچ‌کدام به سرور تولید یا حامل
+واقعی دست نزدند؛ لایهٔ `dvx` و Nox را می‌سنجند، نه خود مرز را.
+
+**آزمایشگاه درون‌حافظه (Go، لولهٔ loopback با تأخیر/افت/سقف تزریقی).** زمان‌بند و FEC را
+از هر NIC واقعی جدا می‌کند. دو لینک *مستقل* ۱٫۵ مگابایت/ثانیه با ترکیب به ۲٫۰ تا ۲٫۳۶
+رسیدند — سودِ ترکیب، که فقط وقتی لینک‌ها واقعاً جدا باشند دیده می‌شود. با ۵٪ افت، جفت
+باز هم حدود ۱٫۷ مگابایت/ثانیه برد، جایی که یک جریان مرتب تنها فرومی‌پاشد. سقف سخت هر
+حامل روی ۰٫۹۶ نگه داشت. با کشتن حامل فعال وسط جریان، حامل آماده‌باش در حدود ۳٫۲ ثانیه
+استریم را گرفت.
+
+**آزمایشگاه netns در WSL (`veth` واقعی، `tc netem`، nftables).** یک رله (پاسخ‌دهندهٔ
+Nox) در یک namespace و سرور خارج (آغازگر Nox) در دیگری، حجم ثابتی از forward کشیده و
+زمان گرفته شد:
+
+| سناریو | حامل‌ها | netem | گذردهی |
+|---|---|---|---|
+| پایه | ۱ × UDP | ۲۰ms | ۷٫۶۹ مگابایت/ث |
+| ترکیب | ۲ × UDP | ۲۰ms | ۷٫۶۵ مگابایت/ث |
+| پرافت | ۲ × UDP | ۳۰ms + ۵٪ افت | ۰٫۶۳ مگابایت/ث |
+| ترکیبی | UDP + ICMP | ۲۰ms | ۶٫۷۹ مگابایت/ث |
+| فقط پینگ | فقط ICMP | ۲۰ms | ۴٫۵۳ مگابایت/ث |
+
+دو نکتهٔ صادقانه. دو namespace یک لینک فیزیکی *واحد* دارند، پس دو حامل ترکیب‌شده روی
+یک سیم سوارند — عدد پایه و ترکیب برابرند چون راه دومی برای بردن نیست؛ سود گذردهیِ ترکیب
+همان عدد لینک‌مستقلِ آزمایشگاه درون‌حافظه است، و ارزشش اینجا failover و پخش بار است نه
+سرعت. و ردیف پرافت (۰٫۶۳ روی یک سیم مشترک با ۳۰ms و ۵٪ افت) باز هم از یک جریان TCP تنها
+(حدود ۰٫۱۳ تا ۰٫۲ با همان افت، طبق فرمول Mathis) بهتر است — FEC و بافر ترتیب جای خود
+را ثابت می‌کنند. ICMP تنها با ۴٫۵۳ مگابایت/ثانیه نشان می‌دهد حامل ICMP شکل‌دهی‌شده سر
+تا سر کار می‌کند.
+
+آنچه هنوز آزموده **نشده**: حامل واقعی روبه‌روی مرز واقعی، اتصال کامل رله/نود (Lynx با
+آشکارساز قطعی زنده، انتخاب موتور هر لینک)، و رفتار بلندمدت بودجهٔ IP. اینها به آزمون
+زندهٔ فهرست‌شده برای کاربر نیاز دارند.
+
+## محدودیت‌ها
+
+تقلید ClientHello فقط به خوبی الگوی آن است؛ حامل‌های دیتاگرام عمداً تصادفی‌اند؛ بودجه
+سوختن IP را کند می‌کند نه غیرممکن؛ و در قطع کامل هیچ چیز کار نمی‌کند.

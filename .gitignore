@@ -1,6 +1,8 @@
 # build output
 /dunvex
 /dunvex.exe
+/dunvex-core
+/dunvex-core.exe
 /dist/
 web/node_modules/
 web/dist/*
