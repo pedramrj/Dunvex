@@ -23,6 +23,28 @@ function target(raw: string): string {
 }
 
 const rules: Rule[] = [
+  // bringing users from another panel
+  [/this is a Dunvex backup/i, () => ({
+    fa: "این فایل پشتیبانِ خود Dunvex است", en: "This is a Dunvex backup",
+    faFix: "آن را با «بازگردانی» در بالای همین صفحه برگردانید", enFix: "Restore it with Restore above",
+  })],
+  [/not a backup of a panel Dunvex can read/i, () => ({
+    fa: "این فایل پشتیبانِ پنلی نیست که Dunvex بخواند", en: "This is not a backup of a panel Dunvex can read",
+    faFix: "x-ui.db از 3X-UI، db.sqlite3 یا پشتیبان zip از Marzban (یا خروجی MySQL آن)، یا پشتیبان JSON از Hiddify را بدهید",
+    enFix: "Give 3X-UI's x-ui.db, Marzban's db.sqlite3 or backup zip (or its MySQL dump), or Hiddify's JSON backup",
+  })],
+  [/this is a PostgreSQL dump/i, () => ({
+    fa: "این خروجی PostgreSQL است", en: "This is a PostgreSQL dump",
+    faFix: "خروجی MySQL/MariaDB یا فایل SQLite پنل را بدهید", enFix: "Give the panel's MySQL/MariaDB dump or its SQLite file",
+  })],
+  [/not a Hiddify Manager backup/i, () => ({ fa: "این فایل JSON پشتیبان Hiddify Manager نیست", en: "This JSON file is not a Hiddify Manager backup" })],
+  [/the archive holds no database or JSON backup/i, () => ({ fa: "در این فایل فشرده پایگاه داده یا پشتیبان JSON پنلی نیست", en: "The archive holds no panel database or JSON backup" })],
+  [/the backup holds (\d+) users; at most (\d+)/i, (m) => ({
+    fa: `این پشتیبان ${m[1]} کاربر دارد؛ در هر بار حداکثر ${m[2]} کاربر آورده می‌شود`, en: `The backup holds ${m[1]} users; at most ${m[2]} come in at once`,
+  })],
+  [/upload the old panel's backup file/i, () => ({ fa: "فایل پشتیبان پنل قبلی را انتخاب کنید", en: "Choose the old panel's backup file" })],
+  [/the upload expired/i, () => ({ fa: "زمان این بارگذاری گذشته است", en: "The upload expired", faFix: "فایل را دوباره انتخاب کنید", enFix: "Choose the file again" })],
+  [/larger than (?:1 GB|512 MB)|request body too large/i, () => ({ fa: "فایل از اندازهٔ مجاز بزرگ‌تر است", en: "The file is larger than allowed" })],
   [/([\w.-]+?)(?:-go)? is not installed/i, (m) => ({
     fa: `هستهٔ ${iso(m[1])} روی این سرور نصب نیست`, en: `The ${m[1]} core is not installed on this server`,
     faFix: "از تنظیمات › هسته‌ها نصبش کنید", enFix: "Install it in Settings › Cores",

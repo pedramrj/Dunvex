@@ -4,6 +4,7 @@ import { api, BASE, type BackupFile, type BackupInfo, type BackupRun, type PITRI
 import { ago, bytes, cx, dateTime, until } from "../lib/format";
 import { useI18n, type Key } from "../lib/i18n";
 import { Badge, Button, ConfirmButton, Dialog, Input, Label, Panel, Select, Skeleton, Toggle, useConfirm, useToast } from "./ui";
+import { MigratePanel } from "./Migrate";
 
 const reasonKey: Record<string, Key> = { schedule: "bkReasonSchedule", manual: "bkReasonManual", update: "bkReasonUpdate" };
 
@@ -20,6 +21,7 @@ export function BackupsTab() {
       <Schedule info={info} onSaved={setInfo} />
       <BucketPanel info={info} onSaved={setInfo} />
       <Stored info={info} reload={load} />
+      <MigratePanel />
       <PointInTime />
       {info.runs.length > 0 && <Runs runs={info.runs} />}
       <p className="text-[12px] text-ink3 leading-relaxed px-1">{t("bkWhat")}</p>

@@ -274,3 +274,29 @@ func TestNormalize(t *testing.T) {
 		}
 	}
 }
+
+// A name kept for another panel's old links is in the certificate, but
+// Dunvex's own links never use it.
+func TestOldLinksName(t *testing.T) {
+	l := List{Domains: []Domain{
+		{Name: "vpn.example.com", Role: Direct, Configs: true, Cert: true},
+		{Name: "old.example.com", Role: Sub, Cert: true, Old: true},
+		{Name: "cdn.example.com", Role: CDN, Old: true},
+	}}
+	if err := l.Clean(); err != nil {
+		t.Fatal(err)
+	}
+	if l.SubName() != "" {
+		t.Errorf("an old links' name is not the subscription name: %q", l.SubName())
+	}
+	if n := strings.Join(l.CertNames(), ","); n != "vpn.example.com,old.example.com" {
+		t.Errorf("cert names: %s", n)
+	}
+	if l.Find("cdn.example.com").Old {
+		t.Error("only a subscription name keeps old links")
+	}
+	l.Domains = append(l.Domains, Domain{Name: "sub.example.com", Role: Sub})
+	if l.SubName() != "sub.example.com" {
+		t.Errorf("the first real subscription name: %q", l.SubName())
+	}
+}
