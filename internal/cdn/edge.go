@@ -114,7 +114,9 @@ func (c *Cloudflare) PointTunnel(ctx context.Context, name, tunnel string) error
 	return c.call(ctx, "POST", "/zones/"+z.ID+"/dns_records", Record{Type: "CNAME", Name: name, Content: target, Proxied: true, TTL: 1, Comment: "Dunvex tunnel"}, nil)
 }
 
-// PutWorker uploads a Worker script (an ES module) under name.
+// PutWorker uploads a Worker script (an ES module) under name. Its
+// compatibility date must stay 2024-09-02 or later: before that a Worker's
+// fetch drops the port, and the relay reaches protocols on 2053 to 8443.
 func (c *Cloudflare) PutWorker(ctx context.Context, account, name, script string) error {
 	var b bytes.Buffer
 	mw := multipart.NewWriter(&b)

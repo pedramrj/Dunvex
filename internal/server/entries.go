@@ -210,6 +210,12 @@ func entryCarries(id string, n entryNet, p *protocol.Preset) bool {
 	switch p.ID {
 	case "mtproto", "wireguard", "amneziawg", "vless-xdns":
 		return false
+	case "trusttunnel", "masque":
+		// no app that chains opens them: Hiddify skips tt:// and takes a
+		// masque:// link for a WARP device, and the Clash, sing-box and Xray
+		// profiles have no TrustTunnel (MASQUE runs over HTTP/3 as well, which
+		// Psiphon, Tor and a local port cannot carry)
+		return false
 	}
 	if entryTCPOnly(id, n) {
 		return p.Network == "tcp" && p.Transport() != "kcp"

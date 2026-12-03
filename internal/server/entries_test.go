@@ -49,6 +49,8 @@ func TestEntryCarries(t *testing.T) {
 		{"vless-xicmp", entryWARP, entryNet{}, false},
 		{"trojan-ws-tls", entryPsiphon, entryNet{}, true},
 		{"ssh", entryTor, entryNet{}, true},
+		{"trusttunnel", entryPsiphon, entryNet{}, false},
+		{"trusttunnel", entryWARP, entryNet{}, false},
 	} {
 		if got := entryCarries(c.net, c.n, protocol.Get(c.preset)); got != c.want {
 			t.Errorf("%s over %s: %v, want %v", c.preset, c.net, got, c.want)
