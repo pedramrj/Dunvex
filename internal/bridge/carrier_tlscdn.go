@@ -1,27 +1,30 @@
 package bridge
 
-// The TLS-over-CDN carrier: a WebSocket inside TLS, optionally with Encrypted
-// Client Hello so the filter sees only the CDN's public name. The relay abroad
-// of the border... no — in the Bridge the relay inside Iran is the listener and
-// the target abroad dials it, here over wss to the relay's own domain (which
-// may sit behind a CDN); ECH hides the real name. Research found CDN-with-ECH
-// reached tens of MB/s on some routes while plain TLS died after the handshake
-// (net4people #676), but it was throttled to a crawl on at least one phone ISP,
-// so it is one carrier among several, not the whole plan.
+// The TLS-over-CDN carrier: a WebSocket inside TLS. In the Bridge the relay
+// inside Iran is the listener and the target abroad dials it, here over wss to
+// the relay's own domain, which may sit behind a CDN. With a CDN in front the
+// carrier can use Encrypted Client Hello (ech.go): the relay's domain then
+// travels encrypted to the CDN and a filter sees only the config's public
+// name. Research found CDN-with-ECH reached tens of MB/s on some routes while
+// plain TLS died after the handshake (net4people #676), but it was throttled
+// to a crawl on at least one phone ISP, so it is one carrier among several,
+// not the whole plan.
 //
 // Frames ride as binary WebSocket messages; the stream is reliable, so kcp
 // above sees no loss on this path.
 
 import (
+	"context"
 	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
-	"encoding/base64"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -30,56 +33,68 @@ import (
 	"golang.org/x/net/websocket"
 )
 
+// cdnDialTimeout bounds each step of one dial: TCP, TLS, the WebSocket upgrade.
+const cdnDialTimeout = 20 * time.Second
+
+// errNoECHConfig: the carrier has ECH on but no config to dial with yet. It
+// waits for one rather than send the server name in the clear.
+var errNoECHConfig = errors.New("bridge: no ECH config to dial the CDN with yet")
+
 // TLSCDNDialer is the target-abroad side: it dials wss to the relay.
 type TLSCDNDialer struct {
 	url        string
 	origin     string
+	addr       string // host:port the TCP connection goes to
 	serverName string
-	echList    []byte // decoded ECH config list ("" = none)
-	pinSHA     string // hex SHA-256 of the relay cert to pin ("" = verify with system roots, for a real CDN)
+	ech        *ECHState      // nil = no ECH
+	pinSHA     string         // hex SHA-256 of the relay cert to pin ("" = verify by name, for a real CDN)
+	roots      *x509.CertPool // nil = the system's; tests set their own
 	recv       func(frame []byte, src any)
 	ws         atomic.Pointer[websocket.Conn]
 	up         atomic.Bool
+	lastErr    atomic.Pointer[errAt] // why the last dial failed
+	ctx        context.Context       // ends with Close, so a dial in flight stops too
+	cancel     context.CancelFunc
 	closed     chan struct{}
 	once       sync.Once
 }
 
-// NewTLSCDNClient dials wssURL (wss://host/path). echB64 is the CDN's ECH
-// config list from its DNS HTTPS record (""=none); serverName is the real
-// (inner) name; pinSHA pins the relay's certificate when there is no real CDN
-// in front (the namespace test), else leave it "" to verify normally.
-func NewTLSCDNClient(wssURL, serverName, echB64, pinSHA string) (*TLSCDNDialer, error) {
-	u := wssURL
-	host := serverName
-	if i := strings.Index(u, "://"); i >= 0 {
-		rest := u[i+3:]
-		if j := strings.IndexAny(rest, "/"); j >= 0 {
-			host = rest[:j]
-		} else {
-			host = rest
-		}
-		if h, _, err := net.SplitHostPort(host); err == nil {
-			host = h
-		}
+// NewTLSCDNClient dials wssURL (wss://host[:port]/path). serverName is the
+// real (inner) name; pinSHA pins the relay's certificate when there is no
+// real CDN in front, else leave it "" to verify the CDN's by name. ech (nil =
+// none) is the carrier's ECH, kept by the caller across dials; ECH needs a CDN
+// that holds its keys, so it cannot go with a pin, and it hides a name, so
+// serverName must be one.
+func NewTLSCDNClient(wssURL, serverName string, ech *ECHState, pinSHA string) (*TLSCDNDialer, error) {
+	u, err := url.Parse(wssURL)
+	if err != nil || u.Scheme != "wss" || u.Hostname() == "" {
+		return nil, errors.New("bridge: the CDN carrier needs a wss:// address")
 	}
-	d := &TLSCDNDialer{url: u, origin: "https://" + host, serverName: serverName, pinSHA: strings.ToLower(pinSHA), closed: make(chan struct{})}
+	host, port := u.Hostname(), u.Port()
+	if port == "" {
+		port = "443"
+	}
+	d := &TLSCDNDialer{url: wssURL, origin: "https://" + host, addr: net.JoinHostPort(host, port), serverName: serverName,
+		ech: ech, pinSHA: strings.ToLower(pinSHA), closed: make(chan struct{})}
 	if d.serverName == "" {
 		d.serverName = host
 	}
-	if echB64 != "" {
-		raw, err := base64.StdEncoding.DecodeString(echB64)
-		if err != nil {
-			return nil, errors.New("bridge: bad ECH config for the CDN carrier")
+	if ech != nil {
+		if d.pinSHA != "" {
+			return nil, errors.New("bridge: ECH needs a CDN that holds its keys; it cannot go with a pinned relay certificate")
 		}
-		d.echList = raw
+		if net.ParseIP(d.serverName) != nil {
+			return nil, errors.New("bridge: ECH hides a server name, and the CDN carrier has only an address")
+		}
 	}
+	d.ctx, d.cancel = context.WithCancel(context.Background())
 	return d, nil
 }
 
 func (d *TLSCDNDialer) Name() string { return "tls-cdn" }
 func (d *TLSCDNDialer) Up() bool     { return d.up.Load() }
 
-// SetPeer is a no-op: the client dialled a fixed, certificate-pinned server.
+// SetPeer is a no-op: the client dialled a fixed server.
 func (d *TLSCDNDialer) SetPeer(any) {}
 
 func (d *TLSCDNDialer) Start(recv func(frame []byte, src any)) error {
@@ -88,10 +103,29 @@ func (d *TLSCDNDialer) Start(recv func(frame []byte, src any)) error {
 	return nil
 }
 
-func (d *TLSCDNDialer) tlsConfig() *tls.Config {
-	c := &tls.Config{ServerName: d.serverName, MinVersion: tls.VersionTLS12, NextProtos: []string{"http/1.1"}}
-	if len(d.echList) > 0 {
-		c.EncryptedClientHelloConfigList = d.echList
+// lastError is why the dialer last failed to connect, for the panel: a dialer
+// fails outside Send, where the scheduler would see it.
+func (d *TLSCDNDialer) lastError() *errAt { return d.lastErr.Load() }
+
+func (d *TLSCDNDialer) isClosed() bool {
+	select {
+	case <-d.closed:
+		return true
+	default:
+		return false
+	}
+}
+
+// tlsConfig is the TLS the dialer speaks. With ECH (ech, the config list) it
+// is TLS 1.3 only: ECH does not exist below 1.3, and Go refuses a config list
+// next to a lower minimum. The certificate is then checked by name, never
+// pinned: the CDN domain's when the CDN takes ECH, and when it refuses, the
+// public name's, before the newer config it hands back is trusted.
+func (d *TLSCDNDialer) tlsConfig(ech []byte) *tls.Config {
+	c := &tls.Config{ServerName: d.serverName, MinVersion: tls.VersionTLS12, NextProtos: []string{"http/1.1"}, RootCAs: d.roots}
+	if len(ech) > 0 {
+		c.MinVersion = tls.VersionTLS13
+		c.EncryptedClientHelloConfigList = ech
 	}
 	if d.pinSHA != "" {
 		c.InsecureSkipVerify = true
@@ -111,25 +145,21 @@ func (d *TLSCDNDialer) tlsConfig() *tls.Config {
 
 func (d *TLSCDNDialer) keep() {
 	wait := time.Second
-	for {
-		select {
-		case <-d.closed:
+	for !d.isClosed() {
+		ws, err := d.dial()
+		switch {
+		case err == nil && d.isClosed(): // closed while it dialled
+			ws.Close()
 			return
-		default:
-		}
-		cfg, err := websocket.NewConfig(d.url, d.origin)
-		if err == nil {
-			cfg.TlsConfig = d.tlsConfig()
-			var ws *websocket.Conn
-			ws, err = websocket.DialConfig(cfg)
-			if err == nil {
-				d.ws.Store(ws)
-				d.up.Store(true)
-				wait = time.Second
-				d.readLoop(ws)
-				d.up.Store(false)
-				d.ws.Store(nil)
-			}
+		case err == nil:
+			d.ws.Store(ws)
+			d.up.Store(true)
+			wait = time.Second
+			d.readLoop(ws)
+			d.up.Store(false)
+			d.ws.Store(nil)
+		case !d.isClosed():
+			d.lastErr.Store(&errAt{msg: err.Error(), at: time.Now().Unix()})
 		}
 		select {
 		case <-d.closed:
@@ -140,6 +170,74 @@ func (d *TLSCDNDialer) keep() {
 			wait *= 2
 		}
 	}
+}
+
+// dial opens one wss link: TCP, TLS (with the carrier's ECH when it has one),
+// then the WebSocket upgrade. A CDN that refuses the ECH config and hands
+// back a newer one (its keys rotated) is dialled again at once with that one;
+// one that refuses with nothing newer leaves the carrier down. It never dials
+// without ECH once the carrier has it.
+func (d *TLSCDNDialer) dial() (*websocket.Conn, error) {
+	var att echAttempt
+	if d.ech != nil {
+		if att = d.ech.next(); att.list == nil {
+			return nil, errNoECHConfig
+		}
+	}
+	tc, err := d.handshake(att.list)
+	if d.ech != nil {
+		var rej *tls.ECHRejectionError
+		if errors.As(err, &rej) && len(rej.RetryConfigList) > 0 && !d.isClosed() {
+			next, rerr := d.ech.rotate(att, rej.RetryConfigList)
+			if rerr != nil {
+				err = fmt.Errorf("the CDN refused the ECH config, and the newer one it handed back cannot be used: %w", rerr)
+			} else {
+				att = next
+				tc, err = d.handshake(att.list)
+			}
+		}
+		if !d.isClosed() {
+			d.ech.settle(att, err)
+		}
+	}
+	if err != nil {
+		return nil, err
+	}
+	cfg, err := websocket.NewConfig(d.url, d.origin)
+	if err != nil {
+		tc.Close()
+		return nil, err
+	}
+	tc.SetDeadline(time.Now().Add(cdnDialTimeout))
+	ws, err := websocket.NewClient(cfg, tc)
+	if err != nil {
+		tc.Close()
+		return nil, err
+	}
+	tc.SetDeadline(time.Time{})
+	return ws, nil
+}
+
+// handshake connects and speaks TLS with the ECH config list ech (nil: none).
+// With ECH it succeeds only when the CDN took it: Go fails a handshake whose
+// ECH was refused, and the state is checked once more besides.
+func (d *TLSCDNDialer) handshake(ech []byte) (*tls.Conn, error) {
+	ctx, cancel := context.WithTimeout(d.ctx, cdnDialTimeout)
+	defer cancel()
+	raw, err := (&net.Dialer{}).DialContext(ctx, "tcp", d.addr)
+	if err != nil {
+		return nil, errDialFailed{err}
+	}
+	tc := tls.Client(raw, d.tlsConfig(ech))
+	if err := tc.HandshakeContext(ctx); err != nil {
+		raw.Close()
+		return nil, err
+	}
+	if len(ech) > 0 && !tc.ConnectionState().ECHAccepted {
+		tc.Close()
+		return nil, errors.New("the CDN answered without taking ECH")
+	}
+	return tc, nil
 }
 
 func (d *TLSCDNDialer) readLoop(ws *websocket.Conn) {
@@ -164,7 +262,7 @@ func (d *TLSCDNDialer) Send(frame []byte) error {
 }
 
 func (d *TLSCDNDialer) Close() error {
-	d.once.Do(func() { d.up.Store(false); close(d.closed) })
+	d.once.Do(func() { d.up.Store(false); close(d.closed); d.cancel() })
 	if ws := d.ws.Load(); ws != nil {
 		ws.Close()
 	}

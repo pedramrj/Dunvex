@@ -531,6 +531,12 @@ func (tr *Transport) Stats() []CarrierStat {
 		if cs.budget != nil {
 			st.Address, st.BudgetUsed, st.BudgetLimit = cs.budget.Key, cs.budget.Used(), cs.budget.Limit()
 		}
+		// a dialer that cannot connect fails outside Send: it says why itself
+		if f, ok := cs.c.(interface{ lastError() *errAt }); ok {
+			if e := f.lastError(); e != nil && e.at >= st.LastFail {
+				st.LastErr, st.LastFail = e.msg, e.at
+			}
+		}
 		out = append(out, st)
 	}
 	return out

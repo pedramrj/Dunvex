@@ -525,19 +525,37 @@ func (s *Server) viewNode(n *store.Node, inbounds []*store.Inbound) nodeView {
 	if n.IsBridge() {
 		bs := n.Bridge()
 		v.Bridge = &bs
-		if n.RelayTarget == 0 && s.Tunnels != nil {
-			for _, c := range s.Tunnels.BridgeStats() {
-				if c.Name == n.Name || c.RelayHost == n.Address {
-					cc := c
-					v.BridgeClient = &cc
-					if c.Links == 0 {
-						v.TunnelError = c.Error
-					}
-				}
+		if c := s.bridgeClientStat(n); c != nil {
+			v.BridgeClient = c
+			if c.Links == 0 && n.RelayTarget == 0 {
+				v.TunnelError = c.Error
 			}
 		}
 	}
 	return v
+}
+
+// bridgeClientStat is how the Bridge session from bridge relay n's target to
+// it is doing (its carriers, its error, what the CDN made of ECH): this
+// server's own session, or what the target server last reported.
+func (s *Server) bridgeClientStat(n *store.Node) *relay.BridgeClientStat {
+	var list []relay.BridgeClientStat
+	if n.RelayTarget == 0 {
+		if s.Tunnels == nil {
+			return nil
+		}
+		list = s.Tunnels.BridgeStats()
+	} else if st := s.hub().snapshot(n.RelayTarget).Status; st != nil {
+		list = st.BridgeLinks
+	}
+	for i := range list {
+		c := list[i]
+		// a target from before the id was reported is matched by name or address
+		if c.ID == n.ID || c.ID == 0 && (c.Name == n.Name || c.RelayHost == n.Address) {
+			return &c
+		}
+	}
+	return nil
 }
 
 func (s *Server) listNodes(w http.ResponseWriter, r *http.Request) {
@@ -603,6 +621,7 @@ func (s *Server) newNodeFrom(in nodeInput) (*store.Node, string) {
 			return nil, msg
 		}
 		if n.IsBridge() && in.Bridge != nil {
+			cleanBridgeECH(in.Bridge)
 			n.SetBridge(*in.Bridge)
 		}
 		if msg := checkBridge(n); msg != "" {
@@ -749,6 +768,7 @@ func (s *Server) updateNode(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if in.Bridge != nil && n.IsBridge() {
+		cleanBridgeECH(in.Bridge)
 		n.SetBridge(*in.Bridge)
 	}
 	if n.IsBridge() {
