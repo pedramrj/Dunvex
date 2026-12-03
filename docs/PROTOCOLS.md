@@ -22,7 +22,7 @@ Status: ✅ = built into Dunvex (passes the core config test) · 🧪 = experime
 | Hysteria2 | QUIC + Salamander or Gecko | ✅ | Hysteria2 inbound is new in Xray 26.3. Gecko (experimental: Salamander that also splits the QUIC handshake into padded pieces of random size) needs Xray 26.6.1 on the server and in Xray apps; see the sing-box row for where it is offered |
 | WireGuard | Userspace, per-user peers | ✅ | Per-user stats via email |
 | SOCKS5 / HTTP | With authentication | ✅ | |
-| MASQUE | CONNECT-IP over HTTP/3 | 🗺 | New in Xray 26; few clients |
+| MASQUE | CONNECT-IP (RFC 9484) over HTTP/3 or HTTP/2, TLS | 🧪 | Xray 26.9.30 and newer. Each user signs in with their own name and password; usage per user. Links for v2rayNG 2.4 (`masque://`), details typed into v2rayN 8.0, the Xray JSON subscription; both apps are still pre-releases. See [MASQUE](#masque-connect-ip) below |
 | XDNS | DNS tunnel (FinalMask + mKCP) | ✅ | For shutdowns: VLESS over mKCP inside DNS queries (EDNS0 1232, server MTU 900). Needs a domain whose NS record points to the server; links dial a public resolver (8.8.8.8 by default, or one of your own) or the server directly, with the mask in the `fm` parameter. On port 53 Dunvex binds the outward address, beside systemd-resolved. Tested end to end with real Xray (direct mode) |
 | XICMP | Ping tunnel (FinalMask + mKCP) | ✅ | For networks where only ping works: VLESS over mKCP inside ICMP echo packets. No domain and no port (the server reads pings with a raw socket, so one per server). Links carry the mask in `fm`, with the apps' system ping sockets on by default (phones, macOS, Linux; off means raw pings, for Windows apps). Dunvex checks raw ICMP sockets before Xray starts, so a server without them only parks this protocol. Tested with real Xray in both ping modes (v1.22). See [XICMP.md](XICMP.md) |
 | Sudoku | FinalMask obfuscation, TCP/UDP | 🗺 | |
@@ -65,3 +65,67 @@ Status: ✅ = built into Dunvex (passes the core config test) · 🧪 = experime
 > **Test status (v1.0.1):** every preset passes the core config check; real traffic went through 25 of 26 presets with Xray and sing-box clients. NaiveProxy has only the config check (it needs a real domain and certificate).
 >
 > Note: claims of "resistance to filtering" in the sources are often unmeasured. Dunvex only marks a protocol ✅ after a real core config test.
+
+## MASQUE (CONNECT-IP)
+
+MASQUE is the IETF's VPN inside HTTP: CONNECT-IP ([RFC 9484](https://www.rfc-editor.org/rfc/rfc9484)) carries IP packets over HTTP/3 (QUIC datagrams) or HTTP/2, so the server looks like an ordinary HTTPS site. Xray added a MASQUE server (inbound) in **v26.9.30**, a pre-release; **v26.10.21** is the first stable release with it. This protocol is for users to connect to. The WARP exit over MASQUE (usque, under Routing) is a different thing: it only carries this server's own traffic out to Cloudflare.
+
+**What Dunvex sets up**
+- An Xray inbound with `network: "masque"` and a random path (`/` and every other path get 404), behind TLS with the server's certificate. Without a domain the certificate is self-signed and the links pin it (`pcs`). Reality is not possible.
+- Its TLS ALPN offers `h2` and `h3`, so one port serves HTTP/2 on TCP and HTTP/3 on UDP. The protocol's *HTTP version* only picks the one the links ask for: HTTP/3 by default, HTTP/2 for networks that drop UDP. Open the port for TCP and UDP; relays forward both. It cannot use the panel's port.
+- Each user signs in with HTTP Basic: their Xray name (`name@<inbound id>`) and password; a wrong one gets 401. Users change live, without restarting Xray, and removing a user closes their tunnels. Usage and online state per user, as with the other Xray protocols. Of two names that differ only in case, the first keeps MASQUE (Xray refuses the pair).
+- Each tunnel takes an address from 10.68.0.0/16 (the server is 10.68.0.1), with an MTU of 1280. What a device sends through the tunnel leaves through the server's routing, like any other protocol's traffic.
+- No fragment, Mux.Cool or ECH: none of them applies to it.
+
+**Where it runs.** Xray 26.9.30 or newer. On this server, a MASQUE protocol waits with that reason while Xray is older (update it in Settings › Cores), and the other protocols keep running. The panel refuses MASQUE on a node whose Xray is older, whose Dunvex is older than v1.44.3, or that has not reported its versions yet, and makes copies only where it runs. Config health skips MASQUE while the panel's own Xray cannot open it.
+
+**Apps (December 2026)**
+
+| App | How |
+|---|---|
+| v2rayNG 2.4.0 to 2.4.4 (pre-releases) | The `masque://` link or its QR code, or the Xray JSON subscription |
+| v2rayN 8.0 (pre-release) | A MASQUE server added by hand with the details from the user page (server, port, username, password, path, SNI, ALPN, and the certificate's SHA-256 when it is self-signed), or the Xray JSON subscription |
+| Stable v2rayNG (2.3.15), v2rayN (7.25.6) and the other apps | None. Plain subscriptions carry the link to every app, as they carry `tt://` and `ssh://`; Clash and sing-box profiles leave it out |
+| sing-box 1.15 (alpha) | Has a `masque-client` outbound; Dunvex does not offer it yet |
+
+**The link.** `masque://<server>:<port>?type=masque&security=tls&sni=<name>&alpn=h3&path=<path>&headers={"Authorization":"Basic <name@id:password in base64>"}#<remark>`, with every value percent-encoded. `fp=chrome` comes only with `alpn=h2` (HTTP/3 has no TLS fingerprint to borrow), and `pcs` only with a self-signed certificate. v2rayNG's link has no place for a name and password (its user part is a WARP private key), so the sign-in rides in `headers` as the Authorization header Xray sends. A space is written `%20`, because v2rayNG reads `+` as a plus. Dunvex reads its own links the way v2rayNG does, for config health and the Xray JSON subscription, and refuses WARP links.
+
+**Limits**
+- Devices show under their tunnel address (10.68.x.x), not their real one: each tunnel counts once toward the device limit, and the map cannot place them.
+- Users of one MASQUE protocol can reach each other's tunnel address, because Xray passes packets between tunnel addresses itself, outside the routing. Xray-based apps accept nothing from the tunnel.
+- **Tested** in unit tests (the inbound, the link, live user changes and where it may run), built against Xray's own MASQUE config code and v2rayNG 2.4's link reader. Not yet traffic-tested with a real Xray core or app.
+
+---
+
+# پروتکل‌ها
+
+جدول‌های بالا هنوز فقط انگلیسی‌اند؛ این نیمهٔ فارسی فعلاً MASQUE را پوشش می‌دهد.
+
+## MASQUE (CONNECT-IP)
+
+MASQUE استاندارد IETF برای VPN داخل HTTP است: CONNECT-IP ([RFC 9484](https://www.rfc-editor.org/rfc/rfc9484)) بسته‌های IP را روی HTTP/3 (دیتاگرام‌های QUIC) یا HTTP/2 می‌برد، پس سرور شبیه یک سایت HTTPS معمولی است. Xray سرور MASQUE (ورودی) را در نسخهٔ **۲۶٫۹٫۳۰** آورد که پیش‌انتشار بود؛ اولین نسخهٔ پایدار با آن **۲۶٫۱۰٫۲۱** است. این پروتکل برای اتصال کاربران است. خروجی WARP روی MASQUE (usque، در مسیریابی) چیز دیگری است: فقط ترافیک خود سرور را به Cloudflare می‌برد.
+
+**آنچه Dunvex می‌سازد**
+- یک ورودی Xray با `network: "masque"` و مسیری تصادفی (`/` و هر مسیر دیگری ۴۰۴ می‌گیرد)، پشت TLS با گواهی سرور. بدون دامنه، گواهی خودامضا است و لینک‌ها آن را قفل می‌کنند (`pcs`). Reality ممکن نیست.
+- ALPN آن هم `h2` دارد و هم `h3`، پس یک پورت HTTP/2 را روی TCP و HTTP/3 را روی UDP می‌پذیرد. گزینهٔ *نسخهٔ HTTP* فقط تعیین می‌کند لینک‌ها کدام را بخواهند: پیش‌فرض HTTP/3 است و HTTP/2 برای شبکه‌هایی که UDP را می‌بندند. پورت را برای TCP و UDP باز کنید؛ رله‌ها هر دو را می‌رسانند. روی پورت پنل نمی‌نشیند.
+- هر کاربر با HTTP Basic وارد می‌شود: نام Xray خودش (`name@<شمارهٔ ورودی>`) و رمزش؛ رمز اشتباه ۴۰۱ می‌گیرد. کاربران بدون ری‌استارت Xray عوض می‌شوند و حذف یک کاربر تونل‌های بازش را می‌بندد. مصرف و وضعیت آنلاین هر کاربر مثل بقیهٔ پروتکل‌های Xray شمرده می‌شود. از دو نامی که فقط در کوچکی و بزرگی حروف فرق دارند، اولی MASQUE را نگه می‌دارد (Xray این جفت را نمی‌پذیرد).
+- هر تونل یک نشانی از 10.68.0.0/16 می‌گیرد (سرور 10.68.0.1 است) با MTU ۱۲۸۰. آنچه دستگاه از تونل می‌فرستد مثل ترافیک هر پروتکل دیگری از مسیریابی سرور می‌گذرد.
+- بدون fragment، Mux.Cool و ECH: هیچ‌کدام به آن نمی‌خورد.
+
+**کجا اجرا می‌شود.** Xray نسخهٔ ۲۶٫۹٫۳۰ یا جدیدتر. روی همین سرور، تا Xray قدیمی‌تر باشد پروتکل MASQUE با همین دلیل منتظر می‌ماند (در تنظیمات › هسته‌ها به‌روزش کنید) و بقیهٔ پروتکل‌ها کار می‌کنند. پنل MASQUE را روی نودی که Xray قدیمی‌تر دارد، Dunvex آن قدیمی‌تر از v1.44.3 است یا هنوز نسخه‌هایش را گزارش نکرده نمی‌پذیرد و کپی را فقط جایی می‌سازد که اجرا شود. سلامت کانفیگ‌ها تا وقتی Xray خود پنل آن را باز نکند، MASQUE را کنار می‌گذارد.
+
+**برنامه‌ها (آذر ۱۴۰۵)**
+
+| برنامه | چطور |
+|---|---|
+| v2rayNG نسخهٔ ۲٫۴٫۰ تا ۲٫۴٫۴ (پیش‌انتشار) | لینک `masque://` یا کد QR آن، یا اشتراک Xray JSON |
+| v2rayN نسخهٔ ۸٫۰ (پیش‌انتشار) | ساختن دستی یک سرور MASQUE با مشخصات صفحهٔ کاربر (سرور، پورت، نام کاربری، رمز، مسیر، SNI، ALPN و برای گواهی خودامضا SHA-256 آن)، یا اشتراک Xray JSON |
+| نسخه‌های پایدار v2rayNG (۲٫۳٫۱۵)، v2rayN (۷٫۲۵٫۶) و برنامه‌های دیگر | هیچ. اشتراک ساده لینک را مثل `tt://` و `ssh://` به همهٔ برنامه‌ها می‌دهد؛ پروفایل‌های Clash و sing-box آن را ندارند |
+| sing-box نسخهٔ ۱٫۱۵ (آلفا) | خروجی `masque-client` دارد؛ Dunvex هنوز آن را نمی‌دهد |
+
+**لینک.** `masque://<server>:<port>?type=masque&security=tls&sni=<name>&alpn=h3&path=<path>&headers={"Authorization":"Basic <name@id:password in base64>"}#<remark>` که همهٔ مقدارهایش percent-encode می‌شوند. `fp=chrome` فقط با `alpn=h2` می‌آید (HTTP/3 اثرانگشت TLS ندارد) و `pcs` فقط با گواهی خودامضا. لینک v2rayNG جایی برای نام و رمز ندارد (بخش کاربرش کلید خصوصی WARP است)، پس ورود در `headers` می‌نشیند، به شکل همان هدر Authorization که Xray می‌فرستد. فاصله `%20` نوشته می‌شود، چون v2rayNG علامت `+` را به‌علاوه می‌خواند، نه فاصله. Dunvex لینک‌های خودش را همان‌طور که v2rayNG می‌خواند برای سلامت کانفیگ‌ها و اشتراک Xray JSON می‌خواند و لینک‌های WARP را نمی‌پذیرد.
+
+**محدودیت‌ها**
+- دستگاه‌ها با نشانی داخل تونل (10.68.x.x) دیده می‌شوند، نه نشانی واقعی: هر تونل یک بار در محدودیت دستگاه شمرده می‌شود و نقشه جایشان را نمی‌داند.
+- کاربران یک پروتکل MASQUE به نشانی تونل یکدیگر دسترسی دارند، چون Xray بسته‌های بین نشانی‌های تونل را خودش و بیرون از مسیریابی جابه‌جا می‌کند. برنامه‌های مبتنی بر Xray چیزی از داخل تونل نمی‌پذیرند.
+- **آزمایش‌شده** در تست‌های واحد (ورودی، لینک، تغییر زندهٔ کاربران و جاهایی که اجرا می‌شود)، بر پایهٔ کد پیکربندی MASQUE خود Xray و خوانندهٔ لینک v2rayNG نسخهٔ ۲٫۴. هنوز با هستهٔ واقعی Xray یا برنامهٔ واقعی ترافیک‌آزمایی نشده است.

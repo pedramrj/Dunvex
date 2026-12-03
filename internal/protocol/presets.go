@@ -90,6 +90,10 @@ var (
 	fTTHide    = Field{Key: "ttHide", Label: "Hide from probes: only the apps with this server's key reach it, anyone else sees the hostname's real site (TrustTunnel apps 1.3 or newer)", LabelFa: "پنهان از کاوشگرها: فقط برنامه‌هایی که کلید این سرور را دارند به آن می‌رسند و بقیه سایت واقعی همان نام را می‌بینند (برنامه‌های TrustTunnel نسخهٔ ۱٫۳ یا جدیدتر)", Type: "bool"}
 	fTTAntiDPI = Field{Key: "antiDpi", Label: "Anti-DPI in the apps (splits the first packets)", LabelFa: "ضد DPI در برنامه‌ها (بسته‌های اول را تکه می‌کند)", Type: "bool", Advanced: true}
 	fTTDNS     = Field{Key: "dns", Label: "DNS for the apps (empty: the app's own; e.g. tls://1.1.1.1)", LabelFa: "DNS برای برنامه‌ها (خالی: پیش‌فرض برنامه؛ مثل tls://1.1.1.1)", Type: "text", Advanced: true}
+	fMQProto   = Field{Key: "protocol", Label: "HTTP version in the apps (the server takes both on its port)", LabelFa: "نسخهٔ HTTP در برنامه‌ها (سرور هر دو را روی پورتش می‌پذیرد)", Type: "select", Options: MasqueProtocols,
+		OptionLabels:   []string{"HTTP/3 over QUIC (UDP)", "HTTP/2 over TCP, for networks that drop UDP"},
+		OptionLabelsFa: []string{"HTTP/3 روی QUIC (UDP)", "HTTP/2 روی TCP، برای شبکه‌هایی که UDP را می‌بندند"}}
+	fMQPath    = Field{Key: "path", Label: "Path (the apps ask for it; any other path gets 404)", LabelFa: "مسیر (برنامه‌ها همین را می‌خواهند؛ هر مسیر دیگری ۴۰۴ می‌گیرد)", Type: "text", Advanced: true}
 	fMieruMux  = Field{Key: "multiplexing", Label: "Multiplexing in the apps (LOW suits most networks)", LabelFa: "مالتی‌پلکس در برنامه‌ها (LOW برای بیشتر شبکه‌ها مناسب است)", Type: "select", Options: MieruMux, Advanced: true}
 	fCC        = Field{Key: "congestion", Label: "Congestion control", LabelFa: "کنترل ازدحام", Type: "select", Options: []string{"bbr", "cubic", "new_reno"}}
 	fHandshake = Field{Key: "handshake", Label: "Handshake server", LabelFa: "سرور دست‌دهی", Type: "text"}
@@ -260,6 +264,11 @@ var presets = []*Preset{
 		Desc:   "AdGuard's open VPN protocol: HTTP/2 or HTTP/3 that looks like an ordinary HTTPS site, with the official TrustTunnel apps (iOS, Android, desktop) and Shadowrocket. Uses TCP and UDP on its port, and can share 443 with the panel and Reality (by its hostname; HTTP/3 there while no UDP protocol holds UDP 443). One per server; users change with a short restart.",
 		DescFa: "پروتکل باز AdGuard: HTTP/2 یا HTTP/3 که شبیه یک سایت HTTPS معمولی است، با برنامه‌های رسمی TrustTunnel (iOS، اندروید، دسکتاپ) و Shadowrocket. روی پورتش هم TCP و هم UDP دارد و می‌تواند پورت ۴۴۳ را با پنل و Reality شریک شود (با نام میزبان خودش؛ HTTP/3 آنجا وقتی است که پروتکل UDP دیگری روی UDP 443 نباشد). هر سرور یکی؛ تغییر کاربران با یک ری‌استارت کوتاه اعمال می‌شود.",
 		Fields: []Field{fTTHost, fTTProto, fTTHide, fTTAntiDPI, fTTDNS}},
+	{ID: "masque", Name: "MASQUE · CONNECT-IP", Engine: "xray", Group: "classic", Network: "tcp", DefaultPort: 9443,
+		Security: "tls", Status: "beta", proto: "masque", transport: "masque", alsoUDP: true,
+		Desc:   "The IETF standard for a VPN inside HTTP (RFC 9484), served by Xray 26.9.30 or newer: an IP tunnel in HTTP/3 (QUIC) or HTTP/2 that looks like an ordinary HTTPS site. Each user signs in with their own name and password; usage per user. Experimental, and few apps have it yet: v2rayNG 2.4 (link) and v2rayN 8.0 (details typed in, or the Xray JSON subscription). TCP and UDP on its port; not in Clash or sing-box profiles. For users to connect to: the WARP exit over MASQUE (Routing) is a separate thing.",
+		DescFa: "استاندارد IETF برای VPN داخل HTTP (RFC 9484) که Xray از نسخهٔ ۲۶٫۹٫۳۰ آن را دارد: تونل IP داخل HTTP/3 (QUIC) یا HTTP/2 که شبیه یک سایت HTTPS معمولی است. هر کاربر با نام و رمز خودش وارد می‌شود و مصرفش جدا شمرده می‌شود. آزمایشی است و هنوز برنامه‌های کمی آن را دارند: v2rayNG از ۲٫۴ (با لینک) و v2rayN از ۸٫۰ (با واردکردن دستی مشخصات، یا اشتراک Xray JSON). روی پورتش هم TCP و هم UDP دارد؛ در پروفایل‌های Clash و sing-box نیست. این برای اتصال کاربران است و با خروجی WARP روی MASQUE (در مسیریابی) فرق دارد.",
+		Fields: []Field{fSNI, fMQProto, fMQPath, fFP}},
 	{ID: "ssh", Name: "SSH", Engine: "ssh", Group: "classic", Network: "tcp", DefaultPort: 2222,
 		Security: "none", Status: "ready", proto: "ssh",
 		Desc:   "Port forwarding over SSH, built into Dunvex. It looks like an ordinary server login and often keeps its speed where TLS-based protocols are slowed down. Each user signs in with their name and password; the links pin the server's host key. For the Hiddify app (ssh:// link or the subscription; UDP too), SlipNet (its own link), Clash.Meta and sing-box apps, and NetMod, HTTP Injector or any SSH tunnel app with the details typed in. One per server, on its own port (22 is the server's own SSH).",
@@ -392,7 +401,7 @@ func Defaults(p *Preset, params map[string]any, domain string) map[string]any {
 		set("fp", "chrome")
 	}
 	switch p.transport {
-	case "ws", "httpupgrade", "xhttp":
+	case "ws", "httpupgrade", "xhttp", "masque":
 		set("path", "/"+util.RandomLower(10))
 	case "grpc":
 		set("serviceName", util.RandomLower(10))
@@ -435,6 +444,8 @@ func Defaults(p *Preset, params map[string]any, domain string) map[string]any {
 		sshDefaults(params)
 	case "trusttunnel":
 		ttDefaults(params, domain)
+	case "masque":
+		set("protocol", MasqueProtocols[0])
 	case "mtproto":
 		set("sni", DefaultFakeTLS)
 		if k, _ := params["mtKey"].(string); len(k) != 32 {

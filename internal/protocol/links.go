@@ -141,6 +141,8 @@ func Link(p *Preset, in *store.Inbound, u *store.User, env Env, remark string) s
 		return mieruLink(p, in, u, env, remark)
 	case "trusttunnel":
 		return ttLink(in, u, env, remark)
+	case "masque":
+		return masqueLink(in, u, env, remark)
 	case "ssh":
 		return sshLink(in, u, env, remark)
 	case "dnstt", "slipstream", "vaydns":

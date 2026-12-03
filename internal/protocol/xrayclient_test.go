@@ -55,7 +55,7 @@ func TestXrayOutboundForEveryXrayPreset(t *testing.T) {
 		}
 		n++
 		want := map[string]string{"vless": "vless", "vmess": "vmess", "trojan": "trojan", "shadowsocks": "shadowsocks",
-			"hysteria": "hysteria", "wireguard": "wireguard", "socks": "socks", "http": "http"}[p.proto]
+			"hysteria": "hysteria", "wireguard": "wireguard", "socks": "socks", "http": "http", "masque": "masque"}[p.proto]
 		if o["protocol"] != want || o["tag"] != "proxy" {
 			t.Errorf("%s: protocol %v, tag %v", p.ID, o["protocol"], o["tag"])
 		}
