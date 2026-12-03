@@ -358,20 +358,47 @@ func (s *Service) Runs() []Run {
 	return runs
 }
 
+// retryAfter is how long a scheduled backup that failed waits before the next
+// try; each failure in a row doubles it, up to the schedule itself. A cause
+// that stays (pg_dump missing or older than the server, a full disk) would
+// otherwise dump the database and alert the admins every minute, and push the
+// good backups out of the history.
+const retryAfter = 15 * time.Minute
+
 // Next is when the next scheduled backup is due (0 = none scheduled).
 func (s *Service) Next() int64 {
 	h := s.Hours()
 	if h == 0 {
 		return 0
 	}
-	last := int64(0)
+	every := int64(h) * 3600
+	last, failed, fails := int64(0), int64(0), 0
 	for _, r := range s.Runs() {
-		if r.Reason == ReasonSchedule && r.Error == "" {
+		if r.Reason != ReasonSchedule {
+			continue
+		}
+		if r.Error == "" {
 			last = r.At
 			break
 		}
+		if fails == 0 {
+			failed = r.At // the newest failure
+		}
+		fails++
 	}
-	next := last + int64(h)*3600
+	next := last + every
+	if fails > 0 {
+		wait := int64(retryAfter / time.Second)
+		for i := 1; i < fails && wait < every; i++ {
+			wait *= 2
+		}
+		if wait > every {
+			wait = every
+		}
+		if retry := failed + wait; next < retry {
+			next = retry
+		}
+	}
 	if r := s.ready.Unix(); next < r {
 		next = r
 	}

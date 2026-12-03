@@ -25,7 +25,9 @@ identity) and the media, not only the rows.
 
 **Settings › Backup**. By default Dunvex takes a backup **every 6 hours** (1, 2, 3, 6, 12 or 24, or only by hand) and
 keeps the newest **14** on the server (1 to 500), in `<home>/backups`. It also takes one **before every panel update**.
-The first scheduled backup waits five minutes after the panel starts.
+The first scheduled backup waits five minutes after the panel starts. A scheduled backup that fails is a `backup` event,
+and the next try waits 15 minutes, then 30, then an hour and so on, up to the schedule itself: a cause that stays, such
+as a missing `pg_dump` or a full disk, does not dump the database and alert you every minute.
 
 Each backup is a consistent copy of the database made by `pg_dump` (its custom format, compressed):
 `dunvex-<server>-<date>-<time>.dump`. Backups from before PostgreSQL (`.db`, `.db.gz`) still restore. See
