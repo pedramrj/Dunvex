@@ -675,7 +675,10 @@ func (s *Server) makeWorker(ctx context.Context, m *edgeMade, want, origin strin
 
 // workerScript relays WebSocket to this server: the path's first part is the
 // protocol's port (one a Worker may reach), the rest its own path. It hands
-// on the user's own address, for the device limit.
+// on the user's own address, for the device limit. A Worker keeps the port
+// of its fetch only from compatibility date 2024-09-02 (allow_custom_ports;
+// PutWorker sets a later date), and to a proxied name only Cloudflare's HTTPS
+// ports, which is why PORTS is that list.
 func workerScript(origin string) string {
 	return `// Dunvex relay: WebSocket on to ` + origin + `, nothing else
 const ORIGIN = ` + strconv.Quote(origin) + `;
