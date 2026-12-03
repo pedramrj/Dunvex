@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, ChevronDown, CircleCheck, CircleSlash, CircleX, Globe2, Link2, Plus, Radar, RefreshCw, Server, Sparkles, Trash2 } from "lucide-react";
 import { api, type Field, type Group, type HealthResult, type Inbound, type NodeView, type Preset } from "../lib/api";
 import { ago, bytes, cx, groupColor, groups } from "../lib/format";
@@ -21,10 +21,13 @@ export function ProtocolsPage({ arg }: { arg?: string }) {
   const [inbounds, setInbounds] = useState<Inbound[] | null>(null);
   const [presets, setPresets] = useState<Preset[]>([]);
   const [nodes, setNodes] = useState<NodeView[]>([]);
+  // does this server have its own domain (the CDN protocols need it); null: not known yet
+  const [hasDomain, setHasDomain] = useState<boolean | null>(null);
   const load = useCallback(() => api<Inbound[]>("inbounds").then(setInbounds).catch((e) => toast(e.message, "error")), [toast]);
   useEffect(() => {
     load();
     api<Preset[]>("presets").then(setPresets).catch(() => {});
+    api<{ domain: boolean }>("presets/ready").then((r) => setHasDomain(r.domain)).catch(() => {});
     api<NodeView[]>("nodes").then((l) => setNodes(l.filter((x) => x.role !== "relay"))).catch(() => {}); // relays run no protocols
   }, [load]);
   const nodeName = (id: number) => nodes.find((x) => x.id === id)?.name ?? "?";
@@ -39,8 +42,10 @@ export function ProtocolsPage({ arg }: { arg?: string }) {
   const fromIran = useMemo(() => iranByInbound(iran.view), [iran.view]);
   const canCheckIran = !!iran.view && iran.view.every > 0 && iran.view.relays.some((r) => r.online);
 
+  // "add" picks from every protocol, "add-<line>" from one line, "add:<preset>" opens that one
   const adding = arg?.startsWith("add");
-  const addGroup = (arg?.split("-")[1] as Group | undefined) || undefined;
+  const addPreset = arg?.startsWith("add:") ? arg.slice(4) : undefined;
+  const addGroup = addPreset ? undefined : (arg?.split("-")[1] as Group | undefined) || undefined;
   const editing = arg && !adding ? inbounds?.find((i) => String(i.id) === arg) : undefined;
   const close = () => navigate("protocols");
 
@@ -49,6 +54,25 @@ export function ProtocolsPage({ arg }: { arg?: string }) {
       .then((r) => { if (r.warning) toast(r.warning, "error"); load(); })
       .catch((e) => toast(e.message, "error"));
   const errors = inbounds?.filter((i) => i.error).length ?? 0;
+
+  // Every protocol has a place on the page: the ones not added yet wait in their
+  // line, ticked off, and a tick adds one with its defaults (the server picks a
+  // free port and fetches its program). Mieru comes once per server, TCP or UDP.
+  const family = (id: string) => (byId[id]?.engine === "mita" ? "mita" : id);
+  const present = useMemo(() => new Set((inbounds ?? []).map((i) => family(i.preset))), [inbounds, byId]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [quick, setQuick] = useState<string | null>(null); // the protocol a tick is adding
+  const quickAdd = (p: Preset) => {
+    setQuick(p.id);
+    api<{ inbound?: Inbound; warning?: string }>("inbounds", { body: { preset: p.id, port: 0, remark: "", params: {}, nodeId: 0 } })
+      .then((r) => {
+        if (!r.inbound || p.id === "vless-xicmp") toast(t("pcAddedNoPort").replace("{name}", p.name)); // xICMP reads pings: no port
+        else toast(t("pcAdded").replace("{name}", p.name).replace("{port}", n(r.inbound.port)));
+        if (r.warning) toast(r.warning, "error"); // what the restart that followed reported
+        return load();
+      })
+      .catch((e) => toast(e.message, "error"))
+      .finally(() => setQuick(null));
+  };
 
   return (
     <div>
@@ -79,7 +103,7 @@ export function ProtocolsPage({ arg }: { arg?: string }) {
       />
       {!inbounds ? (
         <div className="grid sm:grid-cols-2 xl:grid-cols-3 gap-4">{[0, 1, 2].map((i) => <Skeleton key={i} className="h-40" />)}</div>
-      ) : inbounds.length === 0 ? (
+      ) : inbounds.length === 0 && presets.length === 0 ? (
         <div className="glass rounded-[20px]">
           <Empty icon={<Radar className="size-7" />} title={t("noLines")} action={<Button variant="primary" icon={<Plus className="size-4" />} onClick={() => navigate("protocols", "add")}>{t("addProtocol")}</Button>} />
         </div>
@@ -87,13 +111,16 @@ export function ProtocolsPage({ arg }: { arg?: string }) {
         <div className="flex flex-col gap-7">
           {groups.map(({ id, color, label }) => {
             const list = inbounds.filter((i) => byId[i.preset]?.group === id);
-            if (!list.length) return null;
+            const off = presets.filter((p) => p.group === id && !present.has(family(p.id)));
+            if (!list.length && !off.length) return null;
+            // the hint says once, on the first line that has some, what a tick does
+            const firstOff = groups.find((g) => presets.some((p) => p.group === g.id && !present.has(family(p.id))))?.id === id;
             return (
               <section key={id}>
                 <SectionTitle color={color} action={<button onClick={() => navigate("protocols", "add-" + id)} className="text-[12.5px] text-ink3 hover:text-ink inline-flex items-center gap-1"><Plus className="size-3.5" />{t("addProtocol")}</button>}>
-                  {t(label)} <span className="text-ink3 font-normal num">{n(list.length)}</span>
+                  {t(label)} {list.length > 0 && <span className="text-ink3 font-normal num">{n(list.length)}</span>}
                 </SectionTitle>
-                <div className="stagger grid sm:grid-cols-2 xl:grid-cols-3 gap-4">
+                {list.length > 0 && <div className="stagger grid sm:grid-cols-2 xl:grid-cols-3 gap-4">
                   {list.map((i) => {
                     const p = byId[i.preset];
                     const state = !i.enabled ? "var(--color-ink3)" : i.error ? "var(--color-bad)" : color;
@@ -110,7 +137,7 @@ export function ProtocolsPage({ arg }: { arg?: string }) {
                               <div className="flex items-center gap-2 min-w-0"><span className={cx("led", !i.enabled ? "" : i.error ? "rd" : "on")} /><span className="font-semibold truncate group-hover:text-primary2" dir="ltr">{i.remark || shortName[i.preset] || i.name}</span></div>
                               <div className="text-[12px] text-ink3 truncate" dir="ltr">{p?.name}</div>
                             </a>
-                            <Toggle checked={i.enabled} onChange={(v) => toggle(i, v)} />
+                            <Toggle checked={i.enabled} onChange={(v) => toggle(i, v)} ariaLabel={t("pcOnOffAria").replace("{name}", i.remark || shortName[i.preset] || i.name)} />
                           </div>
                           <div className="flex flex-wrap items-center gap-1.5">
                             <Badge color={color}><span className="mono" dir="ltr">:{i.port}</span></Badge>
@@ -150,16 +177,68 @@ export function ProtocolsPage({ arg }: { arg?: string }) {
                       </article>
                     );
                   })}
-                </div>
+                </div>}
+                {off.length > 0 && (
+                  <div className={cx(list.length > 0 && "mt-4")}>
+                    <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 mb-2.5">
+                      <span className="text-[12.5px] font-medium text-ink2">{t("pcOffTitle")}</span>
+                      {firstOff && <span className="text-[12px] text-ink3">{t("pcOffHint")}</span>}
+                    </div>
+                    <div className="grid sm:grid-cols-2 xl:grid-cols-3 gap-2.5">
+                      {off.map((p) => (
+                        <Slot key={p.id} p={p} color={color} hasDomain={hasDomain} busy={quick === p.id} locked={quick !== null && quick !== p.id} onAdd={() => quickAdd(p)} />
+                      ))}
+                    </div>
+                  </div>
+                )}
               </section>
             );
           })}
         </div>
       )}
 
-      <AddSheet open={!!adding} group={addGroup} presets={presets} nodes={nodes} onClose={close} onDone={() => { load(); close(); }} />
+      <AddSheet open={!!adding} group={addGroup} initial={addPreset} presets={presets} inbounds={inbounds ?? []} nodes={nodes} hasDomain={hasDomain} onClose={close} onDone={() => { load(); close(); }} />
       {editing && byId[editing.preset] && <EditSheet key={editing.id} inbound={editing} preset={byId[editing.preset]} nodes={nodes}
         original={editing.params?.copyOf ? inbounds?.find((x) => x.id === editing.params.copyOf) : undefined} onClose={close} onDone={() => { load(); }} />}
+    </div>
+  );
+}
+
+/**
+ * A protocol not added yet: an empty slot in its line's rack, ticked off. A tick
+ * adds it with its defaults; a DNS tunnel opens its form instead, since it does
+ * nothing before its tunnel domain is typed. The name opens the form to set the
+ * protocol up first.
+ */
+function Slot({ p, color, hasDomain, busy, locked, onAdd }: { p: Preset; color: string; hasDomain: boolean | null; busy: boolean; locked: boolean; onAdd: () => void }) {
+  const { t, lang } = useI18n();
+  const tunnel = p.fields.some((f) => f.required); // a DNS tunnel's domain: nothing works before it is typed
+  const noDomain = p.needsDomain && hasDomain === false;
+  const open = () => navigate("protocols", "add:" + p.id);
+  return (
+    <div className={cx("rounded-[14px] border border-dashed px-3.5 py-3 flex items-start gap-3 transition-[border-color,background-color] duration-200",
+      busy ? "border-hair2 bg-fg/[.04] animate-pulse" : "border-hair2/80 hover:border-hair2 hover:bg-fg/[.025]")}>
+      {/* the jack of a module that is not plugged in */}
+      <span aria-hidden className="mt-[7px] size-2.5 rounded-full border-2 shrink-0" style={{ borderColor: `color-mix(in oklab, ${color} 65%, transparent)` }} />
+      <div className="min-w-0 flex-1">
+        <button type="button" onClick={open} className="block w-full text-start group rounded-md">
+          <span className="block font-medium text-[13.5px] truncate group-hover:text-primary2" dir="ltr">{p.name}</span>
+          <span className="text-[12px] text-ink3 leading-5 mt-0.5 line-clamp-2">{lang === "fa" ? p.descFa : p.desc}</span>
+          {(p.recommended || p.needsDomain || tunnel || p.status === "beta") && (
+            <span className="flex flex-wrap items-center gap-x-2.5 gap-y-1 mt-1.5 text-[11.5px]">
+              {p.recommended && <span className="inline-flex items-center gap-1 text-udp"><Sparkles className="size-3.5" />{t("recommended")}</span>}
+              {p.needsDomain && <span className="inline-flex items-center gap-1 text-cdn"><Globe2 className="size-3.5" />{t("needsDomain")}</span>}
+              {tunnel && <span className="inline-flex items-center gap-1 text-cdn"><Globe2 className="size-3.5" />{t("pcNeedsTunnel")}</span>}
+              {p.status === "beta" && <span className="text-violet">{t("beta")}</span>}
+            </span>
+          )}
+        </button>
+        {noDomain && (
+          <button type="button" onClick={() => navigate("domains")} className="mt-1.5 text-[12px] font-medium text-primary2 hover:text-ink">{t("pcDomainFirst")}</button>
+        )}
+      </div>
+      <Toggle checked={busy} disabled={busy || locked || noDomain} onChange={() => (tunnel ? open() : onAdd())}
+        ariaLabel={t(tunnel ? "pcSetUpAria" : "pcAddAria").replace("{name}", p.name)} />
     </div>
   );
 }
@@ -196,8 +275,29 @@ function ServerPick({ nodes, value, onChange }: { nodes: NodeView[]; value: stri
   );
 }
 
-function AddSheet({ open, group, presets, nodes, onClose, onDone }: { open: boolean; group?: Group; presets: Preset[]; nodes: NodeView[]; onClose: () => void; onDone: () => void }) {
-  const { t, lang } = useI18n();
+/** The programs that serve every user on their port, or read all of a kind of traffic: one per server. */
+const onePerServer = (p: Preset) => ["mtg", "trusttunnel", "slipstream", "vaydns", "mita", "awg", "ssh"].includes(p.engine) || p.id === "vless-xicmp";
+
+/** The name of a field without what follows it in brackets, for a short message. */
+const shortLabel = (f: Field, lang: string) => {
+  const l = lang === "fa" ? f.labelFa : f.label;
+  const i = l.indexOf(" (");
+  return i > 0 ? l.slice(0, i) : l;
+};
+
+/** The first field the protocol cannot work without that is still empty. */
+const missingField = (fields: Field[], values: Record<string, any>) =>
+  fields.find((f) => f.required && !String(values[f.key] ?? "").trim());
+
+/**
+ * Adding a protocol: first which one, line by line, each line saying what it is
+ * for; then its form. Nothing is left out of either, and the form says what an
+ * empty box means, what is required, and when the server lacks what it needs.
+ */
+function AddSheet({ open, group, initial, presets, inbounds, nodes, hasDomain, onClose, onDone }: {
+  open: boolean; group?: Group; initial?: string; presets: Preset[]; inbounds: Inbound[]; nodes: NodeView[]; hasDomain: boolean | null; onClose: () => void; onDone: () => void;
+}) {
+  const { t, lang, n } = useI18n();
   const toast = useToast();
   const [pick, setPick] = useState<Preset | null>(null);
   const [port, setPort] = useState("");
@@ -205,12 +305,31 @@ function AddSheet({ open, group, presets, nodes, onClose, onDone }: { open: bool
   const [params, setParams] = useState<Record<string, any>>({});
   const [server, setServer] = useState("0");
   const [busy, setBusy] = useState(false);
+  const ready = presets.length > 0;
+  const top = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (open) { setPick(null); setPort(""); setRemark(""); setParams({}); setServer("0"); }
-  }, [open]);
+    let el = top.current?.parentElement;
+    while (el && !/auto|scroll/.test(getComputedStyle(el).overflowY)) el = el.parentElement;
+    if (el) el.scrollTop = 0;
+  }, [pick]);
+  useEffect(() => {
+    // opened for one protocol (a slot on the page): straight to its form
+    if (open) { setPick(initial ? presets.find((p) => p.id === initial) ?? null : null); setPort(""); setRemark(""); setParams({}); setServer("0"); }
+  }, [open, initial, ready]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // what is already there: how many of each (copies on other servers aside), and
+  // which one-per-server programs this server runs (Mieru once, TCP or UDP)
+  const engineOf = (id: string) => presets.find((p) => p.id === id)?.engine;
+  const added = (p: Preset) => inbounds.filter((i) => i.preset === p.id && !i.params?.copyOf).length;
+  const taken = (p: Preset) => nodes.length === 0 && onePerServer(p) &&
+    inbounds.some((i) => !i.nodeId && (i.preset === p.id || (p.engine === "mita" && engineOf(i.preset) === "mita")));
+
+  const noDomain = !!pick?.needsDomain && hasDomain === false && server === "0";
+  const missing = pick ? missingField(pick.fields, params) : undefined;
+  const why = noDomain ? t("needsDomain") : missing ? t("asFillFirst").replace("{field}", shortLabel(missing, lang)) : "";
 
   const submit = () => {
-    if (!pick) return;
+    if (!pick || why) return;
     setBusy(true);
     api<{ warning?: string }>("inbounds", { body: { preset: pick.id, port: +port || 0, remark, params, nodeId: +server } })
       .then((r) => { r.warning ? toast(r.warning, "error") : toast(t("saved")); onDone(); })
@@ -219,51 +338,88 @@ function AddSheet({ open, group, presets, nodes, onClose, onDone }: { open: bool
   };
 
   const shown = presets.filter((p) => !group || p.group === group);
+  const portHint = !pick ? "" : pick.id === "vless-xicmp" ? t("asPortNone") : pick.defaultPort ? t("asPortAuto").replace("{port}", n(pick.defaultPort)) : t("asPortRandom");
   return (
-    <Sheet open={open} onClose={onClose} wide title={pick ? pick.name : t("choosePreset")}
-      footer={pick && (<><Button variant="quiet" onClick={() => setPick(null)}>{t("cancel")}</Button><Button variant="primary" loading={busy} onClick={submit}>{t("create")}</Button></>)}>
+    <Sheet open={open} onClose={onClose} wide title={pick ? <span dir="ltr">{pick.name}</span> : t("choosePreset")}
+      footer={pick && (<>
+        {why && <span role="status" className="me-auto min-w-0 truncate text-[12.5px] text-ink3">{why}</span>}
+        <Button variant="quiet" onClick={() => (initial ? navigate("protocols", "add") : setPick(null))}>{t("back")}</Button>
+        <Button variant="primary" loading={busy} disabled={!!why} onClick={submit}>{t("create")}</Button>
+      </>)}>
       {!pick ? (
-        <div className="flex flex-col gap-6">
+        <div ref={top} className="flex flex-col gap-7">
           {groups.filter((g) => !group || g.id === group).map((g) => {
             const list = shown.filter((p) => p.group === g.id);
             if (!list.length) return null;
             return (
               <div key={g.id}>
-                <div className="flex items-center gap-2 mb-2 text-[13px] font-semibold" style={{ color: g.color }}>
-                  <i className="h-1.5 w-5 rounded-full" style={{ background: g.color }} />{t(g.label)}
+                <div className="mb-3">
+                  <div className="flex items-center gap-2 text-[13px] font-semibold" style={{ color: g.color }}>
+                    <i className="h-1.5 w-5 rounded-full" style={{ background: g.color }} />{t(g.label)}
+                  </div>
+                  <p className="mt-1 text-[12.5px] leading-6 text-ink3 max-w-[70ch]">{t(("lineWhy_" + g.id) as Key)}</p>
                 </div>
                 <div className="grid sm:grid-cols-2 gap-2">
-                  {list.map((p) => (
-                    <button key={p.id} onClick={() => setPick(p)}
-                      style={{ borderInlineStartColor: g.color }}
-                      className="text-start rounded-2xl border border-hair border-s-[3px] bg-fg/[.03] hover:bg-fg/[.06] hover:border-hair2 px-4 py-3.5 transition-[background-color,border-color] duration-200 hover:-translate-y-0.5">
-                      <div className="flex items-center gap-2">
-                        <span className="font-semibold text-[13.5px]" dir="ltr">{p.name}</span>
-                        {p.recommended && <Badge color="var(--color-udp)" icon={<Sparkles className="size-3" />} className="h-5 text-[10.5px] px-2">{t("recommended")}</Badge>}
-                        {p.status === "beta" && <Badge color="var(--color-violet)" className="h-5 text-[10.5px] px-2">{t("beta")}</Badge>}
-                      </div>
-                      <p className="text-[12.5px] text-ink2 mt-1 leading-relaxed">{lang === "fa" ? p.descFa : p.desc}</p>
-                      {p.needsDomain && <div className="mt-1.5 inline-flex items-center gap-1 text-[11.5px] text-cdn"><Globe2 className="size-3.5" />{t("needsDomain")}</div>}
-                    </button>
-                  ))}
+                  {list.map((p) => {
+                    const count = added(p);
+                    const full = taken(p);
+                    const tunnel = p.fields.some((f) => f.required);
+                    return (
+                      <button key={p.id} onClick={() => setPick(p)} disabled={full}
+                        className="text-start rounded-2xl border border-hair bg-fg/[.03] px-4 py-3.5 transition-[background-color,border-color] duration-200 enabled:hover:bg-fg/[.06] enabled:hover:border-hair2 disabled:opacity-55 disabled:cursor-not-allowed">
+                        <div className="flex items-start gap-2">
+                          <span aria-hidden className="mt-[7px] size-2 rounded-full shrink-0" style={{ background: g.color }} />
+                          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 min-w-0">
+                            <span className="font-semibold text-[13.5px]" dir="ltr">{p.name}</span>
+                            {p.recommended && <Badge color="var(--color-udp)" icon={<Sparkles className="size-3" />} className="h-5 text-[10.5px] px-2">{t("recommended")}</Badge>}
+                            {p.status === "beta" && <Badge color="var(--color-violet)" className="h-5 text-[10.5px] px-2">{t("beta")}</Badge>}
+                          </div>
+                        </div>
+                        <p className="text-[12.5px] text-ink2 mt-1 leading-relaxed line-clamp-3">{lang === "fa" ? p.descFa : p.desc}</p>
+                        {(p.needsDomain || tunnel || count > 0) && (
+                          <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11.5px]">
+                            {p.needsDomain && <span className="inline-flex items-center gap-1 text-cdn"><Globe2 className="size-3.5" />{t("needsDomain")}</span>}
+                            {tunnel && <span className="inline-flex items-center gap-1 text-cdn"><Globe2 className="size-3.5" />{t("pcNeedsTunnel")}</span>}
+                            {full ? <span className="text-ink3">{t("asOneTaken")}</span>
+                              : count > 0 && <span className="inline-flex items-center gap-1 text-ok"><CircleCheck className="size-3.5" />{count > 1 ? t("asAddedN").replace("{n}", n(count)) : t("asAdded")}</span>}
+                          </div>
+                        )}
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
             );
           })}
         </div>
       ) : (
-        <div className="flex flex-col gap-5">
-          <p className="text-ink2 text-[13.5px] -mt-1">{lang === "fa" ? pick.descFa : pick.desc}</p>
+        <div ref={top} className="flex flex-col gap-5">
+          <p className="text-ink2 text-[13.5px] leading-relaxed -mt-1">{lang === "fa" ? pick.descFa : pick.desc}</p>
           <PresetHelp id={pick.id} />
+          {noDomain && (
+            <div className="flex flex-wrap items-center gap-3 rounded-xl border border-cdn/30 bg-cdn/[.06] px-3.5 py-3">
+              <Globe2 className="size-4 shrink-0 text-cdn" />
+              <p className="flex-1 min-w-[12rem] text-[12.5px] text-ink2 leading-6">{t("asNoDomain")}</p>
+              <Button size="sm" variant="soft" onClick={() => navigate("domains")}>{t("pcDomainFirst")}</Button>
+            </div>
+          )}
           {nodes.length > 0 && (
             <div className="grid sm:grid-cols-2 gap-3 items-end">
               <ServerPick nodes={nodes} value={server} onChange={setServer} />
               {server !== "0" && <p className="text-[12px] text-ink3 pb-1">{t("nodeDomainNote")}</p>}
             </div>
           )}
-          <div className="grid grid-cols-2 gap-3">
-            <label><Label hint={pick.defaultPort ? String(pick.defaultPort) : t("randomPort")}>{t("port")}</Label><Input type="number" value={port} placeholder={pick.defaultPort ? String(pick.defaultPort) : t("randomPort")} onChange={(e) => setPort(e.target.value)} className="num" /></label>
-            <label><Label>{t("remark")}</Label><Input value={remark} onChange={(e) => setRemark(e.target.value)} dir="ltr" /></label>
+          <div className="grid sm:grid-cols-2 gap-x-3 gap-y-4">
+            <label>
+              <Label>{t("port")}</Label>
+              <Input type="number" value={port} placeholder={pick.defaultPort ? String(pick.defaultPort) : t("randomPort")} onChange={(e) => setPort(e.target.value)} className="num" />
+              <span className="block mt-1.5 text-[12px] leading-5 text-ink3">{portHint}</span>
+            </label>
+            <label>
+              <Label>{t("remark")}</Label>
+              <Input value={remark} placeholder={pick.name} onChange={(e) => setRemark(e.target.value)} dir="ltr" />
+              <span className="block mt-1.5 text-[12px] leading-5 text-ink3">{t("asNameHint")}</span>
+            </label>
           </div>
           <Params key={pick.id} fields={pick.fields} values={params} onChange={setParams} group={pick.group} />
         </div>
@@ -289,7 +445,9 @@ function EditSheet({ inbound, preset, nodes, original, onClose, onDone }: { inbo
   const [remark, setRemark] = useState(inbound.remark);
   const [params, setParams] = useState<Record<string, any>>(inbound.params);
   const [busy, setBusy] = useState(false);
+  const missing = missingField(preset.fields, params);
   const save = () => {
+    if (missing) return;
     setBusy(true);
     api<{ warning?: string }>(`inbounds/${inbound.id}`, { method: "PUT", body: { port: +port, remark, params, nodeId: +server, ...(serversChanged ? { servers } : {}) } })
       .then((r) => { r.warning ? toast(r.warning, "error") : toast(t("saved")); if (serversChanged) setRev((x) => x + 1); onDone(); })
@@ -300,9 +458,9 @@ function EditSheet({ inbound, preset, nodes, original, onClose, onDone }: { inbo
     <Sheet open onClose={onClose} wide title={<span dir="ltr">{preset.name}</span>}
       footer={<>
         <ConfirmButton icon={<Trash2 className="size-4" />} onConfirm={() => api(`inbounds/${inbound.id}`, { method: "DELETE" }).then(() => { onDone(); onClose(); })}>{t("delete")}</ConfirmButton>
-        <span className="me-auto" />
+        <span role="status" className="me-auto min-w-0 truncate text-[12.5px] text-ink3">{missing ? t("asFillFirst").replace("{field}", shortLabel(missing, lang)) : ""}</span>
         <Button variant="quiet" onClick={onClose}>{t("cancel")}</Button>
-        <Button variant="primary" loading={busy} onClick={save}>{t("save")}</Button>
+        <Button variant="primary" loading={busy} disabled={!!missing} onClick={save}>{t("save")}</Button>
       </>}>
       <div className="flex flex-col gap-5">
         <p className="text-ink2 text-[13.5px] -mt-1">{lang === "fa" ? preset.descFa : preset.desc}</p>
@@ -469,9 +627,10 @@ function Params({ fields, values, onChange, group }: { fields: Field[]; values: 
       );
     return (
       <label key={f.key}>
-        <Label>{label}</Label>
+        <Label hint={f.required ? <span className={cx(!String(v ?? "").trim() && "text-warn")}>{t("asRequired")}</span> : undefined}>{label}</Label>
         <div className="flex gap-2">
-          <Input value={v ?? ""} type={f.type === "number" ? "number" : "text"} onChange={(e) => set(f.key, f.type === "number" ? +e.target.value : e.target.value)} dir="ltr" placeholder={f.type === "secret" || f.key === "publicKey" ? "auto" : ""} className={f.type === "secret" ? "mono text-[12px]" : ""} />
+          <Input value={v ?? ""} type={f.type === "number" ? "number" : "text"} onChange={(e) => set(f.key, f.type === "number" ? +e.target.value : e.target.value)} dir="ltr"
+            placeholder={f.type === "secret" || f.key === "publicKey" ? "auto" : f.placeholder ?? ""} aria-required={f.required || undefined} className={f.type === "secret" ? "mono text-[12px]" : ""} />
           {f.key === "sni" && group === "reality" && <SniTest onPick={(d) => onChange({ ...values, sni: d, target: d + ":443" })} />}
         </div>
       </label>

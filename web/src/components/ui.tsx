@@ -116,13 +116,15 @@ export function Select({ value, onChange, options, className }: { value: string;
   );
 }
 
-export function Toggle({ checked, onChange, label, hint, disabled }: { checked: boolean; onChange: (v: boolean) => void; label?: ReactNode; hint?: ReactNode; disabled?: boolean }) {
+export function Toggle({ checked, onChange, label, hint, disabled, ariaLabel }: { checked: boolean; onChange: (v: boolean) => void; label?: ReactNode; hint?: ReactNode; disabled?: boolean; ariaLabel?: string }) {
   return (
     <label className={cx("inline-flex items-start gap-3 select-none", disabled && "opacity-50 pointer-events-none")}>
       <button
         type="button"
         role="switch"
         aria-checked={checked}
+        aria-label={ariaLabel}
+        disabled={disabled}
         onClick={() => onChange(!checked)}
         className={cx(
           "relative mt-0.5 h-6 w-[42px] rounded-full transition-[background-color,box-shadow] duration-200 shrink-0",
