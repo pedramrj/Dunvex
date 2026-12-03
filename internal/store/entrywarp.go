@@ -10,7 +10,7 @@ var entryTables = []string{
 		id BIGSERIAL PRIMARY KEY,
 		user_id BIGINT NOT NULL,
 		transport TEXT NOT NULL,
-		slot INTEGER NOT NULL,
+		slot BIGINT NOT NULL,
 		client TEXT NOT NULL DEFAULT '',
 		account TEXT NOT NULL,
 		created BIGINT NOT NULL,
