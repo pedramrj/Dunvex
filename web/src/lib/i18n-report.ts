@@ -1,0 +1,56 @@
+// Words for reporting a problem with Dunvex itself to its maker (the card on
+// the Overview and the line on the Users page), kept apart from i18n.tsx
+// (which spreads them into both dictionaries); English must have every
+// Persian key.
+
+export const reportFa = {
+  rpTitle: "گزارش مشکل پنل",
+  rpSub: "برای ایرادهای خودِ Dunvex: گزارش در گیت‌هاب مستقیم به سازنده‌اش می‌رسد.",
+  rpNotOwner: "سؤال دربارهٔ حساب، سهمیه یا کاربرانتان را از صاحب همین پنل بپرسید.",
+  rpStep1: "اول بگردید",
+  rpStep1Text: "شاید پیش‌تر گزارش شده، یا در نسخهٔ تازه‌تر درست شده باشد.",
+  rpSearch: "جست‌وجوی گزارش‌ها",
+  rpStep2: "بنویسید چه شد",
+  rpStep2Text: "فرم گیت‌هاب با نسخه و اطلاعات عیب‌یابیِ پرشده باز می‌شود. فارسی یا انگلیسی، هر دو خوب است.",
+  rpReport: "گزارش مشکل",
+  rpStep3: "دنبالش کنید",
+  rpStep3Text: "پاسخ در صفحهٔ همان گزارش می‌آید و گیت‌هاب خبرتان می‌کند. یک حساب رایگان گیت‌هاب لازم است.",
+  rpMine: "گزارش‌های من",
+  rpPrivacy: "گزارش‌ها عمومی‌اند: رمز، لینک اشتراک، آی‌پی و دامنه ننویسید. اطلاعات عیب‌یابی هیچ‌کدام از این‌ها را ندارد.",
+  rpWhat: "اطلاعات عیب‌یابی چه دارد؟",
+  rpCopy: "کپی اطلاعات عیب‌یابی",
+  rpCopied: "اطلاعات عیب‌یابی کپی شد",
+  rpIdea: "پیشنهاد ایده",
+  rpSecurity: "مشکل امنیتی؟ محرمانه بفرستید",
+  rpNews: "تازه‌های نسخه‌ها",
+  rpBehind: "نسخهٔ \u2068{v}\u2069 آمده؛ اول به‌روز کنید، شاید همان‌جا درست شده باشد.",
+  rpNewTab: "(در گیت‌هاب باز می‌شود)",
+  rpLine: "ایرادی در خودِ پنل دیدید؟ در گیت‌هاب به سازندهٔ Dunvex بگویید.",
+  rpLineOwner: "نسخه و اطلاعات عیب‌یابی خودشان در فرم می‌آیند؛ فقط بنویسید چه شد.",
+};
+
+export const reportEn: Record<keyof typeof reportFa, string> = {
+  rpTitle: "Report a problem with the panel",
+  rpSub: "For faults in Dunvex itself: the report goes straight to its maker, on GitHub.",
+  rpNotOwner: "Questions about your account, quota or users go to the owner of this panel.",
+  rpStep1: "Look first",
+  rpStep1Text: "It may be reported already, or fixed in a newer release.",
+  rpSearch: "Search reports",
+  rpStep2: "Describe it",
+  rpStep2Text: "GitHub's form opens with the version and the diagnostics filled in. Persian or English, either is fine.",
+  rpReport: "Report a problem",
+  rpStep3: "Follow it",
+  rpStep3Text: "Answers come on the report's page, and GitHub lets you know. It needs a free GitHub account.",
+  rpMine: "My reports",
+  rpPrivacy: "Reports are public: leave out passwords, subscription links, IPs and domains. The diagnostics hold none of them.",
+  rpWhat: "What do the diagnostics hold?",
+  rpCopy: "Copy diagnostics",
+  rpCopied: "Diagnostics copied",
+  rpIdea: "Suggest an idea",
+  rpSecurity: "Security problem? Send it privately",
+  rpNews: "What's new",
+  rpBehind: "{v} is out. Update first: the fix may be in it.",
+  rpNewTab: "(opens on GitHub)",
+  rpLine: "Something wrong with the panel itself? Tell the maker of Dunvex on GitHub.",
+  rpLineOwner: "The version and the diagnostics fill themselves in; just say what happened.",
+};
