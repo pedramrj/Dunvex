@@ -37,6 +37,8 @@ func (s *Server) serveSub(w http.ResponseWriter, r *http.Request, rest string) {
 		switch {
 		case strings.Contains(r.Header.Get("Accept"), "text/html") && strings.Contains(ua, "mozilla"):
 			format = "html"
+		case isHiddify(ua):
+			format = "links" // it says "like ClashMeta", but its core reads links best (hiddify.go)
 		case containsAny(ua, "clash", "mihomo", "stash", "flclash", "koala"):
 			format = "clash"
 		case containsAny(ua, "sing-box", "sfa/", "sfi/", "sfm/", "sft/"):
@@ -173,9 +175,13 @@ func (s *Server) subLinks(r *http.Request, u *store.User, now int64) []string {
 	if s.St.GetSetting("sub_info_entry", "true") == "true" {
 		out = append(out, dummyLink(statusLine(u, now)))
 	}
+	left := s.linksLeftOut(r)
 	for _, c := range s.orderedConfigs(r, u) {
 		if strings.HasPrefix(c.Link, "tg://") || strings.HasPrefix(c.Link, "slipnet://") || c.File != "" {
 			continue // Telegram proxies, SlipNet profiles and .conf files are not for these VPN apps (all are on the user page)
+		}
+		if left[c.InboundID] {
+			continue // the app would refuse the whole list over it
 		}
 		out = append(out, c.Link)
 	}
