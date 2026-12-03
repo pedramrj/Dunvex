@@ -35,6 +35,33 @@ func TestClassifyFromEvidence(t *testing.T) {
 	}
 }
 
+// TierFromDetector maps the relay detector's frozen state names (internal/relay
+// NetState.String()) to the tier they floor Lynx at. "filtered" is still an
+// open Velox day (Normal); Volume and DNSOnly are never produced here.
+func TestTierFromDetector(t *testing.T) {
+	cases := []struct {
+		state string
+		want  Tier
+		ok    bool
+	}{
+		{"normal", Normal, true},
+		{"filtered", Normal, true}, // Velox defeats filtering: still an open day
+		{"whitelist", Whitelist, true},
+		{"ping", PingOnly, true},
+		{"shutdown", Cut, true},
+		{"volume", Normal, false},   // not a detector state (engine evidence only)
+		{"dns-only", Normal, false}, // not a detector state (engine evidence only)
+		{"", Normal, false},
+		{"off", Normal, false}, // "auto"/"off" are watch modes, not states
+	}
+	for _, c := range cases {
+		got, ok := TierFromDetector(c.state)
+		if got != c.want || ok != c.ok {
+			t.Errorf("TierFromDetector(%q) = %s,%v; want %s,%v", c.state, got, ok, c.want, c.ok)
+		}
+	}
+}
+
 // A worse tier commits after two confirmations and not before.
 func TestWorseNeedsTwoConfirmations(t *testing.T) {
 	clk := &clock{t: time.Unix(1_700_000_000, 0)}

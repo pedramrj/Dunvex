@@ -19,8 +19,11 @@ import (
 	"time"
 )
 
-// Tier is how bad the network is, from open to cut. Higher is worse. The names
-// match the relay detector's states so the adapter is a straight map.
+// Tier is how bad the network is, from open to cut. Higher is worse. Lynx's
+// tier names are its own and do not match the relay detector's state names
+// one-for-one: TierFromDetector maps the detector's states, and Volume and
+// DNSOnly are never reported by the detector — they come only from the engines'
+// own evidence (budget burning, and which carrier actually delivers).
 type Tier int
 
 const (
@@ -41,12 +44,35 @@ func (t Tier) String() string {
 	return "normal"
 }
 
-// ParseTier reads a tier name; ok is false for anything else.
+// ParseTier reads one of Lynx's own tier names; ok is false for anything else.
 func ParseTier(name string) (Tier, bool) {
 	for i, n := range tierNames {
 		if n == name {
 			return Tier(i), true
 		}
+	}
+	return Normal, false
+}
+
+// TierFromDetector maps a relay shutdown-detector state name — internal/relay's
+// NetState.String(): "normal", "filtered", "whitelist", "ping", "shutdown" — to
+// the tier it floors Lynx at. The relay passes the result as SignalFrom's
+// detector argument; when the detector has no verdict (its Classify returned
+// known=false, e.g. home is also down) the relay passes NoDetector instead, not
+// a tier from here. "filtered" maps to Normal: Velox already defeats SNI/DNS
+// filtering, so it is still an open day. Volume and DNSOnly are deliberately not
+// reachable from here — the detector cannot see IP budgets burning, and whether
+// only DNS is left is read from the Nox carriers, not the detector.
+func TierFromDetector(state string) (Tier, bool) {
+	switch state {
+	case "normal", "filtered":
+		return Normal, true
+	case "whitelist":
+		return Whitelist, true
+	case "ping":
+		return PingOnly, true
+	case "shutdown":
+		return Cut, true
 	}
 	return Normal, false
 }
