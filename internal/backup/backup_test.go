@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -222,5 +223,61 @@ func TestService(t *testing.T) {
 	st.SetSetting(KeyHours, "5") // not offered: the default
 	if s.Hours() != DefaultHours {
 		t.Fatal("hours")
+	}
+}
+
+// A scheduled backup that fails waits before the next try (15 minutes, then
+// twice as long each time, up to the schedule) instead of dumping the database
+// and alerting the admins every minute.
+func TestFailedScheduleWaits(t *testing.T) {
+	st, err := store.Open(pgtest.DSN(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	blocker := filepath.Join(t.TempDir(), "a-file")
+	os.WriteFile(blocker, []byte("x"), 0o600)
+	s := &Service{St: st, Dir: filepath.Join(blocker, "backups")} // cannot be made: every backup fails
+	s.ready = time.Now().Add(-time.Minute)
+	if err := s.Tick(); err == nil {
+		t.Fatal("the backup was expected to fail")
+	}
+	for i := 0; i < 3; i++ { // the next minutes
+		if err := s.Tick(); err != nil {
+			t.Fatal("tried again right away:", err)
+		}
+	}
+	runs := s.Runs()
+	if len(runs) != 1 || runs[0].Error == "" || runs[0].Reason != ReasonSchedule {
+		t.Fatalf("runs: %+v", runs)
+	}
+	if n := s.Next(); n != runs[0].At+15*60 {
+		t.Fatalf("first retry at %d, failed at %d", n, runs[0].At)
+	}
+
+	// each failure in a row waits twice as long, up to the schedule (6 hours)
+	at := time.Now().Unix() - 100
+	var fails []Run
+	for i := 0; i < 8; i++ {
+		fails = append(fails, Run{At: at - int64(i)*60, Reason: ReasonSchedule, Error: "copying the database: boom"})
+	}
+	set := func(runs []Run) {
+		b, _ := json.Marshal(runs)
+		st.SetSetting(keyRuns, string(b))
+	}
+	for n, want := range map[int]int64{1: 15 * 60, 2: 30 * 60, 3: 3600, 5: 4 * 3600, 6: 6 * 3600, 8: 6 * 3600} {
+		set(fails[:n])
+		if got := s.Next() - at; got != want {
+			t.Fatalf("%d failures: retry after %ds, want %ds", n, got, want)
+		}
+	}
+	// a manual backup leaves the wait as it is; a scheduled one that worked ends it
+	set(append([]Run{{At: at + 10, Reason: ReasonManual}}, fails[:2]...))
+	if got := s.Next() - at; got != 30*60 {
+		t.Fatalf("after a manual backup: retry after %ds", got)
+	}
+	set(append([]Run{{At: at, Reason: ReasonSchedule}}, fails[1:4]...))
+	if got := s.Next() - at; got != 6*3600 {
+		t.Fatalf("after a scheduled backup that worked: next after %ds", got)
 	}
 }
