@@ -222,7 +222,7 @@ func runClient(psk, pubB64, relay, carriers, tlsPin string) {
 			c, err = bridge.NewFakeTCPClient(relay, cs.port)
 		case "tls-cdn":
 			url := "wss://" + relay + ":" + strconv.Itoa(cs.port) + cdnPath
-			c, err = bridge.NewTLSCDNClient(url, relay, "", tlsPin)
+			c, err = bridge.NewTLSCDNClient(url, relay, nil, tlsPin)
 		default:
 			continue
 		}

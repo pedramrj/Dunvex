@@ -40,8 +40,13 @@ type BridgeCarrierSpec struct {
 
 	Path       string `json:"path,omitempty"`       // tls-cdn
 	ServerName string `json:"serverName,omitempty"` // tls-cdn: inner name / relay domain
-	ECH        string `json:"ech,omitempty"`        // tls-cdn: CDN ECH config list (base64)
-	PinSHA     string `json:"pinSha,omitempty"`     // tls-cdn: pin the relay cert when no real CDN
+	ECH        string `json:"ech,omitempty"`        // tls-cdn: the CDN's ECH config list (base64)
+	// ECHFrom says ECH is on and where its config comes from: bridge.ECHFromSet
+	// (the owner's) or bridge.ECHFromDNS (the CDN's own, which it rotates). With
+	// ECHFrom set and ECH empty the carrier waits for a config rather than dial
+	// with the name in the clear.
+	ECHFrom string `json:"echFrom,omitempty"`
+	PinSHA  string `json:"pinSha,omitempty"` // tls-cdn: pin the relay cert when no real CDN
 
 	Zone string `json:"zone,omitempty"` // dns, rdns: tunnel zone
 
@@ -93,9 +98,32 @@ type BridgeClientConfig struct {
 	BudgetDays int    `json:"budgetDays,omitempty"` // the window, in days (0 = 4)
 }
 
+// echSource is where the carrier's ECH config comes from, "" when it dials
+// without ECH. A spec from before ECHFrom existed carries the owner's config.
+func (s BridgeCarrierSpec) echSource() string {
+	switch {
+	case s.Kind != "tls-cdn":
+		return ""
+	case s.ECHFrom != "":
+		return s.ECHFrom
+	case s.ECH != "":
+		return bridge.ECHFromSet
+	}
+	return ""
+}
+
 // key is the whole of a link's settings: a change to any of them (a carrier,
-// its port, zone or ECH, the DNS key) starts a new link with them.
+// its port, zone or ECH, the DNS key) starts a new link with them. The one
+// exception is an ECH config the panel looked up from the CDN's DNS: the CDN
+// rotates its keys on its own schedule, so a newer config goes to the running
+// link (takeECH) instead of cutting every connection through it.
 func (c BridgeClientConfig) key() string {
+	c.Carriers = append([]BridgeCarrierSpec(nil), c.Carriers...)
+	for i := range c.Carriers {
+		if c.Carriers[i].echSource() == bridge.ECHFromDNS {
+			c.Carriers[i].ECH = ""
+		}
+	}
 	b, _ := json.Marshal(c)
 	sum := sha256.Sum256(b)
 	return hex.EncodeToString(sum[:])
@@ -288,13 +316,11 @@ func (t *Tunnels) ApplyBridges(list []BridgeClientConfig) {
 		}
 	}
 	for k, c := range want {
-		if _, ok := t.bridges[k]; ok {
+		if bc, ok := t.bridges[k]; ok {
+			bc.takeECH(c)
 			continue
 		}
-		bc := &bclient{cfg: c, local: t.local, stopCh: make(chan struct{}), allowed: map[int]bool{}}
-		for _, p := range c.Ports {
-			bc.allowed[p] = true
-		}
+		bc := newBclient(c, t.local)
 		t.bridges[k] = bc
 		go bc.run(t)
 	}
@@ -305,8 +331,12 @@ type bclient struct {
 	cfg     BridgeClientConfig
 	local   string
 	allowed map[int]bool
-	stopCh  chan struct{}
-	once    sync.Once
+	// ech is each CDN carrier's ECH (nil for the other carriers), kept across
+	// dials: a newer config the CDN handed back is used again, and the panel
+	// sees what the CDN made of ECH even when no session comes up.
+	ech    []*bridge.ECHState
+	stopCh chan struct{}
+	once   sync.Once
 
 	mu      sync.Mutex
 	conn    *bridge.Conn
@@ -314,6 +344,42 @@ type bclient struct {
 	since   int64
 	err     string
 	streams int64
+}
+
+func newBclient(c BridgeClientConfig, local string) *bclient {
+	bc := &bclient{cfg: c, local: local, stopCh: make(chan struct{}), allowed: map[int]bool{},
+		ech: make([]*bridge.ECHState, len(c.Carriers))}
+	for _, p := range c.Ports {
+		bc.allowed[p] = true
+	}
+	for i, s := range c.Carriers {
+		if from := s.echSource(); from != "" {
+			bc.ech[i] = bridge.NewECHState(s.ECH, from)
+		}
+	}
+	return bc
+}
+
+// takeECH hands the running link the panel's current ECH configs. Its key is
+// unchanged, so only a config looked up from the CDN's DNS can differ: the
+// carrier's next dial uses it.
+func (bc *bclient) takeECH(c BridgeClientConfig) {
+	for i, s := range c.Carriers {
+		if i < len(bc.ech) && bc.ech[i] != nil {
+			bc.ech[i].SetBase(s.ECH, s.echSource())
+		}
+	}
+}
+
+// echStatus is the link's CDN carrier's ECH, nil when it dials without.
+func (bc *bclient) echStatus() *bridge.ECHStatus {
+	for _, e := range bc.ech {
+		if e != nil {
+			st := e.Status()
+			return &st
+		}
+	}
+	return nil
 }
 
 func (bc *bclient) stop() { bc.once.Do(func() { close(bc.stopCh) }) }
@@ -334,7 +400,7 @@ func (bc *bclient) run(t *Tunnels) {
 			}
 			continue
 		}
-		opts, err := clientCarriers(bc.cfg)
+		opts, err := clientCarriers(bc.cfg, bc.ech)
 		if err != nil {
 			bc.setErr(err.Error())
 			if !bc.sleep(wait) {
@@ -447,7 +513,9 @@ func serverCarriers(cfg *BridgeServerConfig, cert *tls.Certificate) ([]bridge.Ca
 	return opts, nil
 }
 
-func clientCarriers(cfg BridgeClientConfig) ([]bridge.CarrierOpt, error) {
+// clientCarriers builds a target's carriers for one Bridge dial. ech holds the
+// link's ECH state for each carrier (see bclient.ech).
+func clientCarriers(cfg BridgeClientConfig, ech []*bridge.ECHState) ([]bridge.CarrierOpt, error) {
 	host := cfg.RelayHost
 	ip := ""
 	if addrs, err := net.LookupIP(host); err == nil {
@@ -468,7 +536,7 @@ func clientCarriers(cfg BridgeClientConfig) ([]bridge.CarrierOpt, error) {
 	cdnPath := bridge.DeriveCDNPath(psk)
 	var opts []bridge.CarrierOpt
 	budgets := newBudgets(cfg.BudgetGB, cfg.BudgetDays)
-	for _, s := range cfg.Carriers {
+	for i, s := range cfg.Carriers {
 		var c bridge.Carrier
 		var err error
 		switch s.Kind {
@@ -500,7 +568,17 @@ func clientCarriers(cfg BridgeClientConfig) ([]bridge.CarrierOpt, error) {
 			if s.Dial != "" {
 				at = s.Dial // through a hop: the TLS name stays the relay's
 			}
-			c, err = bridge.NewTLSCDNClient("wss://"+at+cdnPath, name, s.ECH, s.PinSHA)
+			url := "wss://" + at + cdnPath
+			var st *bridge.ECHState
+			if i < len(ech) {
+				st = ech[i]
+			}
+			if st == nil && s.echSource() != "" { // ECH is on: never dial without it
+				st = bridge.NewECHState(s.ECH, s.echSource())
+			}
+			if c, err = bridge.NewTLSCDNClient(url, name, st, s.PinSHA); err != nil && st != nil {
+				st.Fail(err)
+			}
 		case "dns":
 			c = bridge.NewDNSClient(net.JoinHostPort(host, strconv.Itoa(s.Port)), s.Zone, cfg.DNSPub)
 		case "poll":
@@ -555,6 +633,7 @@ func (r *Relay) BridgeStat() *BridgeStat {
 
 // BridgeClientStat is a target's side of one Bridge relay.
 type BridgeClientStat struct {
+	ID        int64                `json:"id,omitempty"` // the relay's node id
 	Name      string               `json:"name"`
 	RelayHost string               `json:"relayHost"`
 	Links     int                  `json:"links"`
@@ -562,6 +641,7 @@ type BridgeClientStat struct {
 	Error     string               `json:"error,omitempty"`
 	Streams   int64                `json:"streams"`
 	Carriers  []bridge.CarrierStat `json:"carriers"`
+	ECH       *bridge.ECHStatus    `json:"ech,omitempty"` // the CDN carrier's ECH, when it is on
 }
 
 // BridgeStats lists this target's Bridge relays and their carriers.
@@ -571,11 +651,12 @@ func (t *Tunnels) BridgeStats() []BridgeClientStat {
 	out := []BridgeClientStat{}
 	for _, bc := range t.bridges {
 		bc.mu.Lock()
-		s := BridgeClientStat{Name: bc.cfg.Name, RelayHost: bc.cfg.RelayHost, Links: bc.links, Since: bc.since, Error: bc.err, Streams: bc.streams}
+		s := BridgeClientStat{ID: bc.cfg.ID, Name: bc.cfg.Name, RelayHost: bc.cfg.RelayHost, Links: bc.links, Since: bc.since, Error: bc.err, Streams: bc.streams}
 		if bc.conn != nil {
 			s.Carriers = bc.conn.Stats()
 		}
 		bc.mu.Unlock()
+		s.ECH = bc.echStatus()
 		out = append(out, s)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
