@@ -20,9 +20,10 @@ Standard License and convey the combined work; the GSAP code itself stays under
 that license.
 
 Brand
-The Dunvex name and logo (assets/branding, web/public/brand) belong to Pedram.
-They are not licensed under the AGPL; a modified version must not use them in a
-way that suggests it comes from Pedram.
+The Dunvex name and logo (assets/branding, web/public/brand), and the names
+Dunvex Core, Dunvex Nox, Dunvex Velox and Dunvex Lynx, belong to Pedram. They
+are not licensed under the AGPL; a modified version must not use them in a way
+that suggests it comes from Pedram.
 
 Third-party software
 Dunvex runs these programs as separate processes; they are downloaded at install
@@ -58,6 +59,10 @@ Bundled fonts (SIL Open Font License 1.1, licence texts in web/src/fonts/):
 Built in: the dnstt server and client code by David Fifield (public domain,
 CC0 1.0, https://www.bamsoftware.com/software/dnstt/), in internal/dnstt, with
 kcp-go (MIT), smux (MIT) and flynn/noise (BSD-3-Clause).
+
+Dunvex Core (core/dvx, the Nox and Velox session layer) is built in, using
+xtaci/kcp-go (MIT), xtaci/smux (MIT), klauspost/reedsolomon (MIT, Reed–Solomon
+FEC) and golang.org/x/crypto (BSD-3-Clause).
 
 SSH menu: Bubble Tea, Lip Gloss and Bubbles by Charm (MIT).
 Panel libraries: React (MIT), Motion (MIT), Magic UI components (MIT),
