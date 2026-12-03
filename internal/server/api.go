@@ -1697,6 +1697,8 @@ func (s *Server) core(name string) interface{ Logs() []string } {
 		return engine.DnsttLogger
 	case "ssh":
 		return engine.SSHLogger
+	case "dunvex-core":
+		return engine.DunvexCoreLogger
 	}
 	return s.Mgr.CoreByName(name)
 }
