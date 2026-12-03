@@ -5,6 +5,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/pedramrj/dunvex/internal/dnstt"
 	"github.com/pedramrj/dunvex/internal/pgtest"
@@ -23,7 +24,8 @@ func shutdownServer(t *testing.T) (*Server, *store.Store) {
 	}
 	t.Cleanup(func() { st.Close() })
 	st.SetSetting("host", "198.51.100.1") // the target's address, without detecting one
-	return &Server{St: st, Sys: sysinfo.NewSampler(), Home: t.TempDir()}, st // its certificates in a scratch folder
+	// its certificates in a scratch folder
+	return &Server{St: st, Sys: sysinfo.NewSampler(), Home: t.TempDir()}, st
 }
 
 func bridgeRelay(t *testing.T, srv *Server, name, addr string, edit func(*store.BridgeSettings)) *store.Node {
@@ -242,6 +244,33 @@ func TestEmergencyConfigsComeLast(t *testing.T) {
 			}
 		}
 	}
+
+	// in the emergency pack: a group of their own, last, that says when they
+	// wake and which app opens each, and the rule for a cut-off internet
+	// sends the user to them
+	for _, l := range []pageLang{{}, {en: true}} {
+		page, err := srv.renderPack(nil, alice, l, time.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, T := string(page), packTexts(l)
+		sos := strings.Index(body, `<section class="grp" id="g-sos"`)
+		if sos < 0 || strings.LastIndex(body, `<section class="grp"`) != sos || strings.Index(body, `id="g-relay"`) > sos {
+			t.Fatalf("en %v: the emergency group is not the last", l.en)
+		}
+		for _, want := range []string{EmergencyPrefix + "Tehran · HTTPS", EmergencyPrefix + "Tehran · DNS", string(T["d_sos"]), "SlipNet"} {
+			if !strings.Contains(body[sos:], want) {
+				t.Errorf("en %v: the emergency group lacks %q", l.en, want)
+			}
+		}
+		if !strings.Contains(body, string(T["rule2sos"])) {
+			t.Errorf("en %v: the rules do not point to the emergency configs", l.en)
+		}
+		if strings.Contains(body[:sos], EmergencyPrefix) {
+			t.Errorf("en %v: an emergency config outside its group", l.en)
+		}
+		packOffline(t, body)
+	}
 }
 
 // The hop carries the chain: the target's UDP and dialled CDN carriers reach
@@ -337,5 +366,16 @@ func TestShutdownSettingsRefused(t *testing.T) {
 	n.SetBridge(bs)
 	if msg := checkBridge(n); msg != "" {
 		t.Errorf("the reverse DNS port abroad clashed on the relay: %q", msg)
+	}
+	// addresses and resolvers typed one per line in the panel: blank lines
+	// and commas are no entries
+	bs.Shutdown.TargetIPs = []string{"203.0.113.20, 203.0.113.21", "", " 203.0.113.22 "}
+	bs.Shutdown.RDNSResolvers = []string{"10.202.10.10:53", ""}
+	n.SetBridge(bs)
+	if msg := srv.settleShutdown(n); msg != "" {
+		t.Fatalf("typed lists refused: %q", msg)
+	}
+	if sd := n.Bridge().Shutdown; strings.Join(sd.TargetIPs, " ") != "203.0.113.20 203.0.113.21 203.0.113.22" || len(sd.RDNSResolvers) != 1 {
+		t.Errorf("typed lists kept as %q and %q", sd.TargetIPs, sd.RDNSResolvers)
 	}
 }

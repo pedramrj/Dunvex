@@ -263,6 +263,8 @@ func TestPackKindAndName(t *testing.T) {
 		{ConfigEntry{}, "vaydns", "dns"},
 		{ConfigEntry{}, "vless-xdns", "dns"},
 		{ConfigEntry{}, "vless-xicmp", "ping"},
+		{ConfigEntry{Via: "emergency", RelayID: 7}, "vless-ws-tls", "sos"}, // a relay's emergency configs, whatever their protocol
+		{ConfigEntry{Via: "emergency", RelayID: 7}, "dnstt", "sos"},
 	}
 	for _, c := range cases {
 		if got := packKind(c.c, protocol.Get(c.p)); got != c.want {
@@ -312,7 +314,7 @@ func TestPackTexts(t *testing.T) {
 	for _, m := range regexp.MustCompile(`T\["(\w+)"\]`).FindAllStringSubmatch(string(src), -1) {
 		want[m[1]] = true
 	}
-	for _, kind := range []string{"day", "relay", "cdn", "dns", "ping"} {
+	for _, kind := range []string{"day", "relay", "cdn", "dns", "ping", "sos"} {
 		for _, p := range []string{"k_", "g_", "w_", "sp_", "d_"} {
 			want[p+kind] = true
 		}
@@ -323,7 +325,7 @@ func TestPackTexts(t *testing.T) {
 			want[fmt.Sprintf("r%dT", i)], want[fmt.Sprintf("rule%d", i)] = true, true
 		}
 	}
-	for _, k := range []string{"prepToc", "useToc", "routesToc", "toolsToc", "faqToc", "privToc", "pInT", "pIn", "pOffT", "pOff", "pDelT", "keyDelete"} {
+	for _, k := range []string{"rule2sos", "prepToc", "useToc", "routesToc", "toolsToc", "faqToc", "privToc", "pInT", "pIn", "pOffT", "pOff", "pDelT", "keyDelete"} {
 		want[k] = true
 	}
 	for k := range want {

@@ -41,21 +41,24 @@ const emergencySetting = "sub_emergency"
 func (s *Server) emergencyOn() bool { return s.St.GetSetting(emergencySetting, "true") != "false" }
 
 // packOrder is the pack's sections, in the order to try them: the fast lines
-// while they last, then the slow routes that outlast them.
-var packOrder = []string{"", "relay", "cdn", "dns", "ping"}
+// while they last, then the slow routes that outlast them, and last the
+// emergency configs, which answer only once a relay wakes them in a shutdown.
+var packOrder = []string{"", "relay", "cdn", "dns", "ping", "sos"}
 
 // packCaps is the most lines of each kind the pack carries, best for the
 // user's network first: a second and a third try, in a file that stays small.
-var packCaps = map[string]int{"": 2, "relay": 4, "cdn": 4, "dns": 6, "ping": 2}
+var packCaps = map[string]int{"": 2, "relay": 4, "cdn": 4, "dns": 6, "ping": 2, "sos": 4}
 
 // packSpeed is how fast each kind of route is, as five cells.
-var packSpeed = map[string]int{"day": 5, "relay": 4, "cdn": 4, "dns": 2, "ping": 1}
+var packSpeed = map[string]int{"day": 5, "relay": 4, "cdn": 4, "dns": 2, "ping": 1, "sos": 3}
 
-// packKind is the shutdown route a config is: a DNS tunnel (XDNS, dnstt,
-// Slipstream, VayDNS), the ping tunnel, a copy through a relay or through the
-// CDN, or "" for an everyday line.
+// packKind is the shutdown route a config is: a relay's emergency config, a
+// DNS tunnel (XDNS, dnstt, Slipstream, VayDNS), the ping tunnel, a copy
+// through a relay or through the CDN, or "" for an everyday line.
 func packKind(c ConfigEntry, p *protocol.Preset) string {
 	switch {
+	case c.Via == "emergency":
+		return "sos" // its own group, whatever its protocol
 	case protocol.DNSRouted(p):
 		return "dns"
 	case protocol.IsXICMP(p):
@@ -359,7 +362,7 @@ func (s *Server) renderPack(r *http.Request, u *store.User, l pageLang, now time
 			ln.Apps = T["aLink"]
 			qr()
 		}
-		if kind == "dns" || kind == "ping" {
+		if kind == "dns" || kind == "ping" || (kind == "sos" && protocol.DNSRouted(p)) {
 			need.slow = true
 		}
 		if rk, ok := ranks[pathKey{c.InboundID, c.RelayID}]; ok {
@@ -401,6 +404,10 @@ func (s *Server) renderPack(r *http.Request, u *store.User, l pageLang, now time
 			}
 		}
 		groups = append(groups, g)
+	}
+	rule2 := "rule2" // where to go when no site abroad opens
+	if len(byKind["sos"]) > 0 {
+		rule2 = "rule2sos"
 	}
 	state := T["stNone"]
 	if survival > 0 {
@@ -451,7 +458,7 @@ func (s *Server) renderPack(r *http.Request, u *store.User, l pageLang, now time
 		"Steps":   []template.HTML{T["step1"], T["step2"], T["step3"], T["step4"]},
 		"Devices": packDevices(need, T),
 		"Imports": imports,
-		"Rules":   rows("r1T", "rule1", "r2T", "rule2", "r3T", "rule3", "r4T", "rule4", "r5T", "rule5"),
+		"Rules":   rows("r1T", "rule1", "r2T", rule2, "r3T", "rule3", "r4T", "rule4", "r5T", "rule5"),
 		"Psiphon": []template.HTML{T["psi1"], T["psi2"], T["psi3"]},
 		"Tor":     []template.HTML{T["tor1"], T["tor2"], T["tor3"], T["tor4"]},
 		"FAQ":     rows("q1", "a1", "q2", "a2", "q3", "a3", "q4", "a4", "q5", "a5", "q6", "a6"),
@@ -649,8 +656,8 @@ var packText = map[string][2]string{
 	"iosSlow": {"برای تونل‌های DNS و پینگ این بسته شاید هنوز برنامه‌ای روی آیفون نباشد. اگر برنامهٔ شما آن‌ها را وارد کرد، همین حالا امتحانشان کنید؛ وگرنه Psiphon و Orbot را آماده نگه دارید.",
 		"The DNS and ping tunnels in this pack may have no iPhone app yet. If your app imports them, try them now; if not, keep Psiphon and Orbot ready."},
 	"fXray":     {"برای خط‌های معمولی و تونل‌های XDNS و پینگ", "for ordinary lines and the XDNS and ping tunnels"},
-	"fHiddify":  {"برای خط‌های معمولی، رله، CDN و SSH", "for ordinary, relay, CDN and SSH lines"},
-	"fPlain":    {"برای خط‌های معمولی، رله و CDN", "for ordinary, relay and CDN lines"},
+	"fHiddify":  {"برای خط‌های معمولی، رله، CDN، اضطراری و SSH", "for ordinary, relay, CDN, emergency and SSH lines"},
+	"fPlain":    {"برای خط‌های معمولی، رله، CDN و اضطراری", "for ordinary, relay, CDN and emergency lines"},
 	"fSlipNet":  {"برای تونل‌های dnstt، Slipstream و VayDNS. فقط از گیت‌هاب یا کانال تلگرام خودش بگیرید؛ نسخه‌های فروشگاه‌ها از سازنده‌اش نیستند.", "for the dnstt, Slipstream and VayDNS tunnels. Get it only from its GitHub or its Telegram channel: copies in app stores are not from its maker."},
 	"fDnsttXYZ": {"برای تونل‌های باز، با مشخصاتی که دستی وارد می‌کنید", "for open tunnels, with details you type in by hand"},
 	"fAmnezia":  {"برای فایل‌های .conf", "for the .conf files"},
@@ -669,16 +676,19 @@ var packText = map[string][2]string{
 	"k_cdn":       {"CDN", "CDN"},
 	"k_dns":       {"تونل DNS", "DNS"},
 	"k_ping":      {"تونل پینگ", "Ping"},
+	"k_sos":       {"اضطراری", "Emergency"},
 	"w_day":       {"تا وقتی اینترنت بین‌المللی باز است", "While the international internet is open"},
 	"w_relay":     {"وقتی راه مستقیم به سرورهای خارج بسته است", "When the direct way to servers abroad is blocked"},
 	"w_cdn":       {"در فیلترینگ شدید", "Under heavy filtering"},
 	"w_dns":       {"در قطعی، تا وقتی DNS هنوز جواب می‌دهد", "In a shutdown, while DNS still answers"},
 	"w_ping":      {"وقتی فقط پینگ کار می‌کند", "When only ping still works"},
+	"w_sos":       {"فقط در قطعی، وقتی سرور داخل ایران روشنشان کند", "Only in a shutdown, once the server inside Iran turns them on"},
 	"sp_day":      {"سریع‌ترین", "Fastest"},
 	"sp_relay":    {"سریع", "Fast"},
 	"sp_cdn":      {"سریع", "Fast"},
 	"sp_dns":      {"خیلی کند", "Very slow"},
 	"sp_ping":     {"کندترین", "Slowest"},
+	"sp_sos":      {"متوسط", "Medium"},
 	"notIn":       {"در بستهٔ شما نیست", "Not in your pack"},
 	"expectTitle": {"روی تونل‌های DNS و پینگ", "On the DNS and ping tunnels"},
 	"expectOk":    {"پیام و متن", "Messages and text"},
@@ -692,7 +702,9 @@ var packText = map[string][2]string{
 		"Try the groups of part 3 in order, from the top: each line at most 3 times, one minute apart. If the first line of a group fails 3 times, go on to the next group: the lines of one group usually stop together."},
 	"r2T":   {"وقتی هیچ سایت خارجی باز نمی‌شود", "When no site abroad opens"},
 	"rule2": {"مستقیم سراغ تونل‌های DNS بروید؛ در این حال دسته‌های بالاتر معمولاً جواب نمی‌دهند.", "Go straight to the DNS tunnels: the groups above them usually do not answer then."},
-	"r3T":   {"یکی‌یکی", "One at a time"},
+	"rule2sos": {"مستقیم سراغ کانفیگ‌های اضطراری (دستهٔ آخر) و تونل‌های DNS بروید؛ در این حال دسته‌های دیگر معمولاً جواب نمی‌دهند.",
+		"Go straight to the emergency configs (the last group) and the DNS tunnels: the other groups usually do not answer then."},
+	"r3T": {"یکی‌یکی", "One at a time"},
 	"rule3": {"هر بار فقط یک دستگاه و یک برنامه را وصل کنید. در این مسیرها «تست همه» یا «Real delay» برنامه را نزنید: هم‌زمان به همهٔ خط‌ها وصل می‌شود.",
 		"Connect one device and one app at a time. Do not use the app's “test all” or “real delay” on these routes: it connects to every line at once."},
 	"r4T": {"اشتراک را به‌روز نکنید", "Do not update the subscription"},
@@ -705,8 +717,8 @@ var packText = map[string][2]string{
 	"routesTitle": {"خط‌ها، به ترتیب امتحان", "The lines, in the order to try them"},
 	"routesToc":   {"هر خط با لینک، کد QR و برنامه‌اش", "Each line with its link, QR code and app"},
 	"routesIntro": {"روی هر خط بزنید تا لینک، کد QR و برنامه‌اش را ببینید.", "Tap a line to see its link, its QR code and the app to use."},
-	"noRoutes": {"سرویس شما فعلاً هیچ مسیر مخصوص قطعی ندارد (تونل DNS، تونل پینگ، رله یا CDN)، پس در قطعی شاید هیچ‌کدام از خط‌های این بسته کار نکند. از پشتیبانی بپرسید و Psiphon و Tor را آماده کنید.",
-		"Your service has no shutdown routes yet (no DNS tunnel, ping tunnel, relay or CDN copy), so in a shutdown none of the lines in this pack may work. Ask support, and get Psiphon and Tor ready."},
+	"noRoutes": {"سرویس شما فعلاً هیچ مسیر مخصوص قطعی ندارد (تونل DNS، تونل پینگ، رله، CDN یا کانفیگ اضطراری)، پس در قطعی شاید هیچ‌کدام از خط‌های این بسته کار نکند. از پشتیبانی بپرسید و Psiphon و Tor را آماده کنید.",
+		"Your service has no shutdown routes yet (no DNS tunnel, ping tunnel, relay or CDN copy, or emergency config), so in a shutdown none of the lines in this pack may work. Ask support, and get Psiphon and Tor ready."},
 	"g_day":   {"خط‌های روزمره", "Everyday lines"},
 	"t_day":   {"شاید در قطعی کار نکند", "May not work in a shutdown"},
 	"d_day":   {"خط‌هایی که این هفته روی شبکهٔ شما از بقیه بهتر کار کرده‌اند. تا وقتی اینترنت بین‌المللی باز است، سریع‌ترین راه همین‌هاست.", "The lines that did best on your network this week. While the international internet is open, they are the fastest way."},
@@ -719,6 +731,9 @@ var packText = map[string][2]string{
 	"d_dns":   {"ترافیک داخل درخواست‌های DNS پنهان می‌شود. در قطعی‌های گذشته گاهی تنها راهی بود که هنوز کار می‌کرد. فقط برای پیام و متن.", "Traffic hidden inside DNS queries. In past shutdowns it was sometimes the only thing that still worked. For messages and text only."},
 	"g_ping":  {"تونل پینگ", "Ping tunnel"},
 	"d_ping":  {"برای وقتی که فقط پینگ کار می‌کند. کندترین راه است و روی گوشی هنوز کامل آزموده نشده.", "For when only ping still works. The slowest route, and not yet fully tested on phones."},
+	"g_sos":   {"کانفیگ‌های اضطراری", "Emergency configs"},
+	"d_sos": {"فقط برای قطعی ساخته شده‌اند و تا آن روز خاموش‌اند و جواب نمی‌دهند؛ وقتی سرور ما در داخل ایران قطعی را تشخیص دهد، خودش روشنشان می‌کند. روی دامنهٔ ‎.ir‎ همان سرور کار می‌کنند، پس راهشان تا آن‌جا از ایران بیرون نمی‌رود. کلیدشان هیچ‌وقت عوض نمی‌شود، پس همین که حالا دارید روز قطعی هم کار می‌کند. خط HTTPS با Hiddify، v2rayNG یا Streisand باز می‌شود و خط DNS با SlipNet. اگر جواب ندادند، هنوز روشن نشده‌اند: دسته‌های دیگر را امتحان کنید و بعد دوباره سراغشان بیایید.",
+		"Made only for a shutdown: until then they are off and do not answer. When our server inside Iran detects a shutdown, it turns them on by itself. They run on that server's own .ir domain, so the way to it never leaves Iran. Their keys never change, so what you have now still works on the day of a shutdown. The HTTPS line opens in Hiddify, v2rayNG or Streisand, and the DNS line in SlipNet. If they do not answer, they are not on yet: try the other groups and come back to them later."},
 
 	"aXdns":   {"در v2rayNG (اندروید)، v2rayN (ویندوز) یا برنامهٔ دیگری بر پایهٔ Xray: لینک را وارد کنید یا کد QR را اسکن کنید.", "In v2rayNG (Android), v2rayN (Windows) or another Xray-based app: import the link or scan the QR code."},
 	"aPing":   {"در برنامه‌ای بر پایهٔ Xray نسخهٔ ۲۶٫۳ یا جدیدتر (مثل v2rayNG یا v2rayN): لینک را وارد کنید یا کد QR را اسکن کنید.", "In an app on Xray 26.3 or newer (such as v2rayNG or v2rayN): import the link or scan the QR code."},
@@ -764,8 +779,8 @@ var packText = map[string][2]string{
 	"a5": {"نشانی صفحهٔ اشتراک در آن نیست، اما خط‌هایش کلید اشتراک شماست. مثل کلید نگهش دارید: روی دستگاه خودتان، نه در پوشه‌ها و فضای ابری مشترک یا گروه‌ها. اگر کس دیگری ممکن است گوشی‌تان را ببیند، بعد از وارد کردن خط‌ها در برنامه، فایل را پاک کنید.",
 		"Your subscription page's address is not in it, but its lines are the key to your subscription. Keep it like a key: on your own device, not in shared folders, shared cloud storage or groups. If someone else may look through your phone, delete the file once the lines are in your app."},
 	"q6": {"آیفون دارم. کدام خط‌ها به کارم می‌آید؟", "I have an iPhone. Which lines can I use?"},
-	"a6": {"Hiddify و Streisand خط‌های روزمره، رله و CDN را وارد می‌کنند. برای تونل‌های DNS و پینگ شاید هنوز برنامه‌ای روی آیفون نباشد؛ پس Psiphon و Orbot را هم آماده نگه دارید.",
-		"Hiddify and Streisand import the everyday, relay and CDN lines. The DNS and ping tunnels may have no iPhone app yet, so keep Psiphon and Orbot ready too."},
+	"a6": {"Hiddify و Streisand خط‌های روزمره، رله، CDN و خط HTTPS اضطراری را وارد می‌کنند. برای تونل‌های DNS و پینگ شاید هنوز برنامه‌ای روی آیفون نباشد؛ پس Psiphon و Orbot را هم آماده نگه دارید.",
+		"Hiddify and Streisand import the everyday, relay and CDN lines and the emergency HTTPS line. The DNS and ping tunnels may have no iPhone app yet, so keep Psiphon and Orbot ready too."},
 
 	// part 6: privacy
 	"privTitle": {"حریم خصوصی و پاک کردن", "Privacy and removal"},

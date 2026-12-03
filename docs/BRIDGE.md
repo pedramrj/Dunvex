@@ -103,6 +103,8 @@ pre-shared key, so there is no fixed marker for a scanner to look for.
 | **UDP** | The fastest carrier when UDP is open; random-looking framing and padding. | First to die when the filter blocks UDP. |
 | **TLS via a CDN with ECH** | WebSocket inside TLS with Encrypted Client Hello from the CDN name's DNS HTTPS record (reuses Dunvex's `ech_cdn` lookup). Reached tens of MB/s on some routes. | Throttled to a crawl on at least one phone ISP; depends on the ECH name being allowed. |
 | **DNS** | The last resort in a full shutdown; reuses the in-repo dnstt. | Slow, for keeping a thin link alive. |
+| **HTTPS polling** | Plain HTTPS POSTs from the relay, held open for an answer, with no WebSocket upgrade (meek and XHTTP style), straight or through a CDN; in the mid-2025 blackout only DNS, HTTP and HTTPS were let through (arXiv 2507.14183). | A round trip per batch of frames: slower than a WebSocket. |
+| **Reverse DNS** | The relay asks Iran's own resolvers about a zone the server abroad answers for, so nothing comes in from abroad; DNS through Iranian resolvers was the last thing working in February 2026 (#561). | As slow as the DNS carrier. |
 
 ## The scheduler (`internal/bridge/transport.go`)
 
@@ -236,6 +238,13 @@ loss under load. When the cut was lifted, fake-TCP and UDP were back up within s
 and rejoined on their own. After the relay restarts, the target notices the dead session
 and redials within the smux keep-alive (about 25–40 seconds).
 
+## Shutdown-ready relays
+
+A Bridge relay can also get ready for a shutdown: it watches its own network (normal, heavy filtering, whitelist,
+ping only, full shutdown), wakes the carriers that wait for a worse network, spreads the link over several addresses
+abroad within a volume budget, can go through another relay that is whitelisted, and holds emergency configs that every
+user already has. See [SHUTDOWN-RELAYS.md](SHUTDOWN-RELAYS.md).
+
 ## Limits
 
 No tool stays hidden forever. The aim is to make detection expensive and slow and
@@ -307,6 +316,8 @@ Dunvex از قبل رله و تونل معکوس دارد (`internal/relay`، ن
 | **UDP** | سریع‌ترین حامل وقتی UDP باز است؛ قاب و پرکردن تصادفی. | اولین قربانی وقتی UDP بسته شود. |
 | **CDN با ECH** | وب‌سوکت در TLS با ECH از رکورد HTTPS نام CDN. روی بعضی مسیرها ده‌ها مگابایت/ثانیه. | روی دست‌کم یک اپراتور موبایل خیلی کند شد؛ به مجاز بودن نام ECH بستگی دارد. |
 | **DNS** | آخرین راه در قطعی کامل؛ از dnstt موجود. | کند، برای زنده نگه‌داشتن یک لینک نازک. |
+| **HTTPS (پولینگ)** | درخواست‌های سادهٔ POST از رله که برای جواب باز می‌مانند، بدون ارتقای WebSocket (به سبک meek و XHTTP)، مستقیم یا از راه CDN؛ در خاموشی میانهٔ ۲۰۲۵ فقط DNS، HTTP و HTTPS رد می‌شد. | برای هر دسته فریم یک رفت‌وبرگشت: کندتر از WebSocket. |
+| **DNS معکوس** | رله از DNSهای خود ایران دربارهٔ زونی می‌پرسد که سرور خارج جوابش را می‌دهد، پس چیزی از خارج وارد نمی‌شود؛ DNS از راه DNSهای ایران آخرین چیزی بود که در بهمن ۱۴۰۴ کار می‌کرد (#561). | به کندی حامل DNS. |
 
 ## زمان‌بند
 
@@ -372,6 +383,13 @@ veth به هم وصل‌اند آزمایش شد؛ سمت iran نقش مرز ر�
 داشت. وقتی قطعی برداشته شد، fake-TCP و UDP ظرف چند ثانیه برگشتند و خودشان دوباره
 وارد شدند. بعد از ری‌استارت رله، مقصد جلسهٔ مرده را می‌فهمد و در مهلت keep-alive
 (حدود ۲۵ تا ۴۰ ثانیه) دوباره وصل می‌شود.
+
+## آمادگی برای قطعی
+
+رلهٔ پل می‌تواند برای قطعی هم آماده شود: شبکهٔ خودش را می‌پاید (عادی، فیلترینگ سنگین، لیست سفید، فقط پینگ، قطعی
+کامل)، حامل‌هایی را که منتظر شبکهٔ بدترند بیدار می‌کند، لینک را زیر سقف حجم میان چند آدرس خارجی پخش می‌کند، می‌تواند
+از رلهٔ دیگری که در لیست سفید است بگذرد، و کانفیگ‌های اضطراری‌ای دارد که همهٔ کاربران از قبل دارند.
+[SHUTDOWN-RELAYS.md](SHUTDOWN-RELAYS.md) را ببینید.
 
 ## محدودیت‌ها
 
