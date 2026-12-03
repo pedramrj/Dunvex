@@ -220,7 +220,8 @@ go build -o dunvex ./cmd/dunvex
 
 Dunvex is licensed under the **GNU AGPL-3.0-or-later**, © 2026 Pedram. Anyone who changes Dunvex, or runs a changed
 version for other people, must publish its full source under the same license and keep the author's name. The
-Dunvex name and logo are not covered by the AGPL. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
+Dunvex name and logo — and the names Dunvex Core, Dunvex Nox, Dunvex Velox and Dunvex Lynx — are not covered by the
+AGPL. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
 
 <br>
 
@@ -432,7 +433,7 @@ go build -o dunvex ./cmd/dunvex
 
 لایسنس Dunvex ‏**GNU AGPL-3.0-or-later** است و حق آن از ۲۰۲۶ برای Pedram محفوظ است. هر کس آن را تغییر دهد یا نسخهٔ
 تغییریافته را به‌صورت سرویس در اختیار دیگران بگذارد، باید کد کامل همان نسخه را با همین لایسنس منتشر کند و نام سازنده را
-حفظ کند. نام و لوگوی Dunvex شامل این لایسنس نیستند. جزئیات در [LICENSE](LICENSE) و [NOTICE](NOTICE).
+حفظ کند. نام و لوگوی Dunvex و نام‌های Dunvex Core، Dunvex Nox، Dunvex Velox و Dunvex Lynx شامل این لایسنس نیستند. جزئیات در [LICENSE](LICENSE) و [NOTICE](NOTICE).
 
 <br>
 
