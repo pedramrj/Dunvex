@@ -116,11 +116,18 @@ To set them up:
   carries data through a Bale Meet call ([IRAN-2026.md](IRAN-2026.md)). As a Bridge carrier, the relay and the server
   abroad would each join a meeting and pass Bridge frames (already encrypted by the session layer, so the meeting key
   in the link does not matter) through a WebRTC data channel, or a media track if data channels are cut, under the
-  SFU's ~6.5 Mbps per track. Not built: it needs Bale accounts on both ends and can be tested only inside Iran, and it
-  first has to be shown that the server abroad can reach Bale's media servers during a whitelist. To finish it: two
-  Bale accounts (the owner's), the meeting sign-in as kulikov0/whitelist-bypass-iran does it, a pion-based client on
-  both ends, and a test inside Iran in whitelist mode.
-- **A relay through Google's services** was not built: it would work against Google's terms and limits.
+  SFU's ~6.5 Mbps per track. The owner has asked for this to be built. What is buildable and testable here without an
+  account: the generic WebRTC transport — a pion data-channel carrier that meets the `bridge.Carrier` method set,
+  tested against a local WebRTC stand-in. What is not, and so still waits: joining a real Bale meeting needs Bale's own
+  meeting protocol, which needs a Bale account and can only be worked out and tested inside Iran. Before reusing any of
+  kulikov0/whitelist-bypass-iran, check its licence and credit it in `NOTICE`. A Bale account is made with a phone
+  number, and the service is domestic and under Iranian rules, so the account's owner is identifiable: the panel must
+  tell the admin to use a dedicated number, never a personal one, and to treat the account as burnable. To finish it:
+  two Bale accounts (the admin's, dedicated numbers), the meeting sign-in as kulikov0/whitelist-bypass-iran does it,
+  the pion client on both ends, and a test inside Iran in whitelist mode, with the user's go-ahead.
+- **A relay through Google's services** was not built: it would work against Google's terms and limits. (Google turned
+  off domain fronting in 2018, and the remaining way — repurposing a Google product as a traffic relay — breaks
+  Google's terms and gets the account closed, so it is not shipped as a carrier.)
 - **Rejected after research:** GRE, IPIP, 6to4 and plain WireGuard (cut after a few packets on many routes in 2026);
   Backhaul, Rathole and GOST (the reverse relay and the Bridge already cover them); XDRIVE (Google Drive was blocked in
   whitelist mode); Starlink.
@@ -258,12 +265,18 @@ DNS داخلی می‌رسند، آن را به‌جایش بگذارید.
 - **حامل بله‌میت برای حالت لیست سفید.** تماس‌های بله داخل لیست سفید می‌مانند و kulikov0/whitelist-bypass-iran داده را
   از راه یک تماس بله‌میت رد می‌کند ([IRAN-2026.md](IRAN-2026.md)). به‌عنوان حامل پل، رله و سرور خارج هر کدام وارد یک
   جلسه می‌شوند و فریم‌های پل را (که لایهٔ جلسه از قبل رمزگذاری کرده، پس کلید جلسه در لینک اهمیتی ندارد) از کانال
-  دادهٔ WebRTC، یا اگر کانال داده بسته بود از یک ترک رسانه، زیر سقف ~۶٫۵ مگابیت بر ثانیهٔ هر ترک SFU رد می‌کنند. ساخته
-  نشد: در هر دو سر حساب بله لازم دارد، فقط داخل ایران آزمودنی است، و اول باید نشان داد که سرور خارج در حالت لیست سفید به
-  سرورهای رسانهٔ بله می‌رسد. برای تمام کردنش: دو حساب بله (از خود مالک)، ورود به جلسه به همان روشی که
-  kulikov0/whitelist-bypass-iran انجام می‌دهد، یک کلاینت بر پایهٔ pion در هر دو سر، و آزمایش داخل ایران در حالت لیست
-  سفید.
-- **رله از راه سرویس‌های گوگل** ساخته نشد: با شرایط و محدودیت‌های گوگل در تضاد است.
+  دادهٔ WebRTC، یا اگر کانال داده بسته بود از یک ترک رسانه، زیر سقف ~۶٫۵ مگابیت بر ثانیهٔ هر ترک SFU رد می‌کنند. مالک
+  خواسته این ساخته شود. آن‌چه بدون حساب همین‌جا ساختنی و آزمودنی است: ترابرد عمومی WebRTC — یک حامل کانال‌دادهٔ pion که
+  مجموعهٔ متدهای `bridge.Carrier` را برآورده می‌کند، آزموده با یک جایگزین محلی WebRTC. آن‌چه نیست و می‌ماند: ورود به یک
+  جلسهٔ واقعی بله به پروتکل جلسهٔ خود بله نیاز دارد، که حساب بله می‌خواهد و فقط داخل ایران درمی‌آید و آزموده می‌شود. پیش
+  از استفاده از هر بخش kulikov0/whitelist-bypass-iran، پروانه‌اش را بررسی کنید و در `NOTICE` به آن اعتبار بدهید. حساب
+  بله با شمارهٔ تلفن ساخته می‌شود و این سرویس داخلی و زیر قوانین ایران است، پس صاحب حساب شناسایی‌پذیر است: پنل باید به
+  مدیر بگوید شمارهٔ جدا بگذارد، نه شخصی، و حساب را سوختنی بداند. برای تمام کردنش: دو حساب بله (از مدیر، با شماره‌های
+  جدا)، ورود به جلسه به همان روشی که kulikov0/whitelist-bypass-iran انجام می‌دهد، کلاینت pion در هر دو سر، و آزمایش
+  داخل ایران در حالت لیست سفید، با اجازهٔ کاربر.
+- **رله از راه سرویس‌های گوگل** ساخته نشد: با شرایط و محدودیت‌های گوگل در تضاد است. (گوگل در ۲۰۱۸ دامنه‌فرانتینگ را بست،
+  و تنها راه مانده — تبدیل یک محصول گوگل به رلهٔ ترافیک — شرایط گوگل را زیر پا می‌گذارد و حساب را به بسته‌شدن می‌کشاند،
+  پس به‌عنوان حامل عرضه نمی‌شود.)
 - **کنار گذاشته‌شده پس از بررسی:** GRE، IPIP، 6to4 و WireGuard ساده (در ۲۰۲۶ روی بسیاری از مسیرها بعد از چند بسته
   قطع می‌شوند)؛ Backhaul، Rathole و GOST (رلهٔ معکوس و پل کارشان را می‌کنند)؛ XDRIVE (گوگل‌درایو در حالت لیست سفید بسته
   بود)؛ استارلینک.
