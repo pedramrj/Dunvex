@@ -1,63 +1,103 @@
 <!doctype html>
-<html lang="{{.L}}" dir="{{.Dir}}">
+<html lang="{{.L}}" dir="{{.Dir}}"{{if .Metal}} class="metal"{{end}}>
 <head>
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="{{.CSP}}">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#08090b">
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex,nofollow">
 <title>{{.T.title}} · {{.Title}}</title>
 <style>{{.CSS}}</style>
 </head>
 <body>
+<a class="skip" href="#lines">{{.T.skip}}</a>
 <main>
-<header>
-<h1>{{.T.title}}</h1>
-<p class="meta"><bdi>{{.Title}}</bdi> · <bdi>{{.User}}</bdi></p>
-<p class="meta">{{.T.made}} {{.Built}} · {{.T.ends}} {{.Ends}} · {{.T.left}} {{.Left}}</p>
-</header>
+<header class="bar"><b><bdi>{{.Title}}</bdi></b><span class="sp"></span><span class="off"><span class="led on"></span>{{.T.offline}}</span></header>
 
-<section class="key" role="note">
-<p><b>{{.T.keyTitle}}</b> {{.T.keyBody}}</p>
-<p>{{.T.keyDelete}}</p>
+<section class="plate" aria-labelledby="pk">
+<div class="pl-top">{{if .Emblem}}<div class="em" role="img" aria-label="Dunvex"></div>{{end}}<p class="pl-state"><span class="led {{if .Ready}}on{{else}}am{{end}}"></span>{{.State}}</p></div>
+<h1 id="pk">{{.T.title}}</h1>
+<p class="pl-sub">{{.T.subtitle}}</p>
+<ol class="kinds" aria-label="{{.T.kinds}}">{{range .Rungs}}<li class="kd{{if .Count}} in{{end}}">{{if .Count}}<a href="#{{.ID}}"><i aria-hidden="true"></i><b>{{.Short}}</b><span>{{.Count}}</span></a>{{else}}<i aria-hidden="true"></i><b>{{.Short}}</b><span>{{$.T.none}}</span>{{end}}</li>{{end}}</ol>
+<dl class="pl-facts">
+<div><dt>{{.T.fUser}}</dt><dd><bdi>{{.User}}</bdi></dd></div>
+<div><dt>{{.T.fMade}}</dt><dd>{{.Built}}</dd></div>
+<div><dt>{{.T.fEnds}}</dt><dd>{{.Ends}}</dd></div>
+<div><dt>{{.T.fLeft}}</dt><dd>{{.Left}}</dd></div>
+</dl>
 </section>
 
-<h2>{{.T.prepTitle}}</h2>
-<p>{{.T.prepIntro}}</p>
-<ol>{{range .Steps}}<li>{{.}}</li>{{end}}</ol>
-{{range .Devices}}<section class="dev">
-<h3>{{.Name}}</h3>
-<ul>{{range .Apps}}<li><b><bdi>{{.Name}}</bdi></b>: {{.For}}{{range .Links}} · <a href="{{.URL}}" rel="noreferrer noopener" target="_blank"><bdi dir="ltr">{{.Label}}</bdi></a>{{end}}</li>{{end}}</ul>
-{{if .Note}}<p class="meta">{{.Note}}</p>{{end}}
+<div class="alert" role="note"><span class="led am"></span><p><b>{{.T.keyTitle}}</b> {{.T.keyBody}} <a href="#privacy">{{.T.keyMore}}</a></p></div>
+
+<nav class="toc mach" aria-labelledby="toc">
+<h2 id="toc">{{.T.tocTitle}}</h2>
+<ol>{{range .Parts}}<li><a href="#{{.ID}}"><span class="pn">{{.Num}}</span><span class="tt"><b>{{.Title}}</b><small>{{.Desc}}</small></span>{{$.I.chev}}</a></li>{{end}}</ol>
+</nav>
+
+<section class="part" id="prep" aria-labelledby="prep-h">
+<div class="ph"><h2 id="prep-h"><span class="pn">{{.N.prep}}</span>{{.T.prepTitle}}</h2><p>{{.T.prepIntro}}</p></div>
+<div class="prep">
+<ol class="steps mach">{{range .Steps}}<li>{{.}}</li>{{end}}</ol>
+<div class="import mach"><h3>{{.T.importTitle}}</h3>{{range .Imports}}<div class="im">{{.Icon}}<div><b>{{.Title}}</b><p>{{.Text}}</p></div></div>{{end}}</div>
+</div>
+<h3 class="sub">{{.T.devTitle}}</h3>
+<div class="devs">{{range .Devices}}<section class="dev mach"><h4>{{.Icon}}{{.Name}}</h4>{{range .Apps}}<div class="app"><b><bdi>{{.Name}}</bdi></b><p>{{.For}}</p>{{if .Links}}<p class="links">{{range .Links}}<a class="chip" href="{{.URL}}" rel="noreferrer noopener" target="_blank"><bdi dir="ltr">{{.Label}}</bdi>{{$.I.out}}</a>{{end}}</p>{{end}}</div>{{end}}{{if .Note}}<p class="dnote"><span class="led am"></span><span>{{.Note}}</span></p>{{end}}</section>{{end}}</div>
+</section>
+
+<section class="part" id="during" aria-labelledby="during-h">
+<div class="ph"><h2 id="during-h"><span class="pn">{{.N.during}}</span>{{.T.useTitle}}</h2><p>{{.T.useIntro}}</p></div>
+<div class="during">
+<div class="ladder mach"><h3>{{.T.orderTitle}}</h3>
+<ol>{{range .Rungs}}<li class="rg{{if not .Count}} out{{end}}"><span class="rn">{{.Num}}</span><div class="rt"><b>{{.Name}}</b><small>{{.When}}</small><span class="spd"><span class="cells" aria-hidden="true">{{range .Cells}}<i{{if .}} class="l"{{end}}></i>{{end}}</span>{{.Speed}}</span></div>{{if .Count}}<a class="rc" href="#{{.ID}}">{{.Count}}{{$.I.chev}}</a>{{else}}<span class="rc">{{$.T.notIn}}</span>{{end}}</li>{{end}}</ol>
+</div>
+<div class="expect mach"><h3>{{.T.expectTitle}}</h3>
+<p class="ex ok"><span class="led on"></span><span>{{.T.expectOk}}</span><b>{{.T.expectOkW}}</b></p>
+<p class="ex no"><span class="led rd"></span><span>{{.T.expectNo}}</span><b>{{.T.expectNoW}}</b></p>
+<p class="exn">{{.T.expectNote}}</p>
+</div>
+<div class="rules mach"><h3>{{.T.rulesTitle}}</h3>{{range .Rules}}<div class="rule"><b>{{.Title}}</b><p>{{.Text}}</p></div>{{end}}</div>
+</div>
+</section>
+
+<section class="part" id="lines" aria-labelledby="lines-h">
+<div class="ph"><h2 id="lines-h"><span class="pn">{{.N.lines}}</span>{{.T.routesTitle}}</h2><p>{{.T.routesIntro}}</p></div>
+{{if not .Ready}}<div class="alert"><span class="led am"></span><p>{{.T.noRoutes}}</p></div>{{end}}
+{{range .Groups}}<section class="grp" id="{{.ID}}" aria-labelledby="{{.ID}}-h">
+<div class="gh"><span class="rn">{{.Num}}</span><div class="gt"><h3 id="{{.ID}}-h">{{.Title}}</h3><span class="tag{{if .Warn}} warn{{end}}">{{if .Warn}}<span class="led am"></span>{{end}}{{.Tag}}</span><span class="gc">{{.Count}}</span></div><p>{{.Desc}}</p></div>
+{{range .Lines}}<details class="ln"><summary><span class="li">{{.Num}}</span><span class="lt"><b><bdi>{{.Name}}</bdi></b>{{if .Proto}}<span><bdi dir="ltr">{{.Proto}}</bdi></span>{{end}}</span>{{$.I.chev}}</summary>
+<div class="lb"><div class="lm">
+{{if .Why}}<p class="why"><span class="led on"></span><span>{{.Why}}</span></p>{{end}}
+<p class="apps">{{.Apps}}</p>
+<textarea class="copy" id="{{.ID}}" readonly rows="{{if .File}}7{{else}}3{{end}}" dir="ltr" spellcheck="false" aria-label="{{$.T.link}}">{{.Link}}</textarea>
+<p class="plink" dir="ltr">{{.Link}}</p>
+<div class="acts"><button type="button" class="btn p cp" data-for="{{.ID}}" data-ok="{{$.T.copied}}">{{$.I.copy}}<span>{{$.T.copy}}</span></button>{{if .Download}}<a class="btn" download="{{.File}}" href="{{.Download}}">{{$.I.save}}<span>{{$.T.save}} <bdi dir="ltr">{{.File}}</bdi></span></a>{{end}}</div>
+{{if .Note}}<p class="nl">{{$.T.details}}</p><pre dir="ltr">{{.Note}}</pre>{{end}}
+</div>{{if .QR}}<div class="qrbox"><div class="qr" role="img" aria-label="{{$.T.qr}}">{{.QR}}</div></div>{{end}}</div>
+</details>{{end}}
 </section>{{end}}
+</section>
 
-<h2>{{.T.useTitle}}</h2>
-<ol>{{range .Rules}}<li>{{.}}</li>{{end}}</ol>
+<section class="part" id="tools" aria-labelledby="tools-h">
+<div class="ph"><h2 id="tools-h"><span class="pn">{{.N.tools}}</span>{{.T.toolsTitle}}</h2><p>{{.T.toolsIntro}}</p></div>
+<div class="tools">
+<section class="tool mach" aria-labelledby="psi-h"><h3 id="psi-h">Psiphon</h3><ul>{{range .Psiphon}}<li>{{.}}</li>{{end}}</ul></section>
+<section class="tool mach" aria-labelledby="tor-h"><h3 id="tor-h">Tor</h3><ul>{{range .Tor}}<li>{{.}}</li>{{end}}</ul></section>
+</div>
+</section>
 
-<h2>{{.T.routesTitle}}</h2>
-{{if not .Survival}}<p class="none">{{.T.noRoutes}}</p>{{end}}
-{{range .Groups}}<section>
-<h3>{{.Title}}<span class="tag{{if .Warn}} warn{{end}}">{{.Tag}}</span></h3>
-<p>{{.Desc}}</p>
-{{range .Lines}}<details class="ln"><summary><bdi>{{.Name}}</bdi><span class="tag"><bdi dir="ltr">{{.Proto}}</bdi></span></summary><div class="lb">
-{{if .Why}}<p class="meta">{{.Why}}</p>{{end}}
-<p>{{.Apps}}</p>
-<textarea id="{{.ID}}" readonly rows="4" dir="ltr" spellcheck="false" aria-label="{{$.T.link}}">{{.Link}}</textarea>
-<div class="acts"><button type="button" class="btn cp" data-for="{{.ID}}" data-ok="{{$.T.copied}}">{{$.T.copy}}</button>{{if .Download}}<a class="btn" download="{{.File}}" href="{{.Download}}">{{$.T.save}} <bdi dir="ltr">{{.File}}</bdi></a>{{end}}</div>
-{{if .Note}}<pre dir="ltr">{{.Note}}</pre>{{end}}
-{{if .QR}}<div class="qr" role="img" aria-label="{{$.T.qr}}">{{.QR}}</div>{{end}}
-</div></details>{{end}}
-</section>{{end}}
+<section class="part" id="faq" aria-labelledby="faq-h">
+<div class="ph"><h2 id="faq-h"><span class="pn">{{.N.faq}}</span>{{.T.faqTitle}}</h2></div>
+<div class="faq mach">{{range .FAQ}}<details class="qa"><summary><span>{{.Title}}</span>{{$.I.chev}}</summary><p>{{.Text}}</p></details>{{end}}</div>
+</section>
 
-<h2>{{.T.toolsTitle}}</h2>
-<p>{{.T.toolsIntro}}</p>
-<h3>Psiphon</h3>
-<ul>{{range .Psiphon}}<li>{{.}}</li>{{end}}</ul>
-<h3>Tor</h3>
-<ul>{{range .Tor}}<li>{{.}}</li>{{end}}</ul>
-{{if .Support}}<p>{{.T.support}} <a href="{{.Support}}" rel="noreferrer noopener" target="_blank"><bdi dir="ltr">{{.Support}}</bdi></a></p>{{end}}
+<section class="part" id="privacy" aria-labelledby="privacy-h">
+<div class="ph"><h2 id="privacy-h"><span class="pn">{{.N.privacy}}</span>{{.T.privTitle}}</h2></div>
+<div class="priv mach">{{range .Privacy}}<div class="pr"><b>{{.Title}}</b><p>{{.Text}}</p></div>{{end}}{{if .Support}}<div class="pr"><b>{{.T.supportT}}</b><p>{{.T.support}} <a href="{{.Support}}" rel="noreferrer noopener" target="_blank"><bdi dir="ltr">{{.Support}}</bdi></a></p></div>{{end}}</div>
+</section>
 
-<footer>{{.T.footer}} <bdi>{{.User}}</bdi> · {{.Built}} · <bdi>{{.Title}}</bdi></footer>
+<footer class="foot"><p>{{.T.footer}} <bdi>{{.User}}</bdi> · {{.Built}} · <bdi>{{.Title}}</bdi></p><p class="off"><span class="led on"></span>{{.T.offline}}</p></footer>
 </main>
 <script>{{.JS}}</script>
 </body>
