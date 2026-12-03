@@ -34,3 +34,13 @@ func DeriveCDNPath(psk []byte) string {
 	}
 	return "/" + base64.RawURLEncoding.EncodeToString(b)
 }
+
+// DerivePollPath is the request path on the polling carrier, derived from the
+// PSK like the CDN path but apart from it, and shaped like a static file.
+func DerivePollPath(psk []byte) string {
+	b, err := hkdf.Key(sha256.New, psk, nil, "dvxb/v1/poll-path", 9)
+	if err != nil {
+		return "/static/app.js"
+	}
+	return "/assets/" + base64.RawURLEncoding.EncodeToString(b) + ".js"
+}
