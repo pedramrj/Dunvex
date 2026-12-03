@@ -149,7 +149,7 @@ var addedColumns = []struct{ table, column, def string }{
 // these lists; the importer and the backups pick it up from here too.
 func schema() []string {
 	var out []string
-	for _, l := range [][]string{migrations, accessTables, nodeTables, billingTables, trialTables, supportTables, passkeyTables, iranTables, auditTables, snapshotTables, entryTables} {
+	for _, l := range [][]string{migrations, accessTables, nodeTables, billingTables, trialTables, supportTables, passkeyTables, iranTables, auditTables, snapshotTables, aliasTables, entryTables} {
 		out = append(out, l...)
 	}
 	return out
@@ -657,7 +657,7 @@ func updateUser(q execer, u *User) error {
 	return err
 }
 
-// DeleteUser removes a user and its usage history.
+// DeleteUser removes a user, its usage history and its old links.
 func (s *Store) DeleteUser(id int64) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -666,6 +666,7 @@ func (s *Store) DeleteUser(id int64) error {
 		return err
 	}
 	tx.Exec(`DELETE FROM usage WHERE user_id=?`, id)
+	tx.Exec(`DELETE FROM sub_aliases WHERE user_id=?`, id)
 	tx.Exec(`DELETE FROM users WHERE id=?`, id)
 	return tx.Commit()
 }

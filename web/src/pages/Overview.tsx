@@ -16,13 +16,14 @@ import { LiveChart, Spark, StackBar, UsageChart } from "../components/charts";
 import { NewUserButton, PageHead, can, eventMeta, navigate, useSession } from "../App";
 import { CoreErrors } from "../components/ErrText";
 import { Rack } from "../components/Rack";
+import { ReportPanel } from "../components/Report";
 
 // the live map and its world data load only when the widget is on screen
 const EarthCard = lazy(() => import("../components/Earth").then((m) => ({ default: m.EarthCard })));
 // the live scene (map, globe, equipment, quality): the overview's first screen
 const Scene = lazy(() => import("../components/scene/Scene"));
 
-const widgetKey: Record<Widget, Key> = { scene: "scLive", pulse: "anWeekPulse", live: "liveTraffic", health: "serverHealth", kpis: "kpis", map: "liveMap", network: "network", configs: "configHealth", usage: "usageHistory", top: "topUsers", cores: "cores", events: "recentEvents" };
+const widgetKey: Record<Widget, Key> = { scene: "scLive", pulse: "anWeekPulse", live: "liveTraffic", health: "serverHealth", kpis: "kpis", map: "liveMap", network: "network", configs: "configHealth", usage: "usageHistory", top: "topUsers", cores: "cores", events: "recentEvents", report: "rpTitle" };
 
 export function OverviewPage() {
   const { t, lang, n, pc, sep } = useI18n();
@@ -196,6 +197,8 @@ export function OverviewPage() {
             </Panel>
           )}
         </div>
+
+        {show("report") && <ReportPanel style={order("report")} />}
       </div>
 
       <CustomizeSheet open={custom} onClose={() => setCustom(false)} />
@@ -351,6 +354,7 @@ function ResellerOverview({ d, days, setDays }: { d: Overview; days: number; set
           <UsageChart series={d.series} days={days} exportName={`dunvex-usage-${days}d`} />
         </Panel>
         <TopUsers top={d.top} className="xl:col-span-4" />
+        <ReportPanel className="xl:col-span-12" />
       </div>
     </div>
   );

@@ -75,8 +75,9 @@ func (s *Server) onNoticeNow(u *store.User, now int64) bool {
 // reason first, then the protocols that show the notice page.
 func (s *Server) noticeLinks(r *http.Request, u *store.User, reason string) []string {
 	out := []string{dummyLink(reason)}
+	skip := s.appSkips(r)
 	for _, c := range s.orderedConfigs(r, u) {
-		if strings.HasPrefix(c.Link, "tg://") || strings.HasPrefix(c.Link, "slipnet://") || c.File != "" {
+		if strings.HasPrefix(c.Link, "tg://") || strings.HasPrefix(c.Link, "slipnet://") || c.File != "" || skip(c.InboundID) {
 			continue
 		}
 		if strings.HasPrefix(c.Via, entryVia) && !entryForHiddify(r, c.Via) {

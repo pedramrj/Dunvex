@@ -17,26 +17,27 @@ type BtnProps = ButtonHTMLAttributes<HTMLButtonElement> & {
   icon?: ReactNode;
 };
 
+/** A button's look, also for a link that acts as one (it opens a page elsewhere). */
+export function buttonClass(variant: BtnProps["variant"] = "ghost", size: BtnProps["size"] = "md", className?: string) {
+  return cx(
+    "relative inline-flex items-center justify-center gap-2 rounded-xl font-medium whitespace-nowrap select-none",
+    "transition-[background-color,color,box-shadow,border-color,transform,filter] duration-150 ease-out active:scale-[.97] disabled:opacity-45 disabled:pointer-events-none",
+    size === "sm" && "h-8 px-3 text-[13px]",
+    size === "md" && "h-10 px-4 text-sm",
+    size === "lg" && "h-12 px-5 text-[15px]",
+    variant === "primary" &&
+      "sheen brand-gradient text-white shadow-[0_8px_24px_-10px_color-mix(in_oklab,var(--primary)_80%,transparent),inset_0_1px_0_rgba(255,255,255,.22)] hover:brightness-110",
+    variant === "ghost" && "bg-fg/[.035] text-ink border border-hair hover:bg-fg/[.07] hover:border-hair2",
+    variant === "soft" && "bg-primary/12 text-primary2 border border-primary/30 hover:bg-primary/20",
+    variant === "quiet" && "text-ink2 hover:text-ink hover:bg-fg/[.06]",
+    variant === "danger" && "bg-bad/12 text-bad border border-bad/35 hover:bg-bad/20",
+    className,
+  );
+}
+
 export function Button({ variant = "ghost", size = "md", loading, icon, className, children, disabled, ...rest }: BtnProps) {
   return (
-    <button
-      {...rest}
-      disabled={disabled || loading}
-      className={cx(
-        "relative inline-flex items-center justify-center gap-2 rounded-xl font-medium whitespace-nowrap select-none",
-        "transition-[background-color,color,box-shadow,border-color,transform,filter] duration-150 ease-out active:scale-[.97] disabled:opacity-45 disabled:pointer-events-none",
-        size === "sm" && "h-8 px-3 text-[13px]",
-        size === "md" && "h-10 px-4 text-sm",
-        size === "lg" && "h-12 px-5 text-[15px]",
-        variant === "primary" &&
-          "sheen brand-gradient text-white shadow-[0_8px_24px_-10px_color-mix(in_oklab,var(--primary)_80%,transparent),inset_0_1px_0_rgba(255,255,255,.22)] hover:brightness-110",
-        variant === "ghost" && "bg-fg/[.035] text-ink border border-hair hover:bg-fg/[.07] hover:border-hair2",
-        variant === "soft" && "bg-primary/12 text-primary2 border border-primary/30 hover:bg-primary/20",
-        variant === "quiet" && "text-ink2 hover:text-ink hover:bg-fg/[.06]",
-        variant === "danger" && "bg-bad/12 text-bad border border-bad/35 hover:bg-bad/20",
-        className,
-      )}
-    >
+    <button {...rest} disabled={disabled || loading} className={buttonClass(variant, size, className)}>
       {loading ? <Loader2 className="size-4 animate-spin" /> : icon}
       {children}
     </button>
@@ -116,13 +117,15 @@ export function Select({ value, onChange, options, className }: { value: string;
   );
 }
 
-export function Toggle({ checked, onChange, label, hint, disabled }: { checked: boolean; onChange: (v: boolean) => void; label?: ReactNode; hint?: ReactNode; disabled?: boolean }) {
+export function Toggle({ checked, onChange, label, hint, disabled, ariaLabel }: { checked: boolean; onChange: (v: boolean) => void; label?: ReactNode; hint?: ReactNode; disabled?: boolean; ariaLabel?: string }) {
   return (
     <label className={cx("inline-flex items-start gap-3 select-none", disabled && "opacity-50 pointer-events-none")}>
       <button
         type="button"
         role="switch"
         aria-checked={checked}
+        aria-label={ariaLabel}
+        disabled={disabled}
         onClick={() => onChange(!checked)}
         className={cx(
           "relative mt-0.5 h-6 w-[42px] rounded-full transition-[background-color,box-shadow] duration-200 shrink-0",
