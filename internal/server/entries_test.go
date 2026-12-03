@@ -356,7 +356,7 @@ func TestEntryNetworks(t *testing.T) {
 
 	t.Run("user page", func(t *testing.T) {
 		page := get("Mozilla/5.0 (Linux; Android 14) Chrome/130.0 Mobile", "")
-		if !strings.Contains(page, "Connects to Cloudflare WARP first") && !strings.Contains(page, "اول به WARP کلودفلر وصل می‌شود") {
+		if !strings.Contains(page, "Connects to Cloudflare WARP first") && !strings.Contains(page, "اول به WARP کلادفلر وصل می‌شود") {
 			t.Error("the page does not say which apps open an entry config")
 		}
 	})

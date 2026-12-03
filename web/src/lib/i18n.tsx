@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { domainsEn, domainsFa } from "./i18n-domains";
+import { entriesEn, entriesFa } from "./i18n-entries";
 import { passkeysEn, passkeysFa } from "./i18n-passkeys";
 import { analyticsEn, analyticsFa } from "./i18n-analytics";
 import { salesEn, salesFa } from "./i18n-sales";
@@ -10,6 +11,7 @@ export type Lang = "fa" | "en";
 
 const fa = {
   ...domainsFa,
+  ...entriesFa,
   ...passkeysFa,
   ...analyticsFa,
   ...salesFa,
@@ -1514,6 +1516,7 @@ const fa = {
 type Dict = typeof fa;
 const en: Dict = {
   ...domainsEn,
+  ...entriesEn,
   ...passkeysEn,
   ...analyticsEn,
   ...salesEn,
