@@ -87,8 +87,9 @@ func (f carrierFlags) clientCarriers(psk []byte, relay string) ([]nox.Carrier, e
 		cs = append(cs, nox.Carrier{Carrier: c, Spec: nox.Spec{Kind: "faketcp", Port: p}})
 	}
 	if f.icmp && ip != "" {
-		// The server abroad sends the ICMP requests.
-		c, err := bridge.NewICMPClient(ip, true, id)
+		// The server abroad sends the echo requests and the relay replies, so
+		// serverRequests is false on both ends (it names the relay, not abroad).
+		c, err := bridge.NewICMPClient(ip, false, id)
 		if err != nil {
 			return nil, err
 		}
