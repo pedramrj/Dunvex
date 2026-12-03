@@ -11,6 +11,7 @@ import { Badge, Button, ConfirmButton, Empty, Input, Label, SectionTitle, Select
 import { PageHead, navigate } from "../App";
 import { shortName } from "../components/NetworkMap";
 import { ErrText } from "../components/ErrText";
+import { EntryCopies, EntryNetworksSection, useEntries } from "./EntryNetworks";
 
 /** the program that serves each engine, as shown on the cards */
 const engineName: Record<string, string> = { singbox: "sing-box", mtg: "mtg", awg: "AmneziaWG", mita: "mita", trusttunnel: "TrustTunnel", dnstt: "dnstt", slipstream: "Slipstream", vaydns: "VayDNS", ssh: "SSH (built in)", xray: "Xray" };
@@ -18,6 +19,7 @@ const engineName: Record<string, string> = { singbox: "sing-box", mtg: "mtg", aw
 export function ProtocolsPage({ arg }: { arg?: string }) {
   const { t, lang, n } = useI18n();
   const toast = useToast();
+  const entries = useEntries(); // the entry networks in front of the server (EntryNetworks.tsx)
   const [inbounds, setInbounds] = useState<Inbound[] | null>(null);
   const [presets, setPresets] = useState<Preset[]>([]);
   const [nodes, setNodes] = useState<NodeView[]>([]);
@@ -46,7 +48,7 @@ export function ProtocolsPage({ arg }: { arg?: string }) {
 
   const toggle = (i: Inbound, enabled: boolean) =>
     api<{ warning?: string }>(`inbounds/${i.id}`, { method: "PUT", body: { enabled } })
-      .then((r) => { if (r.warning) toast(r.warning, "error"); load(); })
+      .then((r) => { if (r.warning) toast(r.warning, "error"); load(); entries.load(); })
       .catch((e) => toast(e.message, "error"));
   const errors = inbounds?.filter((i) => i.error).length ?? 0;
 
@@ -135,6 +137,7 @@ export function ProtocolsPage({ arg }: { arg?: string }) {
                           {i.enabled && !i.error && worst[i.id]?.status === "fail" && worst[i.id].error && (
                             <ErrText raw={worst[i.id].error!} compact className="-mt-1 text-[12px] text-bad/90" />
                           )}
+                          <EntryCopies inbound={i.id} entries={entries} />
                           {i.error ? (
                             <div className="flex gap-2 items-start rounded-xl bg-bad/[.08] border border-bad/30 px-3 py-2 text-[12px] text-bad">
                               <AlertTriangle className="size-4 shrink-0 mt-0.5 text-bad" />
@@ -157,9 +160,11 @@ export function ProtocolsPage({ arg }: { arg?: string }) {
         </div>
       )}
 
-      <AddSheet open={!!adding} group={addGroup} presets={presets} nodes={nodes} onClose={close} onDone={() => { load(); close(); }} />
+      {inbounds && inbounds.length > 0 && <EntryNetworksSection entries={entries} />}
+
+      <AddSheet open={!!adding} group={addGroup} presets={presets} nodes={nodes} onClose={close} onDone={() => { load(); entries.load(); close(); }} />
       {editing && byId[editing.preset] && <EditSheet key={editing.id} inbound={editing} preset={byId[editing.preset]} nodes={nodes}
-        original={editing.params?.copyOf ? inbounds?.find((x) => x.id === editing.params.copyOf) : undefined} onClose={close} onDone={() => { load(); }} />}
+        original={editing.params?.copyOf ? inbounds?.find((x) => x.id === editing.params.copyOf) : undefined} onClose={close} onDone={() => { load(); entries.load(); }} />}
     </div>
   );
 }

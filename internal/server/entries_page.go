@@ -15,7 +15,7 @@ var entryPageText = map[string][2]string{
 		"Connects to Psiphon first and reaches the server through it. Opens in the Hiddify app only (4.0.5 or later): import the subscription link in Hiddify.",
 	},
 	"entry_warp": {
-		"اول به WARP کلودفلر وصل می‌شود و از آنجا به سرور می‌رسد. با لینک اشتراک در Hiddify، برنامه‌های Clash Meta (FlClash، Clash Verge Rev، Clash Party)، برنامه‌های sing-box و v2rayNG و v2rayN (اشتراک JSON) باز می‌شود.",
+		"اول به WARP کلادفلر وصل می‌شود و از آنجا به سرور می‌رسد. با لینک اشتراک در Hiddify، برنامه‌های Clash Meta (FlClash، Clash Verge Rev، Clash Party)، برنامه‌های sing-box و v2rayNG و v2rayN (اشتراک JSON) باز می‌شود.",
 		"Connects to Cloudflare WARP first and reaches the server through it. Opens with the subscription link in Hiddify, the Clash Meta apps (FlClash, Clash Verge Rev, Clash Party), the sing-box apps, and v2rayNG and v2rayN (JSON subscription).",
 	},
 	"entry_masque": {
