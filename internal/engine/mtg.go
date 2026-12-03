@@ -59,7 +59,7 @@ func (m *Manager) Cores() []*Core {
 // CoreStatuses is the state of every core in Cores, and of AmneziaWG once
 // it is installed or wanted.
 func (m *Manager) CoreStatuses() []Status {
-	out := []Status{}
+	out := []Status{dunvexCoreStatus()} // Dunvex Core first: it is built in
 	for _, c := range m.Cores() {
 		out = append(out, c.Status())
 	}
