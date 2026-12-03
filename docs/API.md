@@ -61,6 +61,7 @@ Role: **R** any admin (resellers see only their own users), **A** admin or owner
 | GET | `/users/{id}/usage` | R | Hourly usage history |
 | GET | `/users/{id}/configs` | R | Share links and subscription address |
 | GET | `/presets` | A | Every protocol preset and its fields |
+| GET | `/presets/ready` | A | What the server has for the protocols that depend on it: `{"domain":true}` once it has its own domain (the CDN protocols need it) |
 | GET | `/inbounds` | A | Inbounds with their errors |
 | POST | `/inbounds` | A | Add an inbound: `{"preset":"vless-reality-universal","port":443,"params":{"sni":"www.speedtest.net"},"nodeId":0}` (`nodeId`: the server, 0 = this one) |
 | PUT | `/inbounds/{id}` | A | Change an inbound. `params.names` picks the names that give configs (`["@direct","cdn2.example.com","@relay:3"]`; empty = all) |

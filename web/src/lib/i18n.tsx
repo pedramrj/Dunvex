@@ -6,6 +6,7 @@ import { salesEn, salesFa } from "./i18n-sales";
 import { safetyEn, safetyFa } from "./i18n-safety";
 import { sceneEn, sceneFa } from "./i18n-scene";
 import { migrateEn, migrateFa } from "./i18n-migrate";
+import { linesEn, linesFa } from "./i18n-lines";
 
 export type Lang = "fa" | "en";
 
@@ -17,6 +18,7 @@ const fa = {
   ...safetyFa,
   ...sceneFa,
   ...migrateFa,
+  ...linesFa,
   brand: "دانوکس",
   overview: "نمای کلی",
   users: "کاربران",
@@ -1522,6 +1524,7 @@ const en: Dict = {
   ...safetyEn,
   ...sceneEn,
   ...migrateEn,
+  ...linesEn,
   brand: "Dunvex",
   overview: "Overview",
   users: "Users",

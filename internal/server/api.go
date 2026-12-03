@@ -122,6 +122,7 @@ func (s *Server) apiMux() http.Handler {
 	h("POST /wallet/topup", R, s.topUp)
 
 	h("GET /presets", A, func(w http.ResponseWriter, r *http.Request) { writeJSON(w, 200, protocol.All()) })
+	h("GET /presets/ready", A, s.presetsReady)
 	h("GET /inbounds", A, s.listInbounds)
 	h("GET /inbounds/{id}/names", A, s.inboundNames)
 	h("POST /inbounds", A, s.createInbound)
@@ -1169,6 +1170,13 @@ type inboundRequest struct {
 	Params map[string]any `json:"params"`
 	NodeID int64          `json:"nodeId"`
 	prefer int            // a copy: its original's port, taken where it is free
+}
+
+// presetsReady tells the Protocols page what this server has for the protocols
+// that depend on it, so it can show which ones a tick adds as they are: the
+// CDN ones need the server's own domain first.
+func (s *Server) presetsReady(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, 200, map[string]any{"domain": strings.TrimSpace(s.St.GetSetting("domain", "")) != ""})
 }
 
 func (s *Server) createInbound(w http.ResponseWriter, r *http.Request) {
