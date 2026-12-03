@@ -9,9 +9,17 @@ import { Button, Input, Label, SectionTitle, Select, Toggle, useToast } from "..
 // turns each network on and sets it up; under each protocol's card, its
 // configs through the networks have a switch each.
 
-export type EntryNet = { on: boolean; region?: string; kind?: string; port?: number; link?: string; label?: string };
+export type EntryNet = { on: boolean; region?: string; kind?: string; port?: number; link?: string; label?: string; mode?: string; host?: string; inbound?: number };
 export type EntryCopy = { id: string; name: string; on: boolean };
-export type Entries = { nets: Record<string, EntryNet>; order: string[]; copies: Record<string, EntryCopy[]>; devices: Record<string, number> };
+/** the Cloudflare Tunnel and Worker: the protocols they can carry and what runs (entrycf.go) */
+export type EdgeView = {
+  origins?: { id: number; name: string; port: number; quick: boolean; relay: boolean }[];
+  origin: string;
+  token: boolean;
+  tunnel: { host?: string; error?: string; running?: boolean };
+  worker: { host?: string };
+};
+export type Entries = { nets: Record<string, EntryNet>; order: string[]; copies: Record<string, EntryCopy[]>; devices: Record<string, number>; edge?: EdgeView };
 
 export function useEntries() {
   const toast = useToast();
@@ -40,7 +48,8 @@ export function EntryNetworksSection({ entries }: { entries: EntriesState }) {
   const [busy, setBusy] = useState(false);
   useEffect(() => { if (entries.data) setNets(entries.data.nets); }, [entries.data]);
   if (!entries.data) return null;
-  const { order, copies, devices } = entries.data;
+  const { order, copies, devices, edge } = entries.data;
+  const origins = edge?.origins ?? [];
   const configs = (id: string) => Object.values(copies).reduce((sum, l) => sum + l.filter((c) => c.id === id && c.on).length, 0);
   const set = (id: string, patch: Partial<EntryNet>) => setNets((m) => ({ ...m, [id]: { ...(m[id] ?? { on: false }), ...patch } }));
   const dirty = JSON.stringify(nets) !== JSON.stringify(entries.data.nets);
@@ -108,6 +117,38 @@ export function EntryNetworksSection({ entries }: { entries: EntriesState }) {
                   </div>
                 </div>
               )}
+              {net.on && id === "tunnel" && (
+                <div className="flex flex-col gap-3">
+                  <div>
+                    <Label>{t("enTunnelMode")}</Label>
+                    <Select value={net.mode || "quick"} onChange={(v) => set(id, { mode: v })} options={[{ value: "quick", label: t("enTunnelQuick") }, { value: "named", label: t("enTunnelNamed") }]} />
+                  </div>
+                  {net.mode === "named" ? (
+                    <div>
+                      <Label hint={t("enTunnelHostHint")}>{t("enTunnelHost")}</Label>
+                      <Input dir="ltr" className="font-mono text-[12px]" placeholder="tunnel.example.com" value={net.host ?? ""} onChange={(e) => set(id, { host: e.target.value.trim().toLowerCase() })} />
+                    </div>
+                  ) : (
+                    <div>
+                      <Label>{t("enTunnelProto")}</Label>
+                      <Select value={String(net.inbound ?? 0)} onChange={(v) => set(id, { inbound: Number(v) || undefined })}
+                        options={[{ value: "0", label: t("enTunnelFirst") }, ...origins.filter((o) => o.quick).map((o) => ({ value: String(o.id), label: o.name + " · " + o.port }))]} />
+                    </div>
+                  )}
+                  <EdgeState saved={entries.data!.nets[id]?.on} host={edge?.tunnel.host} running={edge?.tunnel.running} error={edge?.tunnel.error}
+                    notes={[net.mode === "named" && !edge?.token && t("enEdgeNoToken"), !origins.length && t("enEdgeNoProto")]} />
+                </div>
+              )}
+              {net.on && id === "worker" && (
+                <div className="flex flex-col gap-3">
+                  <div>
+                    <Label hint={t("enWorkerHostHint")}>{t("enWorkerHost")}</Label>
+                    <Input dir="ltr" className="font-mono text-[12px]" placeholder="relay.example.com" value={net.host ?? ""} onChange={(e) => set(id, { host: e.target.value.trim().toLowerCase() })} />
+                  </div>
+                  <EdgeState saved={entries.data!.nets[id]?.on} host={edge?.worker.host}
+                    notes={[!edge?.token && t("enEdgeNoToken"), !edge?.origin && t("enWorkerNoOrigin"), !!edge?.origin && !origins.some((o) => o.relay) && t("enWorkerNoProto")]} />
+                </div>
+              )}
               {net.on && id === "custom" && (
                 <div className="flex flex-col gap-3">
                   <div>
@@ -132,6 +173,25 @@ export function EntryNetworksSection({ entries }: { entries: EntriesState }) {
         <Button variant="primary" loading={busy} disabled={!dirty || busy} onClick={save}>{t("enSave")}</Button>
       </div>
     </section>
+  );
+}
+
+/** where the tunnel's or the Worker's configs go, once saved, and what stops them */
+function EdgeState({ saved, host, running, error, notes }: { saved?: boolean; host?: string; running?: boolean; error?: string; notes: (string | false)[] }) {
+  const { t } = useI18n();
+  const shown = notes.filter(Boolean) as string[];
+  return (
+    <div className="text-[12px] leading-relaxed flex flex-col gap-1">
+      {saved && (host ? (
+        <div className="flex items-center gap-2 min-w-0">
+          {running !== undefined && <span className={cx("led", running && "on")} />}
+          <span className="text-ink3 shrink-0">{t("enEdgeAddr")}:</span>
+          <bdi dir="ltr" className="font-mono truncate">{host}</bdi>
+        </div>
+      ) : !error && !shown.length && <div className="text-ink3">{t("enEdgeWaiting")}</div>)}
+      {saved && error && <div className="text-bad/90" dir="auto">{error}</div>}
+      {shown.map((n) => <div key={n} className="text-warn">{n}</div>)}
+    </div>
   );
 }
 
