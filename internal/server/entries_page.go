@@ -34,4 +34,12 @@ var entryPageText = map[string][2]string{
 		"اول از یک پراکسی دیگر رد می‌شود و از آنجا به سرور می‌رسد. با لینک اشتراک در Hiddify و v2rayNG و v2rayN (اشتراک JSON) باز می‌شود؛ اگر آن پراکسی SOCKS یا HTTP باشد، در برنامه‌های Clash Meta و sing-box هم.",
 		"Goes through another proxy first and reaches the server from there. Opens with the subscription link in Hiddify and in v2rayNG and v2rayN (JSON subscription); when that proxy is SOCKS or HTTP, also in the Clash Meta and sing-box apps.",
 	},
+	"entry_tunnel": {
+		"از تونل کلادفلر به سرور می‌رسد: برنامه فقط به کلادفلر وصل می‌شود. یک کانفیگ معمولی است و در همهٔ برنامه‌ها باز می‌شود؛ اگر روزی وصل نشد، اشتراک را به‌روز کنید (نام تونل موقت گاهی عوض می‌شود).",
+		"Reaches the server through a Cloudflare Tunnel: the app connects only to Cloudflare. A plain config that opens in every app; if one day it stops connecting, update the subscription (a quick tunnel's name changes now and then).",
+	},
+	"entry_worker": {
+		"از یک Worker کلادفلر به سرور می‌رسد: برنامه فقط به کلادفلر وصل می‌شود. یک کانفیگ معمولی است و در همهٔ برنامه‌ها باز می‌شود.",
+		"Reaches the server through a Cloudflare Worker: the app connects only to Cloudflare. A plain config that opens in every app.",
+	},
 }

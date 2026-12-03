@@ -56,7 +56,7 @@ const (
 )
 
 // entryOrder is the order of the networks on the page and in the configs.
-var entryOrder = []string{entryPsiphon, entryWARP, entryMASQUE, entryTor, entryLocal, entryCustom}
+var entryOrder = []string{entryPsiphon, entryWARP, entryMASQUE, entryTor, entryLocal, entryCustom, entryTunnel, entryWorker}
 
 // entryNet is the setting of one network.
 type entryNet struct {
@@ -66,6 +66,10 @@ type entryNet struct {
 	Port   int    `json:"port,omitempty"`   // a local port
 	Link   string `json:"link,omitempty"`   // the custom entry
 	Label  string `json:"label,omitempty"`  // the name in configs of a local port or the custom entry
+
+	Mode    string `json:"mode,omitempty"`    // the tunnel: quick or named (entrycf.go)
+	Host    string `json:"host,omitempty"`    // the named tunnel's name; the Worker's own domain ("" = workers.dev)
+	Inbound int64  `json:"inbound,omitempty"` // the protocol a quick tunnel carries (0 = the first that can go)
 }
 
 func (s *Server) entryNets() map[string]entryNet {
@@ -89,6 +93,9 @@ func entryLive(nets map[string]entryNet) []string {
 func entryCheck(id string, n entryNet) string {
 	if len([]rune(n.Label)) > 40 || strings.ContainsAny(n.Label, "#§\n") || strings.Contains(n.Label, "->") {
 		return "a name of up to 40 characters, without # § or ->"
+	}
+	if entryEdge(id) {
+		return edgeCheck(id, n) // entrycf.go
 	}
 	switch id {
 	case entryPsiphon:
@@ -171,6 +178,10 @@ func entryTitle(id string, n entryNet) string {
 			return n.Label
 		}
 		return "Custom"
+	case entryTunnel:
+		return "Tunnel"
+	case entryWorker:
+		return "Worker"
 	}
 	return id
 }
@@ -238,7 +249,7 @@ func (s *Server) entryItems(u *store.User, items []profileItem) []profileItem {
 			continue
 		}
 		for _, id := range live {
-			if !entryCarries(id, nets[id], it.p) || entryOff(it.in, id) {
+			if entryEdge(id) || !entryCarries(id, nets[id], it.p) || entryOff(it.in, id) {
 				continue
 			}
 			name := it.name + " · " + entryTitle(id, nets[id])
@@ -249,7 +260,7 @@ func (s *Server) entryItems(u *store.User, items []profileItem) []profileItem {
 			out = append(out, profileItem{it.p, it.in, name, it.env, entryVia + id, 0})
 		}
 	}
-	return out
+	return s.edgeItems(u, nets, live, out, seen) // the tunnel and the Worker (entrycf.go)
 }
 
 // ---------------------------------------------------------------- Hiddify (links)
@@ -267,6 +278,9 @@ func hiddifyVersion(r *http.Request) string {
 // entryForHiddify reports whether the app asking is a Hiddify that runs the
 // entry config of via ("entry:<network>").
 func entryForHiddify(r *http.Request, via string) bool {
+	if entryEdge(strings.TrimPrefix(via, entryVia)) {
+		return true // a plain config at Cloudflare's name: every app opens it
+	}
 	v := hiddifyVersion(r)
 	need := entryHiddify
 	if via == entryVia+entryMASQUE {
@@ -350,6 +364,10 @@ func (s *Server) entryConfigs(u *store.User, out []ConfigEntry) []ConfigEntry {
 		if l == "" || strings.Contains(l, " -> ") {
 			continue
 		}
+		if entryEdge(id) {
+			out = append(out, ConfigEntry{InboundID: it.in.ID, Preset: it.in.Preset, Name: it.name, Link: l, Via: it.via})
+			continue
+		}
 		hop := entryHopLink(id, nets[id], u, it.in)
 		out = append(out, ConfigEntry{InboundID: it.in.ID, Preset: it.in.Preset, Name: it.name, Link: l + " -> " + hop, Via: it.via})
 	}
@@ -381,7 +399,7 @@ func (s *Server) entryHops(r *http.Request, u *store.User, format string) *entry
 // an entry config, false to leave it out (this app cannot chain the network).
 func (h *entryHops) hop(it profileItem) (string, bool) {
 	id, ok := strings.CutPrefix(it.via, entryVia)
-	if !ok {
+	if !ok || entryEdge(id) {
 		return "", true
 	}
 	if _, done := h.tags[id]; !done {
@@ -732,10 +750,20 @@ func (s *Server) entryCopies(nets map[string]entryNet) map[int64][]entryCopy {
 	out := map[int64][]entryCopy{}
 	inbounds, _ := s.St.Inbounds()
 	live := entryLive(nets)
+	edge := map[string]map[int64]bool{} // the protocols the tunnel and the Worker carry
+	for _, id := range live {
+		if entryEdge(id) {
+			edge[id] = map[int64]bool{}
+			list, _ := s.edgeFor(id, nets[id])
+			for _, o := range list {
+				edge[id][o.in.ID] = true
+			}
+		}
+	}
 	for _, in := range inbounds {
 		p := protocol.Get(in.Preset)
 		for _, id := range live {
-			if entryCarries(id, nets[id], p) {
+			if (entryEdge(id) && edge[id][in.ID]) || (!entryEdge(id) && entryCarries(id, nets[id], p)) {
 				out[in.ID] = append(out[in.ID], entryCopy{id, entryTitle(id, nets[id]), !entryOff(in, id)})
 			}
 		}
@@ -752,7 +780,7 @@ func (s *Server) getEntries(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	devices, _ := s.St.EntryWarpCount()
-	writeJSON(w, 200, map[string]any{"nets": nets, "order": entryOrder, "copies": s.entryCopies(nets), "devices": devices})
+	writeJSON(w, 200, map[string]any{"nets": nets, "order": entryOrder, "copies": s.entryCopies(nets), "devices": devices, "edge": s.edgeView(nets)})
 }
 
 // putEntries saves the networks' settings (PUT /entries).
@@ -769,6 +797,7 @@ func (s *Server) putEntries(w http.ResponseWriter, r *http.Request) {
 	for _, id := range entryOrder {
 		n := in.Nets[id]
 		n.Region, n.Kind, n.Label, n.Link = strings.TrimSpace(n.Region), strings.TrimSpace(n.Kind), strings.TrimSpace(n.Label), strings.TrimSpace(n.Link)
+		n.Mode, n.Host = strings.TrimSpace(n.Mode), strings.TrimSuffix(strings.ToLower(strings.TrimSpace(n.Host)), ".")
 		if msg := entryCheck(id, n); msg != "" {
 			fail(w, 400, entryTitle(id, entryNet{})+": "+msg)
 			return
@@ -778,11 +807,18 @@ func (s *Server) putEntries(w http.ResponseWriter, r *http.Request) {
 			on = append(on, id)
 		}
 	}
+	ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
+	defer cancel()
+	if err := s.setupEdge(ctx, s.entryNets(), nets); err != nil { // the tunnel and the Worker at Cloudflare (entrycf.go)
+		fail(w, 400, err.Error())
+		return
+	}
 	b, _ := json.Marshal(nets)
 	if err := s.St.SetSetting(entriesKey, string(b)); err != nil {
 		fail(w, 500, err.Error())
 		return
 	}
+	s.kickTunnel()
 	s.St.PruneEntryWarps()
 	s.St.Log("settings", "%s set the entry networks (on: %s)", adminOf(r).Username, strings.Join(on, ", "))
 	s.getEntries(w, r)

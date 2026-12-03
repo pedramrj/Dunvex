@@ -55,6 +55,7 @@ type Server struct {
 	Hooks         *webhook.Sender        // delivers events to webhooks
 
 	evCount eventCounter // events by kind since the start, for the metrics
+	edge    edgeRun      // the tunnel's cloudflared (entrycf.go)
 
 	Tunnels *relay.Tunnels // this server's links to reverse relays in front of it
 
