@@ -1116,6 +1116,11 @@ func (s *Server) checkServer(nodeID int64, p *protocol.Preset) string {
 			return msg
 		}
 	}
+	if protocol.IsMasque(p) {
+		if msg := s.masqueBlocked(nodeID); msg != "" {
+			return msg
+		}
+	}
 	if nodeID == 0 {
 		return ""
 	}

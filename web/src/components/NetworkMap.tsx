@@ -8,7 +8,7 @@ import { Logo } from "./Logo";
 import { Flag } from "./Flag";
 
 export const shortName: Record<string, string> = {
-  "vless-xdns": "XDNS", "vless-xicmp": "xICMP", "dnstt": "dnstt", "slipstream": "Slipstream", "vaydns": "VayDNS", "mtproto": "Telegram", "amneziawg": "AmneziaWG", "mieru": "Mieru", "mieru-udp": "Mieru UDP", "trusttunnel": "TrustTunnel", "ssh": "SSH",
+  "vless-xdns": "XDNS", "vless-xicmp": "xICMP", "dnstt": "dnstt", "slipstream": "Slipstream", "vaydns": "VayDNS", "mtproto": "Telegram", "amneziawg": "AmneziaWG", "mieru": "Mieru", "mieru-udp": "Mieru UDP", "trusttunnel": "TrustTunnel", "ssh": "SSH", "masque": "MASQUE",
   "vless-reality-vision": "Vision", "vless-reality-universal": "Vision U", "vless-reality-xhttp": "XHTTP", "vless-reality-grpc": "gRPC", "trojan-reality": "Trojan",
   "vless-xhttp-tls": "XHTTP", "vless-ws-tls": "WS", "vless-httpupgrade-tls": "HTTPUpgrade", "vless-grpc-tls": "gRPC",
   "trojan-ws-tls": "Trojan WS", "vmess-ws-tls": "VMess", "vmess-ws": "VMess WS", "trojan-tls": "Trojan", "vless-enc-xhttp": "PQ-XHTTP",

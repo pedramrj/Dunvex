@@ -41,6 +41,27 @@ func CheckParams(p *Preset, params map[string]any) error {
 				return fmt.Errorf("obfuscation type: %q is neither salamander nor gecko", k)
 			}
 			params[f.Key] = k
+		case "protocol":
+			if !IsMasque(p) {
+				continue // TrustTunnel's is one of its select's options
+			}
+			k := strings.ToLower(strings.TrimSpace(fmt.Sprint(v)))
+			if k == "" {
+				k = MasqueProtocols[0]
+			}
+			if k != "h3" && k != "h2" {
+				return fmt.Errorf("HTTP version: %q is neither h3 nor h2", k)
+			}
+			params[f.Key] = k
+		case "path":
+			if !IsMasque(p) {
+				continue
+			}
+			path, err := checkMasquePath(fmt.Sprint(v))
+			if err != nil {
+				return fmt.Errorf("path: %w", err)
+			}
+			params[f.Key] = path
 		case "dns":
 			if !IsOpenVPN(p) {
 				continue // AmneziaWG and TrustTunnel take theirs as written
