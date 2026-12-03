@@ -116,15 +116,18 @@ To set them up:
   carries data through a Bale Meet call ([IRAN-2026.md](IRAN-2026.md)). As a Bridge carrier, the relay and the server
   abroad would each join a meeting and pass Bridge frames (already encrypted by the session layer, so the meeting key
   in the link does not matter) through a WebRTC data channel, or a media track if data channels are cut, under the
-  SFU's ~6.5 Mbps per track. The owner has asked for this to be built. What is buildable and testable here without an
-  account: the generic WebRTC transport — a pion data-channel carrier that meets the `bridge.Carrier` method set,
-  tested against a local WebRTC stand-in. What is not, and so still waits: joining a real Bale meeting needs Bale's own
-  meeting protocol, which needs a Bale account and can only be worked out and tested inside Iran. Before reusing any of
-  kulikov0/whitelist-bypass-iran, check its licence and credit it in `NOTICE`. A Bale account is made with a phone
-  number, and the service is domestic and under Iranian rules, so the account's owner is identifiable: the panel must
-  tell the admin to use a dedicated number, never a personal one, and to treat the account as burnable. To finish it:
-  two Bale accounts (the admin's, dedicated numbers), the meeting sign-in as kulikov0/whitelist-bypass-iran does it,
-  the pion client on both ends, and a test inside Iran in whitelist mode, with the user's go-ahead.
+  SFU's ~6.5 Mbps per track. The transport half is built and tested: `internal/bridge/carrier_webrtc.go` is a pion
+  data-channel carrier that meets the `bridge.Carrier` method set (one unordered, no-retransmit channel, since the kcp
+  layer above makes the stream reliable) and takes a `Signaler` for the handshake; `carrier_webrtc_test.go` connects two
+  of them over an in-process stand-in and passes frames both ways. It is beta and wired nowhere — no relay enables it
+  and no panel shows it, because it has no real `Signaler` yet. No third-party code was reused: it is written fresh on
+  pion/webrtc. What still waits: a real `Signaler` that carries the offer and answer inside a Bale meeting (as
+  kulikov0/whitelist-bypass-iran does), which needs a Bale account and can only be worked out and tested inside Iran; if
+  any of that project's code is reused, check its licence and credit it in `NOTICE`. A Bale account is made with a phone
+  number, and the service is domestic and under Iranian rules, so the account's owner is identifiable: a panel that ever
+  exposes this must tell the admin to use a dedicated number, never a personal one, and to treat the account as
+  burnable. To finish it: two Bale accounts (the admin's, dedicated numbers), the meeting sign-in and the `Signaler`
+  over it, the pion client on both ends, and a test inside Iran in whitelist mode, with the user's go-ahead.
 - **A relay through Google's services** was not built: it would work against Google's terms and limits. (Google turned
   off domain fronting in 2018, and the remaining way — repurposing a Google product as a traffic relay — breaks
   Google's terms and gets the account closed, so it is not shipped as a carrier.)
@@ -142,8 +145,9 @@ whether users reach the emergency configs during one can be seen only inside Ira
 Tests: `internal/relay/netstate_test.go` (the states, the hold, the admin's override, sleeping carriers, the emergency
 configs asleep and awake), `internal/bridge/shutdown_carriers_test.go` (polling, reverse DNS, address lanes, budgets),
 `internal/server/shutdown_test.go` (what the panel sends each end, the hop, the configs last in the subscription and in
-the pack, refused settings), `internal/node/shutdown_test.go` (the relay keeps all of it across a restart) and
-`internal/engine/shutdown_test.go` (the target's inbounds for them).
+the pack, refused settings), `internal/node/shutdown_test.go` (the relay keeps all of it across a restart),
+`internal/engine/shutdown_test.go` (the target's inbounds for them) and `internal/bridge/carrier_webrtc_test.go` (the
+WebRTC transport carrier over an in-process stand-in).
 
 ---
 
@@ -265,15 +269,17 @@ DNS داخلی می‌رسند، آن را به‌جایش بگذارید.
 - **حامل بله‌میت برای حالت لیست سفید.** تماس‌های بله داخل لیست سفید می‌مانند و kulikov0/whitelist-bypass-iran داده را
   از راه یک تماس بله‌میت رد می‌کند ([IRAN-2026.md](IRAN-2026.md)). به‌عنوان حامل پل، رله و سرور خارج هر کدام وارد یک
   جلسه می‌شوند و فریم‌های پل را (که لایهٔ جلسه از قبل رمزگذاری کرده، پس کلید جلسه در لینک اهمیتی ندارد) از کانال
-  دادهٔ WebRTC، یا اگر کانال داده بسته بود از یک ترک رسانه، زیر سقف ~۶٫۵ مگابیت بر ثانیهٔ هر ترک SFU رد می‌کنند. مالک
-  خواسته این ساخته شود. آن‌چه بدون حساب همین‌جا ساختنی و آزمودنی است: ترابرد عمومی WebRTC — یک حامل کانال‌دادهٔ pion که
-  مجموعهٔ متدهای `bridge.Carrier` را برآورده می‌کند، آزموده با یک جایگزین محلی WebRTC. آن‌چه نیست و می‌ماند: ورود به یک
-  جلسهٔ واقعی بله به پروتکل جلسهٔ خود بله نیاز دارد، که حساب بله می‌خواهد و فقط داخل ایران درمی‌آید و آزموده می‌شود. پیش
-  از استفاده از هر بخش kulikov0/whitelist-bypass-iran، پروانه‌اش را بررسی کنید و در `NOTICE` به آن اعتبار بدهید. حساب
-  بله با شمارهٔ تلفن ساخته می‌شود و این سرویس داخلی و زیر قوانین ایران است، پس صاحب حساب شناسایی‌پذیر است: پنل باید به
-  مدیر بگوید شمارهٔ جدا بگذارد، نه شخصی، و حساب را سوختنی بداند. برای تمام کردنش: دو حساب بله (از مدیر، با شماره‌های
-  جدا)، ورود به جلسه به همان روشی که kulikov0/whitelist-bypass-iran انجام می‌دهد، کلاینت pion در هر دو سر، و آزمایش
-  داخل ایران در حالت لیست سفید، با اجازهٔ کاربر.
+  دادهٔ WebRTC، یا اگر کانال داده بسته بود از یک ترک رسانه، زیر سقف ~۶٫۵ مگابیت بر ثانیهٔ هر ترک SFU رد می‌کنند. نیمهٔ ترابرد ساخته و آزموده شد: `internal/bridge/carrier_webrtc.go` یک حامل کانال‌دادهٔ pion است که
+  مجموعهٔ متدهای `bridge.Carrier` را برآورده می‌کند (یک کانال بی‌ترتیب و بدون بازارسال، چون لایهٔ kcp بالادست جریان را
+  قابل‌اتکا می‌کند) و برای دست‌دادن یک `Signaler` می‌گیرد؛ `carrier_webrtc_test.go` دو نمونه را از راه یک جایگزین
+  درون‌فرایندی به هم وصل می‌کند و فریم را در هر دو جهت رد می‌کند. بتا است و به جایی وصل نیست — هیچ رله‌ای روشنش نمی‌کند و
+  در هیچ پنلی دیده نمی‌شود، چون هنوز `Signaler` واقعی ندارد. از کد شخص دیگری استفاده نشد: تازه و روی pion/webrtc نوشته
+  شده. آن‌چه می‌ماند: یک `Signaler` واقعی که offer و answer را داخل یک جلسهٔ بله رد کند (همان کاری که
+  kulikov0/whitelist-bypass-iran می‌کند)، که حساب بله می‌خواهد و فقط داخل ایران درمی‌آید و آزموده می‌شود؛ اگر از کد آن
+  پروژه استفاده شد، پروانه‌اش را بررسی و در `NOTICE` به آن اعتبار بدهید. حساب بله با شمارهٔ تلفن ساخته می‌شود و این
+  سرویس داخلی و زیر قوانین ایران است، پس صاحب حساب شناسایی‌پذیر است: هر پنلی که روزی این را عرضه کند باید به مدیر بگوید
+  شمارهٔ جدا بگذارد، نه شخصی، و حساب را سوختنی بداند. برای تمام کردنش: دو حساب بله (از مدیر، با شماره‌های جدا)، ورود به
+  جلسه و `Signaler` روی آن، کلاینت pion در هر دو سر، و آزمایش داخل ایران در حالت لیست سفید، با اجازهٔ کاربر.
 - **رله از راه سرویس‌های گوگل** ساخته نشد: با شرایط و محدودیت‌های گوگل در تضاد است. (گوگل در ۲۰۱۸ دامنه‌فرانتینگ را بست،
   و تنها راه مانده — تبدیل یک محصول گوگل به رلهٔ ترافیک — شرایط گوگل را زیر پا می‌گذارد و حساب را به بسته‌شدن می‌کشاند،
   پس به‌عنوان حامل عرضه نمی‌شود.)
