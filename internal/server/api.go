@@ -124,6 +124,9 @@ func (s *Server) apiMux() http.Handler {
 	h("GET /presets", A, func(w http.ResponseWriter, r *http.Request) { writeJSON(w, 200, protocol.All()) })
 	h("GET /inbounds", A, s.listInbounds)
 	h("GET /inbounds/{id}/names", A, s.inboundNames)
+	h("PUT /inbounds/{id}/entries", A, s.putInboundEntries)
+	h("GET /entries", A, s.getEntries)
+	h("PUT /entries", A, s.putEntries)
 	h("POST /inbounds", A, s.createInbound)
 	h("PUT /inbounds/{id}", A, s.updateInbound)
 	h("DELETE /inbounds/{id}", A, s.deleteInbound)
@@ -977,7 +980,7 @@ func (s *Server) configsFor(u *store.User) []ConfigEntry {
 			}
 		}
 	}
-	return out
+	return s.entryConfigs(u, out) // entries.go
 }
 
 // sshExtras is what an SSH config has besides its ssh:// link (the Hiddify
