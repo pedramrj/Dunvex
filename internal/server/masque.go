@@ -2,8 +2,6 @@ package server
 
 import (
 	"fmt"
-	"net/http"
-	"strings"
 
 	"github.com/pedramrj/dunvex/internal/protocol"
 )
@@ -36,15 +34,4 @@ func (s *Server) masqueBlocked(nodeID int64) string {
 		}
 	}
 	return ""
-}
-
-// masqueInList reports whether the plain list of links for the app that sent
-// r may carry masque:// links. Hiddify gets none: its link reader (ray2sing)
-// takes every masque:// link for a Cloudflare WARP device, so ours would turn
-// into a WARP device with no key aimed at this server, which cannot sign in
-// here, and a line its core refuses fails the whole profile. Every other app
-// gets them: the Xray-based ones build one config per link and skip a link
-// they cannot open.
-func masqueInList(r *http.Request) bool {
-	return r == nil || !strings.Contains(strings.ToLower(r.UserAgent()), "hiddify")
 }

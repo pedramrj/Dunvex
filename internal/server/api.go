@@ -57,6 +57,7 @@ func (s *Server) apiMux() http.Handler {
 
 	h("GET /overview", R, s.overview)
 	h("GET /status", R, s.status)
+	h("GET /diagnostics", R, s.diagnostics) // for a report to the makers of Dunvex (report.go)
 	h("GET /analytics", A, s.analytics)
 	h("GET /analytics/drill", A, s.analyticsDrill)
 	h("GET /analytics/live", A, s.analyticsLive)
@@ -122,8 +123,12 @@ func (s *Server) apiMux() http.Handler {
 	h("POST /wallet/topup", R, s.topUp)
 
 	h("GET /presets", A, func(w http.ResponseWriter, r *http.Request) { writeJSON(w, 200, protocol.All()) })
+	h("GET /presets/ready", A, s.presetsReady)
 	h("GET /inbounds", A, s.listInbounds)
 	h("GET /inbounds/{id}/names", A, s.inboundNames)
+	h("PUT /inbounds/{id}/entries", A, s.putInboundEntries)
+	h("GET /entries", A, s.getEntries)
+	h("PUT /entries", A, s.putEntries)
 	h("POST /inbounds", A, s.createInbound)
 	h("PUT /inbounds/{id}", A, s.updateInbound)
 	h("DELETE /inbounds/{id}", A, s.deleteInbound)
@@ -211,6 +216,11 @@ func (s *Server) apiMux() http.Handler {
 	h("GET /backups/pitr", O, s.getPITR)
 	hs("POST /backups/pitr/restore", O, s.restorePITR)
 	h("POST /backups/pitr/backup", O, s.backupPITR)
+	// users from another panel, their old links kept working (migrateapi.go)
+	h("GET /migrate", O, s.getMigrations)
+	h("POST /migrate/read", O, s.readMigration)
+	hs("POST /migrate/import", O, s.importMigration)
+	h("DELETE /migrate/{id}", O, s.deleteMigration)
 	h("GET /update", O, s.checkUpdate)
 	h("GET /versions", A, s.getVersions)
 	h("POST /versions/update", O, s.updateEverything)
@@ -977,7 +987,7 @@ func (s *Server) configsFor(u *store.User) []ConfigEntry {
 			}
 		}
 	}
-	return out
+	return s.entryConfigs(u, out) // entries.go
 }
 
 // sshExtras is what an SSH config has besides its ssh:// link (the Hiddify
@@ -1059,6 +1069,19 @@ func (s *Server) inboundsOn(nodeID int64) []*store.Inbound {
 // with Reality and UDP; on another server the Dunvex agent's port is reserved.
 func (s *Server) portTaken(nodeID int64, port int, except int64, p *protocol.Preset, sni string) string {
 	if nodeID == 0 {
+		// another panel's old links listen here (TCP); a UDP protocol may share
+		// the number, and a protocol that held the port before keeps it
+		if p == nil || strings.Contains(protocol.Networks(p), "tcp") && !protocol.HoldsNoPort(p) {
+			held := false
+			if except != 0 {
+				if in, err := s.St.InboundByID(except); err == nil && in.Port == port {
+					held = true
+				}
+			}
+			if why := s.oldLinkPortUse(port); why != "" && !held {
+				return why
+			}
+		}
 		return protocol.PortConflict(s.inboundsOn(0), s.panelPort(), port, except, p, sni)
 	}
 	if n, err := s.St.NodeByID(nodeID); err == nil && port == n.AgentPort {
@@ -1156,6 +1179,13 @@ type inboundRequest struct {
 	Params map[string]any `json:"params"`
 	NodeID int64          `json:"nodeId"`
 	prefer int            // a copy: its original's port, taken where it is free
+}
+
+// presetsReady tells the Protocols page what this server has for the protocols
+// that depend on it, so it can show which ones a tick adds as they are: the
+// CDN ones need the server's own domain first.
+func (s *Server) presetsReady(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, 200, map[string]any{"domain": strings.TrimSpace(s.St.GetSetting("domain", "")) != ""})
 }
 
 func (s *Server) createInbound(w http.ResponseWriter, r *http.Request) {
@@ -1447,7 +1477,7 @@ func (s *Server) deleteInbound(w http.ResponseWriter, r *http.Request) {
 var editableSettings = []string{"host", "domain", "sub_title", "sub_update_hours", "support_url", "sub_base_url",
 	"block_torrent", "panel_port", "panel_path", "sub_path", "cert_mode", "cert_file", "key_file", "acme_email",
 	"sub_info_entry", subFlagsSetting, "announce", "panel_tls", "ip_pause_minutes", "sub_accent", healthHoursSetting,
-	"tg_token", "tg_admins", "tg_lang", "tg_daily_hour", "tg_backup", "tg_user_bot", "tg_api", ispOrderSetting}
+	"tg_token", "tg_admins", "tg_lang", "tg_daily_hour", "tg_backup", "tg_user_bot", "tg_api", ispOrderSetting, emergencySetting}
 
 func init() { editableSettings = append(editableSettings, trickSettings...) } // the anti-censorship ones (tricks.go)
 
@@ -1460,7 +1490,7 @@ func (s *Server) getSettings(w http.ResponseWriter, r *http.Request) {
 	defaults := map[string]string{"sub_title": "Dunvex", "sub_update_hours": "12", "block_torrent": "true",
 		"cert_mode": "self", "panel_path": s.PanelPath(), "sub_path": s.SubPath(), "sub_info_entry": "true", subFlagsSetting: "true",
 		"ip_pause_minutes": "10", healthHoursSetting: healthDefaultHours, "tg_lang": "fa",
-		"tg_daily_hour": "9", "tg_backup": "true", "tg_user_bot": "true"}
+		"tg_daily_hour": "9", "tg_backup": "true", "tg_user_bot": "true", emergencySetting: "true"}
 	for k, v := range trickDefaults {
 		defaults[k] = v
 	}

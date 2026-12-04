@@ -1,20 +1,28 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { domainsEn, domainsFa } from "./i18n-domains";
+import { entriesEn, entriesFa } from "./i18n-entries";
 import { passkeysEn, passkeysFa } from "./i18n-passkeys";
 import { analyticsEn, analyticsFa } from "./i18n-analytics";
 import { salesEn, salesFa } from "./i18n-sales";
 import { safetyEn, safetyFa } from "./i18n-safety";
 import { sceneEn, sceneFa } from "./i18n-scene";
+import { migrateEn, migrateFa } from "./i18n-migrate";
+import { linesEn, linesFa } from "./i18n-lines";
+import { reportEn, reportFa } from "./i18n-report";
 
 export type Lang = "fa" | "en";
 
 const fa = {
   ...domainsFa,
+  ...entriesFa,
   ...passkeysFa,
   ...analyticsFa,
   ...salesFa,
   ...safetyFa,
   ...sceneFa,
+  ...migrateFa,
+  ...linesFa,
+  ...reportFa,
   brand: "دانوکس",
   overview: "نمای کلی",
   users: "کاربران",
@@ -114,6 +122,8 @@ const fa = {
   infoEntry: "نمایش حجم و روز در لیست کانفیگ",
   subFlags: "پرچم کشور در نام کانفیگ‌ها",
   subFlagsHint: "نام هر کانفیگ با پرچم کشور سروری شروع می‌شود که ترافیک از آن خارج می‌شود (کشور از روی آی‌پی سرور خودکار پیدا می‌شود)، مثل «🇩🇪 Dunvex · Reality».",
+  emergencyPack: "بستهٔ اضطراری برای قطعی اینترنت",
+  emergencyPackHint: "کاربر از صفحهٔ اشتراک (و ربات) یک فایل HTML آفلاین می‌گیرد: مسیرهای ماندگار (تونل‌های DNS و پینگ، کپی‌های رله و CDN) با دو خط خوب هفته، فهرست آمادگی هر دستگاه، و راه گرفتن Tor و Psiphon. فایل بدون اینترنت باز می‌شود و چیزی از شبکه نمی‌خواهد. کاربرانی که حجم یا مدتشان تمام شده یا غیرفعال‌اند بسته نمی‌گیرند.",
   panel: "پنل",
   panelPort: "پورت پنل",
   panelPortShared: "پیشنهاد: ۴۴۳. پنل، صفحهٔ اشتراک، پروتکل‌های Reality و TrustTunnel این پورت را با هم شریک می‌شوند: هر اتصال با نام SNI خودش به پروتکلش می‌رسد و بقیه به پنل. پروتکل‌های UDP مثل Hysteria2 هم می‌توانند روی همین شماره باشند (آن‌وقت TrustTunnel آنجا فقط HTTP/2 دارد).",
@@ -1516,11 +1526,15 @@ const fa = {
 type Dict = typeof fa;
 const en: Dict = {
   ...domainsEn,
+  ...entriesEn,
   ...passkeysEn,
   ...analyticsEn,
   ...salesEn,
   ...safetyEn,
   ...sceneEn,
+  ...migrateEn,
+  ...linesEn,
+  ...reportEn,
   brand: "Dunvex",
   overview: "Overview",
   users: "Users",
@@ -1620,6 +1634,8 @@ const en: Dict = {
   infoEntry: "Show data & days in config list",
   subFlags: "Country flag in config names",
   subFlagsHint: "Each config's name starts with the flag of the country its traffic leaves from, found from the server's address, like “🇩🇪 Dunvex · Reality”.",
+  emergencyPack: "Emergency pack for internet shutdowns",
+  emergencyPackHint: "Users get one offline HTML file from their subscription page (and the bot): the routes that last in a shutdown (DNS and ping tunnels, relay and CDN copies) with this week's two best lines, a readiness checklist for each device, and how to get Tor and Psiphon. The file opens without internet and asks nothing of the network. Users whose data or time has run out, or who are disabled, get no pack.",
   panel: "Panel",
   panelPort: "Panel port",
   panelPortShared: "Recommended: 443. The panel, the subscription page, Reality protocols and TrustTunnel share this port: a connection that names a protocol's SNI goes to that protocol, everything else reaches the panel. UDP protocols such as Hysteria2 can use the same number too (TrustTunnel then has HTTP/2 only there).",
