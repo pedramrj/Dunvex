@@ -167,14 +167,18 @@ func slipnetLink(p *Preset, in *store.Inbound, u *store.User, env Env, remark st
 }
 
 // Details is what a user types into an app that cannot import the config's
-// link: an open DNS tunnel's details (DNSTT.XYZ) or an SSH server's (NetMod,
-// HTTP Injector); "" for everything else.
+// link: an open DNS tunnel's details (DNSTT.XYZ), an SSH server's (NetMod,
+// HTTP Injector), an OpenVPN sign-in or a MASQUE server's (v2rayN); "" for
+// everything else.
 func Details(p *Preset, in *store.Inbound, u *store.User, env Env) string {
 	if IsSSH(p) && u != nil {
 		return SSHDetails(in, u, env)
 	}
 	if IsOpenVPN(p) && u != nil {
 		return OpenVPNDetails(u)
+	}
+	if IsMasque(p) && u != nil {
+		return MasqueDetails(in, u, env)
 	}
 	return TunnelDetails(p, in, env)
 }

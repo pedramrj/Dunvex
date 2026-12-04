@@ -104,7 +104,8 @@ func TestAppCatalog(t *testing.T) {
 			}
 		}
 		for _, k := range a.Breaks {
-			if v := a.Kinds[k]; v == "y" || v == "n" || v == "" {
+			// below the version it first opens it from, or every version ("n")
+			if v := a.Kinds[k]; v == "y" || v == "" {
 				t.Errorf("%s: %s breaks the profile below a version it does not give (%q)", a.ID, k, v)
 			}
 		}

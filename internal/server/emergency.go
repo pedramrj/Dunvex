@@ -123,10 +123,11 @@ type packLine struct {
 	QR                   template.HTML
 	Why                  string // how it did on the user's network this week
 
-	link bool   // a link the VPN apps import: its Apps are known once they are chosen (packDevices)
-	kind string // its kind as the apps tell them apart (apps.go), "" when not known
-	ssh  bool   // an SSH link, whose details other SSH apps take typed in
-	net  string // the entry network of a "cf" or "via" line
+	link   bool   // a link the VPN apps import: its Apps are known once they are chosen (packDevices)
+	kind   string // its kind as the apps tell them apart (apps.go), "" when not known
+	ssh    bool   // an SSH link, whose details other SSH apps take typed in
+	masque bool   // a MASQUE link: the app may still be a pre-release, and v2rayN takes it typed in
+	net    string // the entry network of a "cf" or "via" line
 }
 
 // packGroup is one kind of route and its lines.
@@ -428,6 +429,7 @@ func (s *Server) renderPack(r *http.Request, u *store.User, l pageLang, now time
 			qr()
 		default: // a link the VPN apps import, XDNS and the ping tunnel too
 			ln.link, ln.ssh = true, strings.HasPrefix(c.Link, "ssh://") && c.Note != ""
+			ln.masque = strings.HasPrefix(c.Link, "masque://")
 			if in := inbounds[c.InboundID]; in != nil {
 				ln.kind = configKind(p, in)
 			} else if kind == "sos" {
@@ -930,6 +932,9 @@ func packLineApps(ln packLine, openIn func(string) []string, T map[string]templa
 	if ln.ssh {
 		out += " " + T["aSshHand"]
 	}
+	if ln.masque {
+		out += " " + T["aMasqueHand"]
+	}
 	return out
 }
 
@@ -1170,6 +1175,9 @@ var packText = map[string][2]string{
 	"save":     {"ذخیرهٔ فایل", "Save the file"},
 	"qr":       {"کد QR", "QR code"},
 	"details":  {"مشخصات برای وارد کردن دستی", "Details to type in by hand"},
+	// after a MASQUE line's apps: its apps may still be pre-releases (apps.go)
+	"aMasqueHand": {"اگر جدیدترین نسخهٔ v2rayNG در گیت‌هاب قدیمی‌تر از ۲٫۴ است، جدیدترین پیش‌انتشار آن را بگیرید. در v2rayN نسخهٔ ۸٫۰ یا جدیدتر یک سرور MASQUE بسازید و مشخصات زیر را دستی وارد کنید.",
+		"If v2rayNG's newest release on GitHub is older than 2.4, take its newest pre-release. In v2rayN 8.0 or newer, add a MASQUE server and type the details below in by hand."},
 	// a line through another network, which only Hiddify opens (packVia)
 	"aVia": {"فقط در Hiddify نسخهٔ ۴٫۰٫۵ یا جدیدتر: لینک را وارد کنید یا کد QR را اسکن کنید. برنامه‌های دیگر این خط را نادیده می‌گیرند.",
 		"Only in Hiddify 4.0.5 or newer: import the link or scan the QR code. Other apps skip this line."},

@@ -16,6 +16,7 @@ import (
 	"context"
 	"encoding/base64"
 	"html/template"
+	"maps"
 	"net/http"
 	"net/url"
 	"path"
@@ -32,7 +33,7 @@ import (
 var configKinds = []string{
 	"reality", "reality-xray", "xhttp", "vlessenc", "vless", "trojan", "vmess", "kcp",
 	"hy2", "hy2gecko", "tuic", "wg", "anytls", "shadowtls", "naive", "ss2022", "ss",
-	"ssh", "mieru", "tt", "xdns", "xicmp", "socks", "http",
+	"ssh", "mieru", "tt", "masque", "xdns", "xicmp", "socks", "http",
 	"mtproto", "dnstunnel", "awg", "ovpn",
 }
 
@@ -61,6 +62,7 @@ var kindLabel = map[string][2]string{
 	"ssh":          {"SSH", "SSH"},
 	"mieru":        {"Mieru", "Mieru"},
 	"tt":           {"TrustTunnel", "TrustTunnel"},
+	"masque":       {"MASQUE", "MASQUE"},
 	"xdns":         {"XDNS", "XDNS"},
 	"xicmp":        {"xICMP", "xICMP"},
 	"socks":        {"SOCKS5", "SOCKS5"},
@@ -159,13 +161,13 @@ func kindSet(kinds ...string) map[string]bool {
 // step).
 var formatKinds = map[string]map[string]bool{
 	"links": kindSet("reality", "reality-xray", "xhttp", "vlessenc", "vless", "trojan", "vmess", "kcp", "hy2", "hy2gecko",
-		"tuic", "wg", "anytls", "naive", "ss2022", "ss", "ssh", "mieru", "tt", "xdns", "xicmp", "socks", "http"),
+		"tuic", "wg", "anytls", "naive", "ss2022", "ss", "ssh", "mieru", "tt", "masque", "xdns", "xicmp", "socks", "http"),
 	"clash": kindSet("reality", "reality-xray", "vless", "trojan", "vmess", "hy2", "hy2gecko", "tuic", "wg", "anytls",
 		"shadowtls", "ss2022", "ss", "ssh", "mieru", "socks", "http"),
 	"singbox": kindSet("reality", "vless", "trojan", "vmess", "hy2", "hy2gecko", "tuic", "wg", "anytls", "shadowtls",
 		"naive", "ss2022", "ss", "ssh", "socks", "http", "ovpn"),
 	"xray": kindSet("reality", "reality-xray", "xhttp", "vlessenc", "vless", "trojan", "vmess", "kcp", "hy2", "hy2gecko",
-		"wg", "ss2022", "ss", "xdns", "xicmp", "socks", "http"),
+		"wg", "ss2022", "ss", "masque", "xdns", "xicmp", "socks", "http"),
 }
 
 // subApp is an app users add their subscription to.
@@ -178,7 +180,7 @@ type subApp struct {
 	Scheme   func(sub, name string) string // adds a subscription in one tap; nil: it is pasted in by hand
 	Get      map[string]string             // where it is installed from, by system (ios, android, desk)
 	Kinds    map[string]string             // what it opens: "y", "n" or the version that first does; missing: not confirmed
-	Breaks   []string                      // kinds an older version (or one that gives none) refuses the whole profile over
+	Breaks   []string                      // kinds an older version (or one that gives none) refuses the whole profile over; every version when Kinds says "n"
 	UA       []string                      // where its version is in its User-Agent
 	Of       string                        // a second form of another app (its id), offered on that app's card
 	Form     [2]string                     // that form's name
@@ -210,7 +212,16 @@ func qv(s string) string { return strings.ReplaceAll(url.QueryEscape(s), "+", "%
 var mihomoKinds = opensKinds("reality reality-xray vless trojan vmess hy2 hy2gecko tuic wg anytls shadowtls ss2022 ss ssh mieru socks http", "")
 
 // Xray-based apps (v2rayNG, v2rayN): Xray 26.11 and newer.
-var xrayKinds = opensKinds("reality reality-xray xhttp vlessenc vless trojan vmess kcp hy2 hy2gecko wg ss2022 ss socks xdns xicmp", "tuic anytls naive ssh mieru tt")
+var xrayKinds = opensKinds("reality reality-xray xhttp vlessenc vless trojan vmess kcp hy2 hy2gecko wg ss2022 ss socks xdns xicmp", "tuic anytls naive ssh mieru tt masque")
+
+// v2rayNG opens MASQUE from 2.4.0 (still pre-releases), from its masque://
+// link and from the Xray JSON. v2rayN 8.0 has MASQUE too but reads no
+// masque:// link (it is typed in by hand), so its list leaves it out.
+var v2rayngKinds = func() map[string]string {
+	m := maps.Clone(xrayKinds)
+	m["masque"] = "2.4.0"
+	return m
+}()
 
 var subApps = []*subApp{
 	{ID: "v2box", Name: "V2Box", Mark: "V2", Tint: "#3f7fe8", Format: "links",
@@ -233,9 +244,12 @@ var subApps = []*subApp{
 			"android": "https://play.google.com/store/apps/details?id=app.hiddify.com",
 			"desk":    "https://github.com/hiddify/hiddify-app/releases/latest"},
 		// its core (hiddify-core, sing-box) reads the list line by line and skips what it
-		// cannot read; Reality on Xray it cannot reach, like every sing-box client
-		Kinds:  opensKinds("reality xhttp vlessenc@5.6.0 vless trojan vmess kcp@5.6.0 hy2 hy2gecko@5.0.0 tuic wg anytls naive ss2022 ss ssh mieru socks http", "reality-xray tt"),
-		Breaks: []string{"hy2gecko"}, UA: []string{"hiddifynext/", "hiddify/"}},
+		// cannot read; Reality on Xray it cannot reach, like every sing-box client.
+		// A masque:// link its reader (ray2sing) does read, as a Cloudflare WARP
+		// device that cannot sign in here, and one line its core refuses fails the
+		// whole profile: no version gets MASQUE, even on the plain address.
+		Kinds:  opensKinds("reality xhttp vlessenc@5.6.0 vless trojan vmess kcp@5.6.0 hy2 hy2gecko@5.0.0 tuic wg anytls naive ss2022 ss ssh mieru socks http", "reality-xray tt masque"),
+		Breaks: []string{"hy2gecko", "masque"}, UA: []string{"hiddifynext/", "hiddify/"}},
 	{ID: "shadowrocket", Name: "Shadowrocket", Mark: "Sr", Tint: "#3aa0d8", Paid: true, Format: "links",
 		Scheme: func(sub, n string) string {
 			return "sub://" + base64.StdEncoding.EncodeToString([]byte(sub)) + "#" + url.PathEscape(n)
@@ -264,11 +278,11 @@ var subApps = []*subApp{
 	{ID: "v2rayng", Name: "v2rayNG", Mark: "vN", Tint: "#4361d6", Format: "links",
 		Scheme: func(sub, n string) string { return "v2rayng://install-config?url=" + qv(sub) + "#" + url.PathEscape(n) },
 		Get:    map[string]string{"android": "https://github.com/2dust/v2rayNG/releases/latest"},
-		Kinds:  xrayKinds},
+		Kinds:  v2rayngKinds},
 	{ID: "v2rayng-xray", Name: "v2rayNG", Of: "v2rayng", Format: "xray",
 		Form:   [2]string{"Xray JSON، با مسیریابی", "Xray JSON, with routing"},
 		Scheme: func(sub, n string) string { return "v2rayng://install-config?url=" + qv(sub) + "#" + url.PathEscape(n) },
-		Kinds:  xrayKinds},
+		Kinds:  v2rayngKinds},
 	{ID: "flclash", Name: "FlClash", Mark: "Fl", Tint: "#5865f2", Format: "clash",
 		Scheme: func(sub, _ string) string { return "flclash://install-config?url=" + qv(sub) },
 		Get: map[string]string{"android": "https://github.com/chen08209/FlClash/releases/latest",
@@ -389,7 +403,8 @@ func (s *Server) appSkips(r *http.Request) func(inbound int64) bool {
 // Clash profile is the one it reads worst: its core turns one into sing-box
 // with clash2singbox, which knows no SSH or Mieru and then refuses the whole
 // profile. The plain list goes through its own ray2sing, which reads every
-// kind of link Dunvex gives and skips a line it cannot read.
+// kind of link Dunvex gives (MASQUE as the wrong thing: subApps) and skips a
+// line it cannot read.
 func isHiddify(ua string) bool { return strings.Contains(ua, "hiddify") }
 
 // isBrowser reports whether a request comes from a browser (the user page).

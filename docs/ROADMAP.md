@@ -105,7 +105,9 @@ Dunvex is built and owned by **Pedram**. One binary, one database file, and one 
       xICMP (v1.23)
 - [x] SSH proxy built into Dunvex: port forwarding only, each user's name and password, the host key pinned in the
       links, out through Xray's routing, UDP over TCP, links for Hiddify and SlipNet (v1.37). See [SSH.md](SSH.md)
-- [ ] paqet, AIVPN, MASQUE and XDRIVE (experimental)
+- [x] MASQUE (CONNECT-IP) server on Xray 26.9.30 and newer, experimental: each user's name and password, HTTP/3 and
+      HTTP/2 on one port, links for v2rayNG 2.4 and details for v2rayN 8.0. See [PROTOCOLS.md](PROTOCOLS.md#masque-connect-ip)
+- [ ] paqet, AIVPN and XDRIVE (experimental)
 
 ## Phase 4: Network (v2.0)
 - [x] Multi-server: central panel + node agent (mTLS) (v1.8)

@@ -17,8 +17,8 @@ var ErrNoXrayClient = errors.New("an Xray client cannot open this link")
 // XrayOutbound reads a share link the way an Xray app (v2rayNG, v2rayN,
 // Hiddify) does and returns the outbound it would build, tagged tag. It knows
 // the links Dunvex makes for its Xray protocols: vless, vmess, trojan, ss,
-// hysteria2, wireguard, socks and http. The config health check runs these
-// to test the exact link a user imports.
+// hysteria2, masque, wireguard, socks and http. The config health check runs
+// these to test the exact link a user imports.
 func XrayOutbound(link, tag string) (map[string]any, error) {
 	link = strings.TrimSpace(link)
 	scheme, _, ok := strings.Cut(link, "://")
@@ -40,6 +40,8 @@ func XrayOutbound(link, tag string) (map[string]any, error) {
 		o, err = xraySS(link)
 	case "hysteria2", "hy2":
 		o, err = xrayHysteria(link)
+	case "masque":
+		o, err = xrayMasque(link)
 	case "wireguard", "wg":
 		o, err = xrayWireGuard(link)
 	case "socks", "socks5":
