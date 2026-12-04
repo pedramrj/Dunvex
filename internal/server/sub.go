@@ -98,6 +98,8 @@ func (s *Server) serveSubUser(w http.ResponseWriter, r *http.Request, u *store.U
 		s.confFile(w, r, u, now)
 	case "qr":
 		s.subQR(w, r, u, now)
+	case "emergency":
+		s.emergencyPage(w, r, u)
 	case "live":
 		s.subLive(w, r, u)
 	case "support":
@@ -647,6 +649,10 @@ func (s *Server) subPage(w http.ResponseWriter, r *http.Request, u *store.User) 
 	}
 	if u.IPLimit > 0 {
 		data["DevLimit"] = fmt.Sprint(u.IPLimit)
+	}
+	data["Emergency"] = ""
+	if s.emergencyOn() && blockedReason(u, now) == "" {
+		data["Emergency"] = sub + "/emergency?lang=" + l.code() // the pack in the page's language
 	}
 	if s.Bot != nil && s.St.GetSetting("tg_user_bot", "true") == "true" {
 		if name, _ := s.Bot.Status()["username"].(string); name != "" {

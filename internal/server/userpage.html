@@ -730,7 +730,13 @@ html.mo .led.live.boot{animation:boot .7s steps(1,end) .38s both,pulse 2.4s ease
   </section>
 </div>
 
-{{if or .Orders .Renew .WebSupport .Support .Bot}}<div class="rw r4">
+{{if or .Emergency .Orders .Renew .WebSupport .Support .Bot}}<div class="rw r4">
+  {{if .Emergency}}<section class="mach" id="emergency" aria-labelledby="emH">
+    <div class="mhead"><h2 id="emH">{{.T.emTitle}}</h2></div>
+    <p class="hint">{{.T.emBody}}</p>
+    <div class="links"><a class="btn p" href="{{safeURL .Emergency}}" download><svg aria-hidden="true"><use href="#i-dl"/></svg><span>{{.T.emGet}}</span></a></div>
+    <p class="hint">{{.T.emKey}}</p>
+  </section>{{end}}
   {{if or .Orders .Renew}}<section class="mach" id="membership" aria-labelledby="ordH">
     <div class="mhead"><h2 id="ordH">{{.T.membership}}</h2></div>
     {{if .Renew}}<div class="renew"><div><b>{{.T.renewTitle}}</b><div class="meta">{{.T.renewSub}}</div></div><span class="sp"></span><a class="btn p" href="{{safeURL .Renew}}">{{.T.renew}}</a></div>{{end}}

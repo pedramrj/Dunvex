@@ -184,7 +184,8 @@ function OwnerSettings({ tab }: { tab: TabId }) {
         <div className="mt-5"><Toggle checked={s.sub_info_entry !== "false"} onChange={(v) => set("sub_info_entry", String(v))} label={t("infoEntry")} /></div>
         <div className="mt-3"><Toggle checked={s.sub_isp_order !== "false"} onChange={(v) => set("sub_isp_order", String(v))} label={t("ispOrder")} hint={t("ispOrderHint")} /></div>
         <div className="mt-3"><Toggle checked={s.sub_flags !== "false"} onChange={(v) => set("sub_flags", String(v))} label={t("subFlags")} hint={t("subFlagsHint")} /></div>
-        <SaveBar keys={["sub_title", "sub_update_hours", "support_url", "announce", "sub_base_url", "sub_info_entry", "sub_isp_order", "sub_flags"]} />
+        <div className="mt-3"><Toggle checked={s.sub_emergency !== "false"} onChange={(v) => set("sub_emergency", String(v))} label={t("emergencyPack")} hint={t("emergencyPackHint")} /></div>
+        <SaveBar keys={["sub_title", "sub_update_hours", "support_url", "announce", "sub_base_url", "sub_info_entry", "sub_isp_order", "sub_flags", "sub_emergency"]} />
       </Panel>
       <Panel icon={<Scissors className="size-4" />} title={t("fragment")} sub={t("fragmentSub")}
         action={<Badge color={s.fragment === "true" ? "var(--color-online)" : "var(--color-ink3)"}>{s.fragment === "true" ? t("on") : t("off")}</Badge>}>

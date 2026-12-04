@@ -312,7 +312,7 @@ func serve(home string) error {
 	tg = bot.New(bot.Deps{Ticks: srv.Jobs != nil, St: st, Mgr: mgr, Sys: sys, Version: Version, NewUser: srv.NewUser, Bill: bill,
 		SubURL:     func(u *store.User) string { return srv.SubURL(nil, u) },
 		ShopURL:    func() string { return srv.ShopURL(nil) },
-		SupportDir: srv.SupportDir()})
+		SupportDir: srv.SupportDir(), Emergency: srv.EmergencyPack})
 	srv.Bot = tg
 	tg.Start()
 	// every event also goes to the webhooks (and is counted for the metrics)
