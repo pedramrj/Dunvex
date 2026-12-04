@@ -515,16 +515,16 @@ func packDevices(need packNeeds, T map[string]template.HTML) []packDevice {
 	)
 	var android, iphone, desk []packApp
 	if need.xray || need.general {
-		android = append(android, packApp{"v2rayNG", T["fXray"], at(appGet["v2rayNG"]["android"])})
+		android = append(android, packApp{"v2rayNG", T["fXray"], at(appGetURL("v2rayNG", "android"))})
 		desk = append(desk, packApp{"v2rayN", T["fXray"], at("https://github.com/2dust/v2rayN/releases/latest")})
 	}
 	if need.general || need.ssh {
-		android = append(android, packApp{"Hiddify", T["fHiddify"], at(appGet["Hiddify"]["android"])})
-		iphone = append(iphone, packApp{"Hiddify", T["fHiddify"], at(appGet["Hiddify"]["ios"])})
-		desk = append(desk, packApp{"Hiddify", T["fHiddify"], at(appGet["Hiddify"]["desk"])})
+		android = append(android, packApp{"Hiddify", T["fHiddify"], at(appGetURL("Hiddify", "android"))})
+		iphone = append(iphone, packApp{"Hiddify", T["fHiddify"], at(appGetURL("Hiddify", "ios"))})
+		desk = append(desk, packApp{"Hiddify", T["fHiddify"], at(appGetURL("Hiddify", "desk"))})
 	}
 	if need.general {
-		iphone = append(iphone, packApp{"Streisand", T["fPlain"], at(appGet["Streisand"]["ios"])})
+		iphone = append(iphone, packApp{"Streisand", T["fPlain"], at(appGetURL("Streisand", "ios"))})
 	}
 	if need.slip {
 		android = append(android, slipNet)
