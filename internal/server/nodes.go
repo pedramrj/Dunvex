@@ -71,6 +71,7 @@ func (s *Server) hub() *nodeHub {
 
 // KickNodes asks for a sync round soon (after any change).
 func (s *Server) KickNodes() {
+	s.kickTunnel() // the tunnel follows the protocols too (entrycf.go)
 	select {
 	case s.hub().kick <- struct{}{}:
 	default:

@@ -11,7 +11,7 @@ import {
   useConfirm, useToast, type MenuItem,
 } from "../components/ui";
 import {
-  CertWord, CoverLine, DomainName, DomainRow, Fact, Issue, MainBadge, RecordLine, RoleBadge, SheetSection, StateWord, toneColor, type Role, type Tone,
+  CertWord, CoverLine, DomainName, DomainRow, Fact, Issue, MainBadge, OldLinksBadge, RecordLine, RoleBadge, SheetSection, StateWord, toneColor, type Role, type Tone,
 } from "../components/domains";
 import { CDNAssistant, type Address } from "./CDN";
 import { PageHead, navigate } from "../App";
@@ -25,7 +25,7 @@ interface DnsCheck {
 }
 interface Use { kind: string; count?: number; names?: string[] }
 interface CertState { wanted: boolean; covered: boolean; code?: string; detail?: string; failedAt?: number; retryAt?: number }
-interface Domain { name: string; role: Role; label?: string; configs: boolean; all?: boolean; cert: boolean; dns01?: boolean; addresses?: Address[]; note?: string; added?: number }
+interface Domain { name: string; role: Role; label?: string; configs: boolean; all?: boolean; cert: boolean; dns01?: boolean; addresses?: Address[]; note?: string; added?: number; old?: boolean }
 interface Row extends Domain { main: boolean; check?: DnsCheck; certState: CertState; uses: Use[]; configCount: number; registered?: string }
 interface CertInfo { names: string[]; ips: string[]; issuer: string; notBefore: string; notAfter: string; selfSigned: boolean; key: string }
 interface CertRun { at: number; ok: boolean; names?: string[]; failed?: Record<string, { code: string; detail: string }>; error?: string; rateLimited?: boolean; notAfter?: number; secs: number }
@@ -46,7 +46,7 @@ const roles: Role[] = ["direct", "cdn", "sub"];
 const fixable = ["notFound", "notHere", "proxied", "notProxied", "notCDN", "someElsewhere", "v6Elsewhere"];
 
 /** The fields of a domain as saved (a row carries more). */
-const bare = (d: Domain): Domain => ({ name: d.name, role: d.role, label: d.label, configs: d.configs, all: d.all, cert: d.cert, dns01: d.dns01, addresses: d.addresses, note: d.note, added: d.added });
+const bare = (d: Domain): Domain => ({ name: d.name, role: d.role, label: d.label, configs: d.configs, all: d.all, cert: d.cert, dns01: d.dns01, addresses: d.addresses, note: d.note, added: d.added, old: d.old });
 const sec = (iso?: string) => (iso ? Math.floor(Date.parse(iso) / 1000) : 0);
 const now = () => Math.floor(Date.now() / 1000);
 
@@ -340,7 +340,7 @@ function NameRow({ d, cert, cfSaved, busy, first, last, dragging, over, drag, on
   const usesWords = d.uses.filter((u) => u.kind !== "protocol").slice(0, 2).map((u) => t(("dmUse_" + u.kind) as Key));
   return (
     <DomainRow name={d.name} label={d.label} dragging={dragging} over={over} drag={drag} onOpen={onOpen} onMove={onMove}
-      badges={<><RoleBadge role={d.role} />{d.main && <MainBadge />}</>}
+      badges={<><RoleBadge role={d.role} />{d.main && <MainBadge />}{d.old && <OldLinksBadge />}</>}
       uses={(d.configCount > 0 || usesWords.length > 0) && <>
         {d.label && <span aria-hidden>·</span>}
         {d.configCount > 0 && <span>{tx("dmConfigCount", { n: d.configCount })}</span>}
@@ -373,7 +373,7 @@ function DomainSheet({ row, st, busy, onClose, onSave, onRemove, onCheck, onPoin
   const p = ch?.problems[0];
 
   return (
-    <Sheet open onClose={onClose} wide title={<DomainName name={row.name} />} sub={<span className="inline-flex gap-2 items-center"><RoleBadge role={row.role} />{row.main && <MainBadge />}</span>}
+    <Sheet open onClose={onClose} wide title={<DomainName name={row.name} />} sub={<span className="inline-flex gap-2 items-center"><RoleBadge role={row.role} />{row.main && <MainBadge />}{row.old && <OldLinksBadge />}</span>}
       footer={<>
         <div className="me-auto"><ConfirmButton icon={<Trash2 className="size-4" />} title={t("delete") + " " + row.name} body={row.main ? t("dmDeleteMain") : t("dmDeleteBody")} onConfirm={onRemove}>{t("delete")}</ConfirmButton></div>
         <Button onClick={onClose}>{t("cancel")}</Button>

@@ -6,8 +6,8 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 export type Theme = "navy" | "oled" | "light" | "system";
 export type Density = "compact" | "comfortable" | "spacious";
 export type FaFont = "estedad" | "vazirmatn";
-export type Widget = "scene" | "pulse" | "live" | "health" | "kpis" | "map" | "network" | "configs" | "usage" | "top" | "cores" | "events";
-export const allWidgets: Widget[] = ["scene", "pulse", "kpis", "network", "configs", "usage", "top", "cores", "live", "health", "map", "events"];
+export type Widget = "scene" | "pulse" | "live" | "health" | "kpis" | "map" | "network" | "configs" | "usage" | "top" | "cores" | "events" | "report";
+export const allWidgets: Widget[] = ["scene", "pulse", "kpis", "network", "configs", "usage", "top", "cores", "live", "health", "map", "events", "report"];
 /** what the scene shows itself: off in a layout saved before it, still there to turn back on */
 const inScene: Widget[] = ["live", "health", "map", "events"];
 /** mission control's layout: the network, the day's work, or a showcase for a big screen */

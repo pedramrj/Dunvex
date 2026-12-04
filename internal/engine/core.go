@@ -174,7 +174,7 @@ func (c *Core) Test(cfg []byte) error {
 	switch c.Name {
 	case "xray":
 		cmd = exec.Command(c.Bin(), "run", "-test", "-c", tmp)
-	case "mtg", "mita", "trusttunnel", "usque", "slipstream-server", "vaydns-server":
+	case "mtg", "mita", "trusttunnel", "usque", "slipstream-server", "vaydns-server", "cloudflared":
 		return nil // no check command; Dunvex writes these small configs itself
 	default:
 		cmd = exec.Command(c.Bin(), "check", "-c", tmp)
@@ -270,7 +270,7 @@ func (c *Core) start() error {
 		// --always-reconnect keeps the tunnel up: otherwise usque connects only
 		// on the first traffic, and that first connection fails
 		cmd = exec.Command(c.Bin(), "-c", c.ConfigPath, "socks", "-b", "127.0.0.1", "-p", strconv.Itoa(c.APIPort), "--always-reconnect")
-	case "slipstream-server", "vaydns-server":
+	case "slipstream-server", "vaydns-server", "cloudflared":
 		// no config file: its flags, one per line, written by Apply
 		cmd = exec.Command(c.Bin(), slipArgs(c.ConfigPath)...)
 	case "mita":

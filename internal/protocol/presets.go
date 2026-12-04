@@ -31,6 +31,8 @@ type Field struct {
 	HintFa string `json:"hintFa,omitempty"`
 	// When: the field is shown only while this other (bool) field is on
 	When string `json:"when,omitempty"`
+	// Required: the protocol does nothing until it is filled in (the panel asks for it)
+	Required bool `json:"required,omitempty"`
 }
 
 // Preset describes a ready-made protocol combination.
@@ -94,7 +96,7 @@ var (
 	fCC        = Field{Key: "congestion", Label: "Congestion control", LabelFa: "کنترل ازدحام", Type: "select", Options: []string{"bbr", "cubic", "new_reno"}}
 	fHandshake = Field{Key: "handshake", Label: "Handshake server", LabelFa: "سرور دست‌دهی", Type: "text"}
 	fMasq      = Field{Key: "masquerade", Label: "Masquerade site", LabelFa: "سایت پوششی", Type: "text", Advanced: true}
-	fXDNS      = Field{Key: "xdnsDomain", Label: "Tunnel domain (its NS record points to this server)", LabelFa: "دامنهٔ تونل (رکورد NS آن به این سرور اشاره می‌کند)", Type: "text"}
+	fXDNS      = Field{Key: "xdnsDomain", Label: "Tunnel domain (its NS record points to this server)", LabelFa: "دامنهٔ تونل (رکورد NS آن به این سرور اشاره می‌کند)", Type: "text", Required: true, Placeholder: "t.example.com"}
 	fResolver  = Field{Key: "resolver", Label: "DNS resolver in links (direct = straight to this server)", LabelFa: "DNS در لینک‌ها (direct = مستقیم به همین سرور)", Type: "select", Options: []string{DefaultResolver, "1.1.1.1", "9.9.9.9", "direct"},
 		Custom: true, Placeholder: "185.51.200.2",
 		Hint:   "Any plain DNS server (UDP), as an IPv4 address or a name; when its port is not 53, add it after a colon",

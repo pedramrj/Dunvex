@@ -359,7 +359,10 @@ func serve(home string) error {
 		quic.Apply(list)
 	}
 	mgr.ClientOf = router.ClientOf
-	mgr.OnApplied = srv.KickNodes     // other servers follow every change
+	mgr.OnApplied = func() {
+		srv.KickNodes()     // other servers follow every change
+		srv.ApplyOldLinks() // another panel's old links: a CDN front may have taken or left their port
+	}
 	mgr.NoticeBrand = srv.NoticeBrand // the notice pages are signed with the panel's name, shop and support
 	go router.Serve()
 	// a new version proves itself by running with its database and its port: then it is kept
@@ -395,6 +398,8 @@ func serve(home string) error {
 		go srv.RunSeries(stopMgr)       // the analytics series' minutes
 	}
 
+	srv.ApplyOldLinks() // the ports another panel's old subscription links come to
+	defer srv.CloseOldLinks()
 	hs := &http.Server{Addr: addr, Handler: srv.Handler(), ReadHeaderTimeout: 15 * time.Second, IdleTimeout: 120 * time.Second}
 	go func() {
 		var err error

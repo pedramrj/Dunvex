@@ -246,6 +246,8 @@ export interface Field {
   /** the options are suggestions: the form offers a box for a value of one's own */
   custom?: boolean;
   placeholder?: string;
+  /** the protocol does nothing until this is filled in (a DNS tunnel's domain) */
+  required?: boolean;
   /** what goes into the field (or that box) */
   hint?: string;
   hintFa?: string;
@@ -258,7 +260,7 @@ export type Group = "reality" | "cdn" | "udp" | "classic";
 export interface Preset {
   id: string;
   name: string;
-  engine: "xray" | "singbox";
+  engine: string; // xray | singbox | the program of a sidecar or built-in server (mtg, awg, mita, …)
   group: Group;
   desc: string;
   descFa: string;

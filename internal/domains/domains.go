@@ -57,6 +57,9 @@ type Domain struct {
 	Addresses []cdn.Address `json:"addresses,omitempty"` // CDN: clean addresses, one more config each
 	Note      string        `json:"note,omitempty"`
 	Added     int64         `json:"added,omitempty"`
+	// Old: a subscription name that only keeps another panel's old links
+	// working (users brought over from it). Dunvex's own links never use it.
+	Old bool `json:"old,omitempty"`
 }
 
 // Title is how configs through the name are labelled.
@@ -151,10 +154,11 @@ func (l List) Mirrors() []Domain {
 	return out
 }
 
-// SubName is the first subscription name ("" = none).
+// SubName is the first subscription name ("" = none); a name kept for
+// another panel's old links is not one.
 func (l List) SubName() string {
 	for _, d := range l.Domains {
-		if d.Role == Sub {
+		if d.Role == Sub && !d.Old {
 			return d.Name
 		}
 	}
@@ -250,6 +254,8 @@ func (l *List) Clean() error {
 		}
 		if d.Role == Sub {
 			d.Configs = false
+		} else {
+			d.Old = false // only a subscription name keeps old links
 		}
 		if d.Role == CDN {
 			c := cdn.Settings{Addresses: d.Addresses}
