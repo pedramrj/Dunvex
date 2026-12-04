@@ -772,17 +772,3 @@ func (s *Server) pageOwnApps(sub string, kinds []string, entries []ConfigEntry, 
 	}
 	return out
 }
-
-// appGetURL is where an app (by display name) is installed from on a given
-// system (ios, android, desk), read from subApps; "" if not listed. The
-// emergency pack (emergency.go) uses it so its app links track subApps.
-func appGetURL(name, os string) string {
-	for _, a := range subApps {
-		if a.Name == name {
-			if u := a.Get[os]; u != "" {
-				return u
-			}
-		}
-	}
-	return ""
-}

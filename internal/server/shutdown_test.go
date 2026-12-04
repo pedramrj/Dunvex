@@ -263,6 +263,15 @@ func TestEmergencyConfigsComeLast(t *testing.T) {
 				t.Errorf("en %v: the emergency group lacks %q", l.en, want)
 			}
 		}
+		// the HTTPS one names the apps that open it, as every line does, though
+		// its inbound is the relay's own and never stored
+		line := body[sos:]
+		if at, end := strings.Index(line, EmergencyPrefix+"Tehran · HTTPS"), strings.Index(line, EmergencyPrefix+"Tehran · DNS"); at >= 0 && end > at {
+			line = line[at:end]
+		}
+		if !strings.Contains(line, "v2rayNG") || strings.Contains(line, string(T["aLink"])) {
+			t.Errorf("en %v: the HTTPS emergency line does not name its apps", l.en)
+		}
 		if !strings.Contains(body, string(T["rule2sos"])) {
 			t.Errorf("en %v: the rules do not point to the emergency configs", l.en)
 		}

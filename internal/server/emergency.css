@@ -51,9 +51,9 @@ main{max-width:980px;margin:0 auto;padding:12px max(16px,env(safe-area-inset-lef
 .plate h1{margin-top:20px;font:600 31px/1.25 var(--disp);color:#e4e1d9;text-wrap:balance}
 html[lang=en] .plate h1{letter-spacing:-.015em}
 .pl-sub{margin-top:8px;max-width:52ch;font-size:15px;color:var(--ink2);text-wrap:pretty}
-/* the six kinds of route, fast to slow: a cell lit for each kind the pack carries (two rows of three on a phone) */
-.kinds{list-style:none;margin:22px 0 0;padding:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px 6px}
-@media (min-width:560px){.kinds{grid-template-columns:repeat(6,minmax(0,1fr));gap:6px}}
+/* the eight kinds of route, fast to slow: a cell lit for each kind the pack carries; two rows of four on a phone */
+.kinds{list-style:none;margin:22px 0 0;padding:0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px 6px}
+@media (min-width:640px){.kinds{grid-template-columns:repeat(8,minmax(0,1fr))}}
 .kd{min-width:0}
 .kd a,.kd{color:inherit;text-decoration:none}
 .kd a{display:block;border-radius:6px}
@@ -264,14 +264,15 @@ pre{margin:6px 0 0;padding:10px 12px;border-radius:10px;background:#0a0b0d;borde
 @media (max-width:380px){
   main{padding-inline:12px}
   .plate{padding:18px 16px 16px}
-  .kinds{column-gap:4px}
+  .kinds{gap:12px 4px}
 }
 
 /* one moment: the cover's cells light one after another; opening a line eases its contents in */
 @media (prefers-reduced-motion:no-preference){
   html{scroll-behavior:smooth}
   .kd.in i{animation:cellOn .6s var(--ease) both;animation-delay:.15s}
-  .kd:nth-child(2) i{animation-delay:.23s}.kd:nth-child(3) i{animation-delay:.31s}.kd:nth-child(4) i{animation-delay:.39s}.kd:nth-child(5) i{animation-delay:.47s}.kd:nth-child(6) i{animation-delay:.55s}
+  .kd:nth-child(2) i{animation-delay:.23s}.kd:nth-child(3) i{animation-delay:.31s}.kd:nth-child(4) i{animation-delay:.39s}.kd:nth-child(5) i{animation-delay:.47s}
+  .kd:nth-child(6) i{animation-delay:.55s}.kd:nth-child(7) i{animation-delay:.63s}.kd:nth-child(8) i{animation-delay:.71s}
   details[open] > .lb,details[open] > p{animation:reveal .28s var(--ease)}
 }
 @keyframes cellOn{from{opacity:.25;box-shadow:none}}
