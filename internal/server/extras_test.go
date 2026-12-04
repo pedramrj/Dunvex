@@ -45,8 +45,13 @@ func TestStatusEventsAndBrand(t *testing.T) {
 	if code != 200 || out["users"].(float64) != 1 || out["version"] != "test" {
 		t.Fatalf("status: %d %v", code, out)
 	}
-	if cores, _ := out["cores"].([]any); len(cores) != 2 {
+	// Dunvex Core is a built-in, listed first, ahead of xray and sing-box.
+	cores, _ := out["cores"].([]any)
+	if len(cores) != 3 {
 		t.Fatalf("status cores: %v", out["cores"])
+	}
+	if first, _ := cores[0].(map[string]any); first["name"] != "dunvex-core" || first["installed"] != true {
+		t.Fatalf("first core should be the dunvex-core built-in: %v", out["cores"])
 	}
 
 	_, ev := owner.do("GET", "/events?limit=500&q=failed+sign-in", nil)
