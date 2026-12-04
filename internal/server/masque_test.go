@@ -221,6 +221,15 @@ func TestMasqueWhereItRuns(t *testing.T) {
 		}
 	}
 
+	// the emergency pack: a MASQUE line names v2rayNG from 2.4.0 and says
+	// where it is while it is a pre-release (TestMasqueInPack)
+	pack := get("/emergency?lang=en", "Mozilla/5.0")
+	for _, want := range []string{"In v2rayNG (from 2.4.0): import the link", string(packTexts(pageLang{en: true})["aMasqueHand"]), "Username: " + protocol.XrayEmail("sara", here)} {
+		if !strings.Contains(pack, want) {
+			t.Errorf("the pack lacks %q", want)
+		}
+	}
+
 	// on the recharge notice MASQUE still shows the page (Xray routes it by
 	// user), but not to Hiddify
 	set := routing.Defaults()
@@ -261,7 +270,10 @@ func TestMasqueInPack(t *testing.T) {
 			}
 		}
 	}
-	if got := packLineApps(packLine{link: true, kind: "masque"}, openIn, T, en); string(got) != "In v2rayNG (from 2.4.0): import the link or scan the QR code." {
+	// and the line says where v2rayNG 2.4 is while it is a pre-release, and
+	// what v2rayN needs typed in
+	if got := packLineApps(packLine{link: true, kind: "masque", masque: true}, openIn, T, en); string(got) != "In v2rayNG (from 2.4.0): import the link or scan the QR code. "+string(T["aMasqueHand"]) ||
+		!strings.Contains(string(got), "pre-release") || !strings.Contains(string(got), "v2rayN 8.0") {
 		t.Errorf("the MASQUE line: %q", got)
 	}
 }

@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/pedramrj/dunvex/internal/bridge"
+	"github.com/pedramrj/dunvex/internal/cdn"
 	"github.com/pedramrj/dunvex/internal/dnstt"
 	"github.com/pedramrj/dunvex/internal/protocol"
 	"github.com/pedramrj/dunvex/internal/relay"
@@ -58,7 +59,7 @@ func relayOwnPorts(n *store.Node) []relayPortUse {
 			}
 		}
 	}
-	return out
+	return append(out, emergencyOwnPorts(n)...)
 }
 
 // relayClash names the relay's own port that inbound in would land on through
@@ -202,6 +203,7 @@ func (s *Server) applyTunnels() {
 		s.Tunnels.Apply(s.tunnelLinks(0))
 		s.Tunnels.ApplyBridges(s.bridgeLinks(0))
 	}
+	s.applyEmergencyHere()
 }
 
 // ---------------------------------------------------------------- Bridge
@@ -220,6 +222,7 @@ func (s *Server) bridgeServer(n *store.Node) *relay.BridgeServerConfig {
 			break
 		}
 	}
+	s.shutdownServer(n, cfg) // dormant carriers, budgets, polling, reverse DNS, the hop
 	return cfg
 }
 
@@ -258,6 +261,7 @@ func (s *Server) bridgeLinks(target int64) []relay.BridgeClientConfig {
 			port, _ := strconv.Atoi(p)
 			c.Ports = append(c.Ports, port)
 		}
+		s.shutdownClient(n, &c) // budgets, polling, reverse DNS, the hop, emergency ports
 		out = append(out, c)
 	}
 	return out
@@ -265,7 +269,9 @@ func (s *Server) bridgeLinks(target int64) []relay.BridgeClientConfig {
 
 // bridgeSpecs turns a relay's carrier preferences into the wire specs. For the
 // client side (target) the tls-cdn carrier is pinned to the relay's agent
-// certificate when it has no CDN-fronted domain of its own.
+// certificate when it has no CDN-fronted domain of its own, and carries the
+// ECH config when ECH is on (the relay's side needs none: the CDN holds the
+// keys and takes ECH off before it reaches the relay).
 func bridgeSpecs(n *store.Node, client bool) []relay.BridgeCarrierSpec {
 	bs := n.Bridge()
 	var specs []relay.BridgeCarrierSpec
@@ -282,12 +288,100 @@ func bridgeSpecs(n *store.Node, client bool) []relay.BridgeCarrierSpec {
 			} else if client {
 				spec.PinSHA = n.CertSHA256 // no CDN: dial the relay and pin its agent certificate
 			}
+			if client && bs.ECH != "" {
+				spec.ECH, spec.ECHFrom = bridgeECH(bs)
+			}
 		case "dns":
 			spec.Zone = bs.DNSZone
 		}
 		specs = append(specs, spec)
 	}
 	return specs
+}
+
+// bridgeECH is the ECH config list the target dials the relay's CDN with, and
+// where it came from: the owner's, or the CDN's own from the DNS of the CDN
+// domain. The CDN changes that one now and then; the lookup is kept and redone
+// every half hour, and the link takes a newer one without restarting. Until a
+// lookup finds a config it is "": the carrier then waits instead of dialling
+// with the name in the clear.
+func bridgeECH(bs store.BridgeSettings) (config, from string) {
+	switch bs.ECH {
+	case store.BridgeECHSet:
+		return bs.ECHConfig, bridge.ECHFromSet
+	case store.BridgeECHDNS:
+		if bs.TLSDomain != "" {
+			if e, _ := cdnECH(bs.TLSDomain); e != nil {
+				return e.Config, bridge.ECHFromDNS
+			}
+		}
+		return "", bridge.ECHFromDNS
+	}
+	return "", ""
+}
+
+// cleanBridgeECH tidies the CDN settings an owner typed or pasted. An ECH
+// config may come as the "ech=" value of a DNS HTTPS record (or the whole
+// record), as a PEM block, or broken over lines; only the base64 is kept.
+func cleanBridgeECH(bs *store.BridgeSettings) {
+	bs.TLSDomain = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(bs.TLSDomain)), ".")
+	bs.ECH = strings.ToLower(strings.TrimSpace(bs.ECH))
+	if bs.ECH != store.BridgeECHSet {
+		bs.ECHConfig = ""
+		return
+	}
+	text := bs.ECHConfig
+	if i := strings.Index(text, "-----BEGIN ECHCONFIG-----"); i >= 0 { // a PEM file may hold a private key too
+		text = text[i+len("-----BEGIN ECHCONFIG-----"):]
+		if j := strings.Index(text, "-----END ECHCONFIG-----"); j >= 0 {
+			text = text[:j]
+		}
+	}
+	var parts []string
+	for _, line := range strings.Split(text, "\n") {
+		if strings.HasPrefix(strings.TrimSpace(line), "-----") {
+			continue // PEM armor
+		}
+		for _, f := range strings.Fields(line) {
+			if v, ok := strings.CutPrefix(f, "ech="); ok {
+				bs.ECHConfig = strings.Trim(v, `"'`)
+				return
+			}
+			parts = append(parts, f)
+		}
+	}
+	bs.ECHConfig = strings.Trim(strings.Join(parts, ""), `"'`)
+}
+
+// checkBridgeECH validates a bridge relay's ECH settings.
+func checkBridgeECH(bs store.BridgeSettings) string {
+	switch bs.ECH {
+	case "":
+		return ""
+	case store.BridgeECHDNS, store.BridgeECHSet:
+	default:
+		return "ECH is off, from the CDN's DNS (dns) or a pasted config (set)"
+	}
+	cdnOn := false
+	for _, c := range bs.Carriers {
+		cdnOn = cdnOn || c.Kind == "tls-cdn" && c.On
+	}
+	if cdnOn && bs.TLSDomain == "" {
+		return "ECH needs the CDN domain: ECH hides that name, and without a CDN in front there is none to hide"
+	}
+	if bs.TLSDomain != "" && !cdn.IsHostname(bs.TLSDomain) {
+		return "ECH needs the CDN domain to be a name (cdn.example.com), not an address"
+	}
+	if bs.ECH == store.BridgeECHSet {
+		name, err := bridge.CheckECHConfig(bs.ECHConfig)
+		if err != nil {
+			return "the ECH config cannot be used: " + err.Error()
+		}
+		if strings.EqualFold(name, bs.TLSDomain) {
+			return "the ECH config's public name is the CDN domain itself, so it would hide nothing: use the CDN's config"
+		}
+	}
+	return ""
 }
 
 // bridgePub derives a bridge relay's public keys from its stored private ones.
@@ -305,8 +399,8 @@ func bridgePub(n *store.Node) (staticPub, dnsPub string, ok bool) {
 	return base64.StdEncoding.EncodeToString(pub[:]), dnstt.PublicKey(n.BridgeDNSPriv), true
 }
 
-// checkBridge validates a bridge relay's carrier ports: each in range, none on
-// the agent's own port, and no two carriers on the same port.
+// checkBridge validates a bridge relay's carrier ports (each in range, none on
+// the agent's own port, no two carriers on the same port), its zones and ECH.
 func checkBridge(n *store.Node) string {
 	if !n.IsBridge() {
 		return ""
@@ -319,7 +413,7 @@ func checkBridge(n *store.Node) string {
 			continue
 		}
 		any = true
-		if c.Kind == "icmp" { // raw sockets, no port
+		if c.Kind == "icmp" || targetSideCarrier(c.Kind) { // raw sockets, no port; or a port abroad (shutdown.go)
 			continue
 		}
 		if c.Port < 1 || c.Port > 65535 {
@@ -343,7 +437,7 @@ func checkBridge(n *store.Node) string {
 			}
 		}
 	}
-	return ""
+	return checkBridgeECH(bs)
 }
 
 // ensureBridgeKeys gives a bridge relay its keys the first time it needs them.

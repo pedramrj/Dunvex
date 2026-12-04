@@ -28,8 +28,16 @@ The panel and the relay talk over mutual TLS with pinned certificates, as with a
   port**; user connections travel back over those links. Nothing ever connects from the relay to the server abroad,
   which helps when connections from Iran to abroad are blocked or slow while the other direction still works.
 - **Bridge**: the same shape as reverse, but the one TLS link is replaced by the **Dunvex Bridge**, a resilient
-  multi-carrier tunnel (ICMP, fake-TCP, UDP, a CDN with ECH, DNS) that probes every second and fails over on its own.
-  For the worst conditions, when no single protocol survives the border. See [BRIDGE.md](BRIDGE.md).
+  multi-carrier tunnel (ICMP, fake-TCP, UDP, TLS through a CDN with optional ECH, DNS) that probes every second and
+  fails over on its own. For the worst conditions, when no single protocol survives the border. See
+  [BRIDGE.md](BRIDGE.md).
+
+A Bridge relay with a CDN in front can give its CDN carrier **ECH** in the relay's Bridge settings: the CDN's own
+config from its DNS, or a pasted one. Only the side that dials (the target abroad) gets the config. ECH hides one
+thing, the relay's CDN domain in the TLS ClientHello: a filter sees the CDN's public name (such as
+`cloudflare-ech.com`) instead. It does not hide the address, the port, the timing or the volume, and **the route can
+still be blocked**. When the CDN refuses the config, the CDN carrier stays down rather than send the name in the
+clear. See [ECH on the CDN carrier](BRIDGE.md#ech-on-the-cdn-carrier).
 
 The reverse links are TLS 1.3 to the relay's own certificate (the same one the panel pins for the relay), plus a
 32-character secret the panel makes for each relay. Many user connections share each link (multiplexed with
@@ -111,5 +119,31 @@ got through in its last round; the Protocols cards and the servers show which ar
 `POST /nodes` and `PUT /nodes/{id}` take `"role": "relay"`, `"relayTarget"` (0 = this server, else a node id),
 `"relayShift"`, `"relayOnly"`, `"relayMode"` (`forward`, `reverse` or `bridge`) and `"relayPort"` (the tunnel port in
 reverse mode). In bridge mode they also take `"bridge"`: `{ "carriers": [{ "kind", "on", "priority", "capMBps",
-"port", "serverRequests" }], "tlsDomain", "dnsZone" }`. A relay's status lists its `forwards`, in reverse mode its
-`tunnel`, and in bridge mode its `bridge` (every carrier's live state). See [BRIDGE.md](BRIDGE.md).
+"port", "serverRequests" }], "tlsDomain", "dnsZone", "ech", "echConfig" }`, where `ech` is `""` (off), `"dns"` (the
+CDN's own config from its DNS) or `"set"` (the base64 `echConfig`). A relay's status lists its `forwards`, in reverse
+mode its `tunnel`, and in bridge mode its `bridge` (every carrier's live state). In `GET /nodes` a bridge relay's
+`bridgeClient` is the target's side of the Bridge (its own report when the target is another server), with `ech`:
+`{ "state", "publicName", "source", "error", "at" }`, the state being `new`, `waiting`, `accepted`, `rotated`,
+`rejected` or `failed`. See [BRIDGE.md](BRIDGE.md).
+
+---
+
+# رله‌ها
+
+بخش‌های بالا هنوز ترجمهٔ فارسی ندارند؛ این بخش ECH پل را می‌گوید.
+
+## ECH روی حامل CDN پل
+
+حامل CDN رلهٔ پل، وقتی جلوی رله یک CDN باشد، می‌تواند از ECH استفاده کند: در **تنظیمات
+پل** رله (صفحهٔ سرورها)، زیر دامنهٔ CDN، حالت **از DNS خود CDN** یا **پیکربندی دستی** را
+انتخاب کن. پیکربندی فقط به سمتی داده می‌شود که وصل می‌شود (سرور خارج)؛ شنوندهٔ رله آن
+را لازم ندارد.
+
+ECH فقط **نام سرور در ClientHello** را پنهان می‌کند: فیلتر به‌جای دامنهٔ CDN رله نام عمومی
+CDN (مثلاً `cloudflare-ech.com`) را می‌بیند. نشانی، پورت، زمان‌بندی و حجم ترافیک پنهان
+نمی‌ماند و **مسیر هنوز می‌تواند بسته شود**. اگر CDN پیکربندی را رد کند، حامل CDN خاموش
+می‌ماند و هرگز نام را آشکار نمی‌فرستد. جزئیات در [BRIDGE.md](BRIDGE.md#ech-روی-حامل-cdn).
+
+در API، تنظیمات `bridge` دو فیلد دیگر هم می‌گیرد: `ech` (خالی یعنی خاموش، `dns` یا
+`set`) و `echConfig` (base64، برای `set`). کارت رله وضعیت ECH را از گزارش سرور مقصد
+نشان می‌دهد (`bridgeClient.ech`).

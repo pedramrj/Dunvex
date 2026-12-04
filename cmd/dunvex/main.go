@@ -386,6 +386,8 @@ func serve(home string) error {
 	srv.Tunnels = relay.NewTunnels(os.Getenv("DUNVEX_LISTEN")) // links to reverse relays in front of this server
 	defer srv.Tunnels.Close()
 	mgr.Alias = srv.Tunnels.ResolveAlias // users through a relay are seen at their own address
+	// Bridge carriers that end on this server: its certificate, its DNS zone
+	panelShutdownWiring(mgr, srv.CertPaths)
 	go srv.RunNodes(stopMgr)
 	go srv.RunAnalytics(stopMgr) // the notice pages' view counts, kept across restarts
 	go srv.RunLive(stopMgr)      // the live stream's publisher (GET /api/live)
