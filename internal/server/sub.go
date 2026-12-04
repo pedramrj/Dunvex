@@ -605,6 +605,8 @@ func (s *Server) subPage(w http.ResponseWriter, r *http.Request, u *store.User) 
 				ln.Hint = l.t("entry_" + strings.TrimPrefix(c.Via, entryVia)) // entries_page.go
 			case strings.HasPrefix(c.Link, "ssh://"):
 				ln.Hint = l.t("sshHint")
+			case strings.HasPrefix(c.Link, "masque://"):
+				ln.Hint = l.t("masqueHint")
 			case strings.HasPrefix(c.Link, "slipnet://"):
 				ln.Hint = l.t("slipHint")
 				if c.Note != "" {

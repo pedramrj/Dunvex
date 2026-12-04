@@ -136,6 +136,9 @@ func XrayInbound(p *Preset, in *store.Inbound, users []*store.User, env Env) (ob
 			clients = append(clients, obj{"auth": u.Password, "email": XrayEmail(u.Name, in.ID), "level": 0})
 		}
 		ib["settings"] = obj{"version": 2, "clients": clients}
+	case "masque":
+		// clients, not users: Xray takes both, and live changes read clients
+		ib["settings"] = obj{"clients": masqueClients(in, users), "address": []string{MasquePool}, "mtu": masqueMTU}
 	case "wireguard":
 		peers := []obj{}
 		for _, u := range users {
@@ -222,6 +225,10 @@ func XrayInbound(p *Preset, in *store.Inbound, users []*store.User, env Env) (ob
 		if kind := ObfsKind(in); kind != "" {
 			stream["finalmask"] = obj{"udp": []obj{salamanderMask(in.Str("obfsPassword"), kind)}}
 		}
+	case "masque":
+		// "network", not "method": every Xray with MASQUE reads it
+		stream["network"] = "masque"
+		stream["masqueSettings"] = obj{"path": in.Str("path")}
 	}
 	switch p.Security {
 	case "reality":
@@ -246,6 +253,9 @@ func XrayInbound(p *Preset, in *store.Inbound, users []*store.User, env Env) (ob
 			t["alpn"] = []string{"h2"}
 		case "xhttp":
 			t["alpn"] = []string{"h2", "http/1.1"}
+		case "masque":
+			// both: HTTP/2 on the port's TCP and HTTP/3 on its UDP
+			t["alpn"] = []string{"h2", "h3"}
 		default:
 			t["alpn"] = []string{"http/1.1"}
 		}

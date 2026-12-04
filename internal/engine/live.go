@@ -17,7 +17,7 @@ import (
 )
 
 // protocols whose Xray inbound accepts users at runtime
-var liveProtocols = map[string]bool{"vless": true, "vmess": true, "trojan": true, "shadowsocks": true, "hysteria": true}
+var liveProtocols = map[string]bool{"vless": true, "vmess": true, "trojan": true, "shadowsocks": true, "hysteria": true, "masque": true}
 
 type userOp struct {
 	tag    string
@@ -189,6 +189,10 @@ func encodeXrayUser(proto string, c map[string]any) ([]byte, error) {
 	case "hysteria":
 		typ = "xray.proxy.hysteria.account.Account"
 		acct = appendStr(nil, 1, str("auth"))
+	case "masque":
+		// removing a MASQUE user also closes the tunnels it has open
+		typ = "xray.proxy.masque.Account"
+		acct = appendStr(nil, 1, str("pass"))
 	default:
 		return nil, fmt.Errorf("protocol %s has no live users", proto)
 	}

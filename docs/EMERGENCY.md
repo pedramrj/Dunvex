@@ -57,8 +57,9 @@ file is the key to the subscription, and a table of contents for its six parts:
 
    Each line opens from its name and has its app, its link in a text box (selectable without JavaScript), a copy
    button, a QR code when the link fits in one, the details an app without links needs typed in (for an open DNS
-   tunnel, SSH or OpenVPN), and, for a `.conf` or `.ovpn` line, a button that saves the file, which is inside the pack.
-   A line through another network also says which Hiddify it needs and, for a local port, the app to turn on first and
+   tunnel, SSH, OpenVPN or MASQUE), and, for a `.conf` or `.ovpn` line, a button that saves the file, which is inside
+   the pack. A MASQUE line also says to take v2rayNG's newest pre-release while its newest release on GitHub is older
+   than 2.4, and that v2rayN 8.0 takes it typed in. A line through another network also says which Hiddify it needs and, for a local port, the app to turn on first and
    how to set it up (see [Entry networks in the pack](#entry-networks-in-the-pack)). Before the panel knows the user's
    network, the everyday lines are two of their usual ones. When the service has no
    shutdown route at all, the pack says so plainly and points to Psiphon and Tor.
@@ -249,8 +250,10 @@ Psiphon ویندوز یادداشتی برایش می‌آید. روی همهٔ 
 | کانفیگ‌های اضطراری | کانفیگ‌های مخصوص قطعی هر رله: HTTPS روی دامنهٔ ‎`.ir`‎ خودش و تونل DNS زیر آن، با نام «🆘 قطعی · …»؛ فقط وقتی رله بیدارشان کند جواب می‌دهند | ۴ |
 
 هر خط با نامش باز می‌شود و این‌ها را دارد: برنامه‌اش، لینکش در یک کادر متنی (بدون جاوااسکریپت هم قابل انتخاب)، دکمهٔ
-کپی، کد QR اگر لینک در یک کد جا شود، مشخصاتی که برنامهٔ بدون لینک باید دستی بگیرد (برای تونل DNS باز، SSH یا
-OpenVPN)، و برای خط‌های `.conf` و `.ovpn` دکمه‌ای که خود فایل را ذخیره می‌کند؛ فایل داخل بسته است. خط شبکهٔ
+کپی، کد QR اگر لینک در یک کد جا شود، مشخصاتی که برنامهٔ بدون لینک باید دستی بگیرد (برای تونل DNS باز، SSH،
+OpenVPN یا MASQUE)، و برای خط‌های `.conf` و `.ovpn` دکمه‌ای که خود فایل را ذخیره می‌کند؛ فایل داخل بسته است. خط
+MASQUE این را هم می‌گوید که تا وقتی جدیدترین نسخهٔ v2rayNG در گیت‌هاب قدیمی‌تر از ۲٫۴ است، جدیدترین پیش‌انتشارش را
+بگیرید، و در v2rayN نسخهٔ ۸٫۰ مشخصاتش دستی وارد می‌شود. خط شبکهٔ
 دیگر این را هم می‌گوید که کدام Hiddify لازم است و، برای پورت محلی، کدام برنامه را باید اول روشن کرد و چطور (بخش
 «شبکه‌های ورودی در بسته» را ببینید). تا وقتی پنل شبکهٔ کاربر را نمی‌شناسد، خط‌های روزمره دو تا از خط‌های همیشگی او هستند. اگر سرویس هیچ مسیر مخصوص قطعی نداشته باشد، بسته
 صریح همین را می‌گوید و به Psiphon و Tor ارجاع می‌دهد.

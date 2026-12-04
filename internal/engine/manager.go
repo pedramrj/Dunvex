@@ -654,6 +654,13 @@ func (m *Manager) build() (b built, err error) {
 				}
 				xicmpIn = in.ID
 			}
+			if protocol.IsMasque(p) {
+				// an older Xray would refuse the whole config, every protocol's
+				if e := m.masqueProblem(); e != "" {
+					b.errs[in.ID] = e
+					continue
+				}
+			}
 			ib, e := protocol.XrayInbound(p, in, us, env)
 			if e != nil {
 				b.errs[in.ID] = e.Error()
