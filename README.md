@@ -135,6 +135,9 @@ it and what was tested are in [docs/PROTOCOLS.md](docs/PROTOCOLS.md).
 - **Bridge.** An encrypted tunnel between a relay in Iran and the server abroad that runs over several carriers at
   once (ICMP, fake TCP, UDP, TLS through a CDN, and DNS) and fails over to whichever is getting through.
   See [Bridge](docs/BRIDGE.md).
+- **Shutdown-ready relays.** A Bridge relay watches its own network and, when a shutdown comes, wakes the carriers
+  and the emergency configs (on its own `.ir` domain) that wait for one; it spreads its link over several addresses
+  abroad and can go through a whitelisted relay. See [Shutdown-ready relays](docs/SHUTDOWN-RELAYS.md).
 - **Domains.** Every name of the panel on one page: direct names, CDN names and subscription-only names. Each name's
   DNS is checked, with a one-click fix through Cloudflare; one Let's Encrypt certificate covers them all, validated
   over HTTP or Cloudflare DNS and renewed by itself, and a server without a domain can certify its IP.
@@ -347,6 +350,9 @@ amneziawg-go 3.1، mita 3.39 و TrustTunnel 1.3.
   می‌بینند. راهنما: [رله](docs/RELAY.md)
 - **پل (Bridge).** تونلی رمزگذاری‌شده بین رلهٔ ایران و سرور خارج که هم‌زمان روی چند حامل (ICMP، TCP ساختگی، UDP، TLS
   از راه CDN و DNS) کار می‌کند و خودش به حاملی می‌رود که در آن لحظه رد می‌شود. راهنما: [پل](docs/BRIDGE.md)
+- **آمادگی رله برای قطعی.** رلهٔ پل شبکهٔ خودش را می‌پاید و روز قطعی حامل‌ها و کانفیگ‌های اضطراری (روی دامنهٔ ‎`.ir`‎
+  خودش) را که منتظر قطعی‌اند بیدار می‌کند؛ لینکش را میان چند آدرس خارجی پخش می‌کند و می‌تواند از رلهٔ مجاز دیگری بگذرد.
+  راهنما: [آمادگی رله برای قطعی](docs/SHUTDOWN-RELAYS.md)
 - **دامنه‌ها.** همهٔ نام‌های پنل در یک صفحه: نام‌های مستقیم، نام‌های CDN و نام‌های فقط اشتراک. DNS هر نام بررسی و با
   یک کلیک از راه کلادفلر درست می‌شود؛ یک گواهی Let's Encrypt همه را پوشش می‌دهد، با تأیید HTTP یا DNS کلادفلر و تمدید
   خودکار، و سرور بدون دامنه برای آی‌پی خودش گواهی می‌گیرد. راهنما: [دامنه‌ها](docs/DOMAINS.md)

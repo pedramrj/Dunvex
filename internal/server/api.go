@@ -86,6 +86,7 @@ func (s *Server) apiMux() http.Handler {
 	h("PUT /nodes/{id}/names", O, s.putNodeNames)
 	h("POST /nodes/{id}/point", O, s.pointNodeName)
 	h("POST /nodes/{id}/update", O, s.updateNodeVersion)
+	h("PUT /nodes/{id}/network", O, s.putNodeNetwork) // a bridge relay's network watch held or let go (shutdown.go)
 	h("POST /nodes/update", O, s.updateAllNodes)
 
 	h("GET /users", R, s.listUsers)

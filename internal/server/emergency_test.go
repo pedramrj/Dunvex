@@ -2,8 +2,11 @@ package server
 
 import (
 	"encoding/base64"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"html"
+	"html/template"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -16,6 +19,7 @@ import (
 	"testing/fstest"
 	"time"
 
+	"github.com/pedramrj/dunvex/internal/domains"
 	"github.com/pedramrj/dunvex/internal/engine"
 	"github.com/pedramrj/dunvex/internal/pgtest"
 	"github.com/pedramrj/dunvex/internal/protocol"
@@ -126,8 +130,10 @@ func TestEmergencyPack(t *testing.T) {
 	}
 	// each link names the apps of part 1 that open it (apps.go): here the
 	// Reality and XDNS lines open in v2rayNG (Android) and Happ (iPhone and
-	// computers), and no line needs Hiddify
-	if strings.Count(body, "در v2rayNG یا Happ: ") != 2 || strings.Contains(body, "Hiddify") {
+	// computers), and no line needs Hiddify (the order to try names it only
+	// for the lines through another network, which this pack has none of)
+	ladder := regexp.MustCompile(`(?s)<div class="ladder mach">.*?</ol>`)
+	if strings.Count(body, "در v2rayNG یا Happ: ") != 2 || strings.Contains(ladder.ReplaceAllString(body, ""), "Hiddify") {
 		t.Fatal("the lines do not name the apps that open them")
 	}
 
@@ -265,13 +271,25 @@ func TestPackKindAndName(t *testing.T) {
 		{ConfigEntry{Via: "cdn"}, "vless-reality-universal", "cdn"},
 		{ConfigEntry{Via: "104.16.1.1"}, "vless-reality-universal", "cdn"},
 		{ConfigEntry{RelayID: 7}, "vless-reality-universal", "relay"},
-		{ConfigEntry{Via: entryVia + entryWARP}, "vless-reality-universal", "skip"},
-		{ConfigEntry{Via: entryVia + entryTunnel}, "vless-reality-universal", "skip"},
+		// the entry networks (entries.go): Cloudflare's tunnel and Worker for every
+		// app, the networks Hiddify alone chains through; never a quick tunnel,
+		// whose name changes, or Hiddify's Tor, which has no bridge
+		{ConfigEntry{Via: entryVia + entryTunnel, Link: "vless://u@tunnel.example.com:443?type=ws"}, "vless-ws-tls", "cf"},
+		{ConfigEntry{Via: entryVia + entryWorker, Link: "vless://u@relay.team.workers.dev:443?type=ws"}, "vless-ws-tls", "cf"},
+		{ConfigEntry{Via: entryVia + entryTunnel, Link: "vless://u@fancy-words-here.trycloudflare.com:443?type=ws"}, "vless-ws-tls", "skip"},
+		{ConfigEntry{Via: entryVia + entryWARP}, "vless-reality-universal", "via"},
+		{ConfigEntry{Via: entryVia + entryMASQUE}, "vless-reality-universal", "via"},
+		{ConfigEntry{Via: entryVia + entryPsiphon}, "vless-reality-universal", "via"},
+		{ConfigEntry{Via: entryVia + entryLocal}, "vless-reality-universal", "via"},
+		{ConfigEntry{Via: entryVia + entryCustom}, "vless-reality-universal", "via"},
+		{ConfigEntry{Via: entryVia + entryTor}, "vless-reality-universal", "skip"},
 		{ConfigEntry{}, "dnstt", "dns"},
 		{ConfigEntry{}, "slipstream", "dns"},
 		{ConfigEntry{}, "vaydns", "dns"},
 		{ConfigEntry{}, "vless-xdns", "dns"},
 		{ConfigEntry{}, "vless-xicmp", "ping"},
+		{ConfigEntry{Via: "emergency", RelayID: 7}, "vless-ws-tls", "sos"}, // a relay's emergency configs, whatever their protocol
+		{ConfigEntry{Via: "emergency", RelayID: 7}, "dnstt", "sos"},
 	}
 	for _, c := range cases {
 		if got := packKind(c.c, protocol.Get(c.p)); got != c.want {
@@ -360,6 +378,63 @@ func TestPackDevices(t *testing.T) {
 		t.Errorf("the TrustTunnel line: %q", got)
 	}
 
+	// lines through another network open only in Hiddify: it comes second on
+	// every device, says so after the kinds it opens, and the lines it opens
+	// name it
+	devices, openIn = packDevices(packNeeds{kinds: []string{"reality"}, via: true}, T, en)
+	for i, want := range [][]string{
+		{"v2rayNG", "Hiddify", "Psiphon", "Orbot"},
+		{"V2Box", "Hiddify", "Psiphon", "Orbot"},
+		{"Happ", "Hiddify", "Psiphon", "Tor Browser"},
+	} {
+		if got := names(devices[i]); !slices.Equal(got, want) {
+			t.Errorf("with lines through another network, device %d: %v, want %v", i, got, want)
+		}
+		if got, want := devices[i].Apps[1].For, "for the Reality (universal) lines; "+T["fHiddifyVia"]; got != want {
+			t.Errorf("Hiddify on device %d: %q, want %q", i, got, want)
+		}
+	}
+	if got := openIn("reality"); !slices.Equal(got, []string{"v2rayNG", "Hiddify", "V2Box", "Happ"}) {
+		t.Errorf("Reality opens in %v", got)
+	}
+	// with nothing else for it to open, Hiddify is there for those lines alone
+	devices, _ = packDevices(packNeeds{via: true}, T, en)
+	for i, d := range devices {
+		if got := names(d); got[0] != "Hiddify" || d.Apps[0].For != T["fHiddifyVia"] {
+			t.Errorf("device %d: %v, Hiddify %q", i, got, d.Apps[0].For)
+		}
+	}
+
+	// the app a local line goes through comes right before Psiphon where it
+	// opens a port for Hiddify (never on iPhone); Orbot, Tor Browser and
+	// Psiphon for Windows, which every device has, get a word instead
+	for _, c := range []struct {
+		port                  int
+		label                 string
+		android, iphone, desk []string
+		worded                [3]string // the app on each device that gets the word
+	}{
+		{8086, "Oblivion", []string{"Hiddify", "Psiphon", "Orbot"}, []string{"Hiddify", "Psiphon", "Orbot"}, []string{"Hiddify", "Oblivion Desktop", "Psiphon", "Tor Browser"}, [3]string{"", "", "Oblivion Desktop"}},
+		{9909, "Geph", []string{"Hiddify", "Geph", "Psiphon", "Orbot"}, []string{"Hiddify", "Psiphon", "Orbot"}, []string{"Hiddify", "Geph", "Psiphon", "Tor Browser"}, [3]string{"Geph", "", "Geph"}},
+		{9050, "Orbot", []string{"Hiddify", "Psiphon", "Orbot"}, []string{"Hiddify", "Psiphon", "Orbot"}, []string{"Hiddify", "Psiphon", "Tor Browser"}, [3]string{"Orbot", "", ""}},
+		{9150, "Tor Browser", []string{"Hiddify", "Psiphon", "Orbot"}, []string{"Hiddify", "Psiphon", "Orbot"}, []string{"Hiddify", "Psiphon", "Tor Browser"}, [3]string{"", "", "Tor Browser"}},
+		{1080, "Psiphon PC", []string{"Hiddify", "Psiphon", "Orbot"}, []string{"Hiddify", "Psiphon", "Orbot"}, []string{"Hiddify", "Psiphon", "Tor Browser"}, [3]string{"", "", "Psiphon"}},
+		{1080, "SOCKS", []string{"Hiddify", "Psiphon", "Orbot"}, []string{"Hiddify", "Psiphon", "Orbot"}, []string{"Hiddify", "Psiphon", "Tor Browser"}, [3]string{"", "", ""}},
+	} {
+		devices, _ = packDevices(packNeeds{via: true, local: c.port, label: c.label}, T, en)
+		word := string(packFill(T["fLocal"], en, "", 0, c.label))
+		for i, want := range [][]string{c.android, c.iphone, c.desk} {
+			if got := names(devices[i]); !slices.Equal(got, want) {
+				t.Errorf("port %d, device %d: %v, want %v", c.port, i, got, want)
+			}
+			for _, a := range devices[i].Apps {
+				if has := strings.Contains(string(a.For), word); has != (a.Name == c.worded[i]) {
+					t.Errorf("port %d, device %d: %s says %q", c.port, i, a.Name, a.For)
+				}
+			}
+		}
+	}
+
 	// in Persian, the names are joined as a Persian sentence joins them
 	if got := packList(pageLang{}, []string{"v2rayNG", "Happ", "Hiddify"}, true); got != "v2rayNG، Happ یا Hiddify" {
 		t.Errorf("Persian list: %q", got)
@@ -395,23 +470,293 @@ func TestPackTexts(t *testing.T) {
 	for _, m := range regexp.MustCompile(`T\["(\w+)"\]`).FindAllStringSubmatch(string(src), -1) {
 		want[m[1]] = true
 	}
-	for _, kind := range []string{"day", "relay", "cdn", "dns", "ping"} {
+	for _, kind := range packOrder {
+		if kind == "" {
+			kind = "day"
+		}
 		for _, p := range []string{"k_", "g_", "w_", "sp_", "d_"} {
 			want[p+kind] = true
 		}
 	}
-	for i := 1; i <= 6; i++ {
+	for _, port := range []int{8086, 9150, 9050, 9909, 1080} { // a local line's setup text, by its port
+		for _, label := range []string{"Psiphon", "SOCKS"} {
+			_, setup := packLocal(port, label)
+			want[setup] = true
+		}
+	}
+	for i := 1; i <= 8; i++ {
 		want[fmt.Sprintf("q%d", i)], want[fmt.Sprintf("a%d", i)] = true, true
 		if i <= 5 {
 			want[fmt.Sprintf("r%dT", i)], want[fmt.Sprintf("rule%d", i)] = true, true
 		}
 	}
-	for _, k := range []string{"prepToc", "useToc", "routesToc", "toolsToc", "faqToc", "privToc", "pInT", "pIn", "pOffT", "pOff", "pDelT", "keyDelete"} {
+	for _, k := range []string{"rule2sos", "prepToc", "useToc", "routesToc", "toolsToc", "faqToc", "privToc", "pInT", "pIn", "pOffT", "pOff", "pDelT", "keyDelete"} {
 		want[k] = true
 	}
 	for k := range want {
 		if _, ok := packText[k]; !ok {
 			t.Errorf("no text %q", k)
 		}
+	}
+
+	// a text that names a line, an app or a port names it in both languages
+	for k, v := range packText {
+		for _, slot := range []string{"{label}", "{app}", "{port}"} {
+			if strings.Contains(v[0], slot) != strings.Contains(v[1], slot) {
+				t.Errorf("%s: %s in one language only", k, slot)
+			}
+		}
+	}
+}
+
+// The entry networks in the pack: the lines through Cloudflare's tunnel and
+// Worker, which every app opens, in a group of their own; one line for each
+// network Hiddify alone chains through, with what its app needs; none of a
+// quick tunnel, whose name changes when the server restarts, or of Hiddify's
+// Tor, which has no bridge; and no word of any of it when they are off.
+func TestHiddifyChains(t *testing.T) {
+	for _, c := range []struct {
+		kind, net string
+		want      bool
+	}{
+		{"reality", entryWARP, true},
+		{"vless", entryPsiphon, true},
+		{"xhttp", entryLocal, true},
+		{"reality-xray", entryWARP, false}, // it cannot reach Reality on Xray
+		{"tt", entryCustom, false},
+		{"vlessenc", entryWARP, false},   // from 5.6.0, and the pack says 4.0.5
+		{"vlessenc", entryMASQUE, false}, // from 5.6.0, and the pack says 5
+		{"hy2gecko", entryWARP, false},   // from 5.0.0
+		{"hy2gecko", entryMASQUE, true},  // from 5.0.0, as WARP MASQUE itself
+		{"", entryWARP, false},           // a protocol no app is known to open
+	} {
+		if got := hiddifyChains(c.kind, c.net); got != c.want {
+			t.Errorf("%q through %s: %v", c.kind, c.net, got)
+		}
+	}
+}
+
+func TestPackEntryNetworks(t *testing.T) {
+	list, install := torExitList, installCloudflared
+	torExitList = ""
+	installCloudflared = func(string) error { return errors.New("no downloads in tests") }
+	defer func() { torExitList, installCloudflared = list, install }()
+
+	dir := t.TempDir()
+	st, err := store.Open(pgtest.DSN(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	st.SetSetting("host", "203.0.113.7")
+	st.SetSetting("domain", "vpn.example.com")
+	// a certificate of the owner's own: the Worker reaches the server by name
+	cert, key := filepath.Join(dir, "cert.pem"), filepath.Join(dir, "key.pem")
+	os.WriteFile(cert, []byte("cert"), 0o600)
+	os.WriteFile(key, []byte("key"), 0o600)
+	st.SetSetting("cert_file", cert)
+	st.SetSetting("key_file", key)
+	st.SetSetting("cert_mode", "manual")
+	srv := &Server{Home: dir, Version: "test", St: st, Sys: sysinfo.NewSampler()}
+	srv.Mgr = engine.NewManager(st, filepath.Join(dir, "bin"), filepath.Join(dir, "run"), func() protocol.Env { return srv.Env() })
+	domains.Save(st, domains.List{Domains: []domains.Domain{{Name: "vpn.example.com", Role: domains.Direct, Configs: true}, {Name: "cdn.example.net", Role: domains.CDN, Configs: true}}})
+	var universal *store.Inbound // the one straight line Hiddify can chain: Reality on sing-box
+	for _, in := range []struct {
+		preset string
+		port   int
+		params map[string]any
+	}{
+		{"vless-reality-vision", 443, nil},
+		{"vless-reality-universal", 2053, nil},
+		{"vless-ws-tls", 2087, map[string]any{"path": "/ws"}},
+		{"vless-grpc-tls", 2083, map[string]any{"serviceName": "tun"}},
+		{"vless-xhttp-tls", 2096, map[string]any{"path": "/xh"}},
+	} {
+		p := protocol.Get(in.preset)
+		x := &store.Inbound{Preset: in.preset, Port: in.port, Enabled: true, Params: protocol.Defaults(p, in.params, "vpn.example.com")}
+		if err := st.CreateInbound(x); err != nil {
+			t.Fatal(in.preset, err)
+		}
+		if in.preset == "vless-reality-universal" {
+			universal = x
+		}
+	}
+	sara := &store.User{Name: "sara", UUID: util.UUID(), Password: util.RandomString(16), SubToken: "sara-token-0123456789", Enabled: true, ResetPeriod: "none"}
+	if err := st.CreateUser(sara); err != nil {
+		t.Fatal(err)
+	}
+	// what Dunvex made at Cloudflare: a named tunnel, and a Worker on workers.dev
+	srv.saveEdgeMade(edgeMade{Tunnel: "tun-1", Host: "tunnel.example.com", Worker: "dvx-relay", WHost: "dvx-relay.team.workers.dev", WOrigin: "vpn.example.com"})
+	setNets := func(nets map[string]entryNet) {
+		b, _ := json.Marshal(nets)
+		st.SetSetting(entriesKey, string(b))
+	}
+	nets := map[string]entryNet{
+		entryWARP: {On: true}, entryMASQUE: {On: true}, entryPsiphon: {On: true}, entryTor: {On: true},
+		entryLocal:  {On: true, Kind: "socks", Port: 9050},
+		entryCustom: {On: true, Link: "socks://proxy.example.net:1080", Label: "Office"},
+		entryTunnel: {On: true, Mode: tunnelNamed, Host: "tunnel.example.com"},
+		entryWorker: {On: true},
+	}
+	setNets(nets)
+
+	pack := func(en bool) string {
+		t.Helper()
+		_, page, ok := srv.EmergencyPack(sara, en)
+		if !ok {
+			t.Fatal("no pack")
+		}
+		packOffline(t, string(page))
+		for _, slot := range []string{"{label}", "{app}", "{port}"} {
+			if strings.Contains(string(page), slot) {
+				t.Fatalf("an unfilled %s", slot)
+			}
+		}
+		return string(page)
+	}
+	group := func(page, id string) string { // one group of part 3
+		return regexp.MustCompile(`(?s)<section class="grp" id="` + id + `".*?</section>`).FindString(page)
+	}
+	links := func(page string) string { // every line's link
+		var out []string
+		for _, m := range regexp.MustCompile(`(?s)<textarea[^>]*>(.*?)</textarea>`).FindAllStringSubmatch(page, -1) {
+			out = append(out, html.UnescapeString(m[1]))
+		}
+		return strings.Join(out, "\n")
+	}
+	T := packTexts(pageLang{en: true})
+	has := func(page string, keys ...string) {
+		t.Helper()
+		for _, k := range keys {
+			if !strings.Contains(page, string(T[k])) {
+				t.Errorf("no %s", k)
+			}
+		}
+	}
+	order := func(where string, parts ...string) { // each once, in this order
+		t.Helper()
+		at := -1
+		for _, p := range parts {
+			i := strings.Index(where, p)
+			if i < 0 || strings.Count(where, p) != 1 || i < at {
+				t.Errorf("%q: %d times, or out of order in %v", p, strings.Count(where, p), parts)
+				return
+			}
+			at = i
+		}
+	}
+	all := ""
+	for _, c := range srv.configsFor(sara) {
+		all += c.Link + "\n"
+	}
+	if strings.Count(all, "@tunnel.example.com:") != 3 || !strings.Contains(all, "tor://") {
+		t.Fatalf("the user's own configs lack what the pack leaves out:\n%s", all)
+	}
+
+	en := pack(true)
+	cf, via, cdn := group(en, "g-cf"), group(en, "g-via"), group(en, "g-cdn")
+
+	// Cloudflare: two lines through the tunnel, then the Worker's, plain links
+	// that name the listed apps of their kind, as every link does
+	named := regexp.MustCompile(`<p class="apps">In [^<]+: import the link or scan the QR code\.</p>`)
+	if n := strings.Count(cf, `<details class="ln">`); n != 3 || len(named.FindAllString(cf, -1)) != 3 || strings.Contains(cf, string(T["aLink"])) ||
+		strings.Contains(cf, "Only in Hiddify") || strings.Contains(cf, "-&gt;") {
+		t.Errorf("the Cloudflare group: %d lines\n%s", n, cf)
+	}
+	if i, j := strings.LastIndex(cf, "@tunnel.example.com:"), strings.Index(cf, "@dvx-relay.team.workers.dev:"); i < 0 || j < i {
+		t.Errorf("the Worker's line is not after the tunnel's two")
+	}
+	// another network: one line each, Hiddify only, with what each needs
+	if n := strings.Count(via, `<details class="ln">`); n != 5 || strings.Count(via, "-&gt;") != 10 { // in the copy field and in print
+		t.Errorf("the other-network group: %d lines\n%s", n, via)
+	}
+	order(via, "· WARP</bdi>", "· WARP MASQUE</bdi>", "· Psiphon</bdi>", "· Orbot</bdi>", "· Office</bdi>")
+	// each on the best protocol Hiddify opens: the universal Reality, never the one on Xray, which it cannot reach
+	if strings.Contains(via, "Vision · ") || !strings.Contains(via, "Vision (universal) · ") {
+		t.Errorf("the other-network lines are not on a protocol Hiddify opens:\n%s", via)
+	}
+	if !strings.Contains(via, string(T["t_via"])) || strings.Count(via, string(T["aVia"])) != 3 || strings.Count(via, string(T["aViaMasque"])) != 1 ||
+		!strings.Contains(via, string(T["lCustom"])) {
+		t.Error("the other-network lines do not say only Hiddify opens them")
+	}
+	if !strings.Contains(via, "where <bdi>Orbot</bdi> is on and listening on port 9050") || !strings.Contains(via, "Power User Mode") {
+		t.Errorf("the Orbot line does not say how to set Orbot up:\n%s", via)
+	}
+	// none of Tor, whose line Hiddify cannot open in Iran; the CDN keeps its own
+	if l := links(en); strings.Contains(l, "tor://") || strings.Contains(l, "· Tor") || strings.Count(l, " -> ") != 5 {
+		t.Errorf("the lines:\n%s", l)
+	}
+	if !strings.Contains(cdn, "@cdn.example.net:") || strings.Contains(cdn, "-&gt;") || strings.Contains(cdn, "tunnel.example.com") || strings.Contains(cdn, "workers.dev") {
+		t.Errorf("the CDN group:\n%s", cdn)
+	}
+	// part 1 and the questions say what to do now
+	has(en, "readyVia", "readySub", "fHiddifyVia", "q7", "a7", "q8", "a8", "a6via")
+	l := pageLang{en: true}
+	for _, want := range []template.HTML{packFill(T["readyLocal"], l, "", 0, "Orbot"), packFill(T["a6local"], l, "", 0, "Orbot")} {
+		if !strings.Contains(en, string(want)) {
+			t.Errorf("no %q", want)
+		}
+	}
+	if n := strings.Count(en, string(packFill(T["fLocal"], l, "", 0, "Orbot"))); n != 1 { // Orbot on Android; on iPhone no app opens a port
+		t.Errorf("Orbot is marked for the local line %d times", n)
+	}
+	if strings.Count(en, string(T["fHiddifyVia"])) != 3 {
+		t.Error("Hiddify is not on every device for the Hiddify-only lines")
+	}
+	order(en, `id="g-day"`, `id="g-cdn"`, `id="g-cf"`, `id="g-via"`)
+
+	// in Persian, with Persian letters and digits
+	fa := pack(false)
+	if strings.ContainsAny(fa, "يك") || !strings.Contains(fa, "فقط Hiddify") || !strings.Contains(fa, "۹۰۵۰") || !strings.Contains(fa, "کلادفلر") {
+		t.Error("the Persian pack's entry lines")
+	}
+
+	// a quick tunnel's name changes at every start: the pack leaves it out
+	nets[entryTunnel] = entryNet{On: true, Mode: tunnelQuick}
+	setNets(nets)
+	srv.edge.mu.Lock()
+	srv.edge.quick = "fancy-words-here.trycloudflare.com"
+	srv.edge.mu.Unlock()
+	all = ""
+	for _, c := range srv.configsFor(sara) {
+		all += c.Link + "\n"
+	}
+	if !strings.Contains(all, "@fancy-words-here.trycloudflare.com:") {
+		t.Fatalf("no quick tunnel line to leave out:\n%s", all)
+	}
+	en = pack(true)
+	if l := links(en); strings.Contains(l, "trycloudflare.com") || strings.Count(group(en, "g-cf"), `<details class="ln">`) != 1 {
+		t.Errorf("the quick tunnel's line is in the pack:\n%s", l)
+	}
+	has(en, "q8", "a8")
+
+	// no straight line Hiddify can chain (Reality on Xray alone): no Hiddify-only line, and not a word of them
+	universal.Enabled = false
+	if err := st.UpdateInbound(universal); err != nil {
+		t.Fatal(err)
+	}
+	en = pack(true)
+	if group(en, "g-via") != "" || strings.Contains(links(en), " -> ") || group(en, "g-cf") == "" {
+		t.Errorf("Hiddify-only lines with nothing Hiddify can chain:\n%s", links(en))
+	}
+	for _, k := range []string{"readyVia", "readySub", "fHiddifyVia", "q7", "a6via", "a6via1"} {
+		if strings.Contains(en, string(T[k])) {
+			t.Errorf("%s with nothing Hiddify can chain", k)
+		}
+	}
+
+	// off: not a word of them
+	setNets(map[string]entryNet{})
+	en = pack(true)
+	if group(en, "g-cf") != "" || group(en, "g-via") != "" || strings.Contains(links(en), " -> ") {
+		t.Error("entry lines with every network off")
+	}
+	for _, k := range []string{"readyVia", "readySub", "fHiddifyVia", "q7", "q8", "a6via", "a6via1"} {
+		if strings.Contains(en, string(T[k])) {
+			t.Errorf("%s with every network off", k)
+		}
+	}
+	if !strings.Contains(group(en, "g-cdn"), "@cdn.example.net:") || !strings.Contains(en, string(T["notIn"])) {
+		t.Error("the pack without entry networks")
 	}
 }

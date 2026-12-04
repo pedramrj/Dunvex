@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { ArrowRightLeft, CircleArrowUp, Cpu, Globe, HardDrive, LayoutGrid, Link2, List, MemoryStick, Network, Pencil, Plus, Power, RefreshCw, Server, Settings2, ShieldCheck, Trash2, TriangleAlert, Users as UsersIcon } from "lucide-react";
-import { api, type BridgeCarrierPref, type BridgeSettings, type CarrierStat, type Geo, type NodeView, type Overview, type RelayStat, type ServerVersion, type Versions } from "../lib/api";
+import { api, type BridgeCarrierPref, type BridgeSettings, type CarrierStat, type ECHStatus, type Geo, type NodeView, type Overview, type RelayStat, type ServerVersion, type Versions } from "../lib/api";
 import { ago, bytes, cx, date, duration, speed } from "../lib/format";
 import { useI18n } from "../lib/i18n";
 import { Badge, Button, ConfirmButton, CopyField, Dialog, Dot, ErrorState, IconButton, Input, KV, Label, Panel, Segmented, Select, Skeleton, Textarea, Toggle, useToast } from "../components/ui";
@@ -13,6 +13,7 @@ import { NameState, ServerNamesDialog } from "../components/ServerNames";
 import { Cells } from "../components/Rack";
 import { BlockedFromIran, IranPanel, WearBox } from "../components/IranSignals";
 import { useIran } from "../lib/iran";
+import { CarrierWhen, NetWatchSection, ShutdownFields } from "../components/Shutdown";
 import type { IranView } from "../lib/api";
 
 const INSTALL_NODE = "bash <(curl -Ls https://raw.githubusercontent.com/pedramrj/Dunvex/main/install.sh) node";
@@ -389,6 +390,7 @@ function NodeCard({ node: x, ver, latest, servers, owner, onChange, iran, onRese
           </div>
           {isRelay && x.relayMode === "reverse" && <TunnelState x={x} />}
           {isRelay && x.relayMode === "bridge" && <BridgeSection x={x} />}
+          {isRelay && x.relayMode === "bridge" && <NetWatchSection x={x} owner={owner} onChange={onChange} />}
           {isRelay && !!x.relayConflicts?.length && <RelayClashes list={x.relayConflicts} />}
           {isRelay ? <RelayPorts list={ns.forwards ?? []} /> : (
             <div className="flex flex-wrap gap-2">
@@ -450,6 +452,7 @@ function BridgeSection({ x }: { x: NodeView }) {
   const carriers = br?.carriers ?? x.bridgeClient?.carriers ?? [];
   const since = br?.since ?? x.bridgeClient?.since;
   const err = x.tunnelError || x.bridgeClient?.error;
+  const ech = x.bridgeClient?.ech;
   return (
     <div className="mb-4 flex flex-col gap-3">
       <div className={cx("flex flex-wrap items-center gap-x-3 gap-y-1 rounded-2xl border px-4 py-3 text-[13px]",
@@ -461,7 +464,30 @@ function BridgeSection({ x }: { x: NodeView }) {
           : <span className="text-warn">{t("bridgeDown")}</span>}
         {err && links === 0 && <bdi dir="ltr" className="basis-full text-[12px] text-bad break-words">{err}</bdi>}
       </div>
+      {ech && <EchState ech={ech} />}
       <BridgeConsole carriers={carriers} />
+    </div>
+  );
+}
+
+/** What the CDN made of the Bridge's ECH at the target's last handshake: the
+ *  only server name a filter sees, and whether the CDN took the config. */
+function EchState({ ech }: { ech: ECHStatus }) {
+  const { t, lang } = useI18n();
+  const ok = ech.state === "accepted" || ech.state === "rotated";
+  const bad = ech.state === "rejected" || ech.state === "failed";
+  const label = { new: t("echNew"), waiting: t("echWaiting"), accepted: t("echAccepted"), rotated: t("echRotated"), rejected: t("echRejected"), failed: t("echFailed") }[ech.state] ?? ech.state;
+  const hint = ech.state === "waiting" ? t("echWaitingHint") : ech.state === "rotated" ? t("echRotatedHint") : ech.state === "rejected" ? t("echRejectedHint") : "";
+  return (
+    <div role="status" className={cx("flex flex-wrap items-center gap-x-3 gap-y-1 rounded-2xl border px-4 py-3 text-[13px]",
+      bad ? "border-bad/35 bg-bad/[.06]" : ech.state === "rotated" || ech.state === "waiting" ? "border-warn/40 bg-warn/[.08]" : "border-hair bg-fg/[.02]")}>
+      <ShieldCheck className={cx("size-4 shrink-0", ok ? "text-online" : bad ? "text-bad" : "text-warn")} aria-hidden />
+      <span className="font-semibold" dir="ltr">ECH</span>
+      <span className={ok ? "text-online" : bad ? "text-bad" : "text-ink2"}>{label}</span>
+      {ech.publicName && <span className="text-ink3">{t("echSeenAs")} <bdi dir="ltr" className="mono text-ink2">{ech.publicName}</bdi></span>}
+      {ech.at ? <span className="text-ink3">· {ago(ech.at, lang)}</span> : null}
+      {hint && <p className="basis-full text-[12.5px] text-ink2 leading-6">{hint}</p>}
+      {bad && ech.error && <bdi dir="ltr" className="basis-full text-[12px] text-bad break-words">{ech.error}</bdi>}
     </div>
   );
 }
@@ -546,7 +572,8 @@ function RelaySettings({ open, node: x, servers, onClose, onDone }: { open: bool
   const toast = useToast();
   const [f, setF] = useState<RelayForm>(relayForm(x));
   const [busy, setBusy] = useState(false);
-  useEffect(() => { if (open) setF(relayForm(x)); }, [open, x]);
+  // filled when it opens: the list refreshes every few seconds, and refilling on each refresh would undo what is being typed
+  useEffect(() => { if (open) setF(relayForm(x)); }, [open, x.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const save = () => {
     setBusy(true);
     api(`nodes/${x.id}`, { method: "PUT", body: relayBody(f) })
@@ -572,6 +599,8 @@ const defaultBridge = (): BridgeSettings => ({
     { kind: "tls-cdn", on: false, priority: 20, port: 2083 },
     { kind: "icmp", on: true, priority: 15, capMBps: 22 },
     { kind: "dns", on: false, priority: 5, capMBps: 1, port: 5300 },
+    { kind: "poll", on: false, priority: 18, port: 2096 },
+    { kind: "rdns", on: false, priority: 4, capMBps: 1, port: 53, when: 2 },
   ],
 });
 
@@ -604,7 +633,7 @@ function RelayFields({ servers, f, set }: { servers: NodeView[]; f: RelayForm; s
         <label><Label hint={t("relayTunnelPortHint")}>{t("relayTunnelPort")}</Label>
           <Input type="number" min={1} max={65535} dir="ltr" className="num max-w-40" value={f.port} onChange={(e) => up("port", e.target.value)} /></label>
       )}
-      {f.mode === "bridge" && <BridgeFields bridge={f.bridge} set={(b) => up("bridge", b)} />}
+      {f.mode === "bridge" && <BridgeFields bridge={f.bridge} set={(b) => up("bridge", b)} servers={servers} />}
       <label><Label hint={t("relayShiftHint")}>{t("relayShift")}</Label>
         <Input type="number" min={-60000} max={60000} dir="ltr" className="num max-w-40" value={f.shift} onChange={(e) => up("shift", e.target.value)} /></label>
       <Toggle checked={f.only} onChange={(v) => up("only", v)} label={t("relayOnlyLabel")} hint={t("relayOnlyHint")} />
@@ -619,16 +648,18 @@ function carrierLabelKey(kind: string): string {
 }
 
 /** The carrier labels and which fields each carrier takes. */
-const carrierMeta: Record<string, { label: () => string; port?: boolean; cap?: boolean; icmp?: boolean }> = {
+const carrierMeta: Record<string, { label: () => string; port?: boolean; cap?: boolean; icmp?: boolean; abroad?: boolean }> = {
   faketcp: { label: () => "Fake-TCP", port: true, cap: true },
   udp: { label: () => "UDP", port: true, cap: true },
-  "tls-cdn": { label: () => "CDN+ECH", port: true, cap: true },
+  "tls-cdn": { label: () => "CDN", port: true, cap: true },
   icmp: { label: () => "ICMP", cap: true, icmp: true },
   dns: { label: () => "DNS", port: true, cap: true },
+  poll: { label: () => "HTTPS", port: true, cap: true, abroad: true }, // its port is opened on the server abroad
+  rdns: { label: () => "Reverse DNS", cap: true }, // always port 53
 };
 
 /** Which Bridge carriers are on, their priorities and caps, and the CDN/DNS names. */
-function BridgeFields({ bridge, set }: { bridge: BridgeSettings; set: (b: BridgeSettings) => void }) {
+function BridgeFields({ bridge, set, servers }: { bridge: BridgeSettings; set: (b: BridgeSettings) => void; servers: NodeView[] }) {
   const { t } = useI18n();
   const upCarrier = (i: number, patch: Partial<BridgeCarrierPref>) => {
     const carriers = bridge.carriers.map((c, j) => (j === i ? { ...c, ...patch } : c));
@@ -645,7 +676,7 @@ function BridgeFields({ bridge, set }: { bridge: BridgeSettings; set: (b: Bridge
             <div key={c.kind} className={cx("rounded-xl border border-hair p-3 flex flex-wrap items-center gap-x-4 gap-y-2", c.on ? "" : "opacity-60")}>
               <div className="min-w-32"><Toggle checked={c.on} onChange={(v) => upCarrier(i, { on: v })} label={label(c.kind)} /></div>
               {m.port && (
-                <label className="flex items-center gap-1.5 text-[12.5px] text-ink2">{t("bridgePort")}
+                <label className="flex items-center gap-1.5 text-[12.5px] text-ink2">{t("bridgePort")}{m.abroad && <span className="text-ink3">({t("sdAbroad")})</span>}
                   <Input type="number" min={1} max={65535} dir="ltr" className="num w-24 h-8" value={String(c.port ?? 0)} onChange={(e) => upCarrier(i, { port: Number(e.target.value) || 0 })} /></label>
               )}
               {m.cap && (
@@ -653,14 +684,41 @@ function BridgeFields({ bridge, set }: { bridge: BridgeSettings; set: (b: Bridge
                   <Input type="number" min={0} max={1000} dir="ltr" className="num w-20 h-8" value={String(c.capMBps ?? 0)} onChange={(e) => upCarrier(i, { capMBps: Number(e.target.value) || 0 })} /><span className="text-ink3">MB/s</span></label>
               )}
               {m.icmp && <Toggle checked={!!c.serverRequests} onChange={(v) => upCarrier(i, { serverRequests: v })} label={t("bridgeIcmpServerReq")} hint={t("bridgeIcmpServerReqHint")} />}
+              <CarrierWhen value={c.when ?? 0} onChange={(v) => upCarrier(i, { when: v })} />
             </div>
           );
         })}
       </div>
       <label><Label hint={t("bridgeTlsDomainHint")}>{t("bridgeTlsDomain")}</Label>
         <Input dir="ltr" className="mono" value={bridge.tlsDomain ?? ""} placeholder="cdn.example.com" onChange={(e) => set({ ...bridge, tlsDomain: e.target.value })} /></label>
+      <BridgeEchFields bridge={bridge} set={set} />
       <label><Label hint={t("bridgeDnsZoneHint")}>{t("bridgeDnsZone")}</Label>
         <Input dir="ltr" className="mono" value={bridge.dnsZone ?? ""} placeholder="t.example.com" onChange={(e) => set({ ...bridge, dnsZone: e.target.value })} /></label>
+      <ShutdownFields bridge={bridge} set={set} servers={servers} />
+    </div>
+  );
+}
+
+/** ECH on the CDN carrier: off, the CDN's own config from its DNS, or one the
+ *  owner pastes. It hides the CDN domain in the TLS handshake, nothing else. */
+function BridgeEchFields({ bridge, set }: { bridge: BridgeSettings; set: (b: BridgeSettings) => void }) {
+  const { t } = useI18n();
+  const ech = bridge.ech ?? "";
+  const cdnOn = bridge.carriers.some((c) => c.kind === "tls-cdn" && c.on);
+  return (
+    <div className="flex flex-col gap-2">
+      <div>
+        <Label hint={t("bridgeEchHint")}>{t("bridgeEch")}</Label>
+        <Segmented value={ech} onChange={(v) => set({ ...bridge, ech: v })}
+          options={[{ value: "", label: t("bridgeEchOff") }, { value: "dns", label: t("bridgeEchDns") }, { value: "set", label: t("bridgeEchSet") }]} />
+        <p className="text-[12.5px] text-ink3 mt-2 leading-6">{ech === "dns" ? t("bridgeEchDnsHint") : ech === "set" ? t("bridgeEchSetHint") : t("bridgeEchOffHint")}</p>
+      </div>
+      {ech === "set" && (
+        <label><Label>{t("bridgeEchConfig")}</Label>
+          <Textarea dir="ltr" rows={3} spellCheck={false} className="mono text-[12.5px] break-all" placeholder="AEX+DQBB…" value={bridge.echConfig ?? ""}
+            onChange={(e) => set({ ...bridge, echConfig: e.target.value })} /></label>
+      )}
+      {ech !== "" && cdnOn && !bridge.tlsDomain?.trim() && <p role="alert" className="text-[12.5px] text-warn">{t("bridgeEchNeedsDomain")}</p>}
     </div>
   );
 }

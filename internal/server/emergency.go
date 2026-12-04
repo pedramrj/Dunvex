@@ -22,10 +22,11 @@ import (
 
 // The emergency pack is one offline HTML file a user saves before an
 // internet shutdown: the routes that can outlast one (DNS tunnels, the ping
-// tunnel, copies through relays and through the CDN), the two lines that did
-// best on their network this week, what to install and import on each device
-// while that is still possible, how to reach Psiphon and Tor, which do not
-// depend on the subscription, and answers to what people ask in a shutdown.
+// tunnel, copies through relays, the CDN and Cloudflare's tunnel, lines that
+// first connect to another network), the two lines that did best on their
+// network this week, what to install and import on each device while that is
+// still possible, how to reach Psiphon and Tor, which do not depend on the
+// subscription, and answers to what people ask in a shutdown.
 //
 // It is made to be opened later with no network at all. Everything is in the
 // file: the panel's own fonts and the plate's metal ride inside it as data,
@@ -42,21 +43,35 @@ const emergencySetting = "sub_emergency"
 func (s *Server) emergencyOn() bool { return s.St.GetSetting(emergencySetting, "true") != "false" }
 
 // packOrder is the pack's sections, in the order to try them: the fast lines
-// while they last, then the slow routes that outlast them.
-var packOrder = []string{"", "relay", "cdn", "dns", "ping"}
+// while they last, then the slow routes that outlast them, and last the
+// emergency configs, which answer only once a relay wakes them in a shutdown.
+var packOrder = []string{"", "relay", "cdn", "cf", "via", "dns", "ping", "sos"}
 
 // packCaps is the most lines of each kind the pack carries, best for the
 // user's network first: a second and a third try, in a file that stays small.
-var packCaps = map[string]int{"": 2, "relay": 4, "cdn": 4, "dns": 6, "ping": 2}
+var packCaps = map[string]int{"": 2, "relay": 4, "cdn": 4, "cf": 3, "via": 5, "dns": 6, "ping": 2, "sos": 4}
 
 // packSpeed is how fast each kind of route is, as five cells.
-var packSpeed = map[string]int{"day": 5, "relay": 4, "cdn": 4, "dns": 2, "ping": 1}
+var packSpeed = map[string]int{"day": 5, "relay": 4, "cdn": 4, "cf": 4, "via": 3, "dns": 2, "ping": 1, "sos": 3}
 
-// packKind is the shutdown route a config is: a DNS tunnel (XDNS, dnstt,
-// Slipstream, VayDNS), the ping tunnel, a copy through a relay or through the
-// CDN, "" for an everyday line, or "skip" for one the pack leaves out.
+// packNets are the entry networks (entries.go) the pack carries lines of, in
+// their order within a group, and how many lines of each: two through the
+// tunnel, then one through the Worker; one line per network that comes first
+// (of the protocols Hiddify opens, the best for the user's network).
+var packNets = []string{entryTunnel, entryWorker, entryWARP, entryMASQUE, entryPsiphon, entryLocal, entryCustom}
+
+var packNetCaps = map[string]int{entryTunnel: 2, entryWorker: 1, entryWARP: 1, entryMASQUE: 1, entryPsiphon: 1, entryLocal: 1, entryCustom: 1}
+
+// packKind is the shutdown route a config is: a relay's emergency config, a
+// DNS tunnel (XDNS, dnstt, Slipstream, VayDNS), the ping tunnel, a copy
+// through a relay, through the CDN or through Cloudflare's tunnel or Worker
+// ("cf"), a line that first connects to another network ("via", which only
+// Hiddify opens), "" for an everyday line, or "skip" for one the pack
+// leaves out.
 func packKind(c ConfigEntry, p *protocol.Preset) string {
 	switch {
+	case c.Via == "emergency":
+		return "sos" // its own group, whatever its protocol
 	case protocol.DNSRouted(p):
 		return "dns"
 	case protocol.IsXICMP(p):
@@ -64,7 +79,16 @@ func packKind(c ConfigEntry, p *protocol.Preset) string {
 	case c.RelayID != 0:
 		return "relay"
 	case strings.HasPrefix(c.Via, entryVia):
-		return "skip" // an entry network's copy (entries.go): no group of the pack is for those, and they are no CDN lines
+		switch strings.TrimPrefix(c.Via, entryVia) {
+		case entryTunnel, entryWorker:
+			if strings.Contains(c.Link, ".trycloudflare.com") {
+				return "skip" // a quick tunnel's name changes when the server restarts
+			}
+			return "cf"
+		case entryTor:
+			return "skip" // Hiddify's Tor has no bridges; part 4 covers Tor with one
+		}
+		return "via" // WARP, WARP MASQUE, Psiphon, a local port, a pasted link: Hiddify only
 	case c.Via != "" && c.Via != "name" && c.Via != "domain":
 		return "cdn" // a CDN name or a clean address (not another name of the server itself)
 	}
@@ -99,9 +123,11 @@ type packLine struct {
 	QR                   template.HTML
 	Why                  string // how it did on the user's network this week
 
-	link bool   // a link the VPN apps import: its Apps are known once they are chosen (packDevices)
-	kind string // its kind as the apps tell them apart (apps.go), "" when not known
-	ssh  bool   // an SSH link, whose details other SSH apps take typed in
+	link   bool   // a link the VPN apps import: its Apps are known once they are chosen (packDevices)
+	kind   string // its kind as the apps tell them apart (apps.go), "" when not known
+	ssh    bool   // an SSH link, whose details other SSH apps take typed in
+	masque bool   // a MASQUE link: the app may still be a pre-release, and v2rayN takes it typed in
+	net    string // the entry network of a "cf" or "via" line
 }
 
 // packGroup is one kind of route and its lines.
@@ -137,6 +163,14 @@ type packNeeds struct {
 	open  bool     // an open DNS tunnel, typed into DNSTT.XYZ by hand
 	conf  bool     // AmneziaWG .conf files
 	ovpn  bool     // OpenVPN .ovpn files
+
+	via   bool   // lines that first connect to another network: Hiddify only
+	warm  bool   // a WARP or Psiphon line, which Hiddify must connect once beforehand
+	subs  bool   // a WARP or local line: Clash, sing-box and Xray get those only through the subscription
+	other bool   // a "via" line other than the local one
+	local int    // the port of the app a local line goes through (0: none)
+	label string // that line's name for the app
+	left  bool   // a quick tunnel's or Tor's line was left out
 }
 
 //go:embed emergency.html
@@ -298,7 +332,9 @@ func (s *Server) EmergencyPack(u *store.User, en bool) (name string, page []byte
 func (s *Server) renderPack(r *http.Request, u *store.User, l pageLang, now time.Time) ([]byte, error) {
 	T := packTexts(l)
 	ranks, why := s.rankReasons(r, u, l)
+	nets := s.entryNets()
 	byKind := map[string][]packLine{}
+	taken := map[string]int{} // the lines of each entry network
 	var need packNeeds
 	inbounds := map[int64]*store.Inbound{}
 	if ins, err := s.St.Inbounds(); err == nil {
@@ -313,13 +349,36 @@ func (s *Server) renderPack(r *http.Request, u *store.User, l pageLang, now time
 			continue
 		}
 		kind := packKind(c, p)
+		if kind == "skip" {
+			need.left = true
+			continue
+		}
 		if kind == "" && (strings.HasPrefix(c.Link, "tg://") || strings.HasPrefix(c.Link, "slipnet://")) {
 			continue // an everyday line is one a VPN app imports
+		}
+		net := ""
+		if kind == "cf" || kind == "via" {
+			net = strings.TrimPrefix(c.Via, entryVia)
+			if kind == "via" {
+				k := ""
+				if in := inbounds[c.InboundID]; in != nil {
+					k = configKind(p, in)
+				}
+				if !hiddifyChains(k, net) {
+					continue // a protocol Hiddify cannot chain from the version the pack gives: the network's next one takes its place
+				}
+			}
+			if taken[net] >= packNetCaps[net] {
+				continue // the network's best protocols are in already
+			}
 		}
 		if len(byKind[kind]) >= packCaps[kind] {
 			continue
 		}
-		ln := packLine{ID: fmt.Sprintf("l%d", n), Num: l.num(len(byKind[kind]) + 1), Name: c.Name, Proto: p.Name, Link: c.Link, Note: c.Note}
+		if net != "" {
+			taken[net]++
+		}
+		ln := packLine{ID: fmt.Sprintf("l%d", n), Num: l.num(len(byKind[kind]) + 1), Name: c.Name, Proto: p.Name, Link: c.Link, Note: c.Note, net: net}
 		if strings.Contains(c.Name, p.Name) {
 			ln.Proto = "" // the name says it already
 		}
@@ -330,6 +389,21 @@ func (s *Server) renderPack(r *http.Request, u *store.User, l pageLang, now time
 			}
 		}
 		switch {
+		case kind == "via": // a chain only Hiddify opens: no link the other apps import, whatever its protocol
+			need.via = true
+			switch net {
+			case entryWARP, entryMASQUE:
+				need.warm, need.subs, need.other = true, true, true
+			case entryPsiphon:
+				need.warm, need.other = true, true
+			case entryLocal:
+				need.subs = true
+				need.local, need.label = nets[net].Port, entryTitle(net, nets[net])
+			default:
+				need.other = true
+			}
+			ln.Apps = packVia(l, T, net, nets[net])
+			qr()
 		case c.File != "":
 			ln.File = c.File
 			mime := "text/plain"
@@ -355,18 +429,32 @@ func (s *Server) renderPack(r *http.Request, u *store.User, l pageLang, now time
 			qr()
 		default: // a link the VPN apps import, XDNS and the ping tunnel too
 			ln.link, ln.ssh = true, strings.HasPrefix(c.Link, "ssh://") && c.Note != ""
+			ln.masque = strings.HasPrefix(c.Link, "masque://")
 			if in := inbounds[c.InboundID]; in != nil {
 				ln.kind = configKind(p, in)
+			} else if kind == "sos" {
+				ln.kind = configKind(p, &store.Inbound{Preset: c.Preset}) // a relay's own inbound, never stored
 			}
 			if ln.kind != "" && !slices.Contains(need.kinds, ln.kind) {
 				need.kinds = append(need.kinds, ln.kind)
 			}
 			qr()
 		}
-		if rk, ok := ranks[pathKey{c.InboundID, c.RelayID}]; ok {
+		if rk, ok := ranks[pathKey{c.InboundID, c.RelayID}]; ok && net == "" { // an entry copy's rank is its protocol's straight line
 			ln.Why = why(rk)
 		}
 		byKind[kind] = append(byKind[kind], ln)
+	}
+	// the lines of the tunnel, the Worker and the other networks go by
+	// network, each network's best protocol first
+	for _, kind := range []string{"cf", "via"} {
+		lines := byKind[kind]
+		slices.SortStableFunc(lines, func(a, b packLine) int {
+			return slices.Index(packNets, a.net) - slices.Index(packNets, b.net)
+		})
+		for i := range lines {
+			lines[i].Num = l.num(i + 1)
+		}
 	}
 
 	// the apps to install, and on each link the ones of them that open it
@@ -405,13 +493,20 @@ func (s *Server) renderPack(r *http.Request, u *store.User, l pageLang, now time
 			survival += len(lines)
 		}
 		g := packGroup{ID: rung.ID, Num: rung.Num, Count: rung.Count, Title: T["g_"+k], Tag: T["sp_"+k], Desc: T["d_"+k], Lines: lines}
-		if kind == "" {
+		switch kind {
+		case "":
 			g.Tag, g.Warn = T["t_day"], true
 			if len(ranks) == 0 {
 				g.Desc = T["d_day0"] // nothing is known about their network yet
 			}
+		case "via":
+			g.Tag, g.Warn = T["t_via"], true
 		}
 		groups = append(groups, g)
+	}
+	rule2 := "rule2" // where to go when no site abroad opens
+	if len(byKind["sos"]) > 0 {
+		rule2 = "rule2sos"
 	}
 	state := T["stNone"]
 	if survival > 0 {
@@ -450,6 +545,38 @@ func (s *Server) renderPack(r *http.Request, u *store.User, l pageLang, now time
 		return out
 	}
 
+	// what to do now for the lines that first connect to another network
+	steps := []template.HTML{T["step1"], T["step2"]}
+	if need.local != 0 {
+		steps = append(steps, packFill(T["readyLocal"], l, "", 0, need.label))
+	}
+	if need.warm {
+		steps = append(steps, T["readyVia"])
+	}
+	if need.subs {
+		steps = append(steps, T["readySub"])
+	}
+	steps = append(steps, T["step3"], T["step4"])
+
+	// on iPhone: a local port opens in no app, the other networks' lines may
+	a6 := T["a6"]
+	if need.local != 0 {
+		a6 += " " + packFill(T["a6local"], l, "", 0, need.label)
+	}
+	switch {
+	case need.other && need.local != 0:
+		a6 += " " + T["a6via"]
+	case need.other:
+		a6 += " " + T["a6via1"]
+	}
+	faq := append(rows("q1", "a1", "q2", "a2", "q3", "a3", "q4", "a4", "q5", "a5"), packRow{Title: T["q6"], Text: a6})
+	if need.via {
+		faq = append(faq, rows("q7", "a7")...)
+	}
+	if need.left {
+		faq = append(faq, rows("q8", "a8")...)
+	}
+
 	css, emblem, metal := s.packFace(l)
 	css += packCSS
 	data := map[string]any{
@@ -459,13 +586,13 @@ func (s *Server) renderPack(r *http.Request, u *store.User, l pageLang, now time
 		"Title": s.St.GetSetting("sub_title", "Dunvex"), "User": u.Name,
 		"Built": l.date(now), "Ends": ends, "Left": left,
 		"Ready": survival > 0, "State": state, "Rungs": rungs, "Groups": groups, "Parts": parts,
-		"Steps":   []template.HTML{T["step1"], T["step2"], T["step3"], T["step4"]},
+		"Steps":   steps,
 		"Devices": devices,
 		"Imports": imports,
-		"Rules":   rows("r1T", "rule1", "r2T", "rule2", "r3T", "rule3", "r4T", "rule4", "r5T", "rule5"),
+		"Rules":   rows("r1T", "rule1", "r2T", rule2, "r3T", "rule3", "r4T", "rule4", "r5T", "rule5"),
 		"Psiphon": []template.HTML{T["psi1"], T["psi2"], T["psi3"]},
 		"Tor":     []template.HTML{T["tor1"], T["tor2"], T["tor3"], T["tor4"]},
-		"FAQ":     rows("q1", "a1", "q2", "a2", "q3", "a3", "q4", "a4", "q5", "a5", "q6", "a6"),
+		"FAQ":     faq,
 		"Privacy": rows("pInT", "pIn", "pOffT", "pOff", "pDelT", "keyDelete"),
 		"Support": "",
 	}
@@ -490,14 +617,74 @@ func packCount(l pageLang, n int) string {
 	return fmt.Sprintf("%d lines", n)
 }
 
+// packVia is what a line that first connects to another network says: only
+// Hiddify opens it, and for a local port or a pasted proxy, what to set up.
+func packVia(l pageLang, T map[string]template.HTML, net string, n entryNet) template.HTML {
+	switch net {
+	case entryMASQUE:
+		return T["aViaMasque"]
+	case entryLocal:
+		label := entryTitle(entryLocal, n)
+		app, setup := packLocal(n.Port, label)
+		return packFill(T["aViaLocal"], l, app, n.Port, label) + " " + packFill(T[setup], l, app, n.Port, label)
+	case entryCustom:
+		return T["aVia"] + " " + T["lCustom"]
+	}
+	return T["aVia"]
+}
+
+// hiddifyChains reports whether every Hiddify that runs a chain through
+// network net (4.0.5 or newer, 5 for WARP MASQUE, as the pack says) opens one
+// on a line of kind k: never Reality on Xray, which it cannot reach and its
+// own address leaves out, or a kind it opens only from a later version.
+func hiddifyChains(k, net string) bool {
+	need := entryHiddify
+	if net == entryMASQUE {
+		need = entryHiddifyMASQUE
+	}
+	st, since := appByID["hiddify"].opens(k)
+	return st == "y" && (since == "" || compareVersions(since, need) <= 0)
+}
+
+// packLocal is the app a local line goes through, known by its port (a
+// Psiphon for Windows by its name), and the key of the text that sets it up.
+func packLocal(port int, label string) (app, setup string) {
+	switch port {
+	case 8086:
+		return "Oblivion Desktop", "lOblivion"
+	case 9150:
+		return "Tor Browser", "lTorBrowser"
+	case 9050:
+		return "Orbot", "lOrbot"
+	case 9909:
+		return "Geph", "lGeph"
+	}
+	if strings.Contains(strings.ToLower(label), "psiphon") {
+		return label, "lPsiphon"
+	}
+	return label, "lOther"
+}
+
+// packFill puts an app's name, a port and a line's name into a pack text.
+func packFill(t template.HTML, l pageLang, app string, port int, label string) template.HTML {
+	return template.HTML(strings.NewReplacer(
+		"{app}", "<bdi>"+template.HTMLEscapeString(app)+"</bdi>",
+		"{port}", l.num(port),
+		"{label}", "<bdi>"+template.HTMLEscapeString(label)+"</bdi>",
+	).Replace(string(t)))
+}
+
 // packDevices is what to install on each kind of device for the lines the
 // pack carries. The VPN apps are the subscription page's (apps.go), those that
 // import a link: on each system the free one that opens the most of the pack's
 // kinds of line comes first, never Hiddify while another opens any (as
 // featuredApp has it), then the ones that open the kinds still left, free
 // before paid; each says which of the lines it opens, and from which version.
-// Then the apps of their own, as the page has them (TrustTunnel, SlipNet,
-// AmneziaWG, OpenVPN Connect, and DNSTT.XYZ for an open tunnel), and Psiphon
+// Lines that first connect to another network open only in Hiddify, which then
+// comes second on every system if it is not chosen already. Then the apps of
+// their own, as the page has them (TrustTunnel, SlipNet, AmneziaWG, OpenVPN
+// Connect, and DNSTT.XYZ for an open tunnel), the app a local line goes
+// through when it is not one of the next (Oblivion Desktop, Geph), and Psiphon
 // and Tor, which every device gets. openIn names the listed apps that open a
 // kind of line.
 func packDevices(need packNeeds, T map[string]template.HTML, l pageLang) (devices []packDevice, openIn func(kind string) []string) {
@@ -531,6 +718,16 @@ func packDevices(need packNeeds, T map[string]template.HTML, l pageLang) (device
 			return name
 		}
 		return name + " (" + l.t("fromVer") + " " + l.verNum(since) + ")"
+	}
+	// two notes on one app, as one sentence
+	also := func(a, b template.HTML) template.HTML {
+		switch {
+		case a == "":
+			return b
+		case l.en:
+			return a + "; " + b
+		}
+		return a + "؛ " + b
 	}
 
 	// the VPN apps, chosen for the kinds that have no app of their own
@@ -579,6 +776,11 @@ func packDevices(need packNeeds, T map[string]template.HTML, l pageLang) (device
 		} else if a := best(func(a *subApp) bool { return a.ID != "hiddify" }); a != nil {
 			take(a)
 		}
+		// only Hiddify opens the lines that first connect to another network:
+		// it comes next, whatever else it opens
+		if h := appByID["hiddify"]; need.via && h != nil && h.Get[os] != "" && !slices.Contains(chosen[os], h) {
+			take(h)
+		}
 		for len(left) > 0 {
 			a := best(func(a *subApp) bool { return !a.Paid })
 			if a == nil {
@@ -601,6 +803,9 @@ func packDevices(need packNeeds, T map[string]template.HTML, l pageLang) (device
 				ks = append(ks, named(label, since))
 			}
 		}
+		if len(ks) == 0 {
+			return "" // Hiddify, there for the lines through another network alone
+		}
 		return template.HTML(strings.Replace(string(T["fOpens"]), "{kinds}", template.HTMLEscapeString(packList(l, ks, false)), 1))
 	}
 
@@ -614,15 +819,48 @@ func packDevices(need packNeeds, T map[string]template.HTML, l pageLang) (device
 		return nil
 	}
 	names := map[string]template.HTML{"android": T["android"], "ios": T["iphone"], "desk": T["desk"]}
+	psiphon := map[string]packApp{}
+	for _, os := range systems {
+		psiphon[os] = packApp{"Psiphon", T["fPsiphon"], at("https://psiphon.ca/")}
+	}
 	tor := map[string]packApp{
 		"android": {"Orbot", T["fOrbot"], at("https://orbot.app/")},
 		"ios":     {"Orbot", T["fOrbot"], at("https://orbot.app/")},
 		"desk":    {"Tor Browser", T["fTor"], at("https://www.torproject.org/download/")},
 	}
+	// the app a local line goes through, on the systems where it opens a port
+	// for Hiddify (none on iPhone): an entry of its own, or a word on Psiphon's
+	// or Tor's
+	local := map[string]packApp{}
+	if need.local != 0 {
+		note := packFill(T["fLocal"], l, "", 0, need.label)
+		word := func(apps map[string]packApp, os string) {
+			a := apps[os]
+			a.For = also(a.For, note)
+			apps[os] = a
+		}
+		switch app, setup := packLocal(need.local, need.label); setup {
+		case "lOblivion":
+			local["desk"] = packApp{app, note, at("https://github.com/bepass-org/oblivion-desktop/releases/latest")}
+		case "lGeph":
+			local["android"] = packApp{app, note, at("https://geph.io/")}
+			local["desk"] = local["android"]
+		case "lTorBrowser":
+			word(tor, "desk")
+		case "lOrbot":
+			word(tor, "android")
+		case "lPsiphon":
+			word(psiphon, "desk")
+		}
+	}
 	for _, os := range systems {
 		var apps []packApp
 		for _, a := range chosen[os] {
-			apps = append(apps, packApp{a.Name, forText(a), at(a.Get[os])})
+			text := forText(a)
+			if a.ID == "hiddify" && need.via {
+				text = also(text, T["fHiddifyVia"])
+			}
+			apps = append(apps, packApp{a.Name, text, at(a.Get[os])})
 		}
 		if slices.Contains(need.kinds, "tt") {
 			apps = append(apps, own("tt", os, T["fTT"])...)
@@ -641,7 +879,10 @@ func packDevices(need packNeeds, T map[string]template.HTML, l pageLang) (device
 		if need.ovpn {
 			apps = append(apps, own("ovpn", os, T["fOpenVPN"])...)
 		}
-		apps = append(apps, packApp{"Psiphon", T["fPsiphon"], at("https://psiphon.ca/")}, tor[os])
+		if a, ok := local[os]; ok {
+			apps = append(apps, a)
+		}
+		apps = append(apps, psiphon[os], tor[os])
 		icon := packIcons["phone"]
 		if os == "desk" {
 			icon = packIcons["laptop"]
@@ -690,6 +931,9 @@ func packLineApps(ln packLine, openIn func(string) []string, T map[string]templa
 	}
 	if ln.ssh {
 		out += " " + T["aSshHand"]
+	}
+	if ln.masque {
+		out += " " + T["aMasqueHand"]
 	}
 	return out
 }
@@ -826,6 +1070,17 @@ var packText = map[string][2]string{
 	"fPsiphon":  {"جدا از اشتراک شما؛ بخش ۴ را ببینید", "apart from your subscription; see part 4"},
 	"fOrbot":    {"Tor برای گوشی، جدا از اشتراک شما؛ بخش ۴ را ببینید", "Tor for phones, apart from your subscription; see part 4"},
 	"fTor":      {"جدا از اشتراک شما؛ بخش ۴ را ببینید", "apart from your subscription; see part 4"},
+	// with lines through another network (packDevices): Hiddify's word after
+	// its kinds of line, and the word on the app a local line goes through
+	"fHiddifyVia": {"برای خط‌های «فقط Hiddify» (نسخهٔ ۴٫۰٫۵ به بعد؛ WARP MASQUE از نسخهٔ ۵)", "for the lines marked Hiddify only (4.0.5 or newer; WARP MASQUE: 5 or newer)"},
+	"fLocal":      {"برای خط «{label}»: پیش از وصل کردن خط، این برنامه را روشن کنید", "for the {label} line: turn this app on before you connect the line"},
+	// the steps a line through another network adds, after step2
+	"readyLocal": {"خط «{label}» از برنامهٔ دیگری روی همین دستگاه رد می‌شود. آن برنامه را همین حالا نصب و یک بار امتحان کنید (پایین‌تر را ببینید).",
+		"The {label} line goes through another app on the same device. Install that app now and try it once (see below)."},
+	"readyVia": {"اگر خطی با برچسب «فقط Hiddify» دارید، همین حالا در Hiddify (نسخهٔ ۴٫۰٫۵ یا جدیدتر) هر خط WARP و Psiphon را یک بار وصل کنید: Hiddify دستگاه WARP را در اولین اتصال ثبت می‌کند و Psiphon سرورهایی را که پیدا می‌کند نگه می‌دارد؛ در قطعی هیچ‌کدام ممکن نیست.",
+		"If you have lines marked Hiddify only, connect each WARP and Psiphon line once now in Hiddify (4.0.5 or newer): Hiddify registers its WARP device on the first connect and Psiphon keeps the servers it finds; neither is possible during a shutdown."},
+	"readySub": {"Clash Meta (FlClash، Clash Verge Rev، Clash Party)، sing-box و v2rayNG (با نشانی Xray خودش) مسیرهای WARP و پورت محلی را فقط از راه اشتراک می‌گیرند: همین حالا اشتراک را در آن‌ها با نشانی‌ای که برای همان برنامه ساخته شده به‌روز کنید.",
+		"Clash Meta (FlClash, Clash Verge Rev, Clash Party), sing-box and v2rayNG (with its Xray address) get the WARP and local-port routes only through the subscription: update it in them now, with the address made for that app."},
 
 	// part 2: during
 	"useTitle":    {"هنگام قطعی", "During a shutdown"},
@@ -835,18 +1090,27 @@ var packText = map[string][2]string{
 	"k_day":       {"روزمره", "Everyday"},
 	"k_relay":     {"رله", "Relay"},
 	"k_cdn":       {"CDN", "CDN"},
+	"k_cf":        {"کلادفلر", "Cloud­flare"}, // a soft hyphen: a phone's narrow cell breaks it as Cloud-flare
+	"k_via":       {"شبکهٔ دیگر", "Other net"},
 	"k_dns":       {"تونل DNS", "DNS"},
 	"k_ping":      {"تونل پینگ", "Ping"},
+	"k_sos":       {"اضطراری", "Emer­gency"}, // a soft hyphen too: a 320 px phone's cell breaks it as Emer-gency
 	"w_day":       {"تا وقتی اینترنت بین‌المللی باز است", "While the international internet is open"},
 	"w_relay":     {"وقتی راه مستقیم به سرورهای خارج بسته است", "When the direct way to servers abroad is blocked"},
 	"w_cdn":       {"در فیلترینگ شدید", "Under heavy filtering"},
+	"w_cf":        {"در فیلترینگ شدید، حتی وقتی نشانی سرور بسته است", "Under heavy filtering, even when the server's own address is blocked"},
+	"w_via":       {"وقتی راه‌های بالا بسته‌اند؛ فقط با Hiddify", "When the routes above are blocked; Hiddify only"},
 	"w_dns":       {"در قطعی، تا وقتی DNS هنوز جواب می‌دهد", "In a shutdown, while DNS still answers"},
 	"w_ping":      {"وقتی فقط پینگ کار می‌کند", "When only ping still works"},
+	"w_sos":       {"فقط در قطعی، وقتی سرور داخل ایران روشنشان کند", "Only in a shutdown, once the server inside Iran turns them on"},
 	"sp_day":      {"سریع‌ترین", "Fastest"},
 	"sp_relay":    {"سریع", "Fast"},
 	"sp_cdn":      {"سریع", "Fast"},
+	"sp_cf":       {"سریع", "Fast"},
+	"sp_via":      {"متوسط", "Medium"},
 	"sp_dns":      {"خیلی کند", "Very slow"},
 	"sp_ping":     {"کندترین", "Slowest"},
+	"sp_sos":      {"متوسط", "Medium"},
 	"notIn":       {"در بستهٔ شما نیست", "Not in your pack"},
 	"expectTitle": {"روی تونل‌های DNS و پینگ", "On the DNS and ping tunnels"},
 	"expectOk":    {"پیام و متن", "Messages and text"},
@@ -860,7 +1124,9 @@ var packText = map[string][2]string{
 		"Try the groups of part 3 in order, from the top: each line at most 3 times, one minute apart. If the first line of a group fails 3 times, go on to the next group: the lines of one group usually stop together."},
 	"r2T":   {"وقتی هیچ سایت خارجی باز نمی‌شود", "When no site abroad opens"},
 	"rule2": {"مستقیم سراغ تونل‌های DNS بروید؛ در این حال دسته‌های بالاتر معمولاً جواب نمی‌دهند.", "Go straight to the DNS tunnels: the groups above them usually do not answer then."},
-	"r3T":   {"یکی‌یکی", "One at a time"},
+	"rule2sos": {"مستقیم سراغ کانفیگ‌های اضطراری (دستهٔ آخر) و تونل‌های DNS بروید؛ در این حال دسته‌های دیگر معمولاً جواب نمی‌دهند.",
+		"Go straight to the emergency configs (the last group) and the DNS tunnels: the other groups usually do not answer then."},
+	"r3T": {"یکی‌یکی", "One at a time"},
 	"rule3": {"هر بار فقط یک دستگاه و یک برنامه را وصل کنید. در این مسیرها «تست همه» یا «Real delay» برنامه را نزنید: هم‌زمان به همهٔ خط‌ها وصل می‌شود.",
 		"Connect one device and one app at a time. Do not use the app's “test all” or “real delay” on these routes: it connects to every line at once."},
 	"r4T": {"اشتراک را به‌روز نکنید", "Do not update the subscription"},
@@ -873,8 +1139,8 @@ var packText = map[string][2]string{
 	"routesTitle": {"خط‌ها، به ترتیب امتحان", "The lines, in the order to try them"},
 	"routesToc":   {"هر خط با لینک، کد QR و برنامه‌اش", "Each line with its link, QR code and app"},
 	"routesIntro": {"روی هر خط بزنید تا لینک، کد QR و برنامه‌اش را ببینید.", "Tap a line to see its link, its QR code and the app to use."},
-	"noRoutes": {"سرویس شما فعلاً هیچ مسیر مخصوص قطعی ندارد (تونل DNS، تونل پینگ، رله یا CDN)، پس در قطعی شاید هیچ‌کدام از خط‌های این بسته کار نکند. از پشتیبانی بپرسید و Psiphon و Tor را آماده کنید.",
-		"Your service has no shutdown routes yet (no DNS tunnel, ping tunnel, relay or CDN copy), so in a shutdown none of the lines in this pack may work. Ask support, and get Psiphon and Tor ready."},
+	"noRoutes": {"سرویس شما فعلاً هیچ مسیر مخصوص قطعی ندارد (نه تونل DNS یا پینگ، نه نسخه‌ای از راه رله، CDN، کلادفلر یا شبکهٔ دیگر، و نه کانفیگ اضطراری)، پس در قطعی شاید هیچ‌کدام از خط‌های این بسته کار نکند. از پشتیبانی بپرسید و Psiphon و Tor را آماده کنید.",
+		"Your service has no shutdown routes yet (no DNS or ping tunnel, no copy through a relay, the CDN, Cloudflare or another network, and no emergency config), so in a shutdown none of the lines in this pack may work. Ask support, and get Psiphon and Tor ready."},
 	"g_day":   {"خط‌های روزمره", "Everyday lines"},
 	"t_day":   {"شاید در قطعی کار نکند", "May not work in a shutdown"},
 	"d_day":   {"خط‌هایی که این هفته روی شبکهٔ شما از بقیه بهتر کار کرده‌اند. تا وقتی اینترنت بین‌المللی باز است، سریع‌ترین راه همین‌هاست.", "The lines that did best on your network this week. While the international internet is open, they are the fastest way."},
@@ -887,6 +1153,16 @@ var packText = map[string][2]string{
 	"d_dns":   {"ترافیک داخل درخواست‌های DNS پنهان می‌شود. در قطعی‌های گذشته گاهی تنها راهی بود که هنوز کار می‌کرد. فقط برای پیام و متن.", "Traffic hidden inside DNS queries. In past shutdowns it was sometimes the only thing that still worked. For messages and text only."},
 	"g_ping":  {"تونل پینگ", "Ping tunnel"},
 	"d_ping":  {"برای وقتی که فقط پینگ کار می‌کند. کندترین راه است و روی گوشی هنوز کامل آزموده نشده.", "For when only ping still works. The slowest route, and not yet fully tested on phones."},
+	"g_cf":    {"از راه تونل کلادفلر", "Through Cloudflare's tunnel"},
+	"d_cf": {"از شبکهٔ کلادفلر به سرور می‌رسد و هیچ‌وقت به نشانی خود سرور وصل نمی‌شود؛ پس اگر آن نشانی بسته شود هم کار می‌کند. در فیلترینگ شدید اغلب جواب می‌دهد؛ در قطعی کامل معمولاً نه. خط‌هایی که نشانی‌شان به workers.dev ختم می‌شود در ایران زیاد فیلتر می‌شوند.",
+		"Reaches the server through Cloudflare's network and never connects to the server's own address, so it works even if that address is blocked. It often works under heavy filtering; usually not in a full shutdown. Lines whose address ends in workers.dev are often filtered in Iran."},
+	"g_via": {"از راه شبکهٔ دیگر", "Through another network"},
+	"t_via": {"فقط Hiddify", "Hiddify only"},
+	"d_via": {"اول به WARP کلادفلر، Psiphon یا برنامهٔ دیگری روی همین دستگاه وصل می‌شود و از آنجا به سرور می‌رسد. فقط Hiddify این خط‌ها را باز می‌کند. WARP فقط تا وقتی کار می‌کند که نشانی‌های WARP کلادفلر باز باشند؛ Psiphon راه‌های خودش را برای دور زدن فیلتر دارد و ارزش امتحان دارد.",
+		"Connects first to Cloudflare WARP, to Psiphon or to another app on this device, and reaches the server from there. Only Hiddify opens these lines. WARP works only while Cloudflare's WARP addresses stay open; Psiphon has its own ways around blocking and is worth a try."},
+	"g_sos": {"کانفیگ‌های اضطراری", "Emergency configs"},
+	"d_sos": {"فقط برای قطعی ساخته شده‌اند و تا آن روز خاموش‌اند و جواب نمی‌دهند؛ وقتی سرور ما در داخل ایران قطعی را تشخیص دهد، خودش روشنشان می‌کند. روی دامنهٔ ‎.ir‎ همان سرور کار می‌کنند، پس راهشان تا آن‌جا از ایران بیرون نمی‌رود. کلیدشان هیچ‌وقت عوض نمی‌شود، پس همین که حالا دارید روز قطعی هم کار می‌کند. اگر جواب ندادند، هنوز روشن نشده‌اند: دسته‌های دیگر را امتحان کنید و بعد دوباره سراغشان بیایید.",
+		"Made only for a shutdown: until then they are off and do not answer. When our server inside Iran detects a shutdown, it turns them on by itself. They run on that server's own .ir domain, so the way to it never leaves Iran. Their keys never change, so what you have now still works on the day of a shutdown. If they do not answer, they are not on yet: try the other groups and come back to them later."},
 
 	"aIn":      {"در {apps}: لینک را وارد کنید یا کد QR را اسکن کنید.", "In {apps}: import the link or scan the QR code."},
 	"aSshHand": {"در NetMod، HTTP Injector و برنامه‌های دیگر SSH، مشخصات زیر را دستی وارد کنید.", "In NetMod, HTTP Injector and other SSH apps, type the details below in by hand."},
@@ -899,6 +1175,28 @@ var packText = map[string][2]string{
 	"save":     {"ذخیرهٔ فایل", "Save the file"},
 	"qr":       {"کد QR", "QR code"},
 	"details":  {"مشخصات برای وارد کردن دستی", "Details to type in by hand"},
+	// after a MASQUE line's apps: its apps may still be pre-releases (apps.go)
+	"aMasqueHand": {"اگر جدیدترین نسخهٔ v2rayNG در گیت‌هاب قدیمی‌تر از ۲٫۴ است، جدیدترین پیش‌انتشار آن را بگیرید. در v2rayN نسخهٔ ۸٫۰ یا جدیدتر یک سرور MASQUE بسازید و مشخصات زیر را دستی وارد کنید.",
+		"If v2rayNG's newest release on GitHub is older than 2.4, take its newest pre-release. In v2rayN 8.0 or newer, add a MASQUE server and type the details below in by hand."},
+	// a line through another network, which only Hiddify opens (packVia)
+	"aVia": {"فقط در Hiddify نسخهٔ ۴٫۰٫۵ یا جدیدتر: لینک را وارد کنید یا کد QR را اسکن کنید. برنامه‌های دیگر این خط را نادیده می‌گیرند.",
+		"Only in Hiddify 4.0.5 or newer: import the link or scan the QR code. Other apps skip this line."},
+	"aViaMasque": {"فقط در Hiddify نسخهٔ ۵ یا جدیدتر: لینک را وارد کنید یا کد QR را اسکن کنید.", "Only in Hiddify 5 or newer: import the link or scan the QR code."},
+	"aViaLocal": {"فقط در Hiddify نسخهٔ ۴٫۰٫۵ یا جدیدتر، روی دستگاهی که {app} در آن روشن است و روی پورت {port} گوش می‌دهد. اول {app} را وصل کنید، بعد این خط را.",
+		"Only in Hiddify 4.0.5 or newer, on a device where {app} is on and listening on port {port}. Connect {app} first, then this line."},
+	// what a local line's app needs, chosen by its port (packLocal)
+	"lOblivion": {"در Oblivion Desktop، در تنظیمات شبکه «پیکربندی» را روی None و «پورت پروکسی» را روی {port} بگذارید (پیش‌فرض برنامه Tun است و با این خط کار نمی‌کند).",
+		"In Oblivion Desktop's network settings, set Configuration to None and Proxy Port to {port} (the app's default, Tun, does not work with this line)."},
+	"lTorBrowser": {"Tor Browser باید باز و وصل باشد. اگر Tor بسته است، در Tor Browser پل Snowflake یا WebTunnel را روشن کنید (بخش ۴).",
+		"Tor Browser must be open and connected. If Tor is blocked, turn on a Snowflake or WebTunnel bridge in Tor Browser (part 4)."},
+	"lOrbot": {"در Orbot «Power User Mode» را روشن کنید (اجازهٔ «هشدارها و یادآورها» را بدهید) تا بدون VPN خودش روشن شود و پورت SOCKS ۹۰۵۰ را باز کند. اگر Tor بسته است، در Orbot پل Snowflake یا Meek را انتخاب کنید.",
+		"In Orbot, turn on Power User Mode (allow Alarms & reminders) so it starts without its own VPN and opens SOCKS port 9050. If Tor is blocked, choose a Snowflake or Meek bridge in Orbot."},
+	"lGeph": {"Geph را بدون حالت VPN روشن کنید؛ پورت SOCKS آن ۹۹۰۹ است.", "Turn Geph on without its VPN mode; its SOCKS port is 9909."},
+	"lPsiphon": {"در Psiphon ویندوز: تنظیمات › «پراکسی پورت محلی» › SOCKS را {port} بگذارید. خالی یعنی خودکار، که با این خط کار نمی‌کند.",
+		"In Psiphon for Windows: Settings › Local Proxy Ports › set SOCKS to {port}. Blank means automatic, which does not work with this line."},
+	"lOther": {"{label} را روشن کنید و مطمئن شوید روی پورت {port} گوش می‌دهد.", "Turn {label} on and make sure it listens on port {port}."},
+	"lCustom": {"از پروکسی‌ای رد می‌شود که سرویس شما اضافه کرده؛ در قطعی فقط تا وقتی کار می‌کند که آن پروکسی در دسترس باشد.",
+		"Goes through a proxy your service added; in a shutdown it works only while that proxy can be reached."},
 
 	// part 4: apart from the subscription
 	"toolsTitle": {"Psiphon و Tor", "Psiphon and Tor"},
@@ -934,6 +1232,16 @@ var packText = map[string][2]string{
 	"q6": {"آیفون دارم. کدام خط‌ها به کارم می‌آید؟", "I have an iPhone. Which lines can I use?"},
 	"a6": {"برنامه‌های آیفون در بخش ۱ آمده‌اند، و در هر خطِ بخش ۳ نوشته شده کدام برنامه‌ها بازش می‌کنند. برای تونل‌های DNS و پینگ شاید هنوز برنامه‌ای روی آیفون نباشد؛ پس Psiphon و Orbot را هم آماده نگه دارید.",
 		"Part 1 lists the apps for iPhone, and each line in part 3 says which apps open it. The DNS and ping tunnels may have no iPhone app yet, so keep Psiphon and Orbot ready too."},
+	// a6 goes on with these when the pack has such lines
+	"a6local": {"خط «{label}» روی آیفون کار نمی‌کند، چون برنامهٔ دیگری روی آیفون پورتی برای Hiddify باز نمی‌کند.", "The {label} line does not work on iPhone, because no other iPhone app opens a port for Hiddify."},
+	"a6via":   {"خط‌های دیگرِ «فقط Hiddify» را همین حالا در Hiddify آیفون امتحان کنید.", "Try the other Hiddify-only lines in Hiddify on your iPhone now."},
+	"a6via1":  {"خط‌های «فقط Hiddify» را همین حالا در Hiddify آیفون امتحان کنید.", "Try the Hiddify-only lines in Hiddify on your iPhone now."},
+	"q7":      {"چرا کنار بعضی خط‌ها نوشته «فقط Hiddify»؟", "Why do some lines say Hiddify only?"},
+	"a7": {"این خط‌ها اول به شبکهٔ دیگری (WARP، Psiphon یا برنامه‌ای روی دستگاه خودتان) وصل می‌شوند و بعد به سرور. از برنامه‌هایی که خط را به‌صورت لینک می‌خوانند فقط Hiddify این کار را بلد است و بقیه این خط‌ها را نادیده می‌گیرند. Clash و sing-box همین مسیرها را فقط از راه اشتراک می‌گیرند، که در قطعی به‌روز نمی‌شود.",
+		"These lines first connect to another network (WARP, Psiphon or an app on your own device), then to the server. Of the apps that read lines as links, only Hiddify can do that; the others skip these lines. Clash and sing-box get the same routes only through the subscription, which does not update during a shutdown."},
+	"q8": {"چرا خطی از تونل سریع یا از Tor در این بسته نیست؟", "Why is there no quick-tunnel or Tor line in this pack?"},
+	"a8": {"نشانی تونل سریع (trycloudflare.com) هر بار که سرور دوباره روشن شود عوض می‌شود، پس نسخهٔ ذخیره‌شده از کار می‌افتد؛ آن را از صفحهٔ اشتراک بگیرید. Tor داخل Hiddify پل ندارد و در ایران بدون پل وصل نمی‌شود؛ برای Tor از Orbot یا Tor Browser با پل استفاده کنید (بخش ۴).",
+		"A quick tunnel's address (trycloudflare.com) changes each time the server restarts, so a saved copy stops working; take it from your subscription page instead. Hiddify's Tor has no bridges, and in Iran Tor does not connect without one; for Tor use Orbot or Tor Browser with a bridge (part 4)."},
 
 	// part 6: privacy
 	"privTitle": {"حریم خصوصی و پاک کردن", "Privacy and removal"},
