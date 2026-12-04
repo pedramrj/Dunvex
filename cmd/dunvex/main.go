@@ -313,7 +313,7 @@ func serve(home string) error {
 	tg = bot.New(bot.Deps{Ticks: srv.Jobs != nil, St: st, Mgr: mgr, Sys: sys, Version: Version, NewUser: srv.NewUser, Bill: bill,
 		SubURL:     func(u *store.User) string { return srv.SubURL(nil, u) },
 		ShopURL:    func() string { return srv.ShopURL(nil) },
-		SupportDir: srv.SupportDir()})
+		SupportDir: srv.SupportDir(), Emergency: srv.EmergencyPack})
 	srv.Bot = tg
 	tg.Start()
 	// every event also goes to the webhooks (and is counted for the metrics)
@@ -360,7 +360,10 @@ func serve(home string) error {
 		quic.Apply(list)
 	}
 	mgr.ClientOf = router.ClientOf
-	mgr.OnApplied = srv.KickNodes     // other servers follow every change
+	mgr.OnApplied = func() {
+		srv.KickNodes()     // other servers follow every change
+		srv.ApplyOldLinks() // another panel's old links: a CDN front may have taken or left their port
+	}
 	mgr.NoticeBrand = srv.NoticeBrand // the notice pages are signed with the panel's name, shop and support
 	go router.Serve()
 	// a new version proves itself by running with its database and its port: then it is kept
@@ -384,6 +387,8 @@ func serve(home string) error {
 	srv.Tunnels = relay.NewTunnels(os.Getenv("DUNVEX_LISTEN")) // links to reverse relays in front of this server
 	defer srv.Tunnels.Close()
 	mgr.Alias = srv.Tunnels.ResolveAlias // users through a relay are seen at their own address
+	// Bridge carriers that end on this server: its certificate, its DNS zone
+	panelShutdownWiring(mgr, srv.CertPaths)
 	go srv.RunNodes(stopMgr)
 	go srv.RunAnalytics(stopMgr) // the notice pages' view counts, kept across restarts
 	go srv.RunLive(stopMgr)      // the live stream's publisher (GET /api/live)
@@ -394,6 +399,8 @@ func serve(home string) error {
 		go srv.RunSeries(stopMgr)       // the analytics series' minutes
 	}
 
+	srv.ApplyOldLinks() // the ports another panel's old subscription links come to
+	defer srv.CloseOldLinks()
 	hs := &http.Server{Addr: addr, Handler: srv.Handler(), ReadHeaderTimeout: 15 * time.Second, IdleTimeout: 120 * time.Second}
 	go func() {
 		var err error

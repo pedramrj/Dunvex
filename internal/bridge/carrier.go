@@ -100,6 +100,10 @@ type CarrierStat struct {
 	LastErr  string `json:"lastErr,omitempty"`
 	LastFail int64  `json:"lastFail,omitempty"` // unix seconds of the last error
 	CapMBps  int    `json:"capMBps,omitempty"`  // this carrier's send cap, MB/s (0 = none)
+
+	Address     string `json:"address,omitempty"`     // the foreign address its volume budget counts for
+	BudgetUsed  int64  `json:"budgetUsed,omitempty"`  // bytes that address carried in the window
+	BudgetLimit int64  `json:"budgetLimit,omitempty"` // the address's budget in bytes (0 = none)
 }
 
 // counters is the per-carrier accounting shared by every driver.

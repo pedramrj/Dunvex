@@ -110,6 +110,7 @@ type BridgeCarrierPref struct {
 	CapMBps        int    `json:"capMBps,omitempty"`
 	Port           int    `json:"port,omitempty"`
 	ServerRequests bool   `json:"serverRequests,omitempty"` // icmp: the relay sends the echo requests
+	When           int    `json:"when,omitempty"`           // the least network state it runs in (0 = always; see relay.NetState)
 }
 
 // BridgeSettings is the panel-side Bridge configuration kept on a bridge relay.
@@ -117,7 +118,20 @@ type BridgeSettings struct {
 	Carriers  []BridgeCarrierPref `json:"carriers"`
 	TLSDomain string              `json:"tlsDomain,omitempty"` // the relay's CDN-fronted domain for the tls-cdn carrier
 	DNSZone   string              `json:"dnsZone,omitempty"`   // the tunnel zone for the dns carrier
+	Shutdown  ShutdownSettings    `json:"shutdown"`            // carriers, watch and emergency configs for shutdowns (shutdown.go)
+	// ECH turns on Encrypted Client Hello for the tls-cdn carrier, so a filter
+	// sees the CDN's public name instead of TLSDomain: "" off, BridgeECHDNS (the
+	// CDN's own config, looked up from DNS and kept current) or BridgeECHSet
+	// (ECHConfig, pasted by the owner).
+	ECH       string `json:"ech,omitempty"`
+	ECHConfig string `json:"echConfig,omitempty"` // base64 ECHConfigList, for BridgeECHSet
 }
+
+// ECH modes for the Bridge's CDN carrier.
+const (
+	BridgeECHDNS = "dns"
+	BridgeECHSet = "set"
+)
 
 // DefaultBridgeSettings turns on the carriers that need no extra setup, with
 // sensible priorities and the ICMP cap kept under the reported volume trigger.
@@ -140,13 +154,16 @@ func (n *Node) Bridge() BridgeSettings {
 	bs := DefaultBridgeSettings()
 	if n.BridgeJSON != "" {
 		var got BridgeSettings
-		if json.Unmarshal([]byte(n.BridgeJSON), &got) == nil && len(got.Carriers) > 0 {
-			bs.Carriers = got.Carriers
+		if json.Unmarshal([]byte(n.BridgeJSON), &got) == nil {
+			if len(got.Carriers) > 0 {
+				bs.Carriers = got.Carriers
+			}
 			bs.TLSDomain, bs.DNSZone = got.TLSDomain, got.DNSZone
-		} else if json.Unmarshal([]byte(n.BridgeJSON), &got) == nil {
-			bs.TLSDomain, bs.DNSZone = got.TLSDomain, got.DNSZone
+			bs.ECH, bs.ECHConfig = got.ECH, got.ECHConfig
+			bs.Shutdown = got.Shutdown
 		}
 	}
+	bs.Carriers = withNewCarriers(bs.Carriers)
 	return bs
 }
 
