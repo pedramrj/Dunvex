@@ -126,7 +126,7 @@ func runServer(psk, privB64, carriers, certFile, keyFile string, seconds int) {
 		case "udp":
 			c = bridge.NewUDPServer(":" + strconv.Itoa(cs.port))
 		case "icmp":
-			c = bridge.NewICMPServer(false, icmpID)
+			c = bridge.NewICMPServer(false, icmpID, "")
 		case "faketcp":
 			c = bridge.NewFakeTCPServer(cs.port)
 		case "tls-cdn":
