@@ -46,6 +46,11 @@ type Agent struct {
 	Tunnels *relay.Tunnels // links this node keeps to reverse relays in front of it
 	Prober  *relay.Prober  // a relay tries the configs abroad from its own network ("seen from Iran")
 
+	// a relay watches its own network and wakes what waits for a shutdown
+	// (its emergency configs get their own certificate: ecert)
+	Net   *relay.NetWatch
+	ecert emergencyCert
+
 	// the node's own certificate (CertDir holds it; Obtain is tlsmgr.Renew
 	// unless a test replaces it)
 	CertDir string
@@ -232,6 +237,7 @@ func (a *Agent) Status() Status {
 	if a.Prober != nil {
 		st.Probe = a.Prober.Report()
 	}
+	st.Net = a.netReport()
 	if st.CoreErrors == nil {
 		st.CoreErrors = map[string]string{}
 	}
@@ -338,6 +344,10 @@ func (a *Agent) Apply(s State) error {
 		a.Prober.Apply(s.Probe)
 		a.saveJSON(keyProbe, s.Probe)
 	}
+	a.applyNet(s.Net)
+	a.saveJSON(keyNet, s.Net)
+	engine.SetEmergencyInbounds(s.Emergency) // the engine applies them below
+	a.saveJSON(keyEmergency, s.Emergency)
 	a.Mgr.ClearPortErrors()
 	if err := a.Mgr.Apply(); err != nil {
 		log.Printf("node apply: %v", err) // reported per core and inbound in the status
@@ -355,6 +365,8 @@ const (
 	keyBridgeServer = "relay_bridge_server"
 	keyBridges      = "relay_bridges"
 	keyProbe        = "relay_probe"
+	keyNet          = "relay_net"
+	keyEmergency    = "relay_emergency_inbounds"
 )
 
 // RestoreForwards starts the forwards, tunnel port and tunnel links the
@@ -367,6 +379,11 @@ func (a *Agent) RestoreForwards() {
 	var brSrv *relay.BridgeServerConfig
 	var bridges []relay.BridgeClientConfig
 	var probe *relay.ProbeConfig
+	var netCfg *relay.NetConfig
+	var emerg []engine.EmergencyInbound
+	a.loadJSON(keyNet, &netCfg)
+	a.loadJSON(keyEmergency, &emerg)
+	engine.SetEmergencyInbounds(emerg) // the engine's first apply serves them
 	a.loadJSON(keyForwards, &list)
 	a.loadJSON(keyProbe, &probe)
 	a.loadJSON(keyTunnel, &tun)
@@ -391,6 +408,7 @@ func (a *Agent) RestoreForwards() {
 	if a.Prober != nil {
 		a.Prober.Apply(probe)
 	}
+	a.applyNet(netCfg) // a relay in a shutdown wakes its emergency configs without the panel
 }
 
 func (a *Agent) loadJSON(key string, v any) {

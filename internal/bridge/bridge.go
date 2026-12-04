@@ -14,6 +14,7 @@ type CarrierOpt struct {
 	Carrier  Carrier
 	Priority int
 	CapMBps  int
+	Budget   *Budget // the volume budget of the foreign address it uses (nil = none)
 }
 
 // Config is one Bridge side.
@@ -27,7 +28,7 @@ type Config struct {
 func (cfg Config) states() []*carrierState {
 	out := make([]*carrierState, 0, len(cfg.Carriers))
 	for _, o := range cfg.Carriers {
-		out = append(out, &carrierState{c: o.Carrier, priority: o.Priority, cap: newBucket(o.CapMBps * 1000 * 1000), capMBps: o.CapMBps})
+		out = append(out, &carrierState{c: o.Carrier, priority: o.Priority, cap: newBucket(o.CapMBps * 1000 * 1000), capMBps: o.CapMBps, budget: o.Budget})
 	}
 	return out
 }

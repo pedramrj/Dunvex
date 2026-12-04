@@ -101,8 +101,10 @@ pre-shared key, so there is no fixed marker for a scanner to look for.
 | **ICMP** (raw sockets) | On the worst days reported, echo was the only thing crossing (net4people #676). A `server-sends-requests` option follows #676's workaround for one-way echo blocks. | ~50k pps cap and a reroute above ~30 MB/s, so it is paced well under (default 22 MB/s). Linux only. |
 | **fake-TCP** (raw sockets, paqet-style) | We build our own TCP-looking packets (net4people #570); a firewall rule drops the kernel's RSTs on the port, so stateful DPI sees ordinary PSH/ACK and nothing to lock onto. | Needs root and both ends; Linux only. Prior art read, read-only: `github.com/hanselime/paqet`. |
 | **UDP** | The fastest carrier when UDP is open; random-looking framing and padding. | First to die when the filter blocks UDP. |
-| **TLS via a CDN with ECH** | WebSocket inside TLS with Encrypted Client Hello from the CDN name's DNS HTTPS record (reuses Dunvex's `ech_cdn` lookup). Reached tens of MB/s on some routes. | Throttled to a crawl on at least one phone ISP; depends on the ECH name being allowed. |
+| **TLS via a CDN, with ECH** | WebSocket inside TLS through a CDN in front of the relay. With ECH on (the CDN's own config from its DNS, or one pasted; see [ECH](#ech-on-the-cdn-carrier)) a filter sees only the CDN's public name. Reached tens of MB/s on some routes. | Throttled to a crawl on at least one phone ISP; depends on the ECH name being allowed. ECH hides the name, not the route. |
 | **DNS** | The last resort in a full shutdown; reuses the in-repo dnstt. | Slow, for keeping a thin link alive. |
+| **HTTPS polling** | Plain HTTPS POSTs from the relay, held open for an answer, with no WebSocket upgrade (meek and XHTTP style), straight or through a CDN; in the mid-2025 blackout only DNS, HTTP and HTTPS were let through (arXiv 2507.14183). | A round trip per batch of frames: slower than a WebSocket. |
+| **Reverse DNS** | The relay asks Iran's own resolvers about a zone the server abroad answers for, so nothing comes in from abroad; DNS through Iranian resolvers was the last thing working in February 2026 (#561). | As slow as the DNS carrier. |
 
 ## The scheduler (`internal/bridge/transport.go`)
 
@@ -143,7 +145,67 @@ and the settings let you turn carriers on or off and set their ports and caps.
 
 The DNS carrier needs a zone whose NS records point at the relay; the CDN carrier
 needs a CDN-fronted domain for the relay (empty means dial the relay directly
-with its pinned certificate).
+with its pinned certificate), and can add ECH on top.
+
+## ECH on the CDN carrier
+
+With a CDN in front of the relay (Cloudflare, for example), the CDN carrier can use
+Encrypted Client Hello. Set it in the relay's **Bridge settings** on the Servers
+page, under the CDN domain:
+
+- **Off**: the carrier sends the CDN domain in the clear in its TLS handshake, as
+  any HTTPS site does.
+- **From the CDN's DNS**: the panel reads the CDN's own ECH config from the DNS
+  HTTPS record of the CDN domain (for a domain on Cloudflare without a record of
+  its own, Cloudflare's shared one, public name `cloudflare-ech.com`), looks it up
+  again every half hour, and keeps the last good one while DNS fails.
+- **Paste a config**: the ECHConfigList in base64, as in the `ech=` value of an
+  HTTPS record (the whole record, or a PEM `ECHCONFIG` block, works too).
+
+What ECH hides, and what it does not:
+
+- It hides **one thing: the server name in the ClientHello**. A filter that reads
+  the TLS handshake sees the config's public name (`cloudflare-ech.com`) instead of
+  the relay's CDN domain, so an SNI blocklist or an SNI whitelist cannot single that
+  domain out.
+- It does **not** hide the address dialled, the port, the timing or the volume of
+  the traffic, and it does not make the route any harder to block. A filter can
+  still block the CDN's addresses or the port, block ECH itself (some networks drop
+  handshakes to the public name `cloudflare-ech.com` or with the ECH extension), or
+  throttle the CDN. ECH is one more option for one carrier, not a way around an IP
+  or route block.
+
+The rules the carrier keeps:
+
+- ECH needs the CDN domain (the name it hides) and a CDN that holds the ECH keys,
+  so the panel refuses ECH without a CDN domain, with an address in its place, or
+  with a pasted config whose public name is the CDN domain itself. Only the side
+  that dials (the target abroad) gets the config; the relay's listener needs none,
+  since the CDN takes ECH off before the connection reaches the relay.
+- With ECH the carrier speaks TLS 1.3 only (ECH does not exist below it) and checks
+  the CDN's certificate by name, never by a pin.
+- **Accepted** is counted only when the handshake says the CDN took ECH (Go's
+  `ConnectionState().ECHAccepted`), not when the extension was merely sent.
+- **Rotated**: CDNs change their ECH keys now and then. A CDN that gets an old
+  config refuses it and hands back its current one; the carrier first checks the
+  CDN's certificate for the public name, then dials again at once with the newer
+  config and keeps using it. The relay's card says so, so that a pasted config can
+  be replaced; from the CDN's DNS the panel picks the new one up on its next lookup.
+- **Rejected**: a CDN that refuses the config and offers nothing newer (the config
+  has expired, or ECH is off for the domain) leaves the CDN carrier down, with the
+  reason on the relay's card. The carrier **never falls back to sending the name in
+  the clear**; the other carriers carry the link meanwhile.
+- **Waiting**: from the CDN's DNS with no config found yet, the carrier does not
+  dial at all until one arrives.
+- A config from the CDN's DNS that changes is handed to the running link without
+  restarting it (a restart cuts every user connection through the Bridge). Every
+  change the owner makes (ECH on or off, its mode, a pasted config, the CDN domain)
+  starts a new link, like any other Bridge setting.
+
+The relay's card shows the ECH state under the Bridge line: the public name a filter
+sees, and whether the CDN took the config, refused it, or handed back a newer one.
+Update the server abroad too: an older one cannot dial with ECH and does not report
+its state.
 
 ## Test results (hostile-network namespaces)
 
@@ -236,6 +298,13 @@ loss under load. When the cut was lifted, fake-TCP and UDP were back up within s
 and rejoined on their own. After the relay restarts, the target notices the dead session
 and redials within the smux keep-alive (about 25–40 seconds).
 
+## Shutdown-ready relays
+
+A Bridge relay can also get ready for a shutdown: it watches its own network (normal, heavy filtering, whitelist,
+ping only, full shutdown), wakes the carriers that wait for a worse network, spreads the link over several addresses
+abroad within a volume budget, can go through another relay that is whitelisted, and holds emergency configs that every
+user already has. See [SHUTDOWN-RELAYS.md](SHUTDOWN-RELAYS.md).
+
 ## Limits
 
 No tool stays hidden forever. The aim is to make detection expensive and slow and
@@ -305,8 +374,10 @@ Dunvex از قبل رله و تونل معکوس دارد (`internal/relay`، ن
 | **پینگ (ICMP)** | در بدترین روزها تنها چیزی بود که رد شد (#676). گزینهٔ «درخواست از سمت رله» راه‌حل #676 برای بلاک یک‌طرفهٔ پینگ است. | سقف ~۵۰k بسته/ثانیه و تغییر مسیر بالای ~۳۰ مگابایت/ثانیه؛ پس خوب زیر آن نگه داشته می‌شود (پیش‌فرض ۲۲). فقط لینوکس. |
 | **TCP خام (مثل paqet)** | بسته‌های TCP را خودمان می‌سازیم (#570)؛ یک قانون فایروال RST کرنل را روی آن پورت می‌اندازد تا DPI حالت‌دار الگوی آشنا نبیند. | root و هر دو سر لازم است؛ فقط لینوکس. |
 | **UDP** | سریع‌ترین حامل وقتی UDP باز است؛ قاب و پرکردن تصادفی. | اولین قربانی وقتی UDP بسته شود. |
-| **CDN با ECH** | وب‌سوکت در TLS با ECH از رکورد HTTPS نام CDN. روی بعضی مسیرها ده‌ها مگابایت/ثانیه. | روی دست‌کم یک اپراتور موبایل خیلی کند شد؛ به مجاز بودن نام ECH بستگی دارد. |
+| **CDN با ECH** | وب‌سوکت در TLS از راه یک CDN جلوی رله. با ECH روشن (پیکربندی خود CDN از DNS آن یا یک پیکربندی دستی؛ [پایین‌تر](#ech-روی-حامل-cdn) را ببین) فیلتر فقط نام عمومی CDN را می‌بیند. روی بعضی مسیرها ده‌ها مگابایت/ثانیه. | روی دست‌کم یک اپراتور موبایل خیلی کند شد؛ به مجاز بودن نام ECH بستگی دارد. ECH نام را پنهان می‌کند، نه مسیر را. |
 | **DNS** | آخرین راه در قطعی کامل؛ از dnstt موجود. | کند، برای زنده نگه‌داشتن یک لینک نازک. |
+| **HTTPS (پولینگ)** | درخواست‌های سادهٔ POST از رله که برای جواب باز می‌مانند، بدون ارتقای WebSocket (به سبک meek و XHTTP)، مستقیم یا از راه CDN؛ در خاموشی میانهٔ ۲۰۲۵ فقط DNS، HTTP و HTTPS رد می‌شد. | برای هر دسته فریم یک رفت‌وبرگشت: کندتر از WebSocket. |
+| **DNS معکوس** | رله از DNSهای خود ایران دربارهٔ زونی می‌پرسد که سرور خارج جوابش را می‌دهد، پس چیزی از خارج وارد نمی‌شود؛ DNS از راه DNSهای ایران آخرین چیزی بود که در بهمن ۱۴۰۴ کار می‌کرد (#561). | به کندی حامل DNS. |
 
 ## زمان‌بند
 
@@ -329,6 +400,65 @@ Dunvex از قبل رله و تونل معکوس دارد (`internal/relay`، ن
 انتخاب کن (همین سرور یا نودی در خارج). حامل‌ها را روشن کن و پورت و سقف بده؛ پنل
 کلیدهای پل و کلید مشترک را می‌سازد و به هر دو سر می‌فرستد. ۳. رله روی حامل‌هایش گوش
 می‌دهد، مقصد خارج به آن وصل می‌شود و پل برقرار می‌شود.
+
+حامل DNS زونی لازم دارد که رکوردهای NS آن به رله اشاره کند؛ حامل CDN دامنه‌ای از
+رله پشت CDN لازم دارد (خالی یعنی اتصال مستقیم به رله با گواهی سنجاق‌شده) و می‌تواند
+ECH هم داشته باشد.
+
+## ECH روی حامل CDN
+
+وقتی جلوی رله یک CDN (مثلاً Cloudflare) باشد، حامل CDN می‌تواند از ECH
+(Encrypted Client Hello) استفاده کند. آن را در **تنظیمات پل** رله در صفحهٔ سرورها،
+زیر دامنهٔ CDN، تنظیم کن:
+
+- **خاموش**: حامل، مثل هر سایت HTTPS، دامنهٔ CDN را آشکار در دست‌دهی TLS می‌فرستد.
+- **از DNS خود CDN**: پنل پیکربندی ECH خود CDN را از رکورد HTTPS دامنهٔ CDN
+  می‌خواند (برای دامنه‌ای روی Cloudflare که رکورد خودش را ندارد، پیکربندی مشترک
+  Cloudflare با نام عمومی `cloudflare-ech.com`)، هر نیم ساعت دوباره نگاه می‌کند و تا
+  وقتی DNS جواب ندهد آخرین پیکربندی سالم را نگه می‌دارد.
+- **پیکربندی دستی**: ECHConfigList به base64، مثل مقدار `ech=` در رکورد HTTPS
+  (خود رکورد کامل یا یک بلوک PEM با `ECHCONFIG` هم پذیرفته می‌شود).
+
+ECH چه چیزی را پنهان می‌کند و چه چیزی را نه:
+
+- فقط **یک چیز را پنهان می‌کند: نام سرور در ClientHello**. فیلتری که دست‌دهی TLS را
+  می‌خواند به‌جای دامنهٔ CDN رله، نام عمومی پیکربندی (`cloudflare-ech.com`) را
+  می‌بیند؛ پس بلاک‌لیست یا فهرست سفید مبتنی بر SNI نمی‌تواند آن دامنه را جدا کند.
+- نشانی مقصد، پورت، زمان‌بندی و حجم ترافیک را **پنهان نمی‌کند** و بستن مسیر را
+  سخت‌تر نمی‌کند. فیلتر هنوز می‌تواند نشانی‌های CDN یا پورت را ببندد، خود ECH را
+  ببندد (بعضی شبکه‌ها دست‌دهی‌هایی را که به نام عمومی `cloudflare-ech.com` می‌روند یا
+  افزونهٔ ECH دارند می‌اندازند) یا CDN را کند کند. ECH یک گزینهٔ دیگر برای یک حامل
+  است، نه راهی برای دور زدن بستن IP یا مسیر.
+
+قاعده‌هایی که حامل نگه می‌دارد:
+
+- ECH دامنهٔ CDN را لازم دارد (همان نامی که پنهان می‌شود) و CDNای که کلیدهای ECH
+  دستش باشد؛ پس پنل ECH را بدون دامنهٔ CDN، با نشانی IP به‌جای دامنه، یا با پیکربندی
+  دستی‌ای که نام عمومی‌اش خود دامنهٔ CDN است نمی‌پذیرد. پیکربندی فقط به سمتی داده
+  می‌شود که وصل می‌شود (مقصد خارج)؛ شنوندهٔ رله آن را لازم ندارد، چون CDN پیش از رسیدن
+  اتصال به رله ECH را باز می‌کند.
+- با ECH حامل فقط TLS 1.3 حرف می‌زند (ECH پایین‌تر از آن وجود ندارد) و گواهی CDN را
+  با نام می‌سنجد، نه با سنجاق.
+- **پذیرفته** فقط وقتی شمرده می‌شود که خود دست‌دهی بگوید CDN آن را پذیرفته
+  (`ConnectionState().ECHAccepted` در Go)، نه وقتی که افزونه فقط فرستاده شده.
+- **چرخیده**: CDNها گاهی کلیدهای ECH را عوض می‌کنند. اگر CDN پیکربندی قدیمی بگیرد،
+  آن را رد می‌کند و پیکربندی فعلی‌اش را پس می‌دهد؛ حامل اول گواهی CDN را برای نام
+  عمومی می‌سنجد، بعد بی‌درنگ با پیکربندی تازه دوباره وصل می‌شود و از همان استفاده
+  می‌کند. کارت رله این را نشان می‌دهد تا پیکربندی دستی عوض شود؛ در حالت DNS پنل در
+  جست‌وجوی بعدی خودش پیکربندی تازه را برمی‌دارد.
+- **رد شده**: اگر CDN پیکربندی را رد کند و چیز تازه‌تری ندهد (پیکربندی منقضی شده یا
+  ECH برای آن دامنه خاموش است)، حامل CDN خاموش می‌ماند و دلیلش روی کارت رله می‌آید.
+  حامل **هرگز به فرستادن آشکار نام برنمی‌گردد**؛ در این مدت حامل‌های دیگر لینک را
+  نگه می‌دارند.
+- **در انتظار**: در حالت DNS تا وقتی پیکربندی‌ای پیدا نشده، حامل اصلاً وصل نمی‌شود.
+- پیکربندی‌ای که از DNS خود CDN می‌آید، وقتی عوض شود بدون ری‌استارت به لینک در حال
+  کار داده می‌شود (هر ری‌استارت همهٔ اتصال‌های کاربران روی پل را قطع می‌کند). هر
+  تغییری که مالک می‌دهد (روشن و خاموش کردن ECH، حالت آن، پیکربندی دستی، دامنهٔ CDN)
+  مثل هر تنظیم دیگر پل یک لینک تازه می‌سازد.
+
+کارت رله زیر خط پل وضعیت ECH را نشان می‌دهد: نام عمومی‌ای که فیلتر می‌بیند، و اینکه
+CDN پیکربندی را پذیرفت، رد کرد یا پیکربندی تازه‌تری پس داد. سرور خارج را هم به‌روز
+کن؛ نسخهٔ قدیمی‌تر نمی‌تواند با ECH وصل شود و وضعیتش را گزارش نمی‌دهد.
 
 ## نتیجهٔ آزمایش
 
@@ -372,6 +502,13 @@ veth به هم وصل‌اند آزمایش شد؛ سمت iran نقش مرز ر�
 داشت. وقتی قطعی برداشته شد، fake-TCP و UDP ظرف چند ثانیه برگشتند و خودشان دوباره
 وارد شدند. بعد از ری‌استارت رله، مقصد جلسهٔ مرده را می‌فهمد و در مهلت keep-alive
 (حدود ۲۵ تا ۴۰ ثانیه) دوباره وصل می‌شود.
+
+## آمادگی برای قطعی
+
+رلهٔ پل می‌تواند برای قطعی هم آماده شود: شبکهٔ خودش را می‌پاید (عادی، فیلترینگ سنگین، لیست سفید، فقط پینگ، قطعی
+کامل)، حامل‌هایی را که منتظر شبکهٔ بدترند بیدار می‌کند، لینک را زیر سقف حجم میان چند آدرس خارجی پخش می‌کند، می‌تواند
+از رلهٔ دیگری که در لیست سفید است بگذرد، و کانفیگ‌های اضطراری‌ای دارد که همهٔ کاربران از قبل دارند.
+[SHUTDOWN-RELAYS.md](SHUTDOWN-RELAYS.md) را ببینید.
 
 ## محدودیت‌ها
 

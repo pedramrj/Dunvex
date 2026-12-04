@@ -397,6 +397,11 @@ func (m *Manager) build() (b built, err error) {
 			dnsTunnel[in.Port] = dnsTunnel[in.Port] || protocol.IsDNSTunnel(p)
 		}
 	}
+	bz := bridgeZones() // a relay's reverse DNS zone answered here takes the shared port 53 too
+	if len(bz) > 0 {
+		dnsCount[53]++
+		dnsTunnel[53] = true
+	}
 	muxed := dnsMuxed(dnsCount, dnsTunnel)
 	// Reality that steals this server's own name: one decoy HTTPS site serves them all
 	for _, in := range inbounds {
@@ -727,6 +732,12 @@ func (m *Manager) build() (b built, err error) {
 			}
 		}
 	}
+	for zone, addr := range bz {
+		if e := b.addZone(53, dnsListen(53, env), zone, addr, 0); e != "" {
+			log.Printf("bridge DNS zone %s: %s", zone, e)
+		}
+	}
+	xin = append(xin, emergencyInbounds(emergencyUsers(users, inbounds, now, kidsTag), env.Listen)...) // relays' emergency configs end here
 	if mitaOrTT := b.mita != nil || b.tt != nil; len(xin) > 0 || (mitaOrTT && rp.useRouter()) {
 		b.xray, _ = json.MarshalIndent(m.xrayConfig(xin, rp, mitaOrTT), "", "  ")
 	}

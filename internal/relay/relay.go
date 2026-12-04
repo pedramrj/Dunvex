@@ -72,6 +72,7 @@ type Relay struct {
 	tun       atomic.Pointer[tunnelServer] // the reverse tunnel's port, if any
 	br        atomic.Pointer[bridgeTunnel] // the Bridge listener, if any
 	brCfgHash string                       // the Bridge server config last applied
+	sd        shutdownState                // network state, dormant carriers, emergency configs
 }
 
 type fwd struct {
@@ -169,6 +170,12 @@ func (r *Relay) Close() {
 	if b := r.br.Swap(nil); b != nil {
 		b.close()
 	}
+	r.sd.mu.Lock()
+	if e := r.sd.erun; e != nil {
+		e.stop()
+		r.sd.erun = nil
+	}
+	r.sd.mu.Unlock()
 }
 
 // health measures how long a TCP connection to each server takes.

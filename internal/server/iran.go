@@ -91,7 +91,7 @@ func (s *Server) iranTargets() []probeItem {
 	seen := map[string]bool{}
 	var out []probeItem
 	for _, it := range s.items(hu) {
-		if it.via == "relay" {
+		if it.via == "relay" || strings.HasPrefix(it.via, entryVia) {
 			continue
 		}
 		if it.in.NodeID != 0 {

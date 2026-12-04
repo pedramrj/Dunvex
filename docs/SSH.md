@@ -21,7 +21,7 @@ CDN configs at 1–3 KB/s, SSH at about 3.3 MB/s). SSH looks like an ordinary ad
 
 | App | How it gets the config | Notes |
 |---|---|---|
-| **Hiddify** (Android, iOS, Windows, macOS, Linux) | The subscription, or the `ssh://` link from the user's page | `ssh://name:password@host:port/?hk=<host key>` as `hiddify/ray2sing` reads it. Hiddify turns UDP over TCP on for SSH, so calls, games and QUIC work too |
+| **Hiddify** (Android, iOS, Windows, macOS, Linux) | The subscription, or the `ssh://` link from the user's page | `ssh://name:password@host:port/?hk=<host key>` as `hiddify/ray2sing` reads it. Hiddify turns UDP over TCP on for SSH, so calls, games and QUIC work too. The subscription gives Hiddify the plain list of links, though its User-Agent says ClashMeta: its core turns a Clash profile into sing-box with clash2singbox, which refuses the whole profile over one SSH or Mieru proxy |
 | **SlipNet** (Android) | The `slipnet://` link (or its QR) on the user's page, named "… · SlipNet" | SlipNet's own profile, tunnel type SSH. It does not check host keys |
 | **Clash.Meta / mihomo** (Clash Verge, FlClash, ClashMi…) | The Clash profile | `type: ssh` with the host key pinned. mihomo's SSH carries TCP only |
 | **sing-box apps** (sing-box, Karing, NekoBox…) | The sing-box profile | The `ssh` outbound with the host key pinned. TCP only (upstream sing-box has no UDP over SSH); DNS in the profile goes over HTTPS, so names resolve |

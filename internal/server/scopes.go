@@ -33,7 +33,7 @@ var scopeCommon = []string{
 	"GET /account/passkeys", "POST /account/passkeys/begin", "POST /account/passkeys/finish", "DELETE /account/passkeys/{id}",
 	"GET /account/sessions", "DELETE /account/sessions/{id}", "POST /account/sessions/others", "POST /account/step-up",
 	"GET /account/keys", "POST /account/keys", "DELETE /account/keys/{id}", // a key carries the role's scope
-	"GET /status", "GET /support/unread",
+	"GET /status", "GET /diagnostics", "GET /support/unread",
 	"GET /users", "GET /users/tags", "GET /users/{id}", "GET /users/{id}/usage",
 }
 
