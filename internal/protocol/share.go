@@ -52,6 +52,10 @@ func UDPHolder(list []*store.Inbound, nodeID int64, port int, except int64) stri
 // Transport is the preset's transport: raw, xhttp, grpc, ws, httpupgrade, kcp, hysteria...
 func (p *Preset) Transport() string { return p.transport }
 
+// Proto is the preset's protocol as the cores name it: vless, trojan, vmess,
+// shadowsocks, hysteria, tuic, wireguard, amneziawg, mieru, ssh...
+func (p *Preset) Proto() string { return p.proto }
+
 func SharedSNI(in *store.Inbound) string {
 	return strings.ToLower(strings.TrimSpace(in.Str("sni")))
 }

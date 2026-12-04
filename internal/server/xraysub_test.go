@@ -142,8 +142,8 @@ func TestXraySubscription(t *testing.T) {
 		t.Fatalf("blocked: %+v", list)
 	}
 
-	// the user page offers it to v2rayNG
-	if page, _ := get("/sub/sara-token-0123456789?format=html"); !strings.Contains(page, url.QueryEscape("/sub/sara-token-0123456789/xray")) {
+	// the user page offers it to v2rayNG, on its own Xray address
+	if page, _ := get("/sub/sara-token-0123456789?format=html"); !strings.Contains(page, url.QueryEscape("/sub/sara-token-0123456789/app/v2rayng-xray")) {
 		t.Error("no Xray JSON button on the user page")
 	}
 }

@@ -1,0 +1,68 @@
+name: Report a problem / گزارش مشکل
+description: Something in Dunvex does not work as it should. / چیزی در Dunvex درست کار نمی‌کند.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for taking the time. This report goes to the people who make Dunvex. Write in English or Persian, whichever is easier for you.
+
+        **This page is public.** Leave out passwords, subscription links, tokens, IP addresses, domains and your users' names. A security problem does not belong here: report it privately from the [Security](https://github.com/pedramrj/Dunvex/security) page.
+
+        ممنون که وقت گذاشتید. این گزارش به سازندگان Dunvex می‌رسد. فارسی یا انگلیسی، هر کدام برایتان راحت‌تر است بنویسید.
+
+        **این صفحه عمومی است.** رمزها، لینک‌های اشتراک، توکن‌ها، آی‌پی‌ها، دامنه‌ها و نام کاربرانتان را ننویسید. مشکل امنیتی را اینجا ننویسید؛ آن را محرمانه از صفحهٔ [Security](https://github.com/pedramrj/Dunvex/security) گزارش کنید.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened? / چه پیش آمد؟
+      description: What you saw, and where. A screenshot helps a lot (drag it into this box). / چه دیدید و کجا. اسکرین‌شات خیلی کمک می‌کند (آن را داخل همین کادر بکشید).
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we see it too? / چطور می‌شود همین را دید؟
+      description: The steps that lead to it, one per line. / قدم‌هایی که به آن می‌رسد، هر کدام در یک خط.
+      placeholder: |
+        1. Open …
+        2. Click …
+        3. …
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect? / انتظار داشتید چه شود؟
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where is the problem? / مشکل کجاست؟
+      options:
+        - The admin panel / پنل مدیریت
+        - The users' subscription page / صفحهٔ اشتراک کاربران
+        - Connecting from an app / وصل شدن از یک برنامه
+        - The Telegram bot / ربات تلگرام
+        - Install, update or backup / نصب، به‌روزرسانی یا پشتیبان
+        - Somewhere else / جای دیگر
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Dunvex version / نسخهٔ Dunvex
+      description: At the foot of every page of the panel. / پایین هر صفحهٔ پنل.
+      placeholder: v1.44.2
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics / اطلاعات عیب‌یابی
+      description: Filled in when you open this form from the panel; otherwise use "Copy diagnostics" in the panel and paste it here. It holds versions and which protocols run, never an address, domain or password. / وقتی این فرم را از پنل باز کنید خودش پر می‌شود؛ وگرنه در پنل «کپی اطلاعات عیب‌یابی» را بزنید و اینجا بگذارید. فقط نسخه‌ها و پروتکل‌های روشن را دارد، نه آدرس و دامنه و رمز.
+      render: text
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Before sending / پیش از فرستادن
+      options:
+        - label: I left out passwords, subscription links, IP addresses and domains. / رمزها، لینک‌های اشتراک، آی‌پی‌ها و دامنه‌ها را ننوشتم.
+          required: true

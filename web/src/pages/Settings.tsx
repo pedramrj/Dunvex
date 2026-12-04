@@ -493,9 +493,9 @@ function AppearanceTab() {
   const { prefs, set } = usePrefs();
   const presets: { id: string; key: Key; widgets: Widget[]; favorites: string[] }[] = [
     { id: "super", key: "presetSuper", widgets: allWidgets, favorites: ["overview", "users", "security"] },
-    { id: "noc", key: "presetNoc", widgets: ["live", "health", "configs", "network", "cores", "events", "kpis"], favorites: ["network", "logs", "analytics"] },
-    { id: "support", key: "presetSupport", widgets: ["kpis", "top", "events", "usage"], favorites: ["users", "alerts"] },
-    { id: "reseller", key: "presetReseller", widgets: ["kpis", "usage", "top"], favorites: ["users"] },
+    { id: "noc", key: "presetNoc", widgets: ["live", "health", "configs", "network", "cores", "events", "kpis", "report"], favorites: ["network", "logs", "analytics"] },
+    { id: "support", key: "presetSupport", widgets: ["kpis", "top", "events", "usage", "report"], favorites: ["users", "alerts"] },
+    { id: "reseller", key: "presetReseller", widgets: ["kpis", "usage", "top", "report"], favorites: ["users"] },
   ];
   const themes = [
     { id: "navy", key: "themeNavy", bg: "#080c13", acc: "#397bff" },

@@ -41,6 +41,10 @@ time and keep their own licenses:
   - VayDNS server (CC0 1.0)  https://github.com/net2share/vaydns  (a dnstt
     fork; downloaded unchanged from its v0.2.8 release, checked against a
     pinned SHA-256, with the first VayDNS)
+  - cloudflared   (Apache-2.0)  https://github.com/cloudflare/cloudflared  (by
+    Cloudflare; the Cloudflare Tunnel of the entry networks, downloaded
+    unchanged from its 2026.11.2 release, checked against a pinned SHA-256,
+    when the tunnel is turned on)
   - amneziawg-go  (MIT)  https://github.com/amnezia-vpn/amneziawg-go  (the
     AmneziaWG server; Dunvex release assets include it built without changes
     from the upstream v3 tag, see scripts/build-release.sh)
