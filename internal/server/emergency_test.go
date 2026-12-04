@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -122,6 +123,12 @@ func TestEmergencyPack(t *testing.T) {
 		if !strings.Contains(body, want) {
 			t.Fatalf("the pack does not mention %s", want)
 		}
+	}
+	// each link names the apps of part 1 that open it (apps.go): here the
+	// Reality and XDNS lines open in v2rayNG (Android) and Happ (iPhone and
+	// computers), and no line needs Hiddify
+	if strings.Count(body, "در v2rayNG یا Happ: ") != 2 || strings.Contains(body, "Hiddify") {
+		t.Fatal("the lines do not name the apps that open them")
 	}
 
 	// in English when asked, and the user page offers it in the page's language
@@ -282,6 +289,80 @@ func TestPackKindAndName(t *testing.T) {
 		if got := packFileName(title, day); got != want {
 			t.Errorf("%q: %q, want %q", title, got, want)
 		}
+	}
+}
+
+// The pack's apps are the subscription page's (apps.go), those that import a
+// link: on each system the free one that opens the most of the pack's kinds
+// first, never Hiddify while another opens any, then the ones that open what
+// is left. Each says what it opens, each line names the ones that open it,
+// and a kind with an app of its own gets that app.
+func TestPackDevices(t *testing.T) {
+	en := pageLang{en: true}
+	T := packTexts(en)
+	names := func(d packDevice) []string {
+		var out []string
+		for _, a := range d.Apps {
+			out = append(out, a.Name)
+		}
+		return out
+	}
+
+	devices, openIn := packDevices(packNeeds{kinds: []string{"reality", "xdns", "ssh"}, slip: true}, T, en)
+	if len(devices) != 3 {
+		t.Fatalf("%d devices", len(devices))
+	}
+	for i, want := range [][]string{
+		{"v2rayNG", "Hiddify", "SlipNet", "Psiphon", "Orbot"},
+		{"Happ", "Hiddify", "Psiphon", "Orbot"},
+		{"Happ", "Hiddify", "Psiphon", "Tor Browser"},
+	} {
+		if got := names(devices[i]); !slices.Equal(got, want) {
+			t.Errorf("device %d: %v, want %v", i, got, want)
+		}
+	}
+	if got := string(devices[0].Apps[1].For); got != "for the Reality (universal) and SSH lines" {
+		t.Errorf("Hiddify on Android: %q", got)
+	}
+	if devices[1].Note == "" || devices[0].Note != "" {
+		t.Error("the word on iPhone, for SlipNet's tunnels, is not on the iPhone alone")
+	}
+	if l := devices[0].Apps[2].Links; len(l) != 2 || l[0].URL != "https://github.com/anonvector/SlipNet/releases/latest" {
+		t.Errorf("SlipNet's links: %v", l)
+	}
+	for kind, want := range map[string][]string{"xdns": {"v2rayNG", "Happ"}, "ssh": {"Hiddify"}, "reality": {"v2rayNG", "Hiddify", "Happ"}} {
+		if got := openIn(kind); !slices.Equal(got, want) {
+			t.Errorf("%s opens in %v, want %v", kind, got, want)
+		}
+	}
+	ssh := packLineApps(packLine{link: true, kind: "ssh", ssh: true}, openIn, T, en)
+	if string(ssh) != "In Hiddify: import the link or scan the QR code. "+string(T["aSshHand"]) {
+		t.Errorf("the SSH line: %q", ssh)
+	}
+	if got := packLineApps(packLine{link: true}, openIn, T, en); got != T["aLink"] {
+		t.Errorf("a line of an unknown kind: %q", got)
+	}
+
+	// a kind some apps open only from a version on says so
+	_, openIn = packDevices(packNeeds{kinds: []string{"hy2gecko"}}, T, en)
+	if got := openIn("hy2gecko"); !slices.Equal(got, []string{"v2rayNG", "V2Box", "Happ (from 6.2.0)"}) {
+		t.Errorf("Gecko opens in %v", got)
+	}
+
+	// TrustTunnel has its own app, and no VPN app is chosen for it
+	devices, openIn = packDevices(packNeeds{kinds: []string{"tt"}}, T, en)
+	for i, d := range devices {
+		if got := names(d); got[0] != "TrustTunnel" || len(got) != 3 {
+			t.Errorf("device %d: %v", i, got)
+		}
+	}
+	if got := packLineApps(packLine{link: true, kind: "tt"}, openIn, T, en); string(got) != "In TrustTunnel: import the link or scan the QR code." {
+		t.Errorf("the TrustTunnel line: %q", got)
+	}
+
+	// in Persian, the names are joined as a Persian sentence joins them
+	if got := packList(pageLang{}, []string{"v2rayNG", "Happ", "Hiddify"}, true); got != "v2rayNG، Happ یا Hiddify" {
+		t.Errorf("Persian list: %q", got)
 	}
 }
 

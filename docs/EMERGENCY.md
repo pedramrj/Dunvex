@@ -16,11 +16,16 @@ file is the key to the subscription, and a table of contents for its six parts:
 1. **Get ready now.** Four steps for while the internet is open (install the apps, import each line and try it once,
    turn off automatic updates and backups, keep a copy of the file on another device), the three ways to import a line
    (link, QR code, and a file for `.conf` and `.ovpn` lines), and the apps for each kind of device (Android, iPhone and
-   iPad, Windows and Mac), chosen for the lines in the pack: v2rayNG and v2rayN for ordinary lines and the XDNS and
-   ping tunnels; Hiddify for ordinary, relay, CDN and SSH lines, and Streisand on iPhone for all of those but SSH;
-   SlipNet for the dnstt, Slipstream and VayDNS tunnels, only from its GitHub or its Telegram channel; DNSTT.XYZ for
-   open tunnels; AmneziaVPN for `.conf` files; OpenVPN Connect for `.ovpn` files. Every device also gets Psiphon, and
-   Orbot (phones) or Tor Browser (computers).
+   iPad, Windows and Mac), chosen for the lines in the pack from the subscription page's own list of apps
+   (`internal/server/apps.go`), so the page and the pack never disagree. Of the apps that import a link, the free one
+   that opens the most of the pack's kinds of line comes first on each device, never Hiddify while another opens any,
+   then the ones that open the kinds still left, free before paid. Each app says which of the pack's lines it opens
+   (and from which version, where that matters), with its download links from the same list; each line names the
+   listed apps that open it. Apps of their own, also from that list: TrustTunnel for TrustTunnel lines; SlipNet for
+   the dnstt, Slipstream and VayDNS tunnels, from its GitHub or its Telegram channel; DNSTT.XYZ for open tunnels;
+   AmneziaWG for `.conf` files; OpenVPN Connect for `.ovpn` files. Every device also gets Psiphon, and Orbot (phones)
+   or Tor Browser (computers). The pack holds no subscription address, so the address the page makes for each app
+   is not in it: its lines are imported one by one.
 2. **During a shutdown.** The order to try, as a ladder of the five groups: when each one helps, how fast it is (from
    "fastest" to "slowest"), and how many lines the pack has for it, or "not in your pack". What to expect on the DNS
    and ping tunnels: messages and text work; video, video calls and downloads do not, so turn off automatic photo and
@@ -104,8 +109,9 @@ the user page.
 ## Limits
 
 - The pack is a snapshot, and lines change: it tells users to get a new one when the internet is back.
-- The DNS and ping tunnels may have no iPhone app yet. The pack says so, asks iPhone users to try them in their app
-  now, and points to Psiphon and Orbot.
+- Some DNS and ping tunnels have no iPhone app: SlipNet's are Android only, and no listed iPhone app is known to open
+  the ping tunnel. When the pack carries one that no iPhone app in it opens, it says so, asks iPhone users to try it
+  in their app now, and points to Psiphon and Orbot.
 - The ping tunnel (xICMP) is not yet fully tested on phones, and the pack says so.
 - Psiphon and Tor may not work in a full shutdown either, and the pack says so.
 - The bot sends the pack in the bot's language, not in each user's page language.
@@ -134,10 +140,15 @@ worked without JavaScript, and it printed cleanly on A4.
 ۱. **همین حالا آماده شوید.** چهار کار برای وقتی که اینترنت باز است (نصب برنامه‌ها، وارد کردن هر خط و یک بار امتحانش،
 خاموش کردن به‌روزرسانی و پشتیبان‌گیری خودکار، نگه داشتن نسخه‌ای از فایل روی دستگاه دیگر)، سه راه وارد کردن خط (لینک،
 کد QR، و فایل برای خط‌های `.conf` و `.ovpn`)، و برنامه‌های هر نوع دستگاه (اندروید، آیفون و آیپد، ویندوز و مک) که بر اساس
-خط‌های همین بسته انتخاب شده‌اند: v2rayNG و v2rayN برای خط‌های معمولی و تونل‌های XDNS و پینگ؛ Hiddify برای خط‌های معمولی،
-رله، CDN و SSH، و Streisand روی آیفون برای همین‌ها جز SSH؛ SlipNet برای تونل‌های dnstt، Slipstream و VayDNS، فقط از
-گیت‌هاب یا کانال تلگرام خودش؛ DNSTT.XYZ برای تونل‌های باز؛ AmneziaVPN برای فایل‌های `.conf`؛ OpenVPN Connect برای
-فایل‌های `.ovpn`. روی همهٔ دستگاه‌ها Psiphon هم هست، و Orbot (گوشی) یا Tor Browser (رایانه).
+خط‌های همین بسته از فهرست برنامه‌های خودِ صفحهٔ اشتراک (`internal/server/apps.go`) انتخاب می‌شوند، تا صفحه و بسته هیچ‌وقت
+با هم فرق نکنند. از برنامه‌هایی که لینک را وارد می‌کنند، روی هر دستگاه اول برنامهٔ رایگانی می‌آید که بیشترِ انواع خط‌های بسته
+را باز می‌کند، و تا برنامهٔ دیگری چیزی باز کند هیچ‌وقت Hiddify اول نیست؛ بعد برنامه‌هایی که انواعِ باقی‌مانده را باز می‌کنند،
+اول رایگان‌ها. هر برنامه می‌گوید کدام خط‌های بسته را باز می‌کند (و هرجا مهم باشد، از کدام نسخه)، با پیوندهای دانلودش از
+همان فهرست؛ و هر خط برنامه‌هایی از این فهرست را که بازش می‌کنند نام می‌برد. برنامه‌های مخصوص، آن‌ها هم از همان فهرست:
+TrustTunnel برای خط‌های TrustTunnel؛ SlipNet برای تونل‌های dnstt، Slipstream و VayDNS، از گیت‌هاب یا کانال تلگرام خودش؛
+DNSTT.XYZ برای تونل‌های باز؛ AmneziaWG برای فایل‌های `.conf`؛ OpenVPN Connect برای فایل‌های `.ovpn`. روی همهٔ دستگاه‌ها
+Psiphon هم هست، و Orbot (گوشی) یا Tor Browser (رایانه). در بسته نشانی اشتراک نیست، پس نشانی‌ای که صفحه برای هر برنامه
+می‌سازد هم در آن نیست: خط‌هایش یکی‌یکی وارد می‌شوند.
 
 ۲. **هنگام قطعی.** ترتیب امتحان، به شکل نردبانی از پنج دسته: هر دسته کی به کار می‌آید، چقدر سریع است (از «سریع‌ترین»
 تا «کندترین») و بسته چند خط از آن دارد، یا «در بستهٔ شما نیست». انتظار درست از تونل‌های DNS و پینگ: پیام و متن کار
@@ -222,8 +233,9 @@ WebTunnel یا obfs4 را از `@GetBridgesBot`، `bridges.torproject.org` یا 
 ## محدودیت‌ها
 
 - بسته عکسی از همان لحظه است و خط‌ها عوض می‌شوند؛ خودش می‌گوید وقتی اینترنت برگشت، بستهٔ تازه بگیرید.
-- تونل‌های DNS و پینگ شاید هنوز برنامه‌ای روی آیفون نداشته باشند. بسته همین را می‌گوید، از کاربر آیفون می‌خواهد همین
-  حالا آن‌ها را در برنامه‌اش امتحان کند و به Psiphon و Orbot ارجاع می‌دهد.
+- بعضی تونل‌های DNS و پینگ برنامه‌ای روی آیفون ندارند: تونل‌های SlipNet فقط برای اندروید است و برای تونل پینگ هیچ
+  برنامهٔ آیفونِ این فهرست شناخته نیست. وقتی بسته تونلی دارد که هیچ برنامهٔ آیفونِ داخلش بازش نمی‌کند، همین را می‌گوید،
+  از کاربر آیفون می‌خواهد همین حالا آن را در برنامه‌اش امتحان کند و به Psiphon و Orbot ارجاع می‌دهد.
 - تونل پینگ (xICMP) روی گوشی هنوز کامل آزموده نشده و بسته همین را می‌گوید.
 - Psiphon و Tor هم شاید در قطعی کامل کار نکنند و بسته همین را می‌گوید.
 - ربات بسته را به زبان خودش می‌فرستد، نه به زبان صفحهٔ هر کاربر.

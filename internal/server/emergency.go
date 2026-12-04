@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -97,6 +98,10 @@ type packLine struct {
 	Download             template.URL  // that file as a data: address, which its link saves
 	QR                   template.HTML
 	Why                  string // how it did on the user's network this week
+
+	link bool   // a link the VPN apps import: its Apps are known once they are chosen (packDevices)
+	kind string // its kind as the apps tell them apart (apps.go), "" when not known
+	ssh  bool   // an SSH link, whose details other SSH apps take typed in
 }
 
 // packGroup is one kind of route and its lines.
@@ -124,16 +129,14 @@ type packPart struct {
 	Title, Desc template.HTML
 }
 
-// packNeeds is which kinds of app the pack's lines need.
+// packNeeds is which apps of their own the pack's lines need, and the kinds
+// of its links, for which the VPN apps are chosen (packDevices).
 type packNeeds struct {
-	xray    bool // XDNS and the ping tunnel: apps on Xray
-	general bool // ordinary links (VLESS, Trojan…)
-	slip    bool // slipnet:// profiles (dnstt, Slipstream, VayDNS, SSH)
-	open    bool // an open DNS tunnel, typed into DNSTT.XYZ by hand
-	ssh     bool
-	conf    bool // AmneziaWG .conf files
-	ovpn    bool // OpenVPN .ovpn files
-	slow    bool // any DNS or ping tunnel (no iPhone app is known for them)
+	kinds []string // the kinds of the links (apps.go), each once
+	slip  bool     // slipnet:// profiles (dnstt, Slipstream, VayDNS, SSH)
+	open  bool     // an open DNS tunnel, typed into DNSTT.XYZ by hand
+	conf  bool     // AmneziaWG .conf files
+	ovpn  bool     // OpenVPN .ovpn files
 }
 
 //go:embed emergency.html
@@ -297,6 +300,12 @@ func (s *Server) renderPack(r *http.Request, u *store.User, l pageLang, now time
 	ranks, why := s.rankReasons(r, u, l)
 	byKind := map[string][]packLine{}
 	var need packNeeds
+	inbounds := map[int64]*store.Inbound{}
+	if ins, err := s.St.Inbounds(); err == nil {
+		for _, in := range ins {
+			inbounds[in.ID] = in
+		}
+	}
 	n := 0
 	for _, c := range s.orderedConfigs(r, u) {
 		p := protocol.Get(c.Preset)
@@ -341,33 +350,33 @@ func (s *Server) renderPack(r *http.Request, u *store.User, l pageLang, now time
 				ln.Apps += packEsc(l.t("slipByHand"))
 			}
 			qr()
-		case strings.HasPrefix(c.Link, "ssh://"):
-			need.ssh = true
-			ln.Apps = packEsc(l.t("sshHint"))
-			qr()
 		case strings.HasPrefix(c.Link, "tg://"):
 			ln.Apps = T["aTg"]
 			qr()
-		case kind == "dns": // XDNS (the other DNS tunnels are SlipNet profiles)
-			need.xray = true
-			ln.Apps = T["aXdns"]
+		default: // a link the VPN apps import, XDNS and the ping tunnel too
+			ln.link, ln.ssh = true, strings.HasPrefix(c.Link, "ssh://") && c.Note != ""
+			if in := inbounds[c.InboundID]; in != nil {
+				ln.kind = configKind(p, in)
+			}
+			if ln.kind != "" && !slices.Contains(need.kinds, ln.kind) {
+				need.kinds = append(need.kinds, ln.kind)
+			}
 			qr()
-		case kind == "ping":
-			need.xray = true
-			ln.Apps = T["aPing"]
-			qr()
-		default:
-			need.general = true
-			ln.Apps = T["aLink"]
-			qr()
-		}
-		if kind == "dns" || kind == "ping" {
-			need.slow = true
 		}
 		if rk, ok := ranks[pathKey{c.InboundID, c.RelayID}]; ok {
 			ln.Why = why(rk)
 		}
 		byKind[kind] = append(byKind[kind], ln)
+	}
+
+	// the apps to install, and on each link the ones of them that open it
+	devices, openIn := packDevices(need, T, l)
+	for _, lines := range byKind {
+		for i := range lines {
+			if lines[i].link {
+				lines[i].Apps = packLineApps(lines[i], openIn, T, l)
+			}
+		}
 	}
 
 	// every kind of route has its rung in the order to try, and a group of
@@ -451,7 +460,7 @@ func (s *Server) renderPack(r *http.Request, u *store.User, l pageLang, now time
 		"Built": l.date(now), "Ends": ends, "Left": left,
 		"Ready": survival > 0, "State": state, "Rungs": rungs, "Groups": groups, "Parts": parts,
 		"Steps":   []template.HTML{T["step1"], T["step2"], T["step3"], T["step4"]},
-		"Devices": packDevices(need, T),
+		"Devices": devices,
 		"Imports": imports,
 		"Rules":   rows("r1T", "rule1", "r2T", "rule2", "r3T", "rule3", "r4T", "rule4", "r5T", "rule5"),
 		"Psiphon": []template.HTML{T["psi1"], T["psi2"], T["psi3"]},
@@ -481,9 +490,17 @@ func packCount(l pageLang, n int) string {
 	return fmt.Sprintf("%d lines", n)
 }
 
-// packDevices is what to install on each kind of device, for the lines the
-// pack carries, plus Psiphon and Tor, which every device gets.
-func packDevices(need packNeeds, T map[string]template.HTML) []packDevice {
+// packDevices is what to install on each kind of device for the lines the
+// pack carries. The VPN apps are the subscription page's (apps.go), those that
+// import a link: on each system the free one that opens the most of the pack's
+// kinds of line comes first, never Hiddify while another opens any (as
+// featuredApp has it), then the ones that open the kinds still left, free
+// before paid; each says which of the lines it opens, and from which version.
+// Then the apps of their own, as the page has them (TrustTunnel, SlipNet,
+// AmneziaWG, OpenVPN Connect, and DNSTT.XYZ for an open tunnel), and Psiphon
+// and Tor, which every device gets. openIn names the listed apps that open a
+// kind of line.
+func packDevices(need packNeeds, T map[string]template.HTML, l pageLang) (devices []packDevice, openIn func(kind string) []string) {
 	at := func(raw string) []packLink {
 		if raw == "" {
 			return nil
@@ -500,49 +517,199 @@ func packDevices(need packNeeds, T map[string]template.HTML) []packDevice {
 		}
 		return []packLink{{label, raw}}
 	}
-	var (
-		slipNet  = packApp{"SlipNet", T["fSlipNet"], []packLink{{"github.com/anonvector/SlipNet", "https://github.com/anonvector/SlipNet/releases"}, {"t.me/SlipNet_app", "https://t.me/SlipNet_app"}}}
-		dnsttXYZ = packApp{"DNSTT.XYZ", T["fDnsttXYZ"], nil}
-		amnezia  = packApp{"AmneziaVPN", T["fAmnezia"], at("https://amnezia.org/")}
-		openVPN  = packApp{"OpenVPN Connect", T["fOpenVPN"], at("https://openvpn.net/client/")}
-		psiphon  = packApp{"Psiphon", T["fPsiphon"], at("https://psiphon.ca/")}
-		orbot    = packApp{"Orbot", T["fOrbot"], at("https://orbot.app/")}
-	)
-	var android, iphone, desk []packApp
-	if need.xray || need.general {
-		android = append(android, packApp{"v2rayNG", T["fXray"], at(appByID["v2rayng"].Get["android"])})
-		desk = append(desk, packApp{"v2rayN", T["fXray"], at("https://github.com/2dust/v2rayN/releases/latest")})
+	lx := 0
+	if l.en {
+		lx = 1
 	}
-	if need.general || need.ssh {
-		android = append(android, packApp{"Hiddify", T["fHiddify"], at(appByID["hiddify"].Get["android"])})
-		iphone = append(iphone, packApp{"Hiddify", T["fHiddify"], at(appByID["hiddify"].Get["ios"])})
-		desk = append(desk, packApp{"Hiddify", T["fHiddify"], at(appByID["hiddify"].Get["desk"])})
+	opens := func(a *subApp, k string) bool {
+		st, _ := a.opens(k)
+		return st == "y"
 	}
-	if need.general {
-		iphone = append(iphone, packApp{"Streisand", T["fPlain"], at(appByID["streisand"].Get["ios"])})
+	// "Happ", or "Happ (from 6.2.0)" for a kind it opens from that version on
+	named := func(name, since string) string {
+		if since == "" {
+			return name
+		}
+		return name + " (" + l.t("fromVer") + " " + l.verNum(since) + ")"
 	}
-	if need.slip {
-		android = append(android, slipNet)
+
+	// the VPN apps, chosen for the kinds that have no app of their own
+	var want []string
+	for _, k := range need.kinds {
+		if !ownAppKind[k] {
+			want = append(want, k)
+		}
 	}
-	if need.open {
-		android = append(android, dnsttXYZ)
-		desk = append(desk, dnsttXYZ)
+	systems := []string{"android", "ios", "desk"}
+	chosen := map[string][]*subApp{}
+	for _, os := range systems {
+		var cands []*subApp
+		for _, id := range appOrder[os] {
+			if a := appByID[id]; a != nil && a.Of == "" && a.Format == "links" && a.Get[os] != "" {
+				cands = append(cands, a)
+			}
+		}
+		left := slices.Clone(want)
+		count := func(a *subApp) int {
+			n := 0
+			for _, k := range left {
+				if opens(a, k) {
+					n++
+				}
+			}
+			return n
+		}
+		// the one that opens most of what is left, of those ok allows; the first
+		// in appOrder among equals
+		best := func(ok func(*subApp) bool) *subApp {
+			var b *subApp
+			for _, a := range cands {
+				if ok(a) && !slices.Contains(chosen[os], a) && count(a) > 0 && (b == nil || count(a) > count(b)) {
+					b = a
+				}
+			}
+			return b
+		}
+		take := func(a *subApp) {
+			chosen[os] = append(chosen[os], a)
+			left = slices.DeleteFunc(left, func(k string) bool { return opens(a, k) })
+		}
+		if a := best(func(a *subApp) bool { return a.ID != "hiddify" && !a.Paid }); a != nil {
+			take(a)
+		} else if a := best(func(a *subApp) bool { return a.ID != "hiddify" }); a != nil {
+			take(a)
+		}
+		for len(left) > 0 {
+			a := best(func(a *subApp) bool { return !a.Paid })
+			if a == nil {
+				a = best(func(*subApp) bool { return true })
+			}
+			if a == nil {
+				break // no app here opens it: its line says what reads it
+			}
+			take(a)
+		}
 	}
-	if need.conf {
-		android, iphone, desk = append(android, amnezia), append(iphone, amnezia), append(desk, amnezia)
+	forText := func(a *subApp) template.HTML {
+		var ks []string
+		for _, k := range need.kinds {
+			if st, since := a.opens(k); st == "y" {
+				label := k
+				if v, ok := kindLabel[k]; ok {
+					label = v[lx]
+				}
+				ks = append(ks, named(label, since))
+			}
+		}
+		return template.HTML(strings.Replace(string(T["fOpens"]), "{kinds}", template.HTMLEscapeString(packList(l, ks, false)), 1))
 	}
-	if need.ovpn {
-		android, iphone, desk = append(android, openVPN), append(iphone, openVPN), append(desk, openVPN)
+
+	// an app of its own, from the page's list, on a system it has a download for
+	own := func(kind, os string, text template.HTML) []packApp {
+		for _, o := range ownApps {
+			if o.Kind == kind && o.Get[os] != "" {
+				return []packApp{{o.Name, text, at(o.Get[os])}}
+			}
+		}
+		return nil
 	}
-	android = append(android, psiphon, orbot)
-	iphone = append(iphone, psiphon, orbot)
-	desk = append(desk, psiphon, packApp{"Tor Browser", T["fTor"], at("https://www.torproject.org/download/")})
-	out := []packDevice{{Name: T["android"], Icon: packIcons["phone"], Apps: android}, {Name: T["iphone"], Icon: packIcons["phone"], Apps: iphone},
-		{Name: T["desk"], Icon: packIcons["laptop"], Apps: desk}}
-	if need.slow {
-		out[1].Note = T["iosSlow"]
+	names := map[string]template.HTML{"android": T["android"], "ios": T["iphone"], "desk": T["desk"]}
+	tor := map[string]packApp{
+		"android": {"Orbot", T["fOrbot"], at("https://orbot.app/")},
+		"ios":     {"Orbot", T["fOrbot"], at("https://orbot.app/")},
+		"desk":    {"Tor Browser", T["fTor"], at("https://www.torproject.org/download/")},
+	}
+	for _, os := range systems {
+		var apps []packApp
+		for _, a := range chosen[os] {
+			apps = append(apps, packApp{a.Name, forText(a), at(a.Get[os])})
+		}
+		if slices.Contains(need.kinds, "tt") {
+			apps = append(apps, own("tt", os, T["fTT"])...)
+		}
+		if slip := own("dnstunnel", os, T["fSlipNet"]); need.slip && len(slip) > 0 {
+			// also its maker's channel, the other place to get it
+			slip[0].Links = append(slip[0].Links, packLink{"t.me/SlipNet_app", "https://t.me/SlipNet_app"})
+			apps = append(apps, slip...)
+		}
+		if need.open && os != "ios" {
+			apps = append(apps, packApp{"DNSTT.XYZ", T["fDnsttXYZ"], nil})
+		}
+		if need.conf {
+			apps = append(apps, own("awg", os, T["fAmnezia"])...)
+		}
+		if need.ovpn {
+			apps = append(apps, own("ovpn", os, T["fOpenVPN"])...)
+		}
+		apps = append(apps, packApp{"Psiphon", T["fPsiphon"], at("https://psiphon.ca/")}, tor[os])
+		icon := packIcons["phone"]
+		if os == "desk" {
+			icon = packIcons["laptop"]
+		}
+		devices = append(devices, packDevice{Name: names[os], Icon: icon, Apps: apps})
+	}
+
+	// a word on iPhone when a DNS or ping tunnel of the pack has no app there
+	slow := need.slip // SlipNet is for Android
+	for _, k := range []string{"xdns", "xicmp"} {
+		if slices.Contains(need.kinds, k) && !slices.ContainsFunc(chosen["ios"], func(a *subApp) bool { return opens(a, k) }) {
+			slow = true
+		}
+	}
+	if slow {
+		devices[1].Note = T["iosSlow"]
+	}
+
+	openIn = func(k string) []string {
+		var out []string
+		for _, os := range systems {
+			for _, a := range chosen[os] {
+				if st, since := a.opens(k); st == "y" && !slices.Contains(out, named(a.Name, since)) {
+					out = append(out, named(a.Name, since))
+				}
+			}
+		}
+		return out
+	}
+	return devices, openIn
+}
+
+// packLineApps is what a link says of its apps: the ones the pack lists that
+// open it, after its app of its own (TrustTunnel), else any app that reads it.
+func packLineApps(ln packLine, openIn func(string) []string, T map[string]template.HTML, l pageLang) template.HTML {
+	var names []string
+	for _, o := range ownApps {
+		if o.Kind == ln.kind {
+			names = append(names, o.Name)
+		}
+	}
+	names = append(names, openIn(ln.kind)...)
+	out := T["aLink"]
+	if len(names) > 0 {
+		out = template.HTML(strings.Replace(string(T["aIn"]), "{apps}", template.HTMLEscapeString(packList(l, names, true)), 1))
+	}
+	if ln.ssh {
+		out += " " + T["aSshHand"]
 	}
 	return out
+}
+
+// packList joins names as a sentence does: "A, B or C" (or "and"), in
+// Persian «الف، ب یا ج».
+func packList(l pageLang, names []string, or bool) string {
+	if len(names) < 2 {
+		return strings.Join(names, "")
+	}
+	sep, last := ", ", " and "
+	switch {
+	case !l.en && or:
+		sep, last = "، ", " یا "
+	case !l.en:
+		sep, last = "، ", " و "
+	case or:
+		last = " or "
+	}
+	return strings.Join(names[:len(names)-1], sep) + last + names[len(names)-1]
 }
 
 // packEsc is text made safe for the pack's HTML.
@@ -650,9 +817,8 @@ var packText = map[string][2]string{
 	"desk":        {"ویندوز و مک", "Windows and Mac"},
 	"iosSlow": {"برای تونل‌های DNS و پینگ این بسته شاید هنوز برنامه‌ای روی آیفون نباشد. اگر برنامهٔ شما آن‌ها را وارد کرد، همین حالا امتحانشان کنید؛ وگرنه Psiphon و Orbot را آماده نگه دارید.",
 		"The DNS and ping tunnels in this pack may have no iPhone app yet. If your app imports them, try them now; if not, keep Psiphon and Orbot ready."},
-	"fXray":     {"برای خط‌های معمولی و تونل‌های XDNS و پینگ", "for ordinary lines and the XDNS and ping tunnels"},
-	"fHiddify":  {"برای خط‌های معمولی، رله، CDN و SSH", "for ordinary, relay, CDN and SSH lines"},
-	"fPlain":    {"برای خط‌های معمولی، رله و CDN", "for ordinary, relay and CDN lines"},
+	"fOpens":    {"برای خط‌های {kinds}", "for the {kinds} lines"},
+	"fTT":       {"برای خط‌های TrustTunnel", "for the TrustTunnel lines"},
 	"fSlipNet":  {"برای تونل‌های dnstt، Slipstream و VayDNS. فقط از گیت‌هاب یا کانال تلگرام خودش بگیرید؛ نسخه‌های فروشگاه‌ها از سازنده‌اش نیستند.", "for the dnstt, Slipstream and VayDNS tunnels. Get it only from its GitHub or its Telegram channel: copies in app stores are not from its maker."},
 	"fDnsttXYZ": {"برای تونل‌های باز، با مشخصاتی که دستی وارد می‌کنید", "for open tunnels, with details you type in by hand"},
 	"fAmnezia":  {"برای فایل‌های .conf", "for the .conf files"},
@@ -722,17 +888,17 @@ var packText = map[string][2]string{
 	"g_ping":  {"تونل پینگ", "Ping tunnel"},
 	"d_ping":  {"برای وقتی که فقط پینگ کار می‌کند. کندترین راه است و روی گوشی هنوز کامل آزموده نشده.", "For when only ping still works. The slowest route, and not yet fully tested on phones."},
 
-	"aXdns":   {"در v2rayNG (اندروید)، v2rayN (ویندوز) یا برنامهٔ دیگری بر پایهٔ Xray: لینک را وارد کنید یا کد QR را اسکن کنید.", "In v2rayNG (Android), v2rayN (Windows) or another Xray-based app: import the link or scan the QR code."},
-	"aPing":   {"در برنامه‌ای بر پایهٔ Xray نسخهٔ ۲۶٫۳ یا جدیدتر (مثل v2rayNG یا v2rayN): لینک را وارد کنید یا کد QR را اسکن کنید.", "In an app on Xray 26.3 or newer (such as v2rayNG or v2rayN): import the link or scan the QR code."},
-	"aConf":   {"فایل را در برنامهٔ AmneziaVPN یا AmneziaWG وارد کنید، یا کد QR را با آن اسکن کنید.", "Import the file in the AmneziaVPN or AmneziaWG app, or scan the QR code with it."},
-	"aTg":     {"پروکسی تلگرام: لینک را روی دستگاهی باز کنید که تلگرام دارد.", "A Telegram proxy: open the link on a device that has Telegram."},
-	"aLink":   {"در Hiddify، v2rayNG، Streisand یا برنامهٔ مشابه: لینک را وارد کنید یا کد QR را اسکن کنید.", "In Hiddify, v2rayNG, Streisand or a similar app: import the link or scan the QR code."},
-	"link":    {"لینک", "Link"},
-	"copy":    {"کپی", "Copy"},
-	"copied":  {"کپی شد", "Copied"},
-	"save":    {"ذخیرهٔ فایل", "Save the file"},
-	"qr":      {"کد QR", "QR code"},
-	"details": {"مشخصات برای وارد کردن دستی", "Details to type in by hand"},
+	"aIn":      {"در {apps}: لینک را وارد کنید یا کد QR را اسکن کنید.", "In {apps}: import the link or scan the QR code."},
+	"aSshHand": {"در NetMod، HTTP Injector و برنامه‌های دیگر SSH، مشخصات زیر را دستی وارد کنید.", "In NetMod, HTTP Injector and other SSH apps, type the details below in by hand."},
+	"aConf":    {"فایل را در برنامهٔ AmneziaVPN یا AmneziaWG وارد کنید، یا کد QR را با آن اسکن کنید.", "Import the file in the AmneziaVPN or AmneziaWG app, or scan the QR code with it."},
+	"aTg":      {"پروکسی تلگرام: لینک را روی دستگاهی باز کنید که تلگرام دارد.", "A Telegram proxy: open the link on a device that has Telegram."},
+	"aLink":    {"در برنامه‌ای که این نوع لینک را می‌خواند: لینک را وارد کنید یا کد QR را اسکن کنید.", "In an app that reads this kind of link: import the link or scan the QR code."},
+	"link":     {"لینک", "Link"},
+	"copy":     {"کپی", "Copy"},
+	"copied":   {"کپی شد", "Copied"},
+	"save":     {"ذخیرهٔ فایل", "Save the file"},
+	"qr":       {"کد QR", "QR code"},
+	"details":  {"مشخصات برای وارد کردن دستی", "Details to type in by hand"},
 
 	// part 4: apart from the subscription
 	"toolsTitle": {"Psiphon و Tor", "Psiphon and Tor"},
@@ -766,8 +932,8 @@ var packText = map[string][2]string{
 	"a5": {"نشانی صفحهٔ اشتراک در آن نیست، اما خط‌هایش کلید اشتراک شماست. مثل کلید نگهش دارید: روی دستگاه خودتان، نه در پوشه‌ها و فضای ابری مشترک یا گروه‌ها. اگر کس دیگری ممکن است گوشی‌تان را ببیند، بعد از وارد کردن خط‌ها در برنامه، فایل را پاک کنید.",
 		"Your subscription page's address is not in it, but its lines are the key to your subscription. Keep it like a key: on your own device, not in shared folders, shared cloud storage or groups. If someone else may look through your phone, delete the file once the lines are in your app."},
 	"q6": {"آیفون دارم. کدام خط‌ها به کارم می‌آید؟", "I have an iPhone. Which lines can I use?"},
-	"a6": {"Hiddify و Streisand خط‌های روزمره، رله و CDN را وارد می‌کنند. برای تونل‌های DNS و پینگ شاید هنوز برنامه‌ای روی آیفون نباشد؛ پس Psiphon و Orbot را هم آماده نگه دارید.",
-		"Hiddify and Streisand import the everyday, relay and CDN lines. The DNS and ping tunnels may have no iPhone app yet, so keep Psiphon and Orbot ready too."},
+	"a6": {"برنامه‌های آیفون در بخش ۱ آمده‌اند، و در هر خطِ بخش ۳ نوشته شده کدام برنامه‌ها بازش می‌کنند. برای تونل‌های DNS و پینگ شاید هنوز برنامه‌ای روی آیفون نباشد؛ پس Psiphon و Orbot را هم آماده نگه دارید.",
+		"Part 1 lists the apps for iPhone, and each line in part 3 says which apps open it. The DNS and ping tunnels may have no iPhone app yet, so keep Psiphon and Orbot ready too."},
 
 	// part 6: privacy
 	"privTitle": {"حریم خصوصی و پاک کردن", "Privacy and removal"},
