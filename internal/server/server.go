@@ -55,6 +55,7 @@ type Server struct {
 	Hooks         *webhook.Sender        // delivers events to webhooks
 
 	evCount eventCounter // events by kind since the start, for the metrics
+	edge    edgeRun      // the tunnel's cloudflared (entrycf.go)
 
 	Tunnels *relay.Tunnels // this server's links to reverse relays in front of it
 
@@ -80,6 +81,8 @@ type Server struct {
 	srvAt    time.Time
 
 	rel releaseCheck // the newest Dunvex release (versions.go)
+
+	old oldLinks // another panel's subscription links, kept working (oldlinks.go)
 
 	nodeOnce sync.Once
 	nodes    *nodeHub // other servers (see hub)
@@ -311,6 +314,8 @@ func (s *Server) Handler() http.Handler {
 			s.serveSub(w, r, strings.TrimPrefix(p, sub))
 		case strings.HasPrefix(p, tlsmgr.Prefix) && s.http01().Answer(w, r):
 			// Let's Encrypt's HTTP validation, when the panel itself holds port 80
+		case s.serveOldLink(w, r, s.panelPort()):
+			// another panel's old subscription link, kept working
 		default:
 			decoy(w)
 		}

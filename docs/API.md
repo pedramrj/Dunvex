@@ -38,6 +38,7 @@ Role: **R** any admin (resellers see only their own users), **A** admin or owner
 |---|---|---|---|
 | GET | `/overview` | R | Dashboard numbers: users, traffic, devices, cores |
 | GET | `/status` | R | Server load, live speed, core state |
+| GET | `/diagnostics` | R | What a problem report to the makers of Dunvex may carry: the version and newest release; for admins also the system, cores and protocols by catalog id with counts (no address, domain, port, name or error text) |
 | GET | `/events?limit=200` | A | Event log |
 | GET | `/network/geo` | A | The server's own location |
 | GET | `/network/clients` | A | Devices of the last 5 minutes by country (counts only, looked up offline) |
@@ -61,6 +62,7 @@ Role: **R** any admin (resellers see only their own users), **A** admin or owner
 | GET | `/users/{id}/usage` | R | Hourly usage history |
 | GET | `/users/{id}/configs` | R | Share links and subscription address |
 | GET | `/presets` | A | Every protocol preset and its fields |
+| GET | `/presets/ready` | A | What the server has for the protocols that depend on it: `{"domain":true}` once it has its own domain (the CDN protocols need it) |
 | GET | `/inbounds` | A | Inbounds with their errors |
 | POST | `/inbounds` | A | Add an inbound: `{"preset":"vless-reality-universal","port":443,"params":{"sni":"www.speedtest.net"},"nodeId":0}` (`nodeId`: the server, 0 = this one) |
 | PUT | `/inbounds/{id}` | A | Change an inbound. `params.names` picks the names that give configs (`["@direct","cdn2.example.com","@relay:3"]`; empty = all) |
@@ -90,6 +92,10 @@ Role: **R** any admin (resellers see only their own users), **A** admin or owner
 | POST | `/support/threads/{id}/reply` | R | Answer through the bot: `{"text":"…"}` or a form with `text` and `photo` |
 | GET / PUT | `/support/settings` | O | Support on/off, guests, alerts, rate and length limits, retention, the note |
 | GET | `/backup` | O | Download the database |
+| GET | `/migrate` | O | Users brought from other panels: each import with its old links' addresses and how many links it keeps working, and the server's public address |
+| POST | `/migrate/read` | O | Read another panel's backup (3X-UI, Marzban, Hiddify Manager) as a form with `file` and optional `links` (old subscription links, one per line); answers what would come in and changes nothing |
+| POST | `/migrate/import` | O | Bring the users of a read backup in: `{"id":"…","onClash":"link","domains":true}` (`onClash`: `link`, `rename` or `skip`; `domains` adds the old links' names with a certificate); their old links keep working |
+| DELETE | `/migrate/{id}` | O | Forget an import: its old links stop opening and the names kept only for them leave Domains |
 | GET / POST | `/update` | O | Check for, or install, a new Dunvex version |
 | GET | `/versions` | A | Every server's version against the newest release (`?check=1` looks it up now) |
 | POST | `/versions/update` | O | Update everything: this server first (it restarts, the others follow), else the others now |
@@ -110,6 +116,7 @@ Role: **R** any admin (resellers see only their own users), **A** admin or owner
 | GET | `/billing/plans` · `/billing/orders` · `/wallet` | R | Plans, orders and your wallet; the rest is in [BILLING.md](BILLING.md) |
 
 Signed-in panel only (not API keys): `/me`, `/account`, `/account/2fa/*`, `/account/sessions` (list,
-`DELETE /account/sessions/{id}`, `POST /account/sessions/others`), `/account/keys`, `/admins`, `/restore`.
+`DELETE /account/sessions/{id}`, `POST /account/sessions/others`), `/account/keys`, `/admins`, `/restore`,
+the restores of stored backups, and `POST /migrate/import`.
 
 Errors come back as `{"error": "…"}` with a 4xx or 5xx status.

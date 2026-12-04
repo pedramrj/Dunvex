@@ -174,10 +174,18 @@ func (d *devices) counts(since int64) map[string]int {
 	defer d.mu.Unlock()
 	out := map[string]int{}
 	for u, m := range d.seen {
-		for _, t := range m {
-			if t >= since {
-				out[u]++
+		nets := map[string]bool{} // an entry network's addresses are one device (entrynets.go)
+		for ip, t := range m {
+			if t < since {
+				continue
 			}
+			if n := EntryNetwork(ip); n != "" {
+				if nets[n] {
+					continue
+				}
+				nets[n] = true
+			}
+			out[u]++
 		}
 	}
 	return out

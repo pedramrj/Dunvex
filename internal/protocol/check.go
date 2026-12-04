@@ -73,5 +73,18 @@ func CheckParams(p *Preset, params map[string]any) error {
 			params[f.Key] = strings.Join(list, ", ")
 		}
 	}
+	// a field the protocol cannot work without (a DNS tunnel's domain)
+	for _, f := range p.Fields {
+		if !f.Required {
+			continue
+		}
+		if v := params[f.Key]; v == nil || strings.TrimSpace(fmt.Sprint(v)) == "" {
+			name := f.Label
+			if i := strings.Index(name, " ("); i > 0 {
+				name = name[:i]
+			}
+			return fmt.Errorf("%s is needed: %s does nothing without it", name, p.Name)
+		}
+	}
 	return nil
 }

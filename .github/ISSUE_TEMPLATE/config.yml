@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security problem privately / گزارش محرمانهٔ مشکل امنیتی
+    url: https://github.com/pedramrj/Dunvex/security
+    about: A security problem must not be posted in public. Choose "Report a vulnerability" on the Security page. / مشکل امنیتی را عمومی ننویسید؛ در صفحهٔ Security گزینهٔ Report a vulnerability را بزنید.

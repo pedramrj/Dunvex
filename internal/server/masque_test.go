@@ -7,13 +7,16 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/pedramrj/dunvex/internal/engine"
 	"github.com/pedramrj/dunvex/internal/node"
 	"github.com/pedramrj/dunvex/internal/pgtest"
 	"github.com/pedramrj/dunvex/internal/protocol"
+	"github.com/pedramrj/dunvex/internal/routing"
 	"github.com/pedramrj/dunvex/internal/store"
 	"github.com/pedramrj/dunvex/internal/sysinfo"
 )
@@ -117,8 +120,8 @@ func TestMasqueWhereItRuns(t *testing.T) {
 	if err := st.CreateUser(sara); err != nil {
 		t.Fatal(err)
 	}
-	get := func(path, ua string) string {
-		req, _ := http.NewRequest("GET", ts.URL+"/sub/sara-token-0123456789"+path, nil)
+	fetch := func(token, path, ua string) string {
+		req, _ := http.NewRequest("GET", ts.URL+"/sub/"+token+path, nil)
 		req.Header.Set("User-Agent", ua)
 		if strings.Contains(ua, "Mozilla") {
 			req.Header.Set("Accept", "text/html")
@@ -131,6 +134,7 @@ func TestMasqueWhereItRuns(t *testing.T) {
 		b, _ := io.ReadAll(res.Body)
 		return string(b)
 	}
+	get := func(path, ua string) string { return fetch("sara-token-0123456789", path, ua) }
 	auth := func(in int64) string {
 		return "Basic " + base64.StdEncoding.EncodeToString([]byte(protocol.XrayEmail("sara", in)+":sara-pass-0123456789"))
 	}
@@ -163,25 +167,22 @@ func TestMasqueWhereItRuns(t *testing.T) {
 		t.Errorf("sign-ins %v", signIns)
 	}
 
-	// Hiddify reads every masque:// link as a WARP device: its list has none,
-	// plain or on the recharge notice, and the other apps keep theirs
+	// Hiddify reads every masque:// link as a WARP device: on the plain address
+	// its list has none, nor on the recharge notice (at the end), and the other
+	// apps keep theirs; a format asked for by its path is served as it is
 	hiddify := "HiddifyNext/5.9.15 (macos) like ClashMeta v2ray sing-box"
-	if l, _ := base64.StdEncoding.DecodeString(get("/links", hiddify)); strings.Contains(string(l), "masque://") || !strings.Contains(string(l), "vless://") {
+	if l, _ := base64.StdEncoding.DecodeString(get("", hiddify)); strings.Contains(string(l), "masque://") || !strings.Contains(string(l), "vless://") {
 		t.Errorf("Hiddify's list:\n%s", l)
 	}
 	if l, _ := base64.StdEncoding.DecodeString(get("/links", "v2rayNG/2.4.4")); !strings.Contains(string(l), "masque://") {
 		t.Errorf("v2rayNG's list:\n%s", l)
 	}
-	from := func(ua string) *http.Request {
-		r := httptest.NewRequest("GET", "/sub/sara-token-0123456789", nil)
-		r.Header.Set("User-Agent", ua)
-		return r
-	}
-	if l := strings.Join(srv.noticeLinks(from(hiddify), sara, "ended"), "\n"); strings.Contains(l, "masque://") {
-		t.Errorf("Hiddify's notice list:\n%s", l)
-	}
-	if l := strings.Join(srv.noticeLinks(from("v2rayNG/2.4.4"), sara, "ended"), "\n"); !strings.Contains(l, "masque://") {
-		t.Errorf("v2rayNG's notice list:\n%s", l)
+	// each app's own address gives only what the app opens (apps.go): v2rayNG
+	// from 2.4.0; v2rayN takes MASQUE typed in, not as a link; Hiddify never
+	for app, want := range map[string]bool{"v2rayng": true, "v2rayn": false, "hiddify": false, "happ": false} {
+		if l, _ := base64.StdEncoding.DecodeString(get("/app/"+app, "okhttp/4.12.0")); strings.Contains(string(l), "masque://") != want {
+			t.Errorf("%s's own address:\n%s", app, l)
+		}
 	}
 
 	// the Xray JSON subscription: one whole config per link, MASQUE among them
@@ -218,5 +219,49 @@ func TestMasqueWhereItRuns(t *testing.T) {
 		if !strings.Contains(page, want) {
 			t.Errorf("the page lacks %q", want)
 		}
+	}
+
+	// on the recharge notice MASQUE still shows the page (Xray routes it by
+	// user), but not to Hiddify
+	set := routing.Defaults()
+	set.Ended = routing.Ended{On: true, Days: 7}
+	if _, err := routing.Save(st, set); err != nil {
+		t.Fatal(err)
+	}
+	omid := &store.User{Name: "omid", UUID: "5b1d2c3e-4f50-4a61-8b72-9c8d7e6f5a4b", Password: "omid-pass-0123456789",
+		SubToken: "omid-token-0123456789", Enabled: true, ResetPeriod: "none", ExpireAt: time.Now().Add(-24 * time.Hour).Unix()}
+	if err := st.CreateUser(omid); err != nil {
+		t.Fatal(err)
+	}
+	for ua, want := range map[string]bool{hiddify: false, "v2rayNG/2.4.4": true} {
+		l, _ := base64.StdEncoding.DecodeString(fetch(omid.SubToken, "", ua))
+		if !strings.HasPrefix(string(l), "vless://00000000-") || strings.Contains(string(l), "masque://") != want {
+			t.Errorf("%s, on the notice:\n%s", ua, l)
+		}
+	}
+}
+
+// TestMasqueInPack: the emergency pack names the apps for a MASQUE line from
+// the page's own list: v2rayNG from 2.4.0, on Android. Nothing on an iPhone
+// or a computer imports the link (v2rayN takes the details typed in).
+func TestMasqueInPack(t *testing.T) {
+	en := pageLang{en: true}
+	T := packTexts(en)
+	devices, openIn := packDevices(packNeeds{kinds: []string{"masque"}}, T, en)
+	if got := openIn("masque"); !slices.Equal(got, []string{"v2rayNG (from 2.4.0)"}) {
+		t.Errorf("MASQUE opens in %v", got)
+	}
+	if a := devices[0].Apps[0]; a.Name != "v2rayNG" || !strings.Contains(string(a.For), "MASQUE (from 2.4.0)") {
+		t.Errorf("on Android: %s %s", a.Name, a.For)
+	}
+	for _, d := range devices[1:] {
+		for _, a := range d.Apps {
+			if strings.Contains(string(a.For), "MASQUE") {
+				t.Errorf("%s: %s", d.Name, a.Name)
+			}
+		}
+	}
+	if got := packLineApps(packLine{link: true, kind: "masque"}, openIn, T, en); string(got) != "In v2rayNG (from 2.4.0): import the link or scan the QR code." {
+		t.Errorf("the MASQUE line: %q", got)
 	}
 }

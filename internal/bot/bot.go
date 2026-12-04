@@ -42,6 +42,10 @@ type Deps struct {
 	ShopURL func() string    // the web shop's address
 
 	SupportDir string // where the support inbox keeps photos
+
+	// Emergency is a user's emergency pack, in English when en: the file's
+	// name and the file; ok is false when there is none for them (nil: no pack).
+	Emergency func(u *store.User, en bool) (name string, data []byte, ok bool)
 }
 
 // Bot polls Telegram and answers. It is safe to Reload at any time.
@@ -70,11 +74,13 @@ type Bot struct {
 	drafts map[int64]BroadcastRequest // admin chat → the broadcast waiting for "send"
 
 	sp supporting // the support inbox (see support.go)
+
+	packSent map[int64]time.Time // chat → when its last emergency pack was sent
 }
 
 // New creates the bot; call Start to run it.
 func New(d Deps) *Bot {
-	return &Bot{d: d, client: &http.Client{Timeout: 75 * time.Second}, waiting: map[int64]string{}, drafts: map[int64]BroadcastRequest{}}
+	return &Bot{d: d, client: &http.Client{Timeout: 75 * time.Second}, waiting: map[int64]string{}, drafts: map[int64]BroadcastRequest{}, packSent: map[int64]time.Time{}}
 }
 
 // Start reads the settings and starts polling (if a token is set). It also
@@ -488,6 +494,9 @@ func (b *Bot) bindUser(chat int64, token string) bool {
 
 func (b *Bot) sendUserCard(chat int64, u *store.User) {
 	kb := keyboard{{{Text: b.t("refresh"), Data: "me"}}}
+	if row := b.packRow(u); row != nil {
+		kb = append(kb, row)
+	}
 	if b.shopOn() {
 		kb = append(kb, []button{{Text: b.t("b_renew"), Data: "sh:r"}})
 	}
@@ -538,7 +547,17 @@ func (b *Bot) onButton(chat, msg int64, data string) {
 	}
 	if data == "me" {
 		if u, err := b.d.St.UserByTG(chat); err == nil {
-			b.send(chat, b.userText(u, false), b.withSupport(chat, keyboard{{{Text: b.t("refresh"), Data: "me"}}}))
+			kb := keyboard{{{Text: b.t("refresh"), Data: "me"}}}
+			if row := b.packRow(u); row != nil {
+				kb = append(kb, row)
+			}
+			b.send(chat, b.userText(u, false), b.withSupport(chat, kb))
+		}
+		return
+	}
+	if data == "em" {
+		if u, err := b.d.St.UserByTG(chat); err == nil {
+			b.sendPack(chat, u)
 		}
 		return
 	}

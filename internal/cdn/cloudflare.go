@@ -39,21 +39,26 @@ func (e *APIError) Error() string {
 }
 
 func (c *Cloudflare) call(ctx context.Context, method, path string, body, out any) error {
-	base := c.Base
-	if base == "" {
-		base = CloudflareAPI
-	}
 	var rd io.Reader
 	if body != nil {
 		b, _ := json.Marshal(body)
 		rd = bytes.NewReader(b)
+	}
+	return c.send(ctx, method, path, "application/json", rd, out)
+}
+
+// send is one call with a body of any type (a Worker script is a form).
+func (c *Cloudflare) send(ctx context.Context, method, path, ctype string, rd io.Reader, out any) error {
+	base := c.Base
+	if base == "" {
+		base = CloudflareAPI
 	}
 	req, err := http.NewRequestWithContext(ctx, method, strings.TrimSuffix(base, "/")+path, rd)
 	if err != nil {
 		return err
 	}
 	req.Header.Set("Authorization", "Bearer "+c.Token)
-	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Content-Type", ctype)
 	hc := c.HTTP
 	if hc == nil {
 		hc = &http.Client{Timeout: 20 * time.Second}
