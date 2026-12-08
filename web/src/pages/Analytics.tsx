@@ -6,6 +6,7 @@ import {
 import { api, type AnalyticsData, type AnalyticsDrill, type AnalyticsLive, type APart, type ARange, type AServer, type Group } from "../lib/api";
 import { ago, bytes, cx, date, groupColor, groups, regionName, speed, statusMeta } from "../lib/format";
 import { useI18n, type Key } from "../lib/i18n";
+import { useMoney } from "../lib/money";
 import { isRTL, factSep } from "../lib/langs";
 import { operatorName } from "../lib/operators";
 import { Badge, Button, ErrorState, Panel, Segmented, Sheet, Skeleton } from "../components/ui";
@@ -27,19 +28,20 @@ const tz = () => -new Date().getTimezoneOffset();
 const KIND_COLOR: Record<AServer["kind"], string> = { local: VIZ[0], server: VIZ[2], relay: VIZ[5], bridge: VIZ[3] };
 
 /** Formatters shared by every section. */
-function useFmt(currency = "") {
+function useFmt() {
   const { lang, n, pc, t } = useI18n();
+  const m = useMoney();
   return useMemo(() => ({
     b: (v: number) => bytes(v, lang),
     b0: (v: number) => bytes(v, lang, 0),
     rate: (v: number) => speed(v, lang),
     n: (v: number) => n(v),
     pc: (v: number) => pc(v, v < 10 ? 1 : 0),
-    money: (v: number) => n(v) + (currency ? " " + currency : ""),
+    money: (v: number) => m.fmt(v),
     users: (v: number) => t("anUsersN").replace("{n}", n(v)),
     op: (asn: number | string, org?: string) => operatorName(Number(asn) || undefined, org, lang) || "AS" + asn,
     cc: (cc?: string) => (cc ? regionName(cc, lang) : t("wUnknown")),
-  }), [lang, n, pc, t, currency]);
+  }), [lang, n, pc, t, m]);
 }
 
 export function AnalyticsPage({ arg }: { arg?: string }) {
@@ -71,7 +73,7 @@ export function AnalyticsPage({ arg }: { arg?: string }) {
   }, [load, range]);
 
   const open = useCallback((x: Drill) => setDrills((s) => [...s, x]), []);
-  const fmt = useFmt(d?.sales.currency);
+  const fmt = useFmt();
 
   const exportCSV = () => {
     if (!d) return;
@@ -511,6 +513,7 @@ function OperatorsTab({ d, fmt, open }: { d: AnalyticsData; fmt: Fmt; open: (x: 
 
 function SalesTab({ d, fmt, open }: { d: AnalyticsData; fmt: Fmt; open: (x: Drill) => void }) {
   const { t } = useI18n();
+  const fmtOther = useMoney().fmt;
   const s = d.sales;
   const avg = s.count ? s.total / s.count : 0;
   const prevAvg = s.prevCount ? s.prevTotal / s.prevCount : 0;
@@ -526,6 +529,7 @@ function SalesTab({ d, fmt, open }: { d: AnalyticsData; fmt: Fmt; open: (x: Dril
         <Kpi accent="var(--warn)" label={t("anOpenOrders")} value={fmt.n(s.open)} onClick={() => navigate("sales")} />
         <Kpi icon={<UserPlus />} label={t("anKindNew")} value={fmt.n(s.byKind.find((k) => k.key === "new")?.count ?? 0)} />
       </KpiStrip>
+      {!!s.others?.length && <p className="text-[12.5px] text-ink3 -mt-1 mb-[var(--gap)] num">{t("anOtherCurrencies").replace("{v}", s.others.map((o) => fmtOther(o.amount, o.key)).join(" · "))}</p>}
       <div className={cx(grid, "xl:grid-cols-12")}>
         <Panel className="xl:col-span-8" icon={<ChartArea className="size-4" />} title={t("anRevenueOverTime")}>
           <Columns data={s.series.map((m) => ({ t: m.t, v: m.amount, sub: `${fmt.n(m.count)} ${t("anOrders")}` }))} step={86400} format={fmt.money} height={260} color="var(--viz-4)" />
@@ -696,7 +700,7 @@ function DrillSheet({ stack, range, onClose, onBack, open }: { stack: Drill[]; r
     setErr("");
     api<AnalyticsDrill>(`analytics/drill?dim=${top.dim}&key=${encodeURIComponent(top.key)}&range=${range}&tz=${tz()}`).then(setD).catch((e) => setErr(e.message));
   }, [top?.dim, top?.key, range]);
-  const fmt = useFmt(d?.currency);
+  const fmt = useFmt();
   if (!top) return null;
   const Back = isRTL(lang) ? ArrowRight : ArrowLeft;
   const title = d?.title || top.label || top.key;

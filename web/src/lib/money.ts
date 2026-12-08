@@ -77,6 +77,9 @@ export function amountText(v: number, c: Currency, lang: Lang): string {
   }).format(v / div);
 }
 
+/** An amount for a file: no grouping, a dot before the decimals ("150000", "5.50"). */
+export const plainAmount = (v: number, c: Currency) => (c.decimals ? (v / 10 ** c.decimals).toFixed(c.decimals) : String(v));
+
 /** An amount for an input field, in Latin digits: 150000 → "150,000", 550 → "5.50". */
 export function inputText(v: number, c: Currency): string {
   if (!v) return "";

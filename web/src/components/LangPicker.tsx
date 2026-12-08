@@ -2,7 +2,7 @@
 // a native speaker has not checked yet or that are still partly in English.
 import { Languages } from "lucide-react";
 import { useI18n, type Key } from "../lib/i18n";
-import { LANGS, type Lang, type LangInfo } from "../lib/langs";
+import { LANGS, timeZones, type Lang, type LangInfo } from "../lib/langs";
 import { Menu, Select, type MenuItem } from "./ui";
 
 /** What the picker says after a language's name: nothing for a checked one. */
@@ -49,4 +49,10 @@ export function langCommands(t: (k: Key) => string, current: Lang, setLang: (l: 
     group,
     run: () => setLang(l.code),
   }));
+}
+
+/** Every IANA time zone the browser knows, with an "empty" choice first. */
+export function ZoneSelect({ value, onChange, empty }: { value: string; onChange: (z: string) => void; empty: string }) {
+  const zones = timeZones();
+  return <Select value={value} onChange={onChange} options={[{ value: "", label: empty }, ...zones.map((z) => ({ value: z, label: z.replace(/_/g, " ") }))]} />;
 }

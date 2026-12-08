@@ -204,7 +204,7 @@ export function ShutdownFields({ bridge, set, servers }: { bridge: BridgeSetting
           <Input type="number" min={0} max={100000} dir="ltr" className="num w-24 h-9" value={sd.budgetGb ? String(sd.budgetGb) : ""} placeholder="50" onChange={(e) => up({ budgetGb: num(e.target.value) })} />
           <span>{t("wearGB")}</span>
           <Input type="number" min={0} max={30} dir="ltr" className="num w-20 h-9" value={sd.budgetDays ? String(sd.budgetDays) : ""} placeholder="4" onChange={(e) => up({ budgetDays: num(e.target.value) })} />
-          <span>{t("wearDays")}</span>
+          <span>{t("wearDays", sd.budgetDays || 4)}</span>
         </div>
       </div>
       {relays.length > 0 && (

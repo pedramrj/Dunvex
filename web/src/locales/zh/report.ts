@@ -1,3 +1,27 @@
 import type { Dict } from "../../lib/i18n";
 
-export default {} satisfies Partial<Dict>;
+export default {
+  rpTitle: "报告面板问题",
+  rpSub: "用于 Dunvex 本身的故障：报告会通过 GitHub 直接发给它的开发者。",
+  rpNotOwner: "关于你的账户、额度或用户的问题，请联系此面板的所有者。",
+  rpStep1: "先查找",
+  rpStep1Text: "它可能已有人报告，或已在新版本中修复。",
+  rpSearch: "搜索报告",
+  rpStep2: "描述问题",
+  rpStep2Text: "GitHub 的表单打开时会自动填好版本和诊断信息。用波斯语或英语写都可以。",
+  rpReport: "报告问题",
+  rpStep3: "跟进",
+  rpStep3Text: "回复会出现在报告页面上，GitHub 也会通知你。需要一个免费的 GitHub 账户。",
+  rpMine: "我的报告",
+  rpPrivacy: "报告是公开的：不要写密码、订阅链接、IP 和域名。诊断信息不包含这些内容。",
+  rpWhat: "诊断信息包含什么？",
+  rpCopy: "复制诊断信息",
+  rpCopied: "已复制诊断信息",
+  rpIdea: "提个建议",
+  rpSecurity: "安全问题？请私下发送",
+  rpNews: "更新内容",
+  rpBehind: "{v} 已发布。请先更新：修复可能已包含在其中。",
+  rpNewTab: "（在 GitHub 上打开）",
+  rpLine: "面板本身出了问题？在 GitHub 上告诉 Dunvex 的开发者。",
+  rpLineOwner: "版本和诊断信息会自动填好；只需说明发生了什么。",
+} satisfies Partial<Dict>;

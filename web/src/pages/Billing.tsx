@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { BadgeCheck, CalendarDays, Check, ChevronLeft, ChevronRight, Clock, CreditCard, Download, ExternalLink, Pencil, Plus, Receipt, Search, ShoppingBag, Trash2, Wallet, X } from "lucide-react";
-import { api, BASE, money, type BillingSettings, type BillingSummary, type Inbound, type Order, type OrderStatus, type OrderTotals, type Plan, type WalletTx } from "../lib/api";
+import { api, BASE, type BillingSettings, type BillingSummary, type Inbound, type Order, type OrderStatus, type OrderTotals, type Plan, type WalletTx } from "../lib/api";
 import { ago, bytes, cx, date, dateTime, GB } from "../lib/format";
 import { monthLabel, monthRange, periodBounds, type Period } from "../lib/period";
 import { usePaged } from "../lib/usePaged";
@@ -8,6 +8,7 @@ import { useI18n, type Key, type Lang } from "../lib/i18n";
 import { Badge, Button, Checkbox, ConfirmButton, CopyField, Dialog, Dot, Empty, ErrorState, IconButton, Input, KV, Label, Panel, Segmented, Select, Sheet, Skeleton, StatCard, Tabs, Textarea, Toggle, useToast } from "../components/ui";
 import { type User } from "../lib/api";
 import { PageHead, useSession } from "../App";
+import { BUILTIN, currencyLabel, inputText, parseAmount, plainAmount, useMoney, type Currency } from "../lib/money";
 import { shortName } from "../components/NetworkMap";
 
 export const orderColor: Record<OrderStatus, string> = {
@@ -25,6 +26,7 @@ type Tab = "orders" | "plans" | "payments" | "wallets";
 export function BillingPage() {
   const { t, n } = useI18n();
   const { me } = useSession();
+  const m = useMoney();
   const owner = me.admin.role === "owner";
   const [sum, setSum] = useState<BillingSummary | null>(null);
   const [err, setErr] = useState("");
@@ -36,7 +38,6 @@ export function BillingPage() {
     return () => clearInterval(id);
   }, [load]);
   if (!sum) return err ? <ErrorState message={err} onRetry={load} /> : <Skeleton className="h-96" />;
-  const cur = sum.settings.currency;
   const s = sum.stats;
   return (
     <>
@@ -44,8 +45,8 @@ export function BillingPage() {
         action={sum.settings.shop ? <Button icon={<ExternalLink className="size-4" />} onClick={() => window.open(sum.shopUrl, "_blank", "noopener")}>{t("openShop")}</Button> : undefined} />
       {sum.settings.shop && <CopyField value={sum.shopUrl} className="mb-5 max-w-xl" sensitive={false} />}
       <div className="grid gap-[var(--gap)] grid-cols-2 sm:grid-cols-3 mb-[var(--gap)]">
-        <StatCard dense icon={<ShoppingBag className="size-[18px]" />} label={t("todaySales")} value={<span className="num">{n(s.todayTotal)} <span className="text-[13px] font-normal text-ink3">{cur}</span></span>} sub={n(s.todayCount) + " " + t("orderUnit")} accent="var(--ok)" />
-        <StatCard dense icon={<CalendarDays className="size-[18px]" />} label={t("monthSales")} value={<span className="num">{n(s.monthTotal)} <span className="text-[13px] font-normal text-ink3">{cur}</span></span>} sub={n(s.monthCount) + " " + t("orderUnit")} />
+        <StatCard dense icon={<ShoppingBag className="size-[18px]" />} label={t("todaySales")} value={<span className="num">{m.amount(s.todayTotal)} <span className="text-[13px] font-normal text-ink3">{m.label()}</span></span>} sub={n(s.todayCount) + " " + t("orderUnit", s.todayCount)} accent="var(--ok)" />
+        <StatCard dense icon={<CalendarDays className="size-[18px]" />} label={t("monthSales")} value={<span className="num">{m.amount(s.monthTotal)} <span className="text-[13px] font-normal text-ink3">{m.label()}</span></span>} sub={n(s.monthCount) + " " + t("orderUnit", s.monthCount)} />
         <StatCard dense icon={<Clock className="size-[18px]" />} label={t("waitingApproval")} value={<span className="num">{n(s.review)}</span>} accent={s.review ? "var(--color-violet)" : "var(--text3)"} onClick={() => setTab("orders")} className="col-span-2 sm:col-span-1" />
       </div>
       <Tabs value={tab} onChange={setTab} className="mb-[var(--gap)]" items={[
@@ -54,10 +55,10 @@ export function BillingPage() {
         ...(owner ? [{ id: "payments" as Tab, label: t("paymentsTab") }] : []),
         ...((owner || me.admin.role === "finance") && sum.settings.wallet ? [{ id: "wallets" as Tab, label: t("walletsTab") }] : []),
       ]} />
-      {tab === "orders" && <Orders currency={cur} onChange={load} />}
-      {tab === "plans" && <Plans currency={cur} wallet={sum.settings.wallet} editable={me.admin.role !== "finance"} />}
+      {tab === "orders" && <Orders onChange={load} />}
+      {tab === "plans" && <Plans wallet={sum.settings.wallet} editable={me.admin.role !== "finance"} />}
       {tab === "payments" && owner && <Payments initial={sum.settings} onSaved={load} />}
-      {tab === "wallets" && (owner || me.admin.role === "finance") && <Wallets currency={cur} />}
+      {tab === "wallets" && (owner || me.admin.role === "finance") && <Wallets />}
     </>
   );
 }
@@ -67,7 +68,8 @@ export function BillingPage() {
 const ORDERS_PAGE = 50;
 type StatusFilter = "review" | "open" | "paid" | "";
 
-function Orders({ currency, onChange }: { currency: string; onChange: () => void }) {
+function Orders({ onChange }: { onChange: () => void }) {
+  const m = useMoney();
   const { t, lang, n } = useI18n();
   const [filter, setFilter] = useState<StatusFilter>("review");
   const [q, setQ] = useState("");
@@ -129,11 +131,12 @@ function Orders({ currency, onChange }: { currency: string; onChange: () => void
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[12.5px] text-ink3">
             <span>{t("shCount").replace("{n}", n(totals.count))}</span>
             {filter !== "paid" && <span>{t("shPaid").replace("{n}", n(totals.paid))}</span>}
-            <span>{t("shReceived")}: <span className="num font-semibold text-ink">{n(totals.received)}</span> {currency}</span>
-            {totals.fromWallets > 0 && <span>{t("shFromWallets")}: <span className="num">{n(totals.fromWallets)}</span> {currency}</span>}
+            <span>{t("shReceived")}: <span className="num font-semibold text-ink">{m.amount(totals.received)}</span> {m.label()}
+              {totals.byCurrency?.map((c) => <span key={c.currency}> · <span className="num font-semibold text-ink">{m.amount(c.received, c.currency)}</span> {m.label(c.currency)}</span>)}</span>
+            {totals.fromWallets > 0 && <span>{t("shFromWallets")}: <span className="num">{m.amount(totals.fromWallets)}</span> {m.label()}</span>}
             {totals.undelivered > 0 && <span className="text-bad">{t("shUndelivered").replace("{n}", n(totals.undelivered))}</span>}
             <span className="ms-auto flex flex-wrap items-center gap-2" title={t("shExportHint")}>
-              <Button size="sm" variant="quiet" icon={<Download className="size-4" />} disabled={!list?.length} onClick={() => list && exportOrders(list, currency)}>{t("shExportPage").replace("{n}", n(list?.length ?? 0))}</Button>
+              <Button size="sm" variant="quiet" icon={<Download className="size-4" />} disabled={!list?.length} onClick={() => list && exportOrders(list, m.cur)}>{t("shExportPage").replace("{n}", n(list?.length ?? 0))}</Button>
               <a href={BASE + "billing/orders/export?" + params} download aria-disabled={!totals.count} className={cx(!totals.count && "pointer-events-none opacity-50")}>
                 <Button size="sm" variant="soft" icon={<Download className="size-4" />} tabIndex={-1}>{t("shExportAll").replace("{n}", n(totals.count))}</Button>
               </a>
@@ -147,7 +150,7 @@ function Orders({ currency, onChange }: { currency: string; onChange: () => void
           </p>
         )}
       </div>
-      <RecordSale open={recording} currency={currency} onClose={() => setRecording(false)} onDone={() => { setRecording(false); setFilter("paid"); done(); }} />
+      <RecordSale open={recording} onClose={() => setRecording(false)} onDone={() => { setRecording(false); setFilter("paid"); done(); }} />
       {orders.err ? <div className="p-[var(--pad)] pt-0"><ErrorState message={orders.err} onRetry={orders.reload} /></div>
         : !list ? <div className="p-[var(--pad)]"><Skeleton className="h-40" /></div>
         : list.length === 0 ? <Empty icon={<Receipt className="size-6" />} title={filtered ? t("shNoMatch") : t("noOrders")} />
@@ -161,7 +164,7 @@ function Orders({ currency, onChange }: { currency: string; onChange: () => void
                   <span className="line-clamp-2 text-[13.5px] font-medium">{t(("orderKind_" + o.kind) as Key)}{o.planName && " · " + o.planName}</span>
                   <span className="block truncate text-[12px] text-ink3" dir="auto">{o.userName || o.adminName || o.contact || "—"}</span>
                 </span>
-                <span className="num text-[13.5px] font-semibold">{n(o.amount)} <span className="text-ink3 font-normal text-[12px]">{currency}</span></span>
+                <span className="num text-[13.5px] font-semibold">{m.amount(o.amount, o.currency)} <span className="text-ink3 font-normal text-[12px]">{m.label(o.currency)}</span></span>
                 <span className="text-[12px] text-ink3 w-24">{t(("method_" + o.method) as Key)}</span>
                 <OrderBadge status={o.status} />
                 <span className="text-[12px] text-ink3 w-20 text-end" title={dateTime(o.paidAt || o.createdAt, lang)}>{ago(o.paidAt || o.createdAt, lang)}</span>
@@ -173,13 +176,14 @@ function Orders({ currency, onChange }: { currency: string; onChange: () => void
       {list && orders.more && (
         <div className="p-3 flex justify-center"><Button size="sm" variant="quiet" loading={orders.loadingMore} onClick={orders.loadMore}>{t("loadMore")}</Button></div>
       )}
-      {open && <OrderSheet order={open} currency={currency} onClose={() => setOpen(null)} onDone={() => { setOpen(null); done(); }} />}
+      {open && <OrderSheet order={open} onClose={() => setOpen(null)} onDone={() => { setOpen(null); done(); }} />}
     </Panel>
   );
 }
 
-function OrderSheet({ order: o, currency, onClose, onDone }: { order: Order; currency: string; onClose: () => void; onDone: () => void }) {
-  const { t, lang, n } = useI18n();
+function OrderSheet({ order: o, onClose, onDone }: { order: Order; onClose: () => void; onDone: () => void }) {
+  const { t, lang } = useI18n();
+  const m = useMoney();
   const toast = useToast();
   const [busy, setBusy] = useState("");
   const [reason, setReason] = useState("");
@@ -211,8 +215,8 @@ function OrderSheet({ order: o, currency, onClose, onDone }: { order: Order; cur
           </p>
         )}
         <div className="grid grid-cols-2 gap-4">
-          <KV label={t("amountField")}><span className="num">{n(o.amount)}</span> {currency}</KV>
-          <KV label={t("payMethod")}>{t(("method_" + o.method) as Key)}{o.cryptoAmount && <span className="num text-ink3" dir="ltr"> · {o.cryptoAmount} USDT</span>}</KV>
+          <KV label={t("amountField")}><span className="num">{m.amount(o.amount, o.currency)}</span> {m.label(o.currency)}</KV>
+          <KV label={t("payMethod")}>{t(("method_" + o.method) as Key)}{o.cryptoAmount && <span className="num text-ink3" dir="ltr"> · {o.cryptoAmount} {o.method === "ton" ? "TON" : "USDT"}</span>}</KV>
           <KV label={t("buyer")}><span dir="auto">{o.userName || o.adminName || o.contact || "—"}</span></KV>
           <KV label={o.paidAt ? t("paidAt") : t("created")}>{date(o.paidAt || o.createdAt, lang)}</KV>
           {o.contact && o.userName && <KV label={t("note")}><span dir="auto">{o.contact}</span></KV>}
@@ -244,8 +248,9 @@ function OrderSheet({ order: o, currency, onClose, onDone }: { order: Order; cur
 
 const emptyPlan: Plan = { id: 0, name: "", note: "", price: 0, dataLimit: 0, days: 30, ipLimit: 0, inboundIds: [], startOnFirstUse: true, enabled: true, sort: 0, createdAt: 0 };
 
-function Plans({ currency, wallet, editable = true }: { currency: string; wallet: boolean; editable?: boolean }) {
+function Plans({ wallet, editable = true }: { wallet: boolean; editable?: boolean }) {
   const { t, lang, n } = useI18n();
+  const m = useMoney();
   const toast = useToast();
   const [list, setList] = useState<Plan[] | null>(null);
   const [edit, setEdit] = useState<Plan | null>(null);
@@ -267,17 +272,20 @@ function Plans({ currency, wallet, editable = true }: { currency: string; wallet
               <div className="flex items-start gap-3">
                 <div className="min-w-0 flex-1">
                   <div className="text-[16px] font-bold truncate">{p.name}</div>
-                  <div className="text-[22px] font-bold mt-1 num">{n(p.price)} <span className="text-[13px] font-normal text-ink3">{currency}</span></div>
+                  <div className="text-[22px] font-bold mt-1 num">{m.amount(p.price)} <span className="text-[13px] font-normal text-ink3">{m.label()}</span></div>
+                  {m.info.currencies.some((c) => c !== m.base && p.prices?.[c]) && (
+                    <div className="text-[12.5px] text-ink3 mt-0.5 num">{m.info.currencies.filter((c) => c !== m.base && p.prices?.[c]).map((c) => m.fmt(p.prices![c], c)).join(" · ")}</div>
+                  )}
                 </div>
                 <Badge color={p.enabled ? "var(--ok)" : "var(--text3)"}>{p.enabled ? t("forSale") : t("hidden")}</Badge>
               </div>
               <div className="flex flex-wrap gap-x-4 gap-y-1 mt-3 text-[13px] text-ink2">
                 <span>{p.dataLimit ? bytes(p.dataLimit, lang) : t("unlimited")}</span>
-                <span>{p.days ? n(p.days) + " " + t("days") : t("unlimited")}</span>
-                {p.ipLimit > 0 && <span>{n(p.ipLimit)} {t("devices")}</span>}
+                <span>{p.days ? n(p.days) + " " + t("days", p.days) : t("unlimited")}</span>
+                {p.ipLimit > 0 && <span>{n(p.ipLimit)} {t("devices", p.ipLimit)}</span>}
                 {p.startOnFirstUse && p.days > 0 && <span className="text-ink3">{t("startOnFirst")}</span>}
               </div>
-              {wallet && <div className="text-[12.5px] text-ink3 mt-2">{t("resellerPrice")}: <span className="num">{n(p.resellerPrice ?? p.price)}</span></div>}
+              {wallet && <div className="text-[12.5px] text-ink3 mt-2">{t("resellerPrice")}: <span className="num">{m.amount(p.resellerPrice ?? p.price)}</span> {m.label()}</div>}
               {p.note && <div className="text-[12.5px] text-ink3 mt-2 line-clamp-2">{p.note}</div>}
               <div className="flex gap-1 mt-3 -mb-1">
                 {editable && <IconButton label={t("edit")} onClick={() => setEdit({ ...p })}><Pencil className="size-4" /></IconButton>}
@@ -295,7 +303,11 @@ function Plans({ currency, wallet, editable = true }: { currency: string; wallet
 function PlanSheet({ plan, onClose, onSaved }: { plan: Plan; onClose: () => void; onSaved: () => void }) {
   const { t } = useI18n();
   const toast = useToast();
+  const m = useMoney();
   const [p, setP] = useState(plan);
+  // what is typed in each currency's field, read when saving ("5." stays as typed)
+  const [prices, setPrices] = useState<Record<string, string>>(() =>
+    Object.fromEntries(m.info.currencies.map((c) => [c, inputText(c === m.base ? plan.price : plan.prices?.[c] ?? 0, m.cur(c))])));
   const [gb, setGb] = useState(plan.dataLimit ? String(Math.round((plan.dataLimit / GB) * 100) / 100) : "0");
   const [inbounds, setInbounds] = useState<Inbound[]>([]);
   const [busy, setBusy] = useState(false);
@@ -303,7 +315,9 @@ function PlanSheet({ plan, onClose, onSaved }: { plan: Plan; onClose: () => void
   const set = <K extends keyof Plan>(k: K, v: Plan[K]) => setP((x) => ({ ...x, [k]: v }));
   const save = () => {
     setBusy(true);
-    const body = { ...p, dataLimit: Math.round((parseFloat(gb) || 0) * GB) };
+    const others: Record<string, number> = {};
+    for (const c of m.info.currencies) if (c !== m.base) others[c] = parseAmount(prices[c] ?? "", m.cur(c));
+    const body = { ...p, price: parseAmount(prices[m.base] ?? "", m.cur()), prices: others, dataLimit: Math.round((parseFloat(gb) || 0) * GB) };
     api<Plan>(p.id ? `billing/plans/${p.id}` : "billing/plans", { method: p.id ? "PUT" : "POST", body })
       .then(() => { toast(t("saved")); onSaved(); })
       .catch((e) => toast(e.message, "error"))
@@ -315,7 +329,10 @@ function PlanSheet({ plan, onClose, onSaved }: { plan: Plan; onClose: () => void
       footer={<div className="flex gap-2"><Button variant="primary" loading={busy} onClick={save}>{t("save")}</Button><Button onClick={onClose}>{t("cancel")}</Button></div>}>
       <div className="flex flex-col gap-4">
         <label><Label>{t("planName")}</Label><Input value={p.name} maxLength={60} onChange={(e) => set("name", e.target.value)} autoFocus /></label>
-        <label><Label>{t("price")}</Label><Input inputMode="numeric" className="num" dir="ltr" value={p.price ? money(p.price) : ""} onChange={(e) => set("price", num(e.target.value))} /></label>
+        {m.info.currencies.map((c) => (
+          <label key={c}><Label hint={c !== m.base ? t("priceOtherHint") : undefined}>{t("priceIn").replace("{c}", m.label(c))}</Label>
+            <Input inputMode="decimal" className="num" dir="ltr" value={prices[c] ?? ""} onChange={(e) => { const v = e.target.value.replace(/[^\d.,٫۰-۹٠-٩]/g, ""); setPrices((x) => ({ ...x, [c]: v })); }} /></label>
+        ))}
         <div className="grid grid-cols-2 gap-3">
           <label><Label>{t("dataGB")}</Label><Input inputMode="decimal" className="num" dir="ltr" value={gb} onChange={(e) => setGb(e.target.value.replace(/[^\d.]/g, ""))} /></label>
           <label><Label>{t("daysField")}</Label><Input inputMode="numeric" className="num" dir="ltr" value={String(p.days)} onChange={(e) => set("days", num(e.target.value))} /></label>
@@ -359,16 +376,24 @@ function PlanSheet({ plan, onClose, onSaved }: { plan: Plan; onClose: () => void
 // ---------------------------------------------------------------- payments
 
 function Payments({ initial, onSaved }: { initial: BillingSettings; onSaved: () => void }) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const toast = useToast();
-  const [s, setS] = useState<BillingSettings>({ ...initial, cards: initial.cards?.length ? initial.cards : [] });
+  const { reload } = useSession();
+  const [s, setS] = useState<BillingSettings>({ ...initial, cards: initial.cards?.length ? initial.cards : [], currencies: initial.currencies ?? [initial.currencyCode], customCurrencies: initial.customCurrencies ?? [] });
+  const all: Currency[] = [...BUILTIN, ...s.customCurrencies.filter((c) => /^[A-Z]{3,5}$/.test(c.code) && !BUILTIN.some((b) => b.code === c.code)).map((c) => ({ ...c, custom: true }))];
+  const curOf = (code: string) => all.find((c) => c.code === code) ?? { code, decimals: 0 };
+  const [rate, setRate] = useState(() => inputText(initial.usdtRate, curOf(initial.currencyCode)));
+  const [tonRate, setTonRate] = useState(() => inputText(initial.tonRate ?? 0, curOf(initial.currencyCode)));
   const [busy, setBusy] = useState(false);
   const set = <K extends keyof BillingSettings>(k: K, v: BillingSettings[K]) => setS((x) => ({ ...x, [k]: v }));
   const save = () => {
     setBusy(true);
-    api("billing/settings", { method: "PUT", body: s }).then(() => { toast(t("saved")); onSaved(); }).catch((e) => toast(e.message, "error")).finally(() => setBusy(false));
+    api("billing/settings", { method: "PUT", body: { ...s, usdtRate: parseAmount(rate, curOf(s.currencyCode)), tonRate: parseAmount(tonRate, curOf(s.currencyCode)) } }).then(() => { toast(t("saved")); onSaved(); reload(); }).catch((e) => toast(e.message, "error")).finally(() => setBusy(false));
   };
-  const card = (i: number, k: "number" | "holder" | "bank", v: string) => set("cards", s.cards.map((c, j) => (j === i ? { ...c, [k]: v } : c)));
+  const card = (i: number, k: "number" | "holder" | "bank" | "currency", v: string) => set("cards", s.cards.map((c, j) => (j === i ? { ...c, [k]: v } : c)));
+  const setBase = (code: string) => setS((x) => ({ ...x, currencyCode: code, currencies: [code, ...x.currencies.filter((c) => c !== code)] }));
+  const turn = (code: string, on: boolean) => set("currencies", on ? [...s.currencies, code] : s.currencies.filter((c) => c !== code));
+  const own = (i: number, k: keyof Currency, v: string | number) => set("customCurrencies", s.customCurrencies.map((c, j) => (j === i ? { ...c, [k]: v } : c)));
   return (
     <div className="grid gap-[var(--gap)] xl:grid-cols-2 items-start">
       <Panel title={t("sales")} icon={<ShoppingBag className="size-4" />}>
@@ -377,10 +402,36 @@ function Payments({ initial, onSaved }: { initial: BillingSettings; onSaved: () 
           <Toggle checked={s.bot} onChange={(v) => set("bot", v)} label={t("shopBot")} hint={t("shopBotHint")} />
           <div className="grid grid-cols-2 gap-3">
             <label><Label>{t("shopTitle")}</Label><Input value={s.title} maxLength={60} onChange={(e) => set("title", e.target.value)} /></label>
-            <label><Label>{t("currency")}</Label><Input value={s.currency} maxLength={20} onChange={(e) => set("currency", e.target.value)} /></label>
+            <label><Label hint={t("baseCurrencyHint")}>{t("baseCurrency")}</Label>
+              <Select value={s.currencyCode} onChange={setBase} options={all.map((c) => ({ value: c.code, label: c.code + " · " + currencyLabel(c, lang) }))} /></label>
           </div>
+          {s.currencyCode !== initial.currencyCode && <p role="status" className="text-[12.5px] leading-6 text-warn">{t("baseCurrencyWarn")}</p>}
           <label><Label>{t("supportLink")}</Label><Input dir="ltr" value={s.support} onChange={(e) => set("support", e.target.value)} /></label>
           <label><Label>{t("orderHours")}</Label><Input inputMode="numeric" dir="ltr" className="num w-32" value={String(s.orderHours)} onChange={(e) => set("orderHours", parseInt(e.target.value, 10) || 0)} /></label>
+        </div>
+      </Panel>
+      <Panel title={t("currencies")} sub={t("currenciesHint")} icon={<Wallet className="size-4" />}>
+        <div className="flex flex-wrap gap-2">
+          {all.map((c) => (
+            <span key={c.code} className={cx("inline-flex items-center gap-2 rounded-xl border px-3 py-1.5", s.currencies.includes(c.code) ? "border-primary/40 bg-primary/8" : "border-hair")}>
+              <Checkbox checked={s.currencies.includes(c.code)} onChange={(v) => c.code !== s.currencyCode && turn(c.code, v)} label={c.code} />
+              <span className="text-[13px]"><bdi dir="ltr" className="font-medium">{c.code}</bdi> <span className="text-ink3">{currencyLabel(c, lang)}</span></span>
+            </span>
+          ))}
+        </div>
+        <div className="mt-5">
+          <Label hint={t("customCurrenciesHint")}>{t("customCurrencies")}</Label>
+          <div className="flex flex-col gap-2 mt-1.5">
+            {s.customCurrencies.map((c, i) => (
+              <div key={i} className="grid grid-cols-[1fr_1fr_88px_auto] gap-2 items-center">
+                <Input dir="ltr" className="mono" aria-label={t("currencyCode")} placeholder={t("currencyCode")} maxLength={5} value={c.code} onChange={(e) => own(i, "code", e.target.value.toUpperCase().replace(/[^A-Z]/g, ""))} />
+                <Input dir="auto" aria-label={t("currencySymbol")} placeholder={t("currencySymbol")} maxLength={12} value={c.symbol ?? ""} onChange={(e) => own(i, "symbol", e.target.value)} />
+                <Input dir="ltr" className="num" inputMode="numeric" aria-label={t("currencyDecimals")} placeholder={t("currencyDecimals")} value={String(c.decimals)} onChange={(e) => own(i, "decimals", Math.min(6, parseInt(e.target.value, 10) || 0))} />
+                <IconButton label={t("delete")} tone="danger" onClick={() => setS((x) => ({ ...x, customCurrencies: x.customCurrencies.filter((_, j) => j !== i), currencies: x.currencies.filter((code) => code !== c.code || code === x.currencyCode) }))}><Trash2 className="size-4" /></IconButton>
+              </div>
+            ))}
+            <Button icon={<Plus className="size-4" />} onClick={() => set("customCurrencies", [...s.customCurrencies, { code: "", symbol: "", decimals: 2 }])}>{t("addCurrency")}</Button>
+          </div>
         </div>
       </Panel>
       <Panel title={t("cardToCard")} icon={<CreditCard className="size-4" />}>
@@ -394,6 +445,10 @@ function Payments({ initial, onSaved }: { initial: BillingSettings; onSaved: () 
                 <Input placeholder={t("cardHolder")} value={c.holder} onChange={(e) => card(i, "holder", e.target.value)} />
                 <Input placeholder={t("bank")} value={c.bank} onChange={(e) => card(i, "bank", e.target.value)} />
               </div>
+              {s.currencies.length > 1 && (
+                <label className="col-span-2"><Label>{t("cardCurrency")}</Label>
+                  <Select value={c.currency || s.currencyCode} onChange={(v) => card(i, "currency", v === s.currencyCode ? "" : v)} options={s.currencies.map((x) => ({ value: x, label: x + " · " + currencyLabel(curOf(x), lang) }))} /></label>
+              )}
             </div>
           ))}
           <Button icon={<Plus className="size-4" />} onClick={() => set("cards", [...s.cards, { number: "", holder: "", bank: "" }])}>{t("addCard")}</Button>
@@ -401,7 +456,7 @@ function Payments({ initial, onSaved }: { initial: BillingSettings; onSaved: () 
       </Panel>
       <Panel title={t("zarinpal")} icon={<BadgeCheck className="size-4" />}>
         <div className="flex flex-col gap-4">
-          <Toggle checked={s.zarinpal} onChange={(v) => set("zarinpal", v)} label={t("zarinpal")} hint={t("zarinpalHint")} />
+          <Toggle checked={s.zarinpal} onChange={(v) => set("zarinpal", v)} label={t("zarinpal")} hint={t("zarinpalTakes")} />
           <label><Label>{t("merchantId")}</Label><Input dir="ltr" className="mono" value={s.zarinpalMerchant} maxLength={36} onChange={(e) => set("zarinpalMerchant", e.target.value.trim())} /></label>
           <Toggle checked={s.zarinpalSandbox} onChange={(v) => set("zarinpalSandbox", v)} label={t("sandbox")} hint={t("sandboxHint")} />
         </div>
@@ -411,9 +466,19 @@ function Payments({ initial, onSaved }: { initial: BillingSettings; onSaved: () 
           <Toggle checked={s.usdt} onChange={(v) => set("usdt", v)} label={t("usdtPay")} hint={t("usdtHint")} />
           <label><Label>{t("usdtAddress")}</Label><Input dir="ltr" className="mono" value={s.usdtAddress} maxLength={34} onChange={(e) => set("usdtAddress", e.target.value.trim())} /></label>
           <div className="grid grid-cols-2 gap-3">
-            <label><Label>{t("usdtRate")}</Label><Input inputMode="numeric" dir="ltr" className="num" value={s.usdtRate ? money(s.usdtRate) : ""} onChange={(e) => set("usdtRate", parseInt(e.target.value.replace(/[^\d]/g, ""), 10) || 0)} /></label>
+            <label><Label hint={t("usdtRateHint").replace("{c}", currencyLabel(curOf(s.currencyCode), lang))}>{t("usdtRateIn").replace("{c}", currencyLabel(curOf(s.currencyCode), lang))}</Label>
+              <Input inputMode="decimal" dir="ltr" className="num" value={rate} onChange={(e) => setRate(e.target.value.replace(/[^\d.,٫۰-۹٠-٩]/g, ""))} /></label>
             <label><Label>{t("tronKey")}</Label><Input dir="ltr" className="mono" value={s.tronApiKey} onChange={(e) => set("tronApiKey", e.target.value.trim())} /></label>
           </div>
+        </div>
+      </Panel>
+      <Panel title={t("tonPay")} icon={<Wallet className="size-4" />}>
+        <div className="flex flex-col gap-4">
+          <Toggle checked={!!s.tonUsdt} onChange={(v) => set("tonUsdt", v)} label={t("tonUsdtPay")} hint={t("tonUsdtHint")} />
+          <Toggle checked={!!s.ton} onChange={(v) => set("ton", v)} label={t("tonCoinPay")} hint={t("tonCoinHint")} />
+          <label><Label>{t("tonAddress")}</Label><Input dir="ltr" className="mono" value={s.tonAddress ?? ""} maxLength={67} onChange={(e) => set("tonAddress", e.target.value.trim())} /></label>
+          <label><Label hint={t("tonRateHint").replace("{c}", currencyLabel(curOf(s.currencyCode), lang))}>{t("tonRateIn").replace("{c}", currencyLabel(curOf(s.currencyCode), lang))}</Label>
+            <Input inputMode="decimal" dir="ltr" className="num" value={tonRate} onChange={(e) => setTonRate(e.target.value.replace(/[^\d.,٫۰-۹٠-٩]/g, ""))} /></label>
         </div>
       </Panel>
       <Panel title={t("resellerWallet")} icon={<Wallet className="size-4" />}>
@@ -429,8 +494,9 @@ function Payments({ initial, onSaved }: { initial: BillingSettings; onSaved: () 
 
 // ---------------------------------------------------------------- reseller wallets (owner)
 
-function Wallets({ currency }: { currency: string }) {
-  const { t, n } = useI18n();
+function Wallets() {
+  const { t } = useI18n();
+  const m = useMoney();
   const toast = useToast();
   const [list, setList] = useState<{ id: number; username: string; balance: number }[] | null>(null);
   const [adjust, setAdjust] = useState<{ id: number; username: string } | null>(null);
@@ -442,7 +508,7 @@ function Wallets({ currency }: { currency: string }) {
   useEffect(() => { load(); }, [load]);
   const save = () => {
     if (!adjust) return;
-    const v = parseInt(amount.replace(/[^\d-]/g, ""), 10) || 0;
+    const v = parseAmount(amount, m.cur()) * (/^\s*[-−]/.test(amount) ? -1 : 1);
     api(`billing/wallets/${adjust.id}`, { method: "POST", body: { amount: v, note } })
       .then(() => { toast(t("saved")); setAdjust(null); setAmount(""); setNote(""); load(); })
       .catch((e) => toast(e.message, "error"));
@@ -455,7 +521,7 @@ function Wallets({ currency }: { currency: string }) {
           {list.map((w) => (
             <li key={w.id} className="flex items-center gap-3 px-[var(--pad)] py-3">
               <span className="flex-1 font-medium" dir="ltr">{w.username}</span>
-              <span className="num font-semibold">{n(w.balance)} <span className="text-ink3 font-normal text-[12px]">{currency}</span></span>
+              <span className="num font-semibold">{m.amount(w.balance)} <span className="text-ink3 font-normal text-[12px]">{m.label()}</span></span>
               <Button size="sm" onClick={() => setHistory(w)}>{t("walletHistory")}</Button>
               <Button size="sm" onClick={() => setAdjust(w)}>{t("adjustBalance")}</Button>
             </li>
@@ -470,14 +536,14 @@ function Wallets({ currency }: { currency: string }) {
         <Input className="mt-1.5" value={note} maxLength={120} onChange={(e) => setNote(e.target.value)} />
       </Dialog>
       <Sheet open={!!history} onClose={() => setHistory(null)} title={t("walletHistory")} sub={history?.username}>
-        {history && <WalletHistory path={`billing/wallets/${history.id}`} currency={currency} />}
+        {history && <WalletHistory path={`billing/wallets/${history.id}`} />}
       </Sheet>
     </Panel>
   );
 }
 
 /** A wallet's lines a page at a time, with every line as a CSV file. */
-export function WalletHistory({ path, currency, refreshMs = 0 }: { path: string; currency: string; refreshMs?: number }) {
+export function WalletHistory({ path, refreshMs = 0 }: { path: string; refreshMs?: number }) {
   const { t, lang } = useI18n();
   const h = usePaged<WalletTx>(path, 50, refreshMs);
   return (
@@ -485,7 +551,7 @@ export function WalletHistory({ path, currency, refreshMs = 0 }: { path: string;
       <div className="flex justify-end mb-2">
         <a href={BASE + path + "?format=csv"} download><Button size="sm" variant="soft" icon={<Download className="size-4" />} tabIndex={-1}>{t("shWalletCsv")}</Button></a>
       </div>
-      {h.err ? <ErrorState message={h.err} onRetry={h.reload} /> : !h.list ? <Skeleton className="h-32" /> : <TxList txs={h.list} currency={currency} lang={lang} />}
+      {h.err ? <ErrorState message={h.err} onRetry={h.reload} /> : !h.list ? <Skeleton className="h-32" /> : <TxList txs={h.list} lang={lang} />}
       {h.stale && (
         <p role="status" className="flex flex-wrap items-center gap-2 mt-2 text-[12.5px] text-warn">
           {t("shStale").replace("{err}", h.stale)}
@@ -499,16 +565,17 @@ export function WalletHistory({ path, currency, refreshMs = 0 }: { path: string;
   );
 }
 
-export function TxList({ txs, currency, lang }: { txs: WalletTx[]; currency: string; lang: Lang }) {
-  const { t, n } = useI18n();
+export function TxList({ txs, lang }: { txs: WalletTx[]; lang: Lang }) {
+  const { t } = useI18n();
+  const m = useMoney();
   if (txs.length === 0) return <Empty icon={<Wallet className="size-6" />} title={t("noTransactions")} />;
   return (
     <ul className="divide-y divide-hair">
       {txs.map((x) => (
         <li key={x.id} className="flex items-center gap-3 py-2.5">
-          <span className={cx("num font-semibold w-32", x.amount >= 0 ? "text-online" : "text-bad")} dir="ltr">{x.amount >= 0 ? "+" : ""}{n(x.amount)}</span>
+          <span className={cx("num font-semibold w-32", x.amount >= 0 ? "text-online" : "text-bad")} dir="ltr">{x.amount >= 0 ? "+" : ""}{m.amount(x.amount)}</span>
           <span className="flex-1 min-w-0 truncate text-[13px]" dir="auto">{x.note}</span>
-          <span className="num text-[12px] text-ink3">{n(x.balance)} {currency}</span>
+          <span className="num text-[12px] text-ink3">{m.amount(x.balance)} {m.label()}</span>
           <span className="text-[12px] text-ink3 w-20 text-end">{ago(x.at, lang)}</span>
         </li>
       ))}
@@ -519,12 +586,12 @@ export function TxList({ txs, currency, lang }: { txs: WalletTx[]; currency: str
 // ---------------------------------------------------------------- a sale taken outside the panel
 
 /** Saves the orders on screen as a CSV file. */
-function exportOrders(list: Order[], currency: string) {
+function exportOrders(list: Order[], cur: (code?: string) => Currency) {
   // text that came from buyers (a contact, a note) must not run as a formula in a spreadsheet
   const cell = (v: unknown) => { const t = String(v ?? ""); return /^[=+\-@\t\r]/.test(t) ? "'" + t : t; };
   const q = (v: unknown) => `"${cell(v).replace(/"/g, '""')}"`;
   const rows = [["code", "kind", "plan", "amount", "currency", "method", "status", "buyer", "created", "paid"].join(","),
-    ...list.map((o) => [o.code, o.kind, o.planName, o.amount, currency, o.method, o.status, o.userName || o.adminName || o.contact,
+    ...list.map((o) => [o.code, o.kind, o.planName, plainAmount(o.amount, cur(o.currency)), cur(o.currency).custom ? cur(o.currency).symbol : cur(o.currency).code, o.method, o.status, o.userName || o.adminName || o.contact,
       new Date(o.createdAt * 1000).toISOString(), o.paidAt ? new Date(o.paidAt * 1000).toISOString() : ""].map(q).join(","))];
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob(["﻿" + rows.join("\n")], { type: "text/csv" }));
@@ -534,8 +601,11 @@ function exportOrders(list: Order[], currency: string) {
 }
 
 /** Records a sale paid outside the panel (cash, a transfer checked by hand) and applies it at once. */
-function RecordSale({ open, currency, onClose, onDone }: { open: boolean; currency: string; onClose: () => void; onDone: () => void }) {
-  const { t, n } = useI18n();
+function RecordSale({ open, onClose, onDone }: { open: boolean; onClose: () => void; onDone: () => void }) {
+  const { t } = useI18n();
+  const m = useMoney();
+  const [cur, setCur] = useState(m.base);
+  const priceIn = (p: Plan) => (cur === m.base ? p.price : p.prices?.[cur] ?? 0);
   const toast = useToast();
   const [plans, setPlans] = useState<Plan[]>([]);
   const [users, setUsers] = useState<User[]>([]);
@@ -554,7 +624,7 @@ function RecordSale({ open, currency, onClose, onDone }: { open: boolean; curren
   const plan = plans.find((p) => String(p.id) === planId);
   const save = () => {
     setBusy(true);
-    api<Order>("billing/orders", { method: "POST", body: { kind, planId: Number(planId), userId: Number(userId) || 0, amount: Number(amount.replace(/[^\d]/g, "")) || 0, contact, note } })
+    api<Order>("billing/orders", { method: "POST", body: { kind, planId: Number(planId), userId: Number(userId) || 0, amount: parseAmount(amount, m.cur(cur)), currency: cur, contact, note } })
       .then((o) => { toast(t("slRecorded").replace("{code}", o.code)); setAmount(""); setContact(""); setNote(""); onDone(); })
       .catch((e) => toast(e.message, "error"))
       .finally(() => setBusy(false));
@@ -566,9 +636,15 @@ function RecordSale({ open, currency, onClose, onDone }: { open: boolean; curren
       <p className="text-[13px] text-ink2 mb-4">{t("slHint")}</p>
       <div className="flex flex-col gap-4">
         <Segmented value={kind} onChange={setKind} options={[{ value: "new", label: t("anKindNew") }, { value: "renew", label: t("anKindRenew") }]} />
+        {m.info.currencies.length > 1 && (
+          <div>
+            <Label>{t("currency")}</Label>
+            <Segmented value={cur} onChange={setCur} options={m.info.currencies.map((c) => ({ value: c, label: m.label(c) }))} />
+          </div>
+        )}
         <div>
           <Label>{t("slPlan")}</Label>
-          <Select value={planId} onChange={setPlanId} options={plans.map((p) => ({ value: String(p.id), label: `${p.name} · ${n(p.price)} ${currency}` }))} />
+          <Select value={planId} onChange={setPlanId} options={plans.map((p) => ({ value: String(p.id), label: p.name + (priceIn(p) ? " · " + m.fmt(priceIn(p), cur) : "") }))} />
         </div>
         {kind === "renew" && (
           <div>
@@ -577,8 +653,8 @@ function RecordSale({ open, currency, onClose, onDone }: { open: boolean; curren
           </div>
         )}
         <div>
-          <Label hint={plan ? t("slAmountHint").replace("{v}", n(plan.price) + " " + currency) : undefined}>{t("slAmount")}</Label>
-          <Input inputMode="numeric" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder={plan ? String(plan.price) : ""} dir="ltr" />
+          <Label hint={plan ? t("slAmountHint").replace("{v}", m.fmt(priceIn(plan), cur)) : undefined}>{t("slAmount")}</Label>
+          <Input inputMode="numeric" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder={plan ? inputText(priceIn(plan), m.cur(cur)) : ""} dir="ltr" />
         </div>
         <div>
           <Label>{t("slContact")}</Label>

@@ -382,7 +382,7 @@ function Sidebar({ items, page, me, status, unread, supportUnread, onLogout }: {
             className={cx("tip tip-side flex items-center gap-2.5 rounded-xl px-3 h-10 text-[12.5px] border", healthy === false ? "border-bad/30 bg-bad/[.06]" : "border-hair bg-fg/[.025]", collapsed && "justify-center px-0")}>
             <Dot color={healthy === null ? "var(--text3)" : healthy ? "var(--ok)" : "var(--bad)"} pulse={!!healthy} />
             {!collapsed && <span className="flex-1 truncate">{healthy === null ? "…" : healthy ? t("allGood") : t("issues")}</span>}
-            {!collapsed && status && <span className="num text-ink3">{n(status.online)} {t("online")}</span>}
+            {!collapsed && status && <span className="num text-ink3">{n(status.online)} {t("online", status.online)}</span>}
           </a>
           <div className={cx("flex items-center gap-2.5 rounded-2xl bg-fg/[.025] border border-hair", collapsed ? "flex-col p-2" : "p-2.5")}>
             <Avatar name={me.admin.username} size={34} />

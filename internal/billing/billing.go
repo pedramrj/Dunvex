@@ -58,6 +58,13 @@ type Settings struct {
 	USDTRate    int64  `json:"usdtRate"`   // money per 1 USDT
 	TronAPIKey  string `json:"tronApiKey"` // optional TronGrid key
 
+	// TON and USDT on TON go to one TON address (ton.go); Toncoin needs its
+	// price in the shop's own currency, USDT on TON uses the USDT rate.
+	TON        bool   `json:"ton"`
+	TONUSDT    bool   `json:"tonUsdt"`
+	TONAddress string `json:"tonAddress"`
+	TONRate    int64  `json:"tonRate"` // money per 1 TON
+
 	Wallet   bool `json:"wallet"`   // resellers pay from a wallet
 	Discount int  `json:"discount"` // resellers' discount on plans, percent
 
@@ -69,6 +76,7 @@ var settingKeys = map[string]string{
 	"card": "bill_card", "cards": "bill_cards",
 	"zarinpal": "bill_zarinpal", "zarinpalMerchant": "bill_zp_merchant", "zarinpalSandbox": "bill_zp_sandbox",
 	"usdt": "bill_usdt", "usdtAddress": "bill_usdt_address", "usdtRate": "bill_usdt_rate", "tronApiKey": "bill_tron_key",
+	"ton": "bill_ton", "tonUsdt": "bill_ton_usdt", "tonAddress": "bill_ton_address", "tonRate": "bill_ton_rate",
 	"wallet": "bill_wallet", "discount": "bill_discount", "orderHours": "bill_order_hours",
 }
 
@@ -88,6 +96,7 @@ func LoadSettings(st *store.Store) Settings {
 		Card:    b("card"), Zarinpal: b("zarinpal"), ZarinpalMerchant: st.GetSetting("bill_zp_merchant", ""),
 		ZarinpalSandbox: b("zarinpalSandbox"), USDT: b("usdt"), USDTAddress: st.GetSetting("bill_usdt_address", ""),
 		USDTRate: n("usdtRate", 0), TronAPIKey: st.GetSetting("bill_tron_key", ""), Wallet: b("wallet"),
+		TON: b("ton"), TONUSDT: b("tonUsdt"), TONAddress: st.GetSetting("bill_ton_address", ""), TONRate: n("tonRate", 0),
 		Discount: int(n("discount", 0)), OrderHours: int(n("orderHours", 24)),
 	}
 	json.Unmarshal([]byte(st.GetSetting("bill_cards", "[]")), &s.Cards)
@@ -104,6 +113,7 @@ func LoadSettings(st *store.Store) Settings {
 // SaveSettings checks and stores the shop settings.
 func SaveSettings(st *store.Store, s Settings) error {
 	s.USDTAddress = strings.TrimSpace(s.USDTAddress)
+	s.TONAddress = strings.TrimSpace(s.TONAddress)
 	s.ZarinpalMerchant = strings.TrimSpace(s.ZarinpalMerchant)
 	var cards []Card
 	for _, c := range s.Cards {
@@ -127,6 +137,12 @@ func SaveSettings(st *store.Store, s Settings) error {
 		return errors.New("the USDT address is not a TRON address (it starts with T)")
 	case s.USDT && s.USDTRate <= 0:
 		return errors.New("set the price of 1 USDT for USDT payments")
+	case (s.TON || s.TONUSDT) && !ValidTONAddress(s.TONAddress):
+		return errors.New("the TON address is not a TON mainnet address (it starts with UQ or EQ)")
+	case s.TON && s.TONRate <= 0:
+		return errors.New("set the price of 1 TON for Toncoin payments")
+	case s.TONUSDT && s.USDTRate <= 0:
+		return errors.New("set the price of 1 USDT for USDT payments")
 	case s.Discount < 0 || s.Discount > 90:
 		return errors.New("the reseller discount is between 0 and 90 percent")
 	case s.OrderHours < 1 || s.OrderHours > 720:
@@ -146,6 +162,7 @@ func SaveSettings(st *store.Store, s Settings) error {
 		"bill_zarinpal": bs(s.Zarinpal), "bill_zp_merchant": s.ZarinpalMerchant, "bill_zp_sandbox": bs(s.ZarinpalSandbox),
 		"bill_usdt": bs(s.USDT), "bill_usdt_address": s.USDTAddress, "bill_usdt_rate": strconv.FormatInt(s.USDTRate, 10),
 		"bill_tron_key": strings.TrimSpace(s.TronAPIKey), "bill_wallet": bs(s.Wallet),
+		"bill_ton": bs(s.TON), "bill_ton_usdt": bs(s.TONUSDT), "bill_ton_address": s.TONAddress, "bill_ton_rate": strconv.FormatInt(s.TONRate, 10),
 		"bill_discount": strconv.Itoa(s.Discount), "bill_order_hours": strconv.Itoa(s.OrderHours),
 	} {
 		if err := st.SetSetting(k, v); err != nil {
@@ -223,12 +240,13 @@ type Service struct {
 	ReceiptDir string
 
 	mu       sync.Mutex
-	cryptoMu sync.Mutex // one USDT amount is handed out at a time
+	cryptoMu sync.Mutex // one coin amount is handed out at a time
 	handlers []func(o *store.Order, event string)
 
 	HTTP         *http.Client
 	ZarinpalBase string // tests: instead of payment/sandbox.zarinpal.com
 	TronBase     string // tests: instead of api.trongrid.io
+	TONBase      string // tests: instead of toncenter.com
 	now          func() time.Time
 }
 
@@ -336,9 +354,13 @@ func (s *Service) Create(req Request) (*store.Order, error) {
 	if o.Amount <= 0 {
 		return nil, fmt.Errorf("this plan has no price")
 	}
-	if req.Method == store.PayUSDT {
+	if Crypto(req.Method) {
+		rate := s.usdtRate(set, cur)
+		if req.Method == store.PayTON {
+			rate = s.tonRate(set, cur)
+		}
 		s.cryptoMu.Lock()
-		amt, err := s.cryptoAmount(o.Amount, s.usdtRate(set, cur))
+		amt, err := s.cryptoAmount(o.Amount, rate)
 		if err == nil {
 			o.CryptoAmount = amt
 			err = s.St.CreateOrder(o)
@@ -374,12 +396,27 @@ func (s *Service) usdtRate(set Settings, code string) int64 {
 	return 0
 }
 
-// cryptoAmount is the USDT to ask for: the price rounded up to a cent, plus a
-// few thousandths that no other open order uses, so the transfer that arrives
-// tells which order it pays. Call it with cryptoMu held.
+// tonRate is how much of currency code (in its smallest unit) one Toncoin
+// is: the owner's price, in the shop's own currency only.
+func (s *Service) tonRate(set Settings, code string) int64 {
+	if code == set.CurrencyCode {
+		return set.TONRate
+	}
+	return 0
+}
+
+// Crypto reports whether a method is paid by a transfer found on a chain,
+// with an amount of its own (USDT on TRON or TON, Toncoin).
+func Crypto(method string) bool {
+	return method == store.PayUSDT || method == store.PayUSDTTON || method == store.PayTON
+}
+
+// cryptoAmount is the coin to ask for (USDT or TON): the price rounded up to
+// a cent, plus a few thousandths that no other open order uses, so the
+// transfer that arrives tells which order it pays. Call it with cryptoMu held.
 func (s *Service) cryptoAmount(amount, rate int64) (string, error) {
 	if rate <= 0 {
-		return "", fmt.Errorf("the USDT price is not set")
+		return "", fmt.Errorf("the coin's price is not set")
 	}
 	micro := (amount*1_000_000 + rate - 1) / rate // round up
 	micro = (micro + 9_999) / 10_000 * 10_000     // to a cent
@@ -389,7 +426,7 @@ func (s *Service) cryptoAmount(amount, rate int64) (string, error) {
 			return v, nil
 		}
 	}
-	return "", fmt.Errorf("too many open USDT orders; try again later")
+	return "", fmt.Errorf("too many open orders paid in coins; try again later")
 }
 
 // FormatUSDT writes micro-USDT with three decimals ("12.347").
@@ -475,7 +512,7 @@ func (s *Service) SubmitReceipt(o *store.Order, file, note string) error {
 // admins, or an admin and a watcher) does nothing.
 func (s *Service) Pay(o *store.Order, ref, by string) error {
 	from := []string{store.OrderPending, store.OrderReview}
-	if o.Method == store.PayUSDT || by != "" {
+	if Crypto(o.Method) || by != "" {
 		from = append(from, store.OrderExpired) // a late transfer, or an admin's decision
 	}
 	if by != "" {
@@ -733,7 +770,7 @@ func (s *Service) ExpireOld() {
 	}
 	for _, o := range list {
 		ttl := int64(set.OrderHours) * 3600
-		if o.Method == store.PayUSDT {
+		if Crypto(o.Method) {
 			ttl = 2 * 3600
 		}
 		if o.Method == store.PayWallet || now-o.CreatedAt < ttl {
@@ -746,7 +783,7 @@ func (s *Service) ExpireOld() {
 	}
 }
 
-// Run checks USDT payments and expires old orders until ctx ends.
+// Run checks payments in coins and expires old orders until ctx ends.
 func (s *Service) Run(ctx context.Context) {
 	t := time.NewTicker(30 * time.Second)
 	defer t.Stop()
@@ -759,6 +796,9 @@ func (s *Service) Run(ctx context.Context) {
 		}
 		if err := s.CheckUSDT(ctx); err != nil {
 			log.Printf("billing: usdt: %v", err)
+		}
+		if err := s.CheckTON(ctx); err != nil {
+			log.Printf("billing: ton: %v", err)
 		}
 		if n++; n%20 == 0 {
 			s.ExpireOld()

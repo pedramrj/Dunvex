@@ -5,8 +5,11 @@ import type { Dict } from "../../lib/i18n";
 import analytics from "./analytics";
 import domains from "./domains";
 import entries from "./entries";
+import errors from "./errors";
+import events from "./events";
 import lines from "./lines";
 import migrate from "./migrate";
+import money from "./money";
 import passkeys from "./passkeys";
 import report from "./report";
 import safety from "./safety";
@@ -26,8 +29,11 @@ const my: Partial<Dict> = {
   ...analytics,
   ...domains,
   ...entries,
+  ...errors,
+  ...events,
   ...lines,
   ...migrate,
+  ...money,
   ...passkeys,
   ...report,
   ...safety,

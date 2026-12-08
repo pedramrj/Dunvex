@@ -6,8 +6,8 @@ import {
 import { api, VERSION, type Admin, type CoreStatus, type Role } from "../lib/api";
 import { GB, bytes, cx, date, duration } from "../lib/format";
 import { useI18n, type Calendar, type Key, type Lang } from "../lib/i18n";
-import { langInfo, timeZones } from "../lib/langs";
-import { LangSelect } from "../components/LangPicker";
+import { langInfo } from "../lib/langs";
+import { LangSelect, ZoneSelect } from "../components/LangPicker";
 import {
   Avatar, Badge, Button, ConfirmButton, Dot, Empty, IconButton, Input, Label, Panel, Segmented, Select, Sheet, Skeleton, Tabs, Toggle, useToast,
 } from "../components/ui";
@@ -347,7 +347,7 @@ function AdminsTab() {
                   {a.totp && <ShieldCheck className="size-4 text-online" aria-label={t("twoFactor")} />}
                 </div>
                 <div className="text-[12px] text-ink3 num">
-                  {n(a.userCount ?? 0)} {t("users2")}
+                  {n(a.userCount ?? 0)} {t("users2", a.userCount ?? 0)}
                   {a.role === "reseller" && <>{sep}{bytes(a.allocated ?? 0, lang)} / {a.maxData ? bytes(a.maxData, lang) : "∞"}</>}
                 </div>
               </div>
@@ -515,12 +515,6 @@ function LanguagePanel() {
   );
 }
 
-/** Every IANA time zone the browser knows, with an "empty" choice first. */
-export function ZoneSelect({ value, onChange, empty }: { value: string; onChange: (z: string) => void; empty: string }) {
-  const zones = timeZones();
-  return <Select value={value} onChange={onChange} options={[{ value: "", label: empty }, ...zones.map((z) => ({ value: z, label: z.replace(/_/g, " ") }))]} />;
-}
-
 function AppearanceTab() {
   const { t, n } = useI18n();
   const { prefs, set } = usePrefs();
@@ -586,7 +580,7 @@ function AppearanceTab() {
             <button key={p.id} onClick={() => { set("widgets", p.widgets); set("favorites", p.favorites); }}
               className="rounded-2xl border border-hair hover:border-hair2 bg-fg/[.02] p-4 text-start transition-colors">
               <div className="font-semibold text-[14px]">{t(p.key)}</div>
-              <div className="text-[12px] text-ink3 mt-1">{n(p.widgets.length)} {t("widgets")}</div>
+              <div className="text-[12px] text-ink3 mt-1">{n(p.widgets.length)} {t("widgets", p.widgets.length)}</div>
             </button>
           ))}
         </div>

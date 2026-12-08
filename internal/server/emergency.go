@@ -1001,9 +1001,12 @@ func (l pageLang) packN(key string, n int) string {
 // packText is the pack's own texts: {Persian, English}.
 var packText = map[string][2]string{
 	// the cover
-	"title":       {"بستهٔ اضطراری", "Emergency pack"},
-	"subtitle":    {"راه‌های اتصال شما برای روزی که اینترنت قطع شود، در یک فایل که بدون اینترنت باز می‌شود.", "Your ways to connect for the day the internet is cut, in one file that opens with no internet at all."},
-	"offline":     {"بدون اینترنت کار می‌کند", "Works offline"},
+	"title":    {"بستهٔ اضطراری", "Emergency pack"},
+	"subtitle": {"راه‌های اتصال شما برای روزی که اینترنت قطع شود، در یک فایل که بدون اینترنت باز می‌شود.", "Your ways to connect for the day the internet is cut, in one file that opens with no internet at all."},
+	"offline":  {"بدون اینترنت کار می‌کند", "Works offline"},
+	// the lines' count in a language beyond Persian and English, which has a
+	// form for each plural category (pack.nLines_one, pack.nLines_few…)
+	"nLines":      {"{n} خط", "{n} lines"},
 	"skip":        {"رفتن به خط‌ها", "Skip to the lines"},
 	"forShutdown": {"برای قطعی", "for a shutdown"},
 	"stNone":      {"بدون مسیر مخصوص قطعی", "No shutdown routes"},

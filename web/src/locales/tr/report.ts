@@ -1,3 +1,27 @@
 import type { Dict } from "../../lib/i18n";
 
-export default {} satisfies Partial<Dict>;
+export default {
+  rpTitle: "Panelle ilgili bir sorunu bildir",
+  rpSub: "Dunvex'in kendisindeki arızalar için: bildirim doğrudan geliştiricisine, GitHub'a gider.",
+  rpNotOwner: "Hesabınız, kotanız veya kullanıcılarınızla ilgili sorular bu panelin sahibine sorulmalıdır.",
+  rpStep1: "Önce bakın",
+  rpStep1Text: "Zaten bildirilmiş ya da daha yeni bir sürümde düzeltilmiş olabilir.",
+  rpSearch: "Bildirimlerde ara",
+  rpStep2: "Anlatın",
+  rpStep2Text: "GitHub formu sürüm ve tanılama bilgileri doldurulmuş olarak açılır. Farsça ya da İngilizce yazabilirsiniz.",
+  rpReport: "Sorun bildir",
+  rpStep3: "Takip edin",
+  rpStep3Text: "Yanıtlar bildirimin sayfasına gelir ve GitHub size haber verir. Ücretsiz bir GitHub hesabı gerekir.",
+  rpMine: "Bildirimlerim",
+  rpPrivacy: "Bildirimler herkese açıktır: parolaları, abonelik bağlantılarını, IP'leri ve alan adlarını yazmayın. Tanılama bilgileri bunların hiçbirini içermez.",
+  rpWhat: "Tanılama bilgileri neleri içerir?",
+  rpCopy: "Tanılama bilgilerini kopyala",
+  rpCopied: "Tanılama bilgileri kopyalandı",
+  rpIdea: "Fikir öner",
+  rpSecurity: "Güvenlik sorunu mu? Gizlice gönderin",
+  rpNews: "Yenilikler",
+  rpBehind: "{v} çıktı. Önce güncelleyin: düzeltme onda olabilir.",
+  rpNewTab: "(GitHub'da açılır)",
+  rpLine: "Panelin kendisinde bir sorun mu var? Dunvex'in geliştiricisine GitHub'da bildirin.",
+  rpLineOwner: "Sürüm ve tanılama bilgileri kendiliğinden dolar; yalnızca ne olduğunu anlatın.",
+} satisfies Partial<Dict>;

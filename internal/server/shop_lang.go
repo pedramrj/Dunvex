@@ -51,6 +51,10 @@ var shopText = map[string][2]string{
 	"usdtLead":      {"دقیقاً همین مقدار را بفرستید؛ سه رقم آخر سفارش شما را مشخص می‌کند. تا دو ساعت منتظر می‌مانیم و پرداخت خودکار تأیید می‌شود.", "Send exactly this amount: its last three digits tell us it is your order. We wait up to two hours and confirm the payment by ourselves."},
 	"usdtAmount":    {"مقدار", "Amount"},
 	"usdtAddress":   {"آدرس (فقط TRC20)", "Address (TRC20 only)"},
+	"tonTitle":      {"تون‌کوین روی شبکهٔ TON", "Toncoin on TON"},
+	"usdtTonTitle":  {"USDT روی شبکهٔ TON", "USDT on TON"},
+	"tonAddress":    {"آدرس (فقط شبکهٔ TON)", "Address (TON network only)"},
+	"openWallet":    {"باز کردن در کیف پول", "Open in a wallet"},
 	"paidTitle":     {"پرداخت تأیید شد.", "Payment confirmed."},
 	"renewed":       {"اشتراک تمدید شد.", "Your subscription is renewed."},
 	"ready":         {"اشتراک شما آماده است؛ لینک را در برنامه وارد کنید.", "Your subscription is ready: add the link to your app."},
@@ -90,6 +94,7 @@ var shopText = map[string][2]string{
 	"e_gateway":  {"درگاه در دسترس نیست: ", "The payment gateway is not available: "},
 	"e_notPaid":  {"پرداخت انجام نشد: ", "The payment did not go through: "},
 	"langMenu":   {"زبان", "Language"},
+	"curMenu":    {"واحد پول", "Currency"},
 }
 
 // shop is one of the shop's sentences in the page's language.
@@ -161,6 +166,12 @@ var methodText = map[string][2]methodView{
 	store.PayUSDT: {
 		{store.PayUSDT, "تتر (USDT روی ترون)", "انتقال از کیف پول یا صرافی؛ خودکار تأیید می‌شود."},
 		{store.PayUSDT, "Tether (USDT on Tron)", "Send from a wallet or an exchange; it is confirmed by itself."}},
+	store.PayUSDTTON: {
+		{store.PayUSDTTON, "تتر (USDT روی TON)", "انتقال از کیف پول یا صرافی؛ خودکار تأیید می‌شود."},
+		{store.PayUSDTTON, "Tether (USDT on TON)", "Send from a wallet or an exchange; it is confirmed by itself."}},
+	store.PayTON: {
+		{store.PayTON, "تون‌کوین (TON)", "انتقال از کیف پول یا صرافی؛ خودکار تأیید می‌شود."},
+		{store.PayTON, "Toncoin (TON)", "Send from a wallet or an exchange; it is confirmed by itself."}},
 	store.PayWallet: {{store.PayWallet, "کیف پول نماینده", ""}, {store.PayWallet, "Reseller wallet", ""}},
 	store.PayManual: {{store.PayManual, "ثبت دستی", ""}, {store.PayManual, "Recorded by hand", ""}},
 }

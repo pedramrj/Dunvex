@@ -82,9 +82,9 @@ export function ProtocolsPage({ arg }: { arg?: string }) {
         title={t("protocols")}
         sub={inbounds && (
           <span className="inline-flex flex-wrap gap-x-4 gap-y-1">
-            <span className="num">{n(inbounds.filter((i) => i.enabled).length)} / {n(inbounds.length)} {t("active")}</span>
+            <span className="num">{n(inbounds.filter((i) => i.enabled).length)} / {n(inbounds.length)} {t("active", inbounds.length)}</span>
             <span className="num text-ink3">{t("traffic")}: {bytes(inbounds.reduce((s, i) => s + i.up + i.down, 0), lang)}</span>
-            {errors > 0 && <span className="text-bad num">{n(errors)} {t("error")}</span>}
+            {errors > 0 && <span className="text-bad num">{n(errors)} {t("error", errors)}</span>}
           </span>
         )}
         action={<>

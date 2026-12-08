@@ -290,7 +290,7 @@ function Header({ th, onOpen, onDelete }: { th: SupportThread; onOpen: (open: bo
             <span className="num">{bytes(u.used, lang)}{u.dataLimit > 0 ? " / " + bytes(u.dataLimit, lang) : ""}</span>
             {u.dataLimit > 0 && <Meter className="w-20" value={u.used} max={u.dataLimit} height={4} />}
           </span>
-          {u.daysLeft !== null && <span className="num">{n(u.daysLeft)} {t("days")}</span>}
+          {u.daysLeft !== null && <span className="num">{n(u.daysLeft)} {t("days", u.daysLeft)}</span>}
           <span className="inline-flex items-center gap-1 num"><Smartphone className="size-3.5 text-ink3" />{n(u.devices)}{u.ipLimit > 0 ? " / " + n(u.ipLimit) : ""}</span>
           {u.owner && <span className="text-ink3">{t("spReseller")}: <bdi dir="ltr">{u.owner}</bdi></span>}
         </div>

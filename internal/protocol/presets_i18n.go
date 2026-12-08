@@ -1,14 +1,18 @@
 package protocol
 
 // presetMore holds the presets' texts in the languages beyond Persian and
-// English, one map per language (presets_<code>.go): "desc.<preset id>",
-// "label.<field key>", "hint.<field key>" and "opt.<field key>.<n>" (the
-// n-th option's label, from 0).
+// English, one map per language (presets_<code>.go), each English text
+// (a description, a field's label or hint, an option's label) to its
+// translation. A text whose English changes shows in English until it is
+// translated again.
 var presetMore = map[string]map[string]string{}
 
-func more(lang, key string) (string, bool) {
-	v, ok := presetMore[lang][key]
-	return v, ok && v != ""
+// tr is s in lang, else s.
+func tr(lang, s string) string {
+	if v, ok := presetMore[lang][s]; ok && v != "" {
+		return v
+	}
+	return s
 }
 
 // DescIn is the preset's description in lang, else in English.
@@ -20,9 +24,7 @@ func (p *Preset) DescIn(lang string) string {
 		}
 	case "", "en":
 	default:
-		if v, ok := more(lang, "desc."+p.ID); ok {
-			return v
-		}
+		return tr(lang, p.Desc)
 	}
 	return p.Desc
 }
@@ -35,22 +37,15 @@ func (p Preset) In(lang string) Preset {
 	if lang == "" || lang == "en" || lang == "fa" || presetMore[lang] == nil {
 		return p
 	}
-	p.Desc = p.DescIn(lang)
+	p.Desc = tr(lang, p.Desc)
 	fields := make([]Field, len(p.Fields))
 	for i, f := range p.Fields {
-		if v, ok := more(lang, "label."+f.Key); ok {
-			f.Label = v
-		}
-		if v, ok := more(lang, "hint."+f.Key); ok && f.Hint != "" {
-			f.Hint = v
-		}
+		f.Label = tr(lang, f.Label)
+		f.Hint = tr(lang, f.Hint)
 		if len(f.OptionLabels) > 0 {
 			labels := make([]string, len(f.OptionLabels))
 			for j, o := range f.OptionLabels {
-				labels[j] = o
-				if v, ok := more(lang, "opt."+f.Key+"."+itoa(j)); ok {
-					labels[j] = v
-				}
+				labels[j] = tr(lang, o)
 			}
 			f.OptionLabels = labels
 		}
@@ -60,9 +55,19 @@ func (p Preset) In(lang string) Preset {
 	return p
 }
 
-func itoa(n int) string {
-	if n < 10 {
-		return string(rune('0' + n))
+// presetTexts are every English text of the presets.
+func presetTexts() map[string]bool {
+	out := map[string]bool{}
+	for _, p := range All() {
+		out[p.Desc] = true
+		for _, f := range p.Fields {
+			out[f.Label] = true
+			out[f.Hint] = true
+			for _, o := range f.OptionLabels {
+				out[o] = true
+			}
+		}
 	}
-	return itoa(n/10) + string(rune('0'+n%10))
+	delete(out, "")
+	return out
 }

@@ -7,7 +7,9 @@ import { api, qrURL, saveText, type ConfigEntry, type Event, type Inbound, type 
 import { TagChip, TagInput, TagList, hasTag, normalizeTag, sameTag } from "../components/Tags";
 import { GB, ago, bytes, clock, copyText, cx, date, regionName, speed } from "../lib/format";
 import { operatorName } from "../lib/operators";
-import { useI18n } from "../lib/i18n";
+import { useI18n, type Lang } from "../lib/i18n";
+import { useMoney } from "../lib/money";
+import { LangSelect, ZoneSelect } from "../components/LangPicker";
 import {  Avatar, Badge, Button, Chip, ChipSelect, ConfirmButton, CopyField, Dialog, Dot, Empty, ErrorState, IconButton, Input, KV, Label, Meter, Panel, Ring, ringColor, Segmented, Select, Sheet,
   Skeleton, StatusBadge, Tabs, Toggle, useToast, ContextMenu, useConfirm, type MenuItem, EventMsg } from "../components/ui";
 import { UsageChart } from "../components/charts";
@@ -183,7 +185,7 @@ export function UsersPage({ arg }: { arg?: string }) {
   ];
   const rowMenu = (u: User): MenuItem[] => viewOnly ? viewMenu(u) : [...viewMenu(u),
     { divider: true, label: "" },
-    { label: `${t("extend")} ${n(30)} ${t("days")}`, icon: <CalendarPlus />, onClick: () => api("users/bulk", { body: { ids: [u.id], action: "extend", days: 30 } }).then(() => { toast(t("saved")); load(); }) },
+    { label: `${t("extend")} ${n(30)} ${t("days", 30)}`, icon: <CalendarPlus />, onClick: () => api("users/bulk", { body: { ids: [u.id], action: "extend", days: 30 } }).then(() => { toast(t("saved")); load(); }) },
     { label: t("resetUsage"), icon: <RotateCcw />, onClick: () => one(u, `users/${u.id}/reset`) },
     { label: u.enabled ? t("disable") : t("enable"), icon: <Power />, onClick: () => one(u, `users/${u.id}`, "PUT", { enabled: !u.enabled }) },
     { divider: true, label: "" },
@@ -210,8 +212,8 @@ export function UsersPage({ arg }: { arg?: string }) {
         title={t("users")}
         sub={
           <span className="inline-flex flex-wrap gap-x-4 gap-y-1">
-            <span className="num">{n(counts[""])} {t("users2")}</span>
-            <span className="inline-flex items-center gap-1.5 text-online num"><Dot color="var(--color-online)" pulse size={7} />{n(counts.online)} {t("online")}</span>
+            <span className="num">{n(counts[""])} {t("users2", counts[""])}</span>
+            <span className="inline-flex items-center gap-1.5 text-online num"><Dot color="var(--color-online)" pulse size={7} />{n(counts.online)} {t("online", counts.online)}</span>
             <span className="num text-ink3">{t("usage")}: {bytes(totalUsed, lang)}</span>
             {speedNow > 0 && <span className="num text-ink3">{speed(speedNow, lang)}</span>}
           </span>
@@ -281,7 +283,7 @@ export function UsersPage({ arg }: { arg?: string }) {
 
       {sel.size > 0 && !viewOnly && (
         <div className="rise sticky top-16 md:top-4 z-20 mb-3 flex flex-wrap items-center gap-2 rounded-2xl glass-strong px-3 py-2.5 shadow-[0_18px_40px_-16px_rgba(0,0,0,.8)]">
-          <Badge color="var(--color-cdn)" className="h-7">{n(sel.size)} {t("selected")}</Badge>
+          <Badge color="var(--color-cdn)" className="h-7">{n(sel.size)} {t("selected", sel.size)}</Badge>
           {selHidden > 0 && (
             <span className="inline-flex items-center gap-1.5 text-[12.5px] text-warn">
               {t("bkHidden").replace("{n}", n(selHidden))}
@@ -290,7 +292,7 @@ export function UsersPage({ arg }: { arg?: string }) {
           )}
           <Button size="sm" icon={<Megaphone className="size-4" />} onClick={() => navigate("broadcast", "u" + [...sel].join("-"))}>{t("bcMessageUsers")}</Button>
           <Button size="sm" icon={<Tags className="size-4" />} onClick={() => setTagDlg(true)}>{t("tagBulk")}</Button>
-          <Button size="sm" icon={<CalendarPlus className="size-4" />} onClick={() => previewBulk("extend", `${t("extend")} ${n(30)} ${t("days")}`, { days: 30 })}>{t("extend")} {n(30)} {t("days")}</Button>
+          <Button size="sm" icon={<CalendarPlus className="size-4" />} onClick={() => previewBulk("extend", `${t("extend")} ${n(30)} ${t("days", 30)}`, { days: 30 })}>{t("extend")} {n(30)} {t("days", 30)}</Button>
           <Button size="sm" icon={<RotateCcw className="size-4" />} onClick={() => previewBulk("reset", t("resetUsage"), {}, true)}>{t("resetUsage")}</Button>
           <Button size="sm" icon={<Play className="size-4" />} onClick={() => previewBulk("enable", t("enable"))}>{t("enable")}</Button>
           <Button size="sm" icon={<Power className="size-4" />} onClick={() => previewBulk("disable", t("disable"), {}, true)}>{t("disable")}</Button>
@@ -409,7 +411,7 @@ function QuotaStrip() {
 
 function ExpiryCell({ u }: { u: User }) {
   const { t, lang, n } = useI18n();
-  if (u.status === "pending" && u.daysLeft !== null) return <Badge color="var(--color-cdn)" icon={<CalendarClock className="size-3.5" />}>{n(u.daysLeft)} {t("days")}</Badge>;
+  if (u.status === "pending" && u.daysLeft !== null) return <Badge color="var(--color-cdn)" icon={<CalendarClock className="size-3.5" />}>{n(u.daysLeft)} {t("days", u.daysLeft)}</Badge>;
   if (u.daysLeft === null) return <span className="text-ink3 text-[13px]">{t("never")}</span>;
   if (u.status === "expired") return <div><span className="text-bad text-[13px] font-medium">{t("expired")}</span><div className="text-[11.5px] text-ink3 num">{date(u.expireAt, lang)}</div></div>;
   const warn = u.daysLeft <= 3;
@@ -497,10 +499,13 @@ interface FormState {
   note: string;
   ipLimit: number;
   tags: string[];
+  lang: string;
+  tz: string;
 }
 
 function UserForm({ open, onClose, onSaved, user, tagSuggest = [] }: { open: boolean; onClose: () => void; onSaved: (u: User, all?: User[]) => void; user?: User; tagSuggest?: string[] }) {
   const { t, n, sep } = useI18n();
+  const m = useMoney();
   const toast = useToast();
   const { me } = useSession();
   const isAdmin = can(me.admin.role, "admin");
@@ -511,9 +516,9 @@ function UserForm({ open, onClose, onSaved, user, tagSuggest = [] }: { open: boo
       ? {
           name: user.name, count: 1, gb: user.dataLimit > 0 ? +(user.dataLimit / GB).toFixed(2) : 0, days: user.daysLeft ?? 0,
           startOnFirstUse: user.status === "pending", resetPeriod: user.resetPeriod, inboundIds: user.inboundIds, note: user.note, ipLimit: user.ipLimit,
-          tags: user.tags ?? [],
+          tags: user.tags ?? [], lang: user.lang ?? "", tz: user.tz ?? "",
         }
-      : { name: "", count: 1, gb: 30, days: 30, startOnFirstUse: true, resetPeriod: "none", inboundIds: [], note: "", ipLimit: 0, tags: [] };
+      : { name: "", count: 1, gb: 30, days: 30, startOnFirstUse: true, resetPeriod: "none", inboundIds: [], note: "", ipLimit: 0, tags: [], lang: "", tz: "" };
   const [f, setF] = useState<FormState>(init);
   const [daysTouched, setDaysTouched] = useState(false);
   // plans: a new user can come from one; a reseller whose wallet is on must pick one
@@ -542,7 +547,7 @@ function UserForm({ open, onClose, onSaved, user, tagSuggest = [] }: { open: boo
   const chosen = plans.find((p) => p.id === planId);
   const submit = () => {
     setBusy(true);
-    const body: Record<string, unknown> = { name: f.name, dataLimit: Math.round(f.gb * GB), resetPeriod: f.resetPeriod, note: f.note, ipLimit: f.ipLimit, tags: f.tags };
+    const body: Record<string, unknown> = { name: f.name, dataLimit: Math.round(f.gb * GB), resetPeriod: f.resetPeriod, note: f.note, ipLimit: f.ipLimit, tags: f.tags, lang: f.lang, tz: f.tz };
     if (isAdmin) body.inboundIds = f.inboundIds;
     if (!user || daysTouched) {
       body.durationDays = f.days;
@@ -559,7 +564,7 @@ function UserForm({ open, onClose, onSaved, user, tagSuggest = [] }: { open: boo
   return (
     <Sheet open={open} onClose={onClose} wide title={user ? t("edit") : t("newUser")} sub={user ? <span dir="ltr">{user.name}</span> : undefined}
       footer={<>
-        {!user && <span className="hidden sm:block me-auto min-w-0 text-[12.5px] text-ink3 truncate"><bdi dir="ltr" className="text-ink">{f.name || "…"}</bdi>{sep}{f.gb > 0 ? (f.gb >= 1024 ? `${n(f.gb / 1024)} ${t("tbUnit")}` : `${n(f.gb)} ${t("gb")}`) : t("unlimited")}{sep}{f.days > 0 ? (f.days === 365 ? t("oneYear") : `${n(f.days)} ${t("days")}`) : t("never")}<span className="hidden sm:inline">{sep}<kbd className="mono">Ctrl ↵</kbd></span></span>}
+        {!user && <span className="hidden sm:block me-auto min-w-0 text-[12.5px] text-ink3 truncate"><bdi dir="ltr" className="text-ink">{f.name || "…"}</bdi>{sep}{f.gb > 0 ? (f.gb >= 1024 ? `${n(f.gb / 1024)} ${t("tbUnit")}` : `${n(f.gb)} ${t("gb")}`) : t("unlimited")}{sep}{f.days > 0 ? (f.days === 365 ? t("oneYear") : `${n(f.days)} ${t("days", f.days)}`) : t("never")}<span className="hidden sm:inline">{sep}<kbd className="mono">Ctrl ↵</kbd></span></span>}
         <Button variant="quiet" onClick={onClose}>{t("cancel")}</Button><Button variant="primary" loading={busy} onClick={submit}>{user ? t("save") : t("createShare")}</Button></>}>
       <div className="flex flex-col gap-5" onKeyDown={(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); submit(); } }}>
         <FormSection title={t("general")}>
@@ -572,6 +577,10 @@ function UserForm({ open, onClose, onSaved, user, tagSuggest = [] }: { open: boo
             <Label>{t("tags")}</Label>
             <TagInput value={f.tags} onChange={(v) => set("tags", v)} suggestions={tagSuggest} />
           </div>
+          <div className="grid sm:grid-cols-2 gap-3 mt-3">
+            <label><Label>{t("userLangField")}</Label><LangSelect value={f.lang as Lang | ""} empty={t("panelDefault")} onChange={(l) => set("lang", l)} /></label>
+            <label><Label>{t("userTzField")}</Label><ZoneSelect value={f.tz} empty={t("panelDefault")} onChange={(z) => set("tz", z)} /></label>
+          </div>
         </FormSection>
 
         {!user && plans.length > 0 && (
@@ -581,8 +590,8 @@ function UserForm({ open, onClose, onSaved, user, tagSuggest = [] }: { open: boo
             {chosen && <PlanFacts p={chosen} />}
             {chosen && mustPlan && wallet && (
               <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px]">
-                <span>{t("price")}: <b className="num">{n((chosen.resellerPrice ?? chosen.price) * f.count)}</b> {wallet.currency}</span>
-                <span className="text-ink3">{t("balance")}: <span className="num">{n(wallet.balance)}</span></span>
+                <span>{t("price")}: <b className="num">{m.amount((chosen.resellerPrice ?? chosen.price) * f.count)}</b> {m.label()}</span>
+                <span className="text-ink3">{t("balance")}: <span className="num">{m.amount(wallet.balance)}</span></span>
                 <span className="text-ink3 basis-full">{t("planRequired")}</span>
               </div>
             )}
@@ -597,9 +606,9 @@ function UserForm({ open, onClose, onSaved, user, tagSuggest = [] }: { open: boo
           <Input type="number" min={0} step="0.5" value={f.gb} onChange={(e) => set("gb", Math.max(0, +e.target.value || 0))} className="num mt-2 max-w-40" aria-label={t("gb")} />
 
           <div className="mt-5">
-            <Label hint={f.days > 0 ? `${n(f.days)} ${t("days")}` : t("never")}>{t("duration")}</Label>
+            <Label hint={f.days > 0 ? `${n(f.days)} ${t("days", f.days)}` : t("never")}>{t("duration")}</Label>
             <Segmented value={[7, 30, 60, 90, 180, 365, 0].includes(f.days) ? f.days : -1} onChange={(v) => { if (v >= 0) { set("days", v); setDaysTouched(true); } }}
-              options={[7, 30, 60, 90, 180].map((d) => ({ value: d, label: `${n(d)} ${t("days")}` })).concat([{ value: 365, label: t("oneYear") }, { value: 0, label: t("never") }])} />
+              options={[7, 30, 60, 90, 180].map((d) => ({ value: d, label: `${n(d)} ${t("days", d)}` })).concat([{ value: 365, label: t("oneYear") }, { value: 0, label: t("never") }])} />
             <Input type="number" min={0} value={f.days} onChange={(e) => { set("days", Math.max(0, +e.target.value || 0)); setDaysTouched(true); }} className="num mt-2 max-w-40" aria-label={t("days")} />
             {f.days > 0 && (!user || user.firstUseAt === 0) && (
               <div className="mt-3"><Toggle checked={f.startOnFirstUse} onChange={(v) => { set("startOnFirstUse", v); setDaysTouched(true); }} label={t("startOnFirst")} /></div>
@@ -611,7 +620,7 @@ function UserForm({ open, onClose, onSaved, user, tagSuggest = [] }: { open: boo
           <details className="adv-sec mach rounded-2xl" open={!!user}>
             <summary className="flex items-center gap-3 px-4 min-h-12 py-2 cursor-pointer list-none">
               <SlidersHorizontal className="size-4 text-ink3 shrink-0" /><b className="font-semibold">{t("advanced")}</b>
-              <span className="text-[12.5px] text-ink3 truncate min-w-0">{t("deviceLimit")}: {f.ipLimit > 0 ? n(f.ipLimit) : "∞"}{sep}{t("resetPeriod")}: {t(f.resetPeriod === "none" ? "none" : f.resetPeriod)}{sep}{f.inboundIds.length ? `${n(f.inboundIds.length)} ${t("protocols")}` : t("allProtocols")}</span>
+              <span className="text-[12.5px] text-ink3 truncate min-w-0">{t("deviceLimit")}: {f.ipLimit > 0 ? n(f.ipLimit) : "∞"}{sep}{t("resetPeriod")}: {t(f.resetPeriod === "none" ? "none" : f.resetPeriod)}{sep}{f.inboundIds.length ? `${n(f.inboundIds.length)} ${t("protocols", f.inboundIds.length)}` : t("allProtocols")}</span>
               <ChevronDown className="adv-chev size-4 ms-auto text-ink3 shrink-0" />
             </summary>
             <div className="px-4 pb-4 pt-1 flex flex-col gap-5 border-t border-hair">
@@ -655,7 +664,8 @@ function UserForm({ open, onClose, onSaved, user, tagSuggest = [] }: { open: boo
 /** gives a user a plan: days add to the time left, data left is kept;
  * a reseller with a wallet pays for it */
 function RenewDialog({ open, user, plans, onClose, onDone }: { open: boolean; user: User; plans: Plan[]; onClose: () => void; onDone: () => void }) {
-  const { t, n } = useI18n();
+  const { t } = useI18n();
+  const m = useMoney();
   const toast = useToast();
   const { me } = useSession();
   const reseller = !can(me.admin.role, "admin");
@@ -685,8 +695,8 @@ function RenewDialog({ open, user, plans, onClose, onDone }: { open: boolean; us
       <p className="text-[12.5px] text-ink3 mt-3">{t("renewHint")}</p>
       {p && pays && wallet && (
         <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px]">
-          <span>{t("price")}: <b className="num">{n(p.resellerPrice ?? p.price)}</b> {wallet.currency}</span>
-          <span className="text-ink3">{t("balance")}: <span className="num">{n(wallet.balance)}</span></span>
+          <span>{t("price")}: <b className="num">{m.amount(p.resellerPrice ?? p.price)}</b> {m.label()}</span>
+          <span className="text-ink3">{t("balance")}: <span className="num">{m.amount(wallet.balance)}</span></span>
         </div>
       )}
     </Dialog>
@@ -700,7 +710,7 @@ function PlanFacts({ p }: { p: Plan }) {
   return (
     <div className="mt-3 flex flex-wrap gap-1.5">
       <span className={chip}>{p.dataLimit > 0 ? `${n(+(p.dataLimit / GB).toFixed(2))} ${t("gb")}` : t("unlimited")}</span>
-      <span className={chip}>{p.days > 0 ? `${n(p.days)} ${t("days")}` : t("never")}</span>
+      <span className={chip}>{p.days > 0 ? `${n(p.days)} ${t("days", p.days)}` : t("never")}</span>
       <span className={chip}>{t("deviceLimit")}: {p.ipLimit > 0 ? n(p.ipLimit) : t("unlimited")}</span>
       {p.days > 0 && p.startOnFirstUse && <span className={chip}>{t("startOnFirst")}</span>}
     </div>
@@ -761,7 +771,7 @@ function Connections({ u, det }: { u: User; det: Detail | null }) {
         <div className="flex items-center gap-2 px-4 pt-3 pb-2">
           <h4 className="font-semibold text-[15px]">{t("connNow")}</h4>
           <span className="ss">LIVE</span>{list.length > 0 && <span className="led on live" />}
-          <span className="ms-auto text-[12.5px] text-ink2"><b className={cx("num", online > 0 ? "text-online" : "text-ink3")}>{n(online)}</b> {t("connOnlineNow")}{sep}{n(list.length)} {t("mapStatDevices")}{sep}{t("connPlaces").replace("{n}", n(places))}{u.ipLimit > 0 ? `${sep}${t("deviceLimit")}: ${n(u.ipLimit)}` : ""}</span>
+          <span className="ms-auto text-[12.5px] text-ink2"><b className={cx("num", online > 0 ? "text-online" : "text-ink3")}>{n(online)}</b> {t("connOnlineNow", online)}{sep}{n(list.length)} {t("mapStatDevices", list.length)}{sep}{t("connPlaces").replace("{n}", n(places))}{u.ipLimit > 0 ? `${sep}${t("deviceLimit")}: ${n(u.ipLimit)}` : ""}</span>
         </div>
         <Suspense fallback={<Skeleton className="h-[240px] rounded-none" />}>
           <EarthLazy data={map} focusUser={u.id} height={240} compact />
@@ -885,12 +895,12 @@ function UserDetail({ u, onClose, onChanged, tagSuggest }: { u: User; onClose: (
           </Ring>
           <div className="grid grid-cols-2 gap-x-5 gap-y-3.5">
             <KV label={t("status")}><StatusBadge status={cur.status} /></KV>
-            <KV label={t("expiry")}>{cur.daysLeft === null ? t("never") : <span className="num">{n(cur.daysLeft)} {t("days")}{cur.expireAt ? <span className="text-ink3 text-[12px]">{sep}{date(cur.expireAt, lang)}</span> : null}</span>}</KV>
+            <KV label={t("expiry")}>{cur.daysLeft === null ? t("never") : <span className="num">{n(cur.daysLeft)} {t("days", cur.daysLeft)}{cur.expireAt ? <span className="text-ink3 text-[12px]">{sep}{date(cur.expireAt, lang)}</span> : null}</span>}</KV>
             <KV label={t("speedNow")}><span className="num">↓ {speed(cur.speedDown, lang)} · ↑ {speed(cur.speedUp, lang)}</span></KV>
             <KV label={t("lastOnline")}>{cur.online ? <span className="text-online inline-flex items-center gap-1.5"><Dot color="var(--color-online)" pulse size={7} />{t("online")}</span> : ago(cur.lastOnlineAt, lang)}</KV>
             <KV label={t("devices")}><span className="num">{n(det?.deviceList?.length ?? cur.devices)} / {cur.ipLimit > 0 ? n(cur.ipLimit) : "∞"}</span></KV>
             {(() => { const p = pace(series, cur); return p.avg > 0 ? (
-              <KV label={t("connAvg")}><span className="num">{bytes(p.avg, lang)}</span>{p.days != null && <span className={cx("block text-[12px]", p.soon ? "text-warn" : "text-ink3")}>{t("connForecast").replace("{d}", n(p.days))}{p.soon ? t("connForecastSoon") : ""}</span>}</KV>
+              <KV label={t("connAvg")}><span className="num">{bytes(p.avg, lang)}</span>{p.days != null && <span className={cx("block text-[12px]", p.soon ? "text-warn" : "text-ink3")}>{t("connForecast", p.days).replace("{d}", n(p.days))}{p.soon ? t("connForecastSoon") : ""}</span>}</KV>
             ) : null; })()}
             <KV label={t("lifetime")}><span className="num">{bytes(cur.lifetimeUsed, lang)}</span></KV>
           </div>

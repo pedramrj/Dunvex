@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/pedramrj/dunvex/internal/i18n"
@@ -84,6 +85,27 @@ func AmountText(amount int64, c Currency, lang string) string {
 		return l.Int(amount / div)
 	}
 	return l.Fixed(float64(amount)/float64(div), c.Decimals)
+}
+
+// PlainAmount is amount as a file or a program reads it: no grouping, a dot
+// before the decimals, Latin digits ("150000", "5.50"). The CSV exports use
+// it, so a spreadsheet in any language takes it as a number.
+func PlainAmount(amount int64, c Currency) string {
+	neg := amount < 0
+	if neg {
+		amount = -amount
+	}
+	s := strconv.FormatInt(amount, 10)
+	if c.Decimals > 0 {
+		for len(s) <= c.Decimals {
+			s = "0" + s
+		}
+		s = s[:len(s)-c.Decimals] + "." + s[len(s)-c.Decimals:]
+	}
+	if neg {
+		s = "-" + s
+	}
+	return s
 }
 
 // Label names a currency after an amount: its word («تومان», "Toman"),
@@ -309,8 +331,15 @@ func (s Settings) MethodsFor(code string) []string {
 	if s.Zarinpal && s.ZarinpalMerchant != "" && (code == "IRT" || code == "IRR" || code == store.LegacyCurrency) {
 		out = append(out, store.PayZarinpal)
 	}
-	if s.USDT && s.USDTAddress != "" && (code == "USD" || code == "USDT" || code == s.CurrencyCode && s.USDTRate > 0) {
+	usdt := code == "USD" || code == "USDT" || code == s.CurrencyCode && s.USDTRate > 0
+	if s.USDT && s.USDTAddress != "" && usdt {
 		out = append(out, store.PayUSDT)
+	}
+	if s.TONUSDT && s.TONAddress != "" && usdt {
+		out = append(out, store.PayUSDTTON)
+	}
+	if s.TON && s.TONAddress != "" && code == s.CurrencyCode && s.TONRate > 0 {
+		out = append(out, store.PayTON)
 	}
 	return out
 }

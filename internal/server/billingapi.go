@@ -249,7 +249,7 @@ func (s *Server) exportOrders(w http.ResponseWriter, r *http.Request) {
 		return time.Unix(t, 0).UTC().Format("2006-01-02 15:04:05")
 	}
 	err = s.St.EachOrder(f, func(o *store.Order) error {
-		return cw.Write([]string{csvCell(o.Code), o.Kind, csvCell(o.PlanName), billing.AmountText(o.Amount, set.Cur(o.Currency), "en"), csvCell(curName(o.Currency)),
+		return cw.Write([]string{csvCell(o.Code), o.Kind, csvCell(o.PlanName), billing.PlainAmount(o.Amount, set.Cur(o.Currency)), csvCell(curName(o.Currency)),
 			o.Method, o.Status, csvCell(users[o.UserID]), csvCell(admins[o.AdminID]), csvCell(o.Contact),
 			when(o.CreatedAt), when(o.PaidAt), when(o.DoneAt), csvCell(o.PayRef), csvCell(o.Note)})
 	})
@@ -538,6 +538,8 @@ func (s *Server) recordSale(w http.ResponseWriter, r *http.Request) {
 		Amount  int64  `json:"amount"`
 		Contact string `json:"contact"`
 		Note    string `json:"note"`
+		// Currency is what the buyer paid in ("" for the shop's own)
+		Currency string `json:"currency"`
 	}
 	if err := readJSON(r, &in); err != nil {
 		fail(w, 400, "bad request")
@@ -550,7 +552,7 @@ func (s *Server) recordSale(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	o, err := s.bill().Record(billing.Request{Kind: in.Kind, PlanID: in.PlanID, UserID: in.UserID, Contact: in.Contact}, in.Amount, in.Note, a.Username)
+	o, err := s.bill().Record(billing.Request{Kind: in.Kind, PlanID: in.PlanID, UserID: in.UserID, Contact: in.Contact, Currency: in.Currency}, in.Amount, in.Note, a.Username)
 	if err != nil {
 		fail(w, 400, err.Error())
 		return

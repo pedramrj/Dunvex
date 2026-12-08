@@ -8,7 +8,7 @@ import { Button, CopyField, Sheet, useToast } from "./ui";
 
 function message(u: User, t: ReturnType<typeof useI18n>["t"], lang: Lang, n: (v: number) => string) {
   const vol = u.dataLimit > 0 ? bytes(u.dataLimit, lang) : t("unlimited");
-  const time = u.durationDays > 0 ? `${n(u.durationDays)} ${t("days")}${u.expireAt === 0 ? " " + t("msgFromFirst") : ""}` : t("never");
+  const time = u.durationDays > 0 ? `${n(u.durationDays)} ${t("days", u.durationDays)}${u.expireAt === 0 ? " " + t("msgFromFirst") : ""}` : t("never");
   return [t("msgReady"), `${t("name")}: ${u.name}`, `${t("msgVolume")}: ${vol} · ${t("msgTime")}: ${time}`, t("shareLink") + ":", u.subUrl, t("msgGuide")].join("\n");
 }
 

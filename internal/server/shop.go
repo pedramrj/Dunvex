@@ -85,6 +85,8 @@ type orderView struct {
 	Status, StatusText, StatusClass, Note       string
 	Cards                                       []billing.Card
 	CryptoAmount, Address                       string
+	CryptoTitle, AddressLabel                   string       // the coin and its network
+	PayLink                                     template.URL // a TON wallet's link that fills the transfer in
 	AddressQR, SubQR                            template.HTML
 	SubURL                                      string
 	ShowCards, ShowZarinpal, ShowUSDT, TG       bool
@@ -335,6 +337,15 @@ func (s *Server) orderPage(w http.ResponseWriter, r *http.Request, set billing.S
 	case store.PayUSDT:
 		v.ShowUSDT = o.Status == store.OrderPending
 		v.CryptoAmount, v.Address, v.AddressQR = o.CryptoAmount, set.USDTAddress, template.HTML(QRSVG(set.USDTAddress))
+		v.CryptoTitle, v.AddressLabel = l.shop("usdtTitle"), l.shop("usdtAddress")
+	case store.PayTON, store.PayUSDTTON:
+		v.ShowUSDT = o.Status == store.OrderPending
+		link := billing.TONPayLink(set.TONAddress, o.Method, o.CryptoAmount, o.Code)
+		v.CryptoAmount, v.Address, v.AddressQR, v.PayLink = o.CryptoAmount, set.TONAddress, template.HTML(QRSVG(link)), template.URL(link)
+		v.CryptoTitle, v.AddressLabel = l.shop("tonTitle"), l.shop("tonAddress")
+		if o.Method == store.PayUSDTTON {
+			v.CryptoTitle = l.shop("usdtTonTitle")
+		}
 	}
 	if o.Status == store.OrderPaid && o.Kind != store.OrderTopUp {
 		if u, err := s.St.UserByID(o.UserID); err == nil {
@@ -343,7 +354,7 @@ func (s *Server) orderPage(w http.ResponseWriter, r *http.Request, set billing.S
 		}
 	}
 	page.Order = v
-	page.Poll = o.Status == store.OrderReview || (o.Status == store.OrderPending && o.Method == store.PayUSDT)
+	page.Poll = o.Status == store.OrderReview || (o.Status == store.OrderPending && billing.Crypto(o.Method))
 	page.Err, page.Msg = r.FormValue("e"), r.FormValue("m")
 	s.renderShop(w, 200, page)
 }

@@ -67,9 +67,9 @@ export function NetworkPage() {
         )}
         <aside className="flex flex-col gap-4 p-4 border-t border-hair lg:border-t-0 lg:border-s overflow-y-auto overscroll-contain" style={{ maxHeight: full ? "100dvh" : "min(68vh, 640px)" }}>
           <div className="flex flex-wrap gap-2">
-            <Badge color="var(--ok)" className="h-8 px-3"><Dot color="var(--ok)" pulse size={6} />{n(d.online)} {t("online")}</Badge>
+            <Badge color="var(--ok)" className="h-8 px-3"><Dot color="var(--ok)" pulse size={6} />{n(d.online)} {t("online", d.online)}</Badge>
             <Badge color="var(--primary2)" className="h-8 px-3 num">↓ {speed(live.down, lang)} · ↑ {speed(live.up, lang)}</Badge>
-            <Badge color="var(--text2)" className="h-8 px-3">{n(d.inboundsOn)} / {n(d.inbounds)} {t("stations")}</Badge>
+            <Badge color="var(--text2)" className="h-8 px-3">{n(d.inboundsOn)} / {n(d.inbounds)} {t("stations", d.inbounds)}</Badge>
           </div>
           {inspect && (
             <div className="rounded-2xl bg-fg/[.03] border border-hair p-4">
@@ -299,7 +299,7 @@ function Topology({ d, server, onPick }: { d: Overview; server: string; onPick: 
         </circle>
         <foreignObject x={cx0 - 34} y={cy0 - 28} width={68} height={46}><div className="w-full h-full grid place-items-center"><Logo part="emblem" width={60} /></div></foreignObject>
         <text x={cx0} y={cy0 + 84} textAnchor="middle" fill="var(--text)" fontSize={13} fontWeight={700} direction="ltr">{server}</text>
-        <text x={cx0} y={cy0 + 101} textAnchor="middle" fill="var(--ok)" fontSize={11.5}>● {n(d.online)} {t("online")}</text>
+        <text x={cx0} y={cy0 + 101} textAnchor="middle" fill="var(--ok)" fontSize={11.5}>● {n(d.online)} {t("online", d.online)}</text>
       </g>
     </svg>
   );
