@@ -183,6 +183,8 @@ const (
 	PayCard     = "card"     // card to card, with a receipt an admin approves
 	PayZarinpal = "zarinpal" // online gateway
 	PayUSDT     = "usdt"     // USDT on TRON, found on the chain
+	PayTON      = "ton"      // Toncoin, found on the TON chain
+	PayUSDTTON  = "usdt_ton" // USDT on TON, found on the TON chain
 	PayWallet   = "wallet"   // a reseller's balance
 	PayManual   = "manual"   // recorded by an admin
 

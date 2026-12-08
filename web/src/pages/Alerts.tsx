@@ -44,7 +44,7 @@ export function AlertsPage() {
 
   return (
     <div>
-      <PageHead title={t("alerts")} sub={<span className="num">{n(unread)} {t("unread")}</span>}
+      <PageHead title={t("alerts")} sub={<span className="num">{n(unread)} {t("unread", unread)}</span>}
         action={<>
           <Toggle checked={prefs.quiet} onChange={(v) => set("quiet", v)} label={<span className="inline-flex items-center gap-1.5"><BellOff className="size-4" />{t("quietMode")}</span>} />
           <Button icon={<CheckCheck className="size-4" />} onClick={() => set("lastRead", events[0]?.id ?? lastRead)}>{t("markAllRead")}</Button>

@@ -13,6 +13,7 @@ import { reportEn, reportFa } from "./i18n-report";
 import { worldEn, worldFa } from "./i18n-world";
 import { errorsEn, errorsFa } from "./i18n-errors";
 import { eventsEn, eventsFa } from "./i18n-events";
+import { moneyEn, moneyFa } from "./i18n-money";
 
 import { FALLBACK, browserLang, calendarFor, dateTag, factSep, isLang, langInfo, listComma, numberTag, type Calendar, type Lang } from "./langs";
 import { setFormatPrefs } from "./format";
@@ -23,6 +24,7 @@ const fa = {
   ...worldFa,
   ...errorsFa,
   ...eventsFa,
+  ...moneyFa,
   ...domainsFa,
   ...entriesFa,
   ...passkeysFa,
@@ -902,14 +904,12 @@ const fa = {
   bank: "بانک",
   addCard: "افزودن کارت",
   zarinpal: "درگاه زرین‌پال",
-  zarinpalHint: "پرداخت آنلاین با تأیید خودکار. مبلغ‌ها به تومان‌اند.",
   merchantId: "کد مرچنت (۳۶ نویسه)",
   sandbox: "حالت آزمایشی (sandbox)",
   sandboxHint: "فقط برای آزمایش؛ پول واقعی جابه‌جا نمی‌شود.",
   usdtPay: "تتر (USDT روی ترون)",
   usdtHint: "هر سفارش مقدار یکتایی دارد و انتقال روی شبکهٔ ترون خودکار پیدا می‌شود.",
   usdtAddress: "آدرس کیف پول (TRC20، با T شروع می‌شود)",
-  usdtRate: "قیمت هر USDT به تومان",
   tronKey: "کلید TronGrid (اختیاری)",
   resellerWallet: "کیف پول نماینده‌ها",
   resellerWalletHint: "نماینده‌ها شارژ می‌کنند و هزینهٔ هر کاربر از موجودی‌شان کم می‌شود.",
@@ -1559,6 +1559,7 @@ const en: Dict = {
   ...worldEn,
   ...errorsEn,
   ...eventsEn,
+  ...moneyEn,
   ...domainsEn,
   ...entriesEn,
   ...passkeysEn,
@@ -2438,14 +2439,12 @@ const en: Dict = {
   bank: "Bank",
   addCard: "Add card",
   zarinpal: "ZarinPal gateway",
-  zarinpalHint: "Online payment, confirmed automatically. Amounts are in Toman.",
   merchantId: "Merchant ID (36 characters)",
   sandbox: "Test mode (sandbox)",
   sandboxHint: "For testing only; no real money moves.",
   usdtPay: "USDT on TRON",
   usdtHint: "Each order gets its own amount and the transfer is found on the TRON chain automatically.",
   usdtAddress: "Wallet address (TRC20, starts with T)",
-  usdtRate: "Price of 1 USDT in Toman",
   tronKey: "TronGrid key (optional)",
   resellerWallet: "Reseller wallets",
   resellerWalletHint: "Resellers top up, and each user they create is paid from their balance.",
@@ -3092,9 +3091,15 @@ const en: Dict = {
 
 export type Key = keyof Dict;
 
+/** Texts that change with a number, for languages with more than one plural
+ *  form: "<key>_<category>" (CLDR's one, two, few, many...) to the key's text
+ *  for a count in that category. A form a language leaves out uses the key's
+ *  ordinary text. web/src/locales/<code>/forms.ts; internal/i18n checks them. */
+export type Forms = Record<string, string>;
+
 // The texts of the other languages load when one is picked, one folder each
 // (web/src/locales/<code>). A text a language still lacks shows in English.
-const loaders: Partial<Record<Lang, () => Promise<{ default: Partial<Dict> }>>> = {
+const loaders: Partial<Record<Lang, () => Promise<{ default: Partial<Dict>; forms?: Forms }>>> = {
   zh: () => import("../locales/zh"),
   ru: () => import("../locales/ru"),
   ar: () => import("../locales/ar"),
@@ -3104,6 +3109,7 @@ const loaders: Partial<Record<Lang, () => Promise<{ default: Partial<Dict> }>>> 
   tk: () => import("../locales/tk"),
 };
 const dicts: Partial<Record<Lang, Partial<Dict>>> = { fa, en };
+const forms: Partial<Record<Lang, Forms>> = {};
 
 /** A text in a language whose texts are loaded, or undefined while it has none. */
 export const textIn = (l: Lang, k: Key): string | undefined => dicts[l]?.[k];
@@ -3117,7 +3123,9 @@ export async function loadLang(l: Lang): Promise<boolean> {
   const load = loaders[l];
   if (!load) return false;
   try {
-    dicts[l] = (await load()).default;
+    const m = await load();
+    if (m.forms) forms[l] = m.forms;
+    dicts[l] = m.default;
     return true;
   } catch {
     return false;
@@ -3166,7 +3174,9 @@ export interface Prefs {
 
 interface Ctx {
   lang: Lang;
-  t: (k: Key) => string;
+  /** A text; with a count, the language's form of it for that number (a word
+   *  after a count, or a sentence holding one), else the ordinary text. */
+  t: (k: Key, count?: number) => string;
   setLang: (l: Lang) => void;
   /** Persian, Arabic and Urdu run right to left. */
   rtl: boolean;
@@ -3232,10 +3242,12 @@ export function I18nProvider({ children }: { children: ReactNode }) {
     const ntag = numberTag(shown);
     const nf = new Map<number, Intl.NumberFormat>();
     const pf = new Map<number, Intl.NumberFormat>();
+    const shapes = forms[shown];
+    const pr = shapes ? new Intl.PluralRules(ntag) : null;
     const save = (p: Prefs) => picked.current?.(p);
     return {
       lang: shown,
-      t: (k) => dict[k] ?? en[k] ?? k,
+      t: (k, count) => (count === undefined || !pr ? undefined : shapes?.[k + "_" + pr.select(count)]) ?? dict[k] ?? en[k] ?? k,
       setLang: (l) => {
         write("dvx-lang", l);
         setWant(l);

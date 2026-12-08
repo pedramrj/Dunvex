@@ -155,6 +155,17 @@ func (l pageLang) list(names []string, or bool) string { return l.info().List(na
 // its table and key: "page.step2", "shop.buyTitle", "pack.title"…
 var moreText = map[string]map[string]string{}
 
+// addTexts adds sentences in a language to moreText (texts_<code>.go and
+// pack_<code>.go each add theirs).
+func addTexts(code string, m map[string]string) {
+	if moreText[code] == nil {
+		moreText[code] = map[string]string{}
+	}
+	for k, v := range m {
+		moreText[code][k] = v
+	}
+}
+
 // from is key's sentence from a {Persian, English} table in l, else in
 // English.
 func (l pageLang) from(table string, base map[string][2]string, key string) string {

@@ -119,7 +119,7 @@ export function NodesPage() {
         <KV label={t("netNow")}><span className="num flex flex-wrap gap-x-2 whitespace-normal"><span>↓ {speed(s.netDown, lang)}</span><span>↑ {speed(s.netUp, lang)}</span></span></KV>
         <KV label={t("today")}>{bytes(d.today.down + d.today.up, lang)}</KV>
         <KV label={t("thisMonth")}>{bytes(d.month.down + d.month.up, lang)}</KV>
-        <KV label={t("users")}><span className="inline-flex items-center gap-1"><UsersIcon className="size-3.5 text-ink3" /><span className="num">{n(d.users)}{sep}{n(d.online)} {t("online")}</span></span></KV>
+        <KV label={t("users")}><span className="inline-flex items-center gap-1"><UsersIcon className="size-3.5 text-ink3" /><span className="num">{n(d.users)}{sep}{n(d.online)} {t("online", d.online)}</span></span></KV>
         <KV label={t("protocols")}><span className="inline-flex items-center gap-1"><Network className="size-3.5 text-ink3" /><span className="num">{n(d.inboundsOn)} / {n(d.inbounds)}</span></span></KV>
       </div>
       <div className="grid sm:grid-cols-2 gap-4">
@@ -460,7 +460,7 @@ function BridgeSection({ x }: { x: NodeView }) {
         <Network className={cx("size-4 shrink-0", links > 0 ? "text-online" : "text-warn")} />
         <span className="font-semibold">{t("bridge")}</span>
         {links > 0
-          ? <span className="num">{n(links)} {t("bridgeUp")}{since ? <span className="text-ink3"> · {ago(since, lang)}</span> : null}</span>
+          ? <span className="num">{n(links)} {t("bridgeUp", links)}{since ? <span className="text-ink3"> · {ago(since, lang)}</span> : null}</span>
           : <span className="text-warn">{t("bridgeDown")}</span>}
         {err && links === 0 && <bdi dir="ltr" className="basis-full text-[12px] text-bad break-words">{err}</bdi>}
       </div>
@@ -505,7 +505,7 @@ function TunnelState({ x }: { x: NodeView }) {
       <span className="font-semibold">{t("relayTunnel")}</span>
       <span className="text-ink3 num" dir="ltr">:{tun?.port ?? x.relayPort}</span>
       {links > 0
-        ? <span className="num">{n(links)} {t("relayTunnelLinks")} <bdi dir="ltr" className="mono sensitive">{tun?.peer}</bdi>{tun?.since ? <span className="text-ink3"> · {ago(tun.since, lang)}</span> : null}</span>
+        ? <span className="num">{n(links)} {t("relayTunnelLinks", links)} <bdi dir="ltr" className="mono sensitive">{tun?.peer}</bdi>{tun?.since ? <span className="text-ink3"> · {ago(tun.since, lang)}</span> : null}</span>
         : <span className="text-warn">{t("relayTunnelDown")}</span>}
       {err && <bdi dir="ltr" className="basis-full text-[12px] text-bad break-words">{err}</bdi>}
     </div>

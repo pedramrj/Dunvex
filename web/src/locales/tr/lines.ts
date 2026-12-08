@@ -1,3 +1,27 @@
 import type { Dict } from "../../lib/i18n";
 
-export default {} satisfies Partial<Dict>;
+export default {
+  pcOffTitle: "Henüz eklenmedi",
+  pcOffHint: "Varsayılanlarıyla eklemek için birini işaretleyin ya da önce ayarlamak için adını açın.",
+  pcAddAria: "{name} ekle",
+  pcSetUpAria: "{name} ayarla ve ekle",
+  pcOnOffAria: "{name} aç veya kapat",
+  pcAdded: "{name}, {port} portuna eklendi",
+  pcAddedNoPort: "{name} eklendi",
+  pcNeedsTunnel: "Tünel alan adı gerekir",
+  pcDomainFirst: "Önce sunucuya alan adını verin",
+  lineWhy_reality: "Alan adı gerekmez ve sansürcüye gerçek bir siteyi ziyaret gibi görünür: çoğu kullanıcı için ilk tercih.",
+  lineWhy_cdn: "Sunucuya Cloudflare veya başka bir CDN üzerinden ulaşır; böylece sunucunun IP'si gizli kalır ve o IP engellendiğinde de çalışmaya devam eder. Alan adı gerekir.",
+  lineWhy_udp: "UDP ve QUIC üzerinden: kayıplı ağlarda hızlıdır. İnternet kesintileri için DNS ve Ping tünelleri de burada.",
+  lineWhy_classic: "Belirli uygulamalar (Telegram, TrustTunnel, OpenVPN, SSH ve Mieru) ve eski uygulamalar için protokoller.",
+  asAdded: "Eklendi",
+  asAddedN: "{n} eklendi",
+  asOneTaken: "Bu sunucuda zaten var; sunucu başına bir tane",
+  asPortAuto: "Boş: Dunvex boş bir port alır, boşsa {port}.",
+  asPortRandom: "Boş: Dunvex boş bir port alır.",
+  asPortNone: "xICMP port açmaz; numara yalnızca bağlantılarda görünür.",
+  asNameHint: "Kullanıcıların uygulamalarında gördüğü ad; boşsa protokolün adı.",
+  asRequired: "Zorunlu",
+  asFillFirst: "Önce “{field}” alanını doldurun",
+  asNoDomain: "Bu protokol sunucunun alan adını gerektirir ve bu sunucunun henüz alan adı yok.",
+} satisfies Partial<Dict>;

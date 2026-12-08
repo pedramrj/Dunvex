@@ -111,7 +111,7 @@ export default function QualityTable({ onClose }: { onClose: () => void }) {
               <tbody>
                 {rows.map((r) => (
                   <tr key={r.asn} className={cx(sel === "op:" + r.asn && "is-sel")}>
-                    <th scope="row"><bdi>{netName(r.asn, r.org)}</bdi>{r.users > 0 && <span className="qm-sub">{n(r.users)} {t("mapStatUsers")}</span>}</th>
+                    <th scope="row"><bdi>{netName(r.asn, r.org)}</bdi>{r.users > 0 && <span className="qm-sub">{n(r.users)} {t("mapStatUsers", r.users)}</span>}</th>
                     {cols.map((c) => {
                       const on = pick?.asn === r.asn && pick.col === c.id;
                       return (

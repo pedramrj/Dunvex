@@ -173,6 +173,15 @@ func (b *Bot) sendPayment(chat int64, o *store.Order) {
 	case store.PayUSDT:
 		b.sendQR(chat, set.USDTAddress, head+"\n"+fmt.Sprintf(b.t("pay_usdt_text"), esc(o.CryptoAmount), esc(set.USDTAddress)),
 			keyboard{{{Text: b.t("b_order_page"), URL: b.orderPage(o)}}, cancel})
+	case store.PayTON, store.PayUSDTTON:
+		coin := "TON"
+		if o.Method == store.PayUSDTTON {
+			coin = "USDT"
+		}
+		// the QR code is the wallet link: scanned, it fills in the address, the amount and the order's code
+		b.sendQR(chat, billing.TONPayLink(set.TONAddress, o.Method, o.CryptoAmount, o.Code),
+			head+"\n"+fmt.Sprintf(b.t("pay_ton_text"), esc(o.CryptoAmount), coin, esc(set.TONAddress)),
+			keyboard{{{Text: b.t("b_order_page"), URL: b.orderPage(o)}}, cancel})
 	}
 }
 

@@ -139,9 +139,9 @@ export function Stage({ className, height = 520, mission = true, initial }: { cl
         {view !== "gear" && (
           <div className="absolute top-3 [inset-inline-start:12px] flex flex-wrap gap-1.5 max-w-[80%] pointer-events-none">
             {replay.at != null && <span className="stat-chip !border-[color-mix(in_oklab,var(--warn)_55%,transparent)]"><span className="led am" />{t("rpAt").replace("{time}", hourLabel(replay.at, lang))}</span>}
-            <span className="stat-chip"><span className="led on live" />{n(map?.users ?? 0)} {t("mapStatUsers")}</span>
-            <span className="stat-chip">{n(map?.devices ?? 0)} {t("mapStatDevices")}</span>
-            <span className="stat-chip">{n(countries)} {t("mapStatCountries")}</span>
+            <span className="stat-chip"><span className="led on live" />{n(map?.users ?? 0)} {t("mapStatUsers", map?.users ?? 0)}</span>
+            <span className="stat-chip">{n(map?.devices ?? 0)} {t("mapStatDevices", map?.devices ?? 0)}</span>
+            <span className="stat-chip">{n(countries)} {t("mapStatCountries", countries)}</span>
           </div>
         )}
       </div>
@@ -169,7 +169,7 @@ function ReplayStrip() {
     replay.seek(points[k].t);
   };
   return (
-    <div className="replay-strip" aria-label={t("rpTitle")}>
+    <div className="replay-strip" aria-label={t("scReplay")}>
       <button className="btn-ico shrink-0" onClick={() => replay.play(!playing)} aria-label={playing ? t("rpPause") : t("rpPlay")} title={playing ? t("rpPause") : t("rpPlay")}>
         {playing ? <Pause className="size-4" /> : <Play className="size-4" />}
       </button>

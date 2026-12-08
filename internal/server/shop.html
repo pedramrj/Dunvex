@@ -42,6 +42,9 @@ h1{margin:6px 0 6px;font:600 30px/1.35 var(--disp);letter-spacing:-.01em;text-wr
 h1:lang(fa){letter-spacing:0}
 h2{margin:0;font:600 16.5px/1.45 var(--ui)}
 .lead{color:var(--ink2);margin:0 0 22px;font-size:15px;max-width:62ch}
+.curs{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:-8px 0 22px;font-size:14px}.curs>span{color:var(--ink3);margin-inline-end:2px}
+.curs a{color:var(--ink2);text-decoration:none;border:1px solid var(--line2);border-radius:999px;padding:3px 12px;line-height:1.7;background:#0d0e11;transition:color .15s,border-color .15s}
+.curs a:hover{color:var(--ink)}.curs a[aria-current]{color:var(--ink);border-color:var(--acc);background:color-mix(in oklab,var(--acc) 12%,#0d0e11)}
 .muted{color:var(--ink3);font-size:13.5px}
 /* a machined module */
 .mach{position:relative;background:linear-gradient(180deg,#15161a,#0f1013);border:1px solid #1f2126;border-radius:18px;padding:18px;
@@ -147,6 +150,7 @@ footer{text-align:center;margin-top:32px}
 {{if eq .Mode "plans"}}
 <h1>{{.Heading}}</h1>
 <p class="lead">{{.Lead}}</p>
+{{if .Curs}}<nav class="curs" aria-label="{{.T.curMenu}}"><span>{{.T.curMenu}}</span>{{range .Curs}}<a href="{{.Href}}" dir="auto"{{if .On}} aria-current="true"{{end}}>{{.Label}}</a>{{end}}</nav>{{end}}
 {{if .Err}}<div class="alert bad"><i></i><div>{{.Err}}</div></div>{{end}}
 {{if .Plans}}
 <div class="plans">
@@ -250,11 +254,12 @@ footer{text-align:center;margin-top:32px}
 
   {{if .ShowUSDT}}
   <section class="mach">
-    <h2>{{$.T.usdtTitle}}</h2>
+    <h2>{{.CryptoTitle}}</h2>
     <p class="muted" style="margin:6px 0 0">{{$.T.usdtLead}}</p>
     <div class="field"><label>{{$.T.usdtAmount}}</label><div class="cp"><input class="copy big" id="amt" readonly value="{{.CryptoAmount}}"><button class="btn" type="button" onclick="cp('amt',this)">{{$.T.copy}}</button></div></div>
-    <div class="field"><label>{{$.T.usdtAddress}}</label><div class="cp"><input class="copy" id="addr" readonly value="{{.Address}}"><button class="btn" type="button" onclick="cp('addr',this)">{{$.T.copy}}</button></div></div>
+    <div class="field"><label>{{.AddressLabel}}</label><div class="cp"><input class="copy" id="addr" readonly value="{{.Address}}"><button class="btn" type="button" onclick="cp('addr',this)">{{$.T.copy}}</button></div></div>
     <div class="qr" aria-label="QR">{{.AddressQR}}</div>
+    {{if .PayLink}}<a class="btn p wide" href="{{.PayLink}}">{{$.T.openWallet}}</a>{{end}}
   </section>
   {{end}}
 

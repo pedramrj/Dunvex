@@ -14,7 +14,7 @@ type Part = "i" | "n" | "err" | "role" | "state" | "pay" | "reason" | "bulk" | "
 const words: Record<Exclude<Part, "i" | "n" | "err">, Record<string, Key>> = {
   role: { owner: "evRole_owner", admin: "evRole_admin", reseller: "evRole_reseller" },
   state: { active: "evState_active", disabled: "evState_disabled", expired: "evState_expired", limited: "evState_limited", paused: "evState_paused" },
-  pay: { card: "evPay_card", zarinpal: "evPay_zarinpal", usdt: "evPay_usdt", wallet: "evPay_wallet", manual: "evPay_manual" },
+  pay: { card: "evPay_card", zarinpal: "evPay_zarinpal", usdt: "evPay_usdt", usdt_ton: "evPay_usdt_ton", ton: "evPay_ton", wallet: "evPay_wallet", manual: "evPay_manual" },
   reason: { "wrong password": "evReason_password", "wrong two-step code": "evReason_code" },
   bulk: { enable: "evBulk_enable", disable: "evBulk_disable", delete: "evBulk_delete", reset: "evBulk_reset", extend: "evBulk_extend", "add-data": "evBulk_addData" },
   onoff: { on: "evOn", off: "evOff" },

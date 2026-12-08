@@ -1,3 +1,26 @@
 import type { Dict } from "../../lib/i18n";
 
-export default {} satisfies Partial<Dict>;
+export default {
+  passkeys: "Geçiş anahtarları",
+  pkIntro: "Parmak izi, yüzünüz, bir telefon veya güvenlik anahtarıyla giriş yapın: parola yok, kod yok. Özel anahtar cihazınızdan asla çıkmaz.",
+  pkAdd: "Geçiş anahtarı ekle",
+  pkCreate: "Geçiş anahtarı oluştur",
+  pkAddHint: "Yeni bir giriş yolunu yalnızca sizin ekleyebilmeniz için mevcut parolanızı girin. Ardından cihazınız parmak izinizi, yüzünüzü veya PIN kodunuzu ister.",
+  pkName: "Ad (ayırt etmek için)",
+  pkNamePh: "ör. Telefonum",
+  pkAdded: "Geçiş anahtarı eklendi",
+  pkRemoved: "Geçiş anahtarı kaldırıldı",
+  pkRemoveQ: "Bu geçiş anahtarı kaldırılsın mı?",
+  pkRemoveBody: "Artık giriş için kullanılamaz. Parolayla giriş çalışmaya devam eder.",
+  pkNone: "Henüz geçiş anahtarı yok",
+  pkMade: "oluşturuldu",
+  pkUsed: "son kullanım",
+  pkNeverUsed: "henüz kullanılmadı",
+  pkNeedsDomain: "Geçiş anahtarları yalnızca panel bir IP adresiyle değil, HTTPS üzerinden bir alan adıyla açıldığında çalışır. Alan Adları sayfasından bir alan adı ve sertifikasını alın, ardından panel için HTTPS'i açın.",
+  pkNoBrowser: "Bu tarayıcı geçiş anahtarlarını desteklemiyor.",
+  pkSignIn: "Geçiş anahtarıyla giriş yap",
+  pkOr: "veya",
+  pkCancelled: "Geçiş anahtarı onaylanmadı ya da süresi doldu.",
+  pkAlready: "Bu cihazda bu panel için zaten bir geçiş anahtarı var.",
+  pkWrongSite: "Bu geçiş anahtarı başka bir adres için oluşturulmuş.",
+} satisfies Partial<Dict>;

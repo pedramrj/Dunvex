@@ -74,6 +74,10 @@ export type Status = "active" | "pending" | "limited" | "expired" | "disabled" |
 export interface User {
   id: number;
   name: string;
+  /** the language of their page, pack and bot ("" = the panel's default) */
+  lang?: string;
+  /** their IANA time zone ("" = the panel's default) */
+  tz?: string;
   uuid: string;
   password: string;
   subToken: string;
@@ -925,7 +929,7 @@ export interface Plan {
 }
 
 export type OrderStatus = "pending" | "review" | "paid" | "rejected" | "cancelled" | "expired";
-export type PayMethod = "card" | "zarinpal" | "usdt" | "wallet" | "manual";
+export type PayMethod = "card" | "zarinpal" | "usdt" | "usdt_ton" | "ton" | "wallet" | "manual";
 
 export interface Order {
   id: number;
@@ -982,6 +986,11 @@ export interface BillingSettings {
   usdtAddress: string;
   usdtRate: number;
   tronApiKey: string;
+  /** USDT on TON and Toncoin, to one TON address; Toncoin at the owner's price */
+  tonUsdt: boolean;
+  ton: boolean;
+  tonAddress: string;
+  tonRate: number;
   wallet: boolean;
   discount: number;
   orderHours: number;

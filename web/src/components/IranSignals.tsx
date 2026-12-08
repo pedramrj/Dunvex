@@ -44,7 +44,7 @@ export function IranPanel({ view, busy, owner, onCheck, onSave }: {
   const [gb, setGb] = useState(String(view.wearGB));
   const [days, setDays] = useState(String(view.wearDays));
   useEffect(() => { setGb(String(view.wearGB)); setDays(String(view.wearDays)); }, [view.wearGB, view.wearDays]);
-  const every = (m: number) => (m === 0 ? t("iranOff") : m % 60 === 0 ? t("iranEveryHour").replace("{n}", n(m / 60)) : t("iranEveryMin").replace("{n}", n(m)));
+  const every = (m: number) => (m === 0 ? t("iranOff") : m % 60 === 0 ? t("iranEveryHour", m / 60).replace("{n}", n(m / 60)) : t("iranEveryMin", m).replace("{n}", n(m)));
   const run = (p: Promise<unknown>) => { setErr(""); p.catch((e) => setErr(e.message)); };
   const thresholdChanged = gb !== String(view.wearGB) || days !== String(view.wearDays);
 
@@ -90,7 +90,7 @@ export function IranPanel({ view, busy, owner, onCheck, onSave }: {
               <span className="w-24"><Input type="number" min={1} value={gb} onChange={(e) => setGb(e.target.value)} dir="ltr" aria-label={t("wearGB")} /></span>
               <span>{t("wearGB")}</span>
               <span className="w-20"><Input type="number" min={1} value={days} onChange={(e) => setDays(e.target.value)} dir="ltr" aria-label={t("wearDays")} /></span>
-              <span>{t("wearDays")}</span>
+              <span>{t("wearDays", Number(days) || 0)}</span>
               {thresholdChanged && <Button size="sm" variant="primary" onClick={() => run(onSave({ wearGB: +gb, wearDays: +days }))}>{t("save")}</Button>}
             </div>
           </div>
@@ -106,7 +106,7 @@ export function WearBox({ w, gb, days, owner, onReset }: { w?: Wear; gb: number;
   const { t, lang, n } = useI18n();
   if (!w) return null;
   const color = w.level === "past" ? "var(--bad)" : w.level === "worn" ? "var(--warn)" : "var(--ok)";
-  const line = t("wearLine")
+  const line = t("wearLine", days)
     .replace("{gb}", n(w.bytes / 2 ** 30, 1)).replace("{max}", n(gb))
     .replace("{d}", n(w.days, 1)).replace("{days}", n(days));
   return (
@@ -126,7 +126,7 @@ export function WearBox({ w, gb, days, owner, onReset }: { w?: Wear; gb: number;
       <Meter value={Math.min(w.pct, 100)} max={100} />
       {w.level !== "fresh" && (
         <p className={cx("mt-2 text-[12px] leading-relaxed", w.level === "past" ? "text-bad" : "text-warn")}>
-          {w.level === "past" ? t("wearPast").replace("{gb}", n(gb)).replace("{days}", n(days)) : t("wearWorn")}
+          {w.level === "past" ? t("wearPast", days).replace("{gb}", n(gb)).replace("{days}", n(days)) : t("wearWorn")}
         </p>
       )}
       <div className="mt-1.5 flex flex-col gap-0.5 text-[11.5px] text-ink3">

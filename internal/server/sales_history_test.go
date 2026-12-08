@@ -105,6 +105,9 @@ func TestSalesHistory(t *testing.T) {
 	}
 	found := false
 	for _, r := range rows[1:] {
+		if strings.Trim(r[3], "0123456789.") != "" || strings.Contains(r[3], ",") || r[4] == "" { // a plain number a spreadsheet reads, and its currency
+			t.Errorf("amount %q %q", r[3], r[4])
+		}
 		if strings.Contains(r[9], "HYPERLINK") {
 			found = true
 			if !strings.HasPrefix(r[9], "'=") {

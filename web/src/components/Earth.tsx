@@ -335,7 +335,7 @@ export function Earth({ data, focusUser, hl, setHl, height = 520, compact, follo
         <div className="absolute z-10 pointer-events-none rounded-xl border border-hair2 bg-panel/95 px-3 py-2 text-[13px] shadow-xl max-w-[260px]"
           style={{ left: Math.min(tip.x + 14, (box.current?.clientWidth ?? 300) - 260), top: Math.max(8, tip.y - 10) }}>
           <div className="font-semibold"><bdi>{tip.p.city || t("mapUnknownCity")}</bdi> <span className="text-ink3 font-normal">· {regionName(tip.p.cc, lang)}</span></div>
-          <div className="text-ink2">{n(tip.p.devices.length)} {t("mapStatDevices")}{sep}{n(new Set(tip.p.devices.map((d) => d.uid)).size)} {t("mapStatUsers")}</div>
+          <div className="text-ink2">{n(tip.p.devices.length)} {t("mapStatDevices", tip.p.devices.length)}{sep}{n(new Set(tip.p.devices.map((d) => d.uid)).size)} {t("mapStatUsers", new Set(tip.p.devices.map((d) => d.uid)).size)}</div>
           <div className="mt-1 flex flex-wrap gap-1">{[...new Set(tip.p.devices.map((d) => d.user))].slice(0, 8).map((u) => <span key={u} className="mono text-[11.5px] px-1.5 rounded bg-fg/[.06]" dir="ltr">{u}</span>)}</div>
           {tip.p.devices.some((d) => d.org) && <div className="mt-1 text-[12px] text-ink3">{[...new Set(tip.p.devices.map((d) => operatorName(d.asn, d.org, lang)).filter(Boolean))].slice(0, 3).join(" · ")}</div>}
         </div>
@@ -422,10 +422,10 @@ export function EarthView({ height = "auto" }: { height?: number | string }) {
       <div className="relative min-w-0 border-b border-hair lg:border-b-0 lg:border-e">
         <Earth data={data} hl={hl} setHl={setHl} height={height} />
         <div className="absolute top-3 [inset-inline-start:12px] flex flex-wrap gap-1.5 max-w-[80%]">
-          <span className="stat-chip"><span className="led on live" />{n(data?.users ?? 0)} {t("mapStatUsers")}</span>
-          <span className="stat-chip">{n(data?.devices ?? 0)} {t("mapStatDevices")}</span>
-          <span className="stat-chip">{n(stats.countries)} {t("mapStatCountries")}</span>
-          {data?.city && <span className="stat-chip">{n(stats.cities)} {t("mapStatCities")}</span>}
+          <span className="stat-chip"><span className="led on live" />{n(data?.users ?? 0)} {t("mapStatUsers", data?.users ?? 0)}</span>
+          <span className="stat-chip">{n(data?.devices ?? 0)} {t("mapStatDevices", data?.devices ?? 0)}</span>
+          <span className="stat-chip">{n(stats.countries)} {t("mapStatCountries", stats.countries)}</span>
+          {data?.city && <span className="stat-chip">{n(stats.cities)} {t("mapStatCities", stats.cities)}</span>}
         </div>
       </div>
       <aside className="flex flex-col min-h-0 max-h-[640px] lg:max-h-none lg:h-0 lg:min-h-full">
@@ -461,22 +461,22 @@ export function EarthView({ height = "auto" }: { height?: number | string }) {
             <button key={s.id} onClick={() => setHl(hl === "s:" + s.id ? null : "s:" + s.id)} className={cx("row-btn py-2.5", hl === "s:" + s.id && "on")}>
               <span className="size-3 rotate-45 rounded-[2px] shrink-0" style={{ background: s.online ? serverColor(data!.servers, s.id, light) : "var(--map-off)" }} />
               <span className="min-w-0 text-start"><b className="block font-semibold truncate" dir="ltr">{s.name}</b><span className="block text-[12px] text-ink3 truncate">{s.place ? (s.place.city ? s.place.city + " · " : "") + regionName(s.place.cc, lang) : t("mapUnknownCity")}{s.role === "relay" ? " · " + t("mapRelay") : ""}</span></span>
-              <span className="ms-auto text-end text-[12.5px] text-ink2 num whitespace-nowrap">{n(users)} {t("mapStatUsers")}<span className="block text-ink3">{n(devices)} {t("mapStatDevices")}</span></span>
+              <span className="ms-auto text-end text-[12.5px] text-ink2 num whitespace-nowrap">{n(users)} {t("mapStatUsers", users)}<span className="block text-ink3">{n(devices)} {t("mapStatDevices", devices)}</span></span>
             </button>
           ))}
           {tab === "network" && byNet.map((x) => (
             <div key={x.name} className="py-2 border-b border-hair last:border-0">
-              <div className="flex items-center gap-2"><span className="led on live" /><bdi className="font-semibold truncate">{x.name}</bdi><span className="ms-auto text-[12.5px] text-ink2 num whitespace-nowrap">{n(x.users.size)} {t("mapStatUsers")} · {n(x.devices)}</span></div>
+              <div className="flex items-center gap-2"><span className="led on live" /><bdi className="font-semibold truncate">{x.name}</bdi><span className="ms-auto text-[12.5px] text-ink2 num whitespace-nowrap">{n(x.users.size)} {t("mapStatUsers", x.users.size)} · {n(x.devices)}</span></div>
               <div className="segbar mt-1.5"><i style={{ width: (x.devices * 100) / max(byNet.map((y) => y.devices)) + "%" }} /></div>
               {x.asn != null && opOf.get(x.asn) && <OpPaths o={opOf.get(x.asn)!} />}
             </div>
           ))}
           {tab === "network" && idleOps.length > 0 && (
             <div className="mt-3">
-              <div className="text-[12px] text-ink3 mb-1">{t("mapOpWeek").replace("{n}", n(ops?.days ?? 7))}</div>
+              <div className="text-[12px] text-ink3 mb-1">{t("mapOpWeek", ops?.days ?? 7).replace("{n}", n(ops?.days ?? 7))}</div>
               {idleOps.map((o) => (
                 <div key={o.asn} className="py-2 border-b border-hair last:border-0">
-                  <div className="flex items-center gap-2"><span className="led" /><bdi className="font-semibold truncate">{operatorName(o.asn, o.org, lang) || "AS" + o.asn}</bdi><span className="ms-auto text-[12.5px] text-ink3 num whitespace-nowrap">{n(o.users)} {t("mapStatUsers")}</span></div>
+                  <div className="flex items-center gap-2"><span className="led" /><bdi className="font-semibold truncate">{operatorName(o.asn, o.org, lang) || "AS" + o.asn}</bdi><span className="ms-auto text-[12.5px] text-ink3 num whitespace-nowrap">{n(o.users)} {t("mapStatUsers", o.users)}</span></div>
                   <OpPaths o={o} />
                 </div>
               ))}
@@ -512,7 +512,7 @@ export function EarthCard() {
       <div className="flex items-center gap-2 px-4 pt-3 pb-2">
         <h3 className="text-[15px] font-semibold">{t("liveMap")}</h3>
         <span className="ss">LIVE</span><span className="led on live" />
-        <span className="ms-auto text-[12.5px] text-ink2">{n(data?.users ?? 0)} {t("mapStatUsers")}{sep}{n(data?.places.length ?? 0)} {t("mapPlaces")}</span>
+        <span className="ms-auto text-[12.5px] text-ink2">{n(data?.users ?? 0)} {t("mapStatUsers", data?.users ?? 0)}{sep}{n(data?.places.length ?? 0)} {t("mapPlaces", data?.places.length ?? 0)}</span>
         <button className="link-btn" onClick={() => navigate("map")}>{t("mapOpen")}</button>
       </div>
       <Earth data={data} height={300} compact />
