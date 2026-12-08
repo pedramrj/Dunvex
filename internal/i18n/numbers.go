@@ -140,12 +140,27 @@ var byteUnits = map[string][]string{
 	"ru": {"Б", "КБ", "МБ", "ГБ", "ТБ"},
 }
 
+// ByteUnits are the language's B, KB, MB, GB and TB.
+func (l Lang) ByteUnits() []string {
+	if u, ok := byteUnits[l.Code]; ok {
+		return u
+	}
+	return []string{"B", "KB", "MB", "GB", "TB"}
+}
+
+// DigitSet is the language's ten digits, zero first, for a page's own
+// script to write numbers with.
+func (l Lang) DigitSet() string { return l.Digits("0123456789") }
+
+// Decimal is the language's decimal sign.
+func (l Lang) Decimal() string {
+	_, d := l.seps()
+	return d
+}
+
 // Bytes is "26.4 GB" in the language: one decimal below 100, none above.
 func (l Lang) Bytes(b int64) string {
-	units, ok := byteUnits[l.Code]
-	if !ok {
-		units = []string{"B", "KB", "MB", "GB", "TB"}
-	}
+	units := l.ByteUnits()
 	v, i := float64(b), 0
 	for v >= 1024 && i < len(units)-1 {
 		v /= 1024

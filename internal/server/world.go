@@ -77,9 +77,9 @@ func withPageLang(html, lang string) string {
 	return strings.Replace(html, `<html lang="fa" dir="rtl">`, `<html lang="`+l.Code+`" dir="`+l.Dir()+`">`, 1)
 }
 
-// worldStart sets a new panel up in its owner's language: the panel opens in
-// it, its shop sells in that country's money, and users' dates are in the
-// owner's time zone. Anything already set stays.
+// worldStart sets a new panel up in its owner's language: the panel and the
+// Telegram bot speak it, its shop sells in that country's money, and users'
+// dates are in the owner's time zone. Anything already set stays.
 func (s *Server) worldStart(lang, tz string, r *http.Request) {
 	l := i18n.Normalize(lang)
 	if l == "" {
@@ -92,6 +92,7 @@ func (s *Server) worldStart(lang, tz string, r *http.Request) {
 	}
 	if l != "" {
 		keep(store.SettingPanelLang, l)
+		keep("tg_lang", l)
 	}
 	keep(store.SettingBaseCurrency, billing.BaseForLang(l))
 	if tz != "" && i18n.ValidZone(tz) {

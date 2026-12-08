@@ -75,7 +75,8 @@ export function AreaChart({
   const h = hover !== null ? view[hover] : null;
 
   const exportCSV = () => {
-    const rows = [["time", ...series.map((s) => s.label)].join(","), ...data.map((d) => [new Date(d.x * 1000).toISOString(), ...d.v].join(","))];
+    // a label shown in English on a right-to-left page carries direction marks (lib/i18n.tsx); the file needs none
+    const rows = [["time", ...series.map((s) => s.label.replace(/[⁦-⁩]/g, ""))].join(","), ...data.map((d) => [new Date(d.x * 1000).toISOString(), ...d.v].join(","))];
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([rows.join("\n")], { type: "text/csv" }));
     a.download = (exportName ?? "dunvex") + ".csv";

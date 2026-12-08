@@ -49,7 +49,9 @@ func userTexts() map[string]string {
 var counted = []string{"nLines"}
 
 // Every language marked complete has every sentence users read, with the
-// same values and markup, in its own letters.
+// same values and markup, in its own letters. Every other language has at
+// least the whole emergency pack: it is what users have when nothing else
+// loads.
 func TestUserTextTranslations(t *testing.T) {
 	src := userTexts()
 	for _, c := range counted {
@@ -71,7 +73,7 @@ func TestUserTextTranslations(t *testing.T) {
 					continue
 				}
 				missing++
-				if l.Complete {
+				if l.Complete || strings.HasPrefix(k, "pack.") {
 					t.Errorf("%s: no %s (%q)", l.Code, k, en)
 				}
 				continue
@@ -85,9 +87,7 @@ func TestUserTextTranslations(t *testing.T) {
 				k := "pack." + c + "_" + form
 				v, ok := m[k]
 				if !ok {
-					if l.Complete {
-						t.Errorf("%s: no %s", l.Code, k)
-					}
+					t.Errorf("%s: no %s", l.Code, k) // a pack sentence: every language has it
 					continue
 				}
 				en := packText[c][1]
@@ -119,4 +119,40 @@ func TestUserTextTranslations(t *testing.T) {
 // another word order one of its halves is rightly empty.
 func splitKey(k string) bool {
 	return strings.HasSuffix(k, "A") || strings.HasSuffix(k, "B")
+}
+
+// A page sentence a right-to-left language lacks shows in English isolated
+// left to right, so its punctuation stays in place; a translated sentence,
+// Persian and the left-to-right languages are left as they are.
+func TestPageFallbackIsolated(t *testing.T) {
+	const lri, pdi = "\u2066", "\u2069"
+	var missing string
+	for k := range pageText {
+		if _, ok := moreText["ur"]["page."+k]; !ok && pageText[k][1] != "" {
+			missing = k
+			break
+		}
+	}
+	if missing == "" {
+		t.Skip("Urdu has every page sentence")
+	}
+	en := pageText[missing][1]
+	if got := (pageLang{c: "ur"}).texts()[missing]; got != lri+en+pdi {
+		t.Errorf("ur %s = %q, want %q isolated", missing, got, en)
+	}
+	if got := (pageLang{c: "ur"}).t(missing); got != en {
+		t.Errorf("ur t(%s) = %q: only the page's own table is isolated", missing, got)
+	}
+	for _, c := range []string{"fa", "en", "ar", "my", "tk"} {
+		for k, v := range (pageLang{c: c}).texts() {
+			if strings.Contains(v, lri) {
+				t.Errorf("%s %s isolated: %q", c, k, v)
+			}
+		}
+	}
+	for k, v := range (pageLang{c: "ur"}).shopTexts() {
+		if _, ok := moreText["ur"]["shop."+k]; !ok && shopText[k][1] != "" && v != lri+shopText[k][1]+pdi {
+			t.Errorf("ur shop %s = %q, want the English isolated", k, v)
+		}
+	}
 }

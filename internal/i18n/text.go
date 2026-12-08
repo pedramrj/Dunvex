@@ -1,6 +1,9 @@
 package i18n
 
-import "strings"
+import (
+	"strings"
+	"unicode"
+)
 
 // joins is each language's comma between items, and its "and" and "or"
 // before the last one (Arabic's و and أو lean on the next word).
@@ -87,4 +90,16 @@ func (l Lang) Plural(n int64) string {
 		}
 	}
 	return "other"
+}
+
+// ArabicScript reports whether s has a letter in the Arabic script (Persian,
+// Arabic, Urdu). Such text joins its letters, so a page never letter-spaces
+// it or sets it in capitals.
+func ArabicScript(s string) bool {
+	for _, r := range s {
+		if unicode.Is(unicode.Arabic, r) && unicode.IsLetter(r) {
+			return true
+		}
+	}
+	return false
 }

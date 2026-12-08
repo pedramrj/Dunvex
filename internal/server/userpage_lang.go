@@ -18,7 +18,7 @@ import (
 )
 
 // pageLang is a language of i18n.All ("" is Persian, the zero value) and
-// the time zone dates are written in (nil: as given).
+// the time zone dates are written in (withZone sets it; nil: as given).
 type pageLang struct {
 	c   string
 	loc *time.Location
@@ -69,7 +69,7 @@ func (s *Server) userLang(u *store.User, asked string) string {
 }
 
 // withZone sets the time zone l writes dates in: u's own, else the panel's
-// for users.
+// for users, else UTC (what an empty default_tz means).
 func (s *Server) withZone(l pageLang, u *store.User) pageLang {
 	z := ""
 	if u != nil {
@@ -78,10 +78,24 @@ func (s *Server) withZone(l pageLang, u *store.User) pageLang {
 	if z == "" {
 		z = s.St.GetSetting(store.SettingDefaultTZ, "")
 	}
-	if z != "" {
-		l.loc = i18n.Location(z)
-	}
+	l.loc = i18n.Location(z)
 	return l
+}
+
+// zone is the IANA name of the page's time zone ("Asia/Tehran", "UTC"),
+// for the browser to write the page's times in the same one.
+func (l pageLang) zone() string {
+	if l.loc == nil {
+		return ""
+	}
+	return l.loc.String()
+}
+
+// intl is the page's locale for the browser's own date formats: the
+// language, its calendar and its digits ("fa-IR-u-ca-persian-nu-arabext").
+func (l pageLang) intl() string {
+	i := l.info()
+	return i.Tag + "-u-ca-" + i.Calendar("") + "-nu-" + i.Numerals
 }
 
 func (l pageLang) code() string {
@@ -447,9 +461,24 @@ func (l pageLang) langLinks(r *http.Request) []langLink {
 func (l pageLang) texts() map[string]string {
 	out := make(map[string]string, len(pageText))
 	for k := range pageText {
-		out[k] = l.t(k)
+		out[k] = l.onPage("page", pageText, k)
 	}
 	return out
+}
+
+// onPage is from for a page's own table of sentences (rendered as HTML only).
+// A sentence a right-to-left language still lacks shows in English isolated
+// left to right (U+2066…U+2069), so its punctuation and numbers keep their
+// order on the right-to-left page. Never for text that leaves the page (a
+// config's name, a header, a bot message).
+func (l pageLang) onPage(table string, base map[string][2]string, key string) string {
+	v := l.from(table, base, key)
+	if c := l.code(); v != "" && c != "fa" && l.info().RTL {
+		if _, ok := moreText[c][table+"."+key]; !ok {
+			return "⁦" + v + "⁩"
+		}
+	}
+	return v
 }
 
 func (l pageLang) t(key string) string { return l.from("page", pageText, key) }

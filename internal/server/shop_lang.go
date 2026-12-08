@@ -103,7 +103,7 @@ func (l pageLang) shop(key string) string { return l.from("shop", shopText, key)
 func (l pageLang) shopTexts() map[string]string {
 	out := make(map[string]string, len(shopText))
 	for k := range shopText {
-		out[k] = l.shop(k)
+		out[k] = l.onPage("shop", shopText, k)
 	}
 	return out
 }

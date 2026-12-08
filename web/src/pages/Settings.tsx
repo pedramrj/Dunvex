@@ -224,7 +224,7 @@ function OwnerSettings({ tab }: { tab: TabId }) {
         <div className="mt-5"><Toggle checked={s.panel_tls === "true"} onChange={(v) => set("panel_tls", String(v))} label={t("wPanelTls")} /></div>
         <div className="mt-5 grid sm:grid-cols-3 gap-4">
           <label><Label>{t("panelLang")}</Label><LangSelect value={(s.panel_lang || "") as Lang} onChange={(v) => set("panel_lang", v)} empty={t("panelLangAuto")} /></label>
-          <label><Label hint={t("userLangHint")}>{t("userLang")}</Label><LangSelect value={(s.user_lang || "") as Lang} onChange={(v) => set("user_lang", v)} empty={t("userLangAuto")} /></label>
+          <label><Label hint={t("userLangHint")}>{t("usersLang")}</Label><LangSelect value={(s.user_lang || "") as Lang} onChange={(v) => set("user_lang", v)} empty={t("userLangAuto")} /></label>
           <label><Label>{t("defaultTz")}</Label><ZoneSelect value={s.default_tz || ""} onChange={(v) => set("default_tz", v)} empty="UTC" /></label>
         </div>
         <p className="mt-2 text-[12px] text-ink3 leading-relaxed max-w-[70ch]">{t("defaultTzHint")}</p>
@@ -516,7 +516,7 @@ function LanguagePanel() {
 }
 
 function AppearanceTab() {
-  const { t, n } = useI18n();
+  const { t, n, lang } = useI18n();
   const { prefs, set } = usePrefs();
   const presets: { id: string; key: Key; widgets: Widget[]; favorites: string[] }[] = [
     { id: "super", key: "presetSuper", widgets: allWidgets, favorites: ["overview", "users", "security"] },
@@ -534,6 +534,8 @@ function AppearanceTab() {
     { id: "estedad", name: "Estedad", fam: "DVX Estedad" },
     { id: "vazirmatn", name: "Vazirmatn", fam: "DVX Vazirmatn" },
   ] as const;
+  // a line of the script the face is for, in the panel's language when it is written in it
+  const fontSample = lang === "ar" ? "نظرة عامة على الخادم ١٢٨٤" : lang === "ur" ? "سرور کا جائزہ 1284" : "نمای کلی سرور ۱۲۸۴";
   return (
     <>
       <LanguagePanel />
@@ -553,12 +555,12 @@ function AppearanceTab() {
       <Panel title={t("density")}>
         <Segmented value={prefs.density} onChange={(v) => set("density", v)} options={[{ value: "compact", label: t("compact") }, { value: "comfortable", label: t("comfortable") }, { value: "spacious", label: t("spacious") }]} />
       </Panel>
-      <Panel title={t("persianFont")} sub={t("persianFontSub")}>
+      <Panel title={t("arabicFont")} sub={t("arabicFontSub")}>
         <div className="grid sm:grid-cols-2 gap-3">
           {fonts.map((f) => (
             <button key={f.id} onClick={() => set("font", f.id)} aria-pressed={prefs.font === f.id}
               className={cx("rounded-2xl border p-4 text-start transition-[border-color,box-shadow] duration-150", prefs.font === f.id ? "border-primary shadow-[0_0_0_3px_color-mix(in_oklab,var(--primary)_18%,transparent)]" : "border-hair hover:border-hair2")}>
-              <div className="text-[22px] font-bold" style={{ fontFamily: `"${f.fam}"` }} dir="rtl">نمای کلی سرور ۱۲۸۴</div>
+              <div className="text-[22px] font-bold" style={{ fontFamily: `"${f.fam}"` }} dir="rtl" lang={lang === "ar" || lang === "ur" ? lang : "fa"}>{fontSample}</div>
               <div className="text-[12px] text-ink3 mt-1" dir="ltr">{f.name}</div>
             </button>
           ))}

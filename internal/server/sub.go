@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/pedramrj/dunvex/internal/billing"
+	"github.com/pedramrj/dunvex/internal/i18n"
 	"github.com/pedramrj/dunvex/internal/protocol"
 	"github.com/pedramrj/dunvex/internal/store"
 	"github.com/pedramrj/dunvex/internal/util"
@@ -624,10 +625,11 @@ func (s *Server) subPage(w http.ResponseWriter, r *http.Request, u *store.User) 
 		"Days": daysText(v.DaysLeft), "Pending": v.Status == store.StatusPending,
 		"FontBase": s.SubPath() + "_font/", "RingColor": template.CSS(ringColor(pct)), "PctCSS": template.CSS(fmt.Sprintf("%.1f", pct)),
 		"Brand": s.SubPath() + "_brand/", "Paused": "", "DevLimit": "", "Bot": "", "Renew": "", "WebSupport": s.webSupportFor(),
-		"L": l.code(), "Dir": l.dir(), "T": l.texts(), "Langs": l.langLinks(r), "Accent": template.CSS(accentOr(s.St.GetSetting("sub_accent", ""))),
+		"L": l.code(), "Dir": l.dir(), "Intl": l.intl(), "TZ": l.zone(), "Digits": l.info().DigitSet(), "Dec": l.info().Decimal(),
+		"Units": l.info().ByteUnits(), "T": l.texts(), "Langs": l.langLinks(r), "Accent": template.CSS(accentOr(s.St.GetSetting("sub_accent", ""))),
 	}
 	if u.PausedUntil > now {
-		data["Paused"] = l.num(time.Unix(u.PausedUntil, 0).Format("15:04"))
+		data["Paused"] = l.num(l.at(time.Unix(u.PausedUntil, 0)).Format("15:04"))
 	}
 	s.pageFacts(data, u, time.Unix(now, 0), l)
 	routes, srvIdx := s.pageRoutes(data["views"].([]deviceView), want, l, "")
@@ -642,7 +644,7 @@ func (s *Server) subPage(w http.ResponseWriter, r *http.Request, u *store.User) 
 	data["Own"] = s.pageOwnApps(sub, kinds, entries, l)
 	data["State"] = s.pageStateOf(u, v, now, l)
 	data["Plate"] = s.pagePlateFor(u, v, l)
-	data["Chart"] = s.pageChartFor(u, time.Unix(now, 0))
+	data["Chart"] = s.pageChartFor(u, l.at(time.Unix(now, 0)))
 	data["Orders"] = s.pageOrders(r, u, l)
 	if billing.LoadSettings(s.St).Shop {
 		if plans, _ := s.St.Plans(true); len(plans) > 0 {
@@ -714,6 +716,7 @@ func daysText(d *int) string {
 
 var subTmpl = template.Must(template.New("sub").Funcs(template.FuncMap{
 	"safeURL": func(s string) template.URL { return template.URL(s) },
+	"arabic":  i18n.ArabicScript,
 }).Parse(subHTML))
 
 //go:embed userpage.html

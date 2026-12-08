@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/pedramrj/dunvex/internal/billing"
+	"github.com/pedramrj/dunvex/internal/i18n"
 	"github.com/pedramrj/dunvex/internal/store"
 	"github.com/pedramrj/dunvex/internal/util"
 )
@@ -439,6 +440,7 @@ func (s *Server) shopZarinpalBack(w http.ResponseWriter, r *http.Request, o *sto
 
 var shopTmpl = template.Must(template.New("shop").Funcs(template.FuncMap{
 	"safeURL": func(s string) template.URL { return template.URL(s) },
+	"arabic":  i18n.ArabicScript,
 	// 16-digit card numbers read in fours; IBANs and the rest stay as given
 	"group": func(s string) string {
 		if len(s) != 16 || strings.Trim(s, "0123456789") != "" {
