@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -404,5 +405,95 @@ func TestPollLanesSpreadVolume(t *testing.T) {
 				t.Errorf("%s carried only %d bytes: the volume did not spread", key, used)
 			}
 		}
+	}
+}
+
+// Lanes that start while their port already answers: another lane brought the
+// server up and the relay polls all the time, so a lane is asked before and
+// while it starts. Each lane still takes its own frames and only those, and
+// under -race nothing reads a lane's receiver while its Start sets it.
+func TestPollLanesStartWhileServing(t *testing.T) {
+	const n = 4
+	addr := freeTCP(t)
+	path := DerivePollPath([]byte("lanes"))
+	lanes := NewPollServers(addr, path, nil, false, n)
+	var got [n]atomic.Int64 // frames each lane took from its own client
+	var strays atomic.Int64 // frames a lane took that were meant for another
+	recvFor := func(lane int) func([]byte, any) {
+		return func(f []byte, _ any) {
+			if len(f) == 1 && int(f[0]) == lane {
+				got[lane].Add(1)
+			} else {
+				strays.Add(1)
+			}
+		}
+	}
+	if err := lanes[0].Start(recvFor(0)); err != nil { // the port's server comes up with lane 0
+		t.Fatal(err)
+	}
+	defer func() {
+		for _, l := range lanes {
+			l.Close()
+		}
+	}()
+	var clients []*PollClient
+	for i := 1; i < n; i++ {
+		c, err := NewPollClient("http://"+addr+path, "", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := c.Lane(i).Start(func([]byte, any) {}); err != nil {
+			t.Fatal(err)
+		}
+		defer c.Close()
+		clients = append(clients, c)
+	}
+	stop, fed := make(chan struct{}), make(chan struct{})
+	go func() { // each client keeps sending its lane's number
+		defer close(fed)
+		for {
+			for i, c := range clients {
+				c.Send([]byte{byte(i + 1)})
+			}
+			select {
+			case <-stop:
+				return
+			case <-time.After(time.Millisecond):
+			}
+		}
+	}()
+	defer func() { close(stop); <-fed }()
+	waitFor(t, "every lane to be polled before it starts", func() bool {
+		for _, l := range lanes[1:] {
+			l.mu.Lock()
+			polled := len(l.sess) > 0
+			l.mu.Unlock()
+			if !polled {
+				return false
+			}
+		}
+		return true
+	})
+	var wg sync.WaitGroup
+	for i := 1; i < n; i++ {
+		wg.Add(1)
+		go func() { // the other lanes start together
+			defer wg.Done()
+			if err := lanes[i].Start(recvFor(i)); err != nil {
+				t.Error(err)
+			}
+		}()
+	}
+	wg.Wait()
+	waitFor(t, "every lane to take its own frames", func() bool {
+		for i := 1; i < n; i++ {
+			if got[i].Load() == 0 {
+				return false
+			}
+		}
+		return true
+	})
+	if s := strays.Load(); s > 0 {
+		t.Errorf("%d frames went to the wrong lane", s)
 	}
 }

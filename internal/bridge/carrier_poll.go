@@ -255,7 +255,7 @@ type PollServer struct {
 	mu     sync.Mutex
 	sess   map[[pollSIDLen]byte]*pollSess
 	peer   atomic.Pointer[pollSess]
-	recv   func(frame []byte, src any)
+	recv   func(frame []byte, src any) // under mu (see receiver)
 	up     atomic.Bool
 	closed chan struct{}
 	once   sync.Once
@@ -311,7 +311,9 @@ func (s *PollServer) SetPeer(src any) {
 }
 
 func (s *PollServer) Start(recv func(frame []byte, src any)) error {
+	s.mu.Lock()
 	s.recv = recv
+	s.mu.Unlock()
 	if err := s.shared.join(); err != nil {
 		return err
 	}
@@ -410,9 +412,9 @@ func (s *PollServer) serve(w http.ResponseWriter, r *http.Request, body []byte) 
 	copy(id[:], body)
 	ps := s.session(id)
 	frames := splitLenFrames(body[pollSIDLen:])
-	for _, f := range frames {
-		if s.recv != nil {
-			s.recv(f, ps)
+	if recv := s.receiver(); recv != nil {
+		for _, f := range frames {
+			recv(f, ps)
 		}
 	}
 	hold := s.hold
@@ -434,6 +436,16 @@ func (s *PollServer) serve(w http.ResponseWriter, r *http.Request, body []byte) 
 	w.Header().Set("Content-Type", "application/javascript")
 	w.Header().Set("Cache-Control", "no-store")
 	w.Write(out)
+}
+
+// receiver is what Start set, read under the lane's lock: lanes share one
+// server, which the first lane to start brings up, so it can answer a lane's
+// requests before and while that lane starts (the relay never stops polling).
+// The caller calls it outside the lock.
+func (s *PollServer) receiver() func(frame []byte, src any) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.recv
 }
 
 func (s *PollServer) session(id [pollSIDLen]byte) *pollSess {
