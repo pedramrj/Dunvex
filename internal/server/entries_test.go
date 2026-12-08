@@ -20,7 +20,8 @@ import (
 )
 
 // Which network carries which protocol: never a file config, a Telegram proxy
-// or a DNS or ICMP tunnel; over Psiphon, Tor and a local port only TCP.
+// or a DNS or ICMP tunnel; over Psiphon, Tor and a local port only TCP; over
+// Psiphon and Tor, which only Hiddify chains, only what Hiddify opens.
 func TestEntryCarries(t *testing.T) {
 	socks := entryNet{On: true, Link: "socks://proxy.example.net:1080"}
 	vless := entryNet{On: true, Link: "vless://00000000-0000-0000-0000-000000000000@proxy.example.net:443?security=tls#x"}
@@ -29,8 +30,19 @@ func TestEntryCarries(t *testing.T) {
 		n           entryNet
 		want        bool
 	}{
-		{"vless-reality-vision", entryPsiphon, entryNet{}, true},
-		{"vless-reality-vision", entryTor, entryNet{}, true},
+		// Reality on Xray: Hiddify cannot reach it, the Clash and Xray apps can
+		{"vless-reality-vision", entryPsiphon, entryNet{}, false},
+		{"vless-reality-vision", entryTor, entryNet{}, false},
+		{"trojan-reality", entryPsiphon, entryNet{}, false},
+		{"vless-reality-vision", entryWARP, entryNet{}, true},
+		{"vless-reality-vision", entryMASQUE, entryNet{}, true},
+		{"vless-reality-vision", entryLocal, entryNet{}, true},
+		{"vless-reality-vision", entryCustom, vless, true},
+		{"vless-reality-universal", entryPsiphon, entryNet{}, true},
+		{"vless-reality-universal", entryTor, entryNet{}, true},
+		// VLESS Encryption: Hiddify only from 5.6.0, later than its chains
+		{"vless-enc-xhttp", entryPsiphon, entryNet{}, false},
+		{"vless-enc-xhttp", entryWARP, entryNet{}, true},
 		{"hysteria2", entryPsiphon, entryNet{}, false},
 		{"hysteria2", entryTor, entryNet{}, false},
 		{"hysteria2", entryLocal, entryNet{}, false},
@@ -52,7 +64,7 @@ func TestEntryCarries(t *testing.T) {
 		{"trusttunnel", entryPsiphon, entryNet{}, false},
 		{"trusttunnel", entryWARP, entryNet{}, false},
 	} {
-		if got := entryCarries(c.net, c.n, protocol.Get(c.preset)); got != c.want {
+		if got := entryCarries(c.net, c.n, protocol.Get(c.preset), &store.Inbound{Preset: c.preset}); got != c.want {
 			t.Errorf("%s over %s: %v, want %v", c.preset, c.net, got, c.want)
 		}
 	}
@@ -72,6 +84,31 @@ func TestEntryCarries(t *testing.T) {
 	raw, _ := base64.StdEncoding.DecodeString(strings.TrimPrefix(vm, "vmess://"))
 	if !strings.Contains(string(raw), `"ps":"Hop §hide§"`) {
 		t.Errorf("VMess renamed: %s", raw)
+	}
+}
+
+// The kinds every Hiddify that runs a chain opens: the version that brought
+// the chains (4.0.5), or 5 for WARP MASQUE.
+func TestHiddifyChains(t *testing.T) {
+	for _, c := range []struct {
+		kind, net string
+		want      bool
+	}{
+		{"reality", entryWARP, true},
+		{"vless", entryPsiphon, true},
+		{"xhttp", entryLocal, true},
+		{"reality-xray", entryWARP, false}, // it cannot reach Reality on Xray
+		{"reality-xray", entryTor, false},
+		{"tt", entryCustom, false},
+		{"vlessenc", entryWARP, false},   // from 5.6.0, after the chains came in 4.0.5
+		{"vlessenc", entryMASQUE, false}, // from 5.6.0, after 5
+		{"hy2gecko", entryWARP, false},   // from 5.0.0
+		{"hy2gecko", entryMASQUE, true},  // from 5.0.0, as WARP MASQUE itself
+		{"", entryWARP, false},           // a protocol no app is known to open
+	} {
+		if got := hiddifyChains(c.kind, c.net); got != c.want {
+			t.Errorf("%q through %s: %v", c.kind, c.net, got)
+		}
 	}
 }
 
@@ -124,7 +161,8 @@ func TestEntryNetworks(t *testing.T) {
 		}
 		return int64(out["inbound"].(map[string]any)["id"].(float64))
 	}
-	vless, hy2 := add("vless-reality-vision"), add("hysteria2")
+	vless, hy2 := add("vless-reality-universal"), add("hysteria2")
+	xr := add("vless-reality-vision") // Reality on Xray, which Hiddify cannot reach (apps.go)
 	add("trojan-tls")
 	user := &store.User{Name: "sara", UUID: util.UUID(), Password: "sara-pass-0123456789", SubToken: "sara-token-0123456789",
 		Enabled: true, ResetPeriod: "none", IPLimit: 2}
@@ -198,6 +236,75 @@ func TestEntryNetworks(t *testing.T) {
 			if l := strings.Join(links(ua), "\n"); strings.Contains(l, " -> ") {
 				t.Errorf("%s got chains it cannot read:\n%s", ua, l)
 			}
+		}
+	})
+
+	t.Run("Reality on Xray", func(t *testing.T) {
+		// Hiddify cannot open it: no line through Psiphon or Tor, which only
+		// Hiddify chains, and no Hiddify line through any other network; the
+		// Clash and Xray apps open it and keep their copies
+		var name, plain string // the straight config's name, and its link without the name
+		lines := map[int64][]string{}
+		for _, c := range srv.configsFor(user) {
+			if c.InboundID == xr && c.Via == "" {
+				name, plain = c.Name, strings.SplitN(c.Link, "#", 2)[0]
+			}
+			if id, ok := strings.CutPrefix(c.Via, entryVia); ok {
+				lines[c.InboundID] = append(lines[c.InboundID], id)
+			}
+		}
+		if name == "" {
+			t.Fatal("no straight config of Reality on Xray on the user page")
+		}
+		if len(lines[xr]) != 0 || len(lines[vless]) != 6 {
+			t.Errorf("Hiddify lines on the user page: on Reality on Xray %v, on the universal %v", lines[xr], lines[vless])
+		}
+		for _, l := range links("HiddifyNext/5.9.15 (android) like ClashMeta v2ray sing-box") {
+			if strings.HasPrefix(l, plain+"#") && strings.Contains(l, " -> ") {
+				t.Errorf("Hiddify got a chain it cannot open: %s", l)
+			}
+		}
+		if clash := get("mihomo/1.19.34", ""); !strings.Contains(clash, name+" · WARP") {
+			t.Errorf("the Clash profile, which opens Reality on Xray, has no %q through WARP:\n%.600s", name, clash)
+		}
+		var cfgs []map[string]any
+		if err := json.Unmarshal([]byte(get("v2rayNG/1.10.29", "?format=xray")), &cfgs); err != nil {
+			t.Fatal(err)
+		}
+		warpCopy := false
+		for _, c := range cfgs {
+			warpCopy = warpCopy || c["remarks"] == name+" · WARP"
+		}
+		if !warpCopy {
+			t.Errorf("the Xray JSON subscription has no %q through WARP", name)
+		}
+		code, out := owner.do("GET", "/entries", nil)
+		if code != 200 {
+			t.Fatal(code)
+		}
+		copies, _ := json.Marshal(out["copies"].(map[string]any)[itoa(xr)])
+		for _, id := range []string{"warp", "masque", "local", "custom"} {
+			if !strings.Contains(string(copies), `"id":"`+id+`"`) {
+				t.Errorf("no copy through %s: %s", id, copies)
+			}
+		}
+		if strings.Contains(string(copies), `"id":"psiphon"`) || strings.Contains(string(copies), `"id":"tor"`) {
+			t.Errorf("copies through Psiphon or Tor, which only Hiddify chains: %s", copies)
+		}
+	})
+
+	t.Run("the health check", func(t *testing.T) {
+		// an entry config's first hop is in the app: the check probes the
+		// straight configs only
+		straight := false
+		for _, tg := range srv.healthTargets(user) {
+			if strings.HasPrefix(tg.Config.Via, entryVia) {
+				t.Errorf("the check probes %s (%s)", tg.Config.Name, tg.Config.Via)
+			}
+			straight = straight || (tg.Config.InboundID == xr && tg.Config.Via == "")
+		}
+		if !straight {
+			t.Error("the check has no straight Reality on Xray")
 		}
 	})
 

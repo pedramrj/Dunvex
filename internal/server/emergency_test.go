@@ -514,28 +514,6 @@ func TestPackTexts(t *testing.T) {
 // network Hiddify alone chains through, with what its app needs; none of a
 // quick tunnel, whose name changes when the server restarts, or of Hiddify's
 // Tor, which has no bridge; and no word of any of it when they are off.
-func TestHiddifyChains(t *testing.T) {
-	for _, c := range []struct {
-		kind, net string
-		want      bool
-	}{
-		{"reality", entryWARP, true},
-		{"vless", entryPsiphon, true},
-		{"xhttp", entryLocal, true},
-		{"reality-xray", entryWARP, false}, // it cannot reach Reality on Xray
-		{"tt", entryCustom, false},
-		{"vlessenc", entryWARP, false},   // from 5.6.0, and the pack says 4.0.5
-		{"vlessenc", entryMASQUE, false}, // from 5.6.0, and the pack says 5
-		{"hy2gecko", entryWARP, false},   // from 5.0.0
-		{"hy2gecko", entryMASQUE, true},  // from 5.0.0, as WARP MASQUE itself
-		{"", entryWARP, false},           // a protocol no app is known to open
-	} {
-		if got := hiddifyChains(c.kind, c.net); got != c.want {
-			t.Errorf("%q through %s: %v", c.kind, c.net, got)
-		}
-	}
-}
-
 func TestPackEntryNetworks(t *testing.T) {
 	list, install := torExitList, installCloudflared
 	torExitList = ""
