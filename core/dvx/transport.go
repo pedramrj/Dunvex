@@ -872,20 +872,21 @@ func (s *sess) onFrame(j int, pt []byte, src any, wireLen int) {
 }
 
 func (s *sess) push(dseq uint32, payload []byte, now time.Time) {
-	wasEmpty := false
-	s.ro.mu.Lock()
-	wasEmpty = len(s.ro.buf) == 0
-	s.ro.mu.Unlock()
 	s.ro.push(dseq, payload, now)
-	if wasEmpty {
-		s.ro.mu.Lock()
-		gap := len(s.ro.buf) > 0
-		s.ro.mu.Unlock()
-		if gap {
-			select {
-			case s.gapCh <- struct{}{}:
-			default:
-			}
+	// Wake the reorder loop whenever a frame is left buffered, not only on the
+	// empty->non-empty edge. The loop drains the buffer and then parks on gapCh,
+	// so a frame that lands just as it parks would otherwise sit there unseen: the
+	// reorder loop is the only thing that ticks a real gap out (a dvx frame lost on
+	// a blocked carrier never arrives, since its kcp payload is retransmitted under
+	// a fresh sequence), so a missed wakeup froze the stream until the deadline.
+	// Over-signalling is harmless: gapCh is buffered to one and the loop coalesces.
+	s.ro.mu.Lock()
+	gap := len(s.ro.buf) > 0
+	s.ro.mu.Unlock()
+	if gap {
+		select {
+		case s.gapCh <- struct{}{}:
+		default:
 		}
 	}
 }

@@ -489,6 +489,51 @@ func TestReorderBuffer(t *testing.T) {
 	}
 }
 
+// TestPushWakesReorderWhenBufferNonEmpty guards the reorder wakeup against a lost
+// signal. push must post a gapCh wakeup whenever it leaves the reorder buffer
+// non-empty, not only on the empty->non-empty edge: the reorder loop drains the
+// buffer and then parks on gapCh, so a frame buffered just as it parks is stranded
+// unless that push also wakes it. Missing this froze a stream for the whole
+// deadline when a carrier had just been blocked -- its dropped frames leave a real
+// gap that only the reorder loop's tick can skip, and every dvx frame has its own
+// sequence (a kcp retransmit gets a new one), so the gap never fills on its own.
+// It bit only with real parallelism between the receive and reorder goroutines.
+func TestPushWakesReorderWhenBufferNonEmpty(t *testing.T) {
+	s := &sess{ro: newReorder(50*time.Millisecond, func([]byte) {}), gapCh: make(chan struct{}, 1)}
+	pl := func(n uint32) []byte { b := make([]byte, 4); binary.BigEndian.PutUint32(b, n); return b }
+	now := time.Now()
+	pending := func() bool {
+		select {
+		case <-s.gapCh:
+			return true
+		default:
+			return false
+		}
+	}
+	// An in-order frame leaves the buffer empty: no wakeup is needed or wanted.
+	s.push(0, pl(0), now)
+	if pending() {
+		t.Fatal("push woke the reorder loop for an in-order frame")
+	}
+	// A gap buffers a frame: the reorder loop must be woken to tick it out.
+	s.push(2, pl(2), now)
+	if !pending() {
+		t.Fatal("push did not wake the reorder loop for the first buffered frame")
+	}
+	// Model the reorder loop having taken that wakeup but not yet drained the
+	// buffer: frame 2 is still held.
+	if len(s.ro.buf) == 0 {
+		t.Fatal("precondition: frame 2 should still be buffered")
+	}
+	// A further out-of-order frame keeps the buffer non-empty. If this push does
+	// not post a wakeup, a reorder loop that empties and parks right here never
+	// comes back for the held frames -- the stall this guards against.
+	s.push(3, pl(3), now)
+	if !pending() {
+		t.Fatal("push left the reorder buffer non-empty without waking the reorder loop (lost wakeup)")
+	}
+}
+
 func TestFECRebuildsLostFrames(t *testing.T) {
 	var e fecEnc
 	now := time.Now()
