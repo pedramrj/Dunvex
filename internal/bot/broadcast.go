@@ -485,17 +485,21 @@ func (b *Bot) sendAll(r BroadcastRequest, run *Broadcast, to []*store.User, canc
 			b.noteError(run, fmt.Sprint(p))
 		}
 		b.bc.mu.Lock()
-		run.Done = time.Now().Unix()
 		final := *run
-		b.bc.running = nil
 		b.bc.mu.Unlock()
-		b.saveBroadcast(final)
 		who := final.By
 		if who == "" {
 			who = "an admin"
 		}
+		// logged before the run is marked done, so whoever sees it done finds the event too
 		b.d.St.Log("user", "%s sent a message to %d users: %d delivered, %d failed, %d had blocked the bot%s",
 			who, final.Total, final.Sent, final.Failed, final.Blocked, map[bool]string{true: " (stopped)", false: ""}[final.Canceled])
+		b.bc.mu.Lock()
+		run.Done = time.Now().Unix()
+		final = *run
+		b.bc.running = nil
+		b.bc.mu.Unlock()
+		b.saveBroadcast(final)
 	}()
 	kb := b.broadcastKeyboard(r)
 	last := time.Now()
