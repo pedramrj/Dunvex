@@ -34,10 +34,8 @@ import (
 	"time"
 )
 
-// pollHold is how long an empty poll is held open (shorter in tests).
-var pollHold = 15 * time.Second
-
 const (
+	pollHold     = 15 * time.Second // how long a server holds an empty poll open (see PollServer.hold)
 	pollSIDLen   = 16
 	pollMaxBody  = 64 << 10 // frames per request or answer, bytes
 	pollGather   = 15 * time.Millisecond
@@ -251,7 +249,8 @@ type PollServer struct {
 	name     string
 	lane     int
 	shared   *pollShared
-	initiate bool // it sends first (the target starts the handshake)
+	initiate bool          // it sends first (the target starts the handshake)
+	hold     time.Duration // how long it holds an empty poll open: pollHold, set before Start (a test's server holds less)
 
 	mu     sync.Mutex
 	sess   map[[pollSIDLen]byte]*pollSess
@@ -286,7 +285,7 @@ func NewPollServers(bind, path string, cert *tls.Certificate, initiate bool, n i
 	}
 	sh := &pollShared{bind: bind, path: path, cert: cert}
 	for i := 0; i < n; i++ {
-		sh.lanes = append(sh.lanes, &PollServer{name: "poll", lane: i, shared: sh, initiate: initiate,
+		sh.lanes = append(sh.lanes, &PollServer{name: "poll", lane: i, shared: sh, initiate: initiate, hold: pollHold,
 			sess: map[[pollSIDLen]byte]*pollSess{}, closed: make(chan struct{})})
 	}
 	return sh.lanes
@@ -416,7 +415,7 @@ func (s *PollServer) serve(w http.ResponseWriter, r *http.Request, body []byte) 
 			s.recv(f, ps)
 		}
 	}
-	hold := pollHold
+	hold := s.hold
 	if len(frames) > 0 {
 		hold = pollGather // it brought frames: answer at once with whatever is ready
 	}
