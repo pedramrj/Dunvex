@@ -356,6 +356,32 @@ What is **not** yet tested: real carriers against a real border, the full relay/
 wiring (Lynx driven by the live shutdown detector, per-link engine choice), and
 long-run IP-budget behaviour. Those need the live tests listed for the user.
 
+## Countries other than Iran (to build)
+
+Velox, Nox and Lynx were tuned on Iran's border: Nox's default caps come from field reports there, Velox's address
+budgets from Reality addresses that wore out there, and the app's Lynx probes Iranian sites. The panel now serves any
+country with a profile ([COUNTRIES.md](COUNTRIES.md)), and every relay knows its country. Below is what each core
+should take from the profiles. **None of it is built yet**; it is the Core work's list.
+
+**Pass the country down.** The panel would send the relay's country (its `region`) with each link it sets up, and
+the app's subscription would carry the user's; Velox and Nox pick a per-country profile from it, and a country with
+no profile keeps today's (Iran's) defaults.
+
+| Country | Velox | Nox | Lynx |
+|---|---|---|---|
+| Iran | today's defaults: `dest` on the server's own domain, 40 GB per 96 h per address, vudp and vtls | today's caps: ICMP at most 27 MB/s and 45,000 packets/s; TLS-CDN only with ECH | the profile's sites |
+| China | vtls only until measured: fully encrypted first packets are what the GFW blocks passively, and how it treats random UDP is unmeasured; `dest` on the server's own domain (it checks SNIs against DNS); ports beyond 443 in the set (all of 443 was reset for 74 minutes on 20 Aug 2025) | no shutdowns seen: not needed | GitHub, Cloudflare, Python and Debian abroad; Baidu, QQ, Taobao and gov.cn inside |
+| Russia | TCP to foreign hosting freezes after about 16 KB: keep vtls connections under that and spread them, or dial a relay inside Russia; drop the ECH GREASE extension (ECH is blocked there since Nov 2024; whether GREASE is caught is unmeasured); whitelist names (`vk.com`, `ya.ru`, `www.gosuslugi.ru`) as `dest` only from a relay inside Russia | whitelist shutdowns: carry through what stays whitelisted (a relay inside Russia, DNS through Russian resolvers) | the profile's sites |
+| Turkmenistan | many endpoints and fast rotation (whole provider ranges and CDNs are blocked) | — | the profile's sites |
+| Belarus | rotation (known VPN addresses and ports were blocked around the 2025 election) | the shutdown carriers, as in Iran | the profile's sites |
+| Kazakhstan | `dest` never a name OONI saw intercepted; a fallback answered with a certificate that is not `dest`'s means an interception box: count the carrier dead at once | — | the profile's sites |
+| UAE, Saudi Arabia, Qatar, Oman, Egypt | vtls first: their internet-call blocks look at UDP flows, and how they treat vudp is unmeasured | — | the profile's sites |
+| Pakistan, Turkey, Vietnam, Venezuela | `dest` never a blocked platform's name (X, Telegram…) | Venezuela: DNS carriers through the operators' resolvers, not public ones (32 were blocked in Jan 2025) | the profile's sites |
+| Myanmar, Uzbekistan, Cuba, Ethiopia | defaults | regional and national shutdowns: the shutdown carriers, with caps measured there first (none are known) | the profile's sites |
+
+Lynx's probes reach the app through its subscription (`lynx.probes` in the app's native subscription format), so the panel only
+has to fill them from the user's country (`regions.Profile.Probes()`); Lynx itself does not change.
+
 ## Limits
 
 - Imitation is only as good as its template: the Chrome-like ClientHello follows
@@ -596,6 +622,31 @@ Nox) در یک namespace و سرور خارج (آغازگر Nox) در دیگری
 آنچه هنوز آزموده **نشده**: حامل واقعی روبه‌روی مرز واقعی، اتصال کامل رله/نود (Lynx با
 آشکارساز قطعی زنده، انتخاب موتور هر لینک)، و رفتار بلندمدت بودجهٔ IP. اینها به آزمون
 زندهٔ فهرست‌شده برای کاربر نیاز دارند.
+
+## کشورهای دیگر جز ایران (برای ساختن)
+
+Velox، Nox و Lynx روی مرز ایران تنظیم شده‌اند: سقف‌های پیش‌فرض Nox از گزارش‌های میدانی آن‌جاست، سهمیهٔ نشانی‌های
+Velox از نشانی‌های Reality که آن‌جا سوختند، و Lynx اپ سایت‌های ایرانی را می‌سنجد. پنل حالا هر کشوری را که پروفایل
+دارد سرویس می‌دهد ([COUNTRIES.md](COUNTRIES.md)) و هر رله کشورش را می‌داند. در پایین آمده که هر هسته از پروفایل‌ها
+چه باید بگیرد. **هیچ‌کدام هنوز ساخته نشده**؛ این فهرست کار هسته است.
+
+**کشور را پایین بفرستید.** پنل کشور رله (`region` آن) را با هر پیوندی که برپا می‌کند می‌فرستد و اشتراک اپ کشور کاربر
+را؛ Velox و Nox پروفایل هر کشور را از آن برمی‌دارند و کشوری که پروفایل ندارد پیش‌فرض‌های امروز (ایران) را نگه می‌دارد.
+
+| کشور | Velox | Nox | Lynx |
+|---|---|---|---|
+| ایران | پیش‌فرض‌های امروز: `dest` روی دامنهٔ خود سرور، ۴۰ گیگ در ۹۶ ساعت برای هر نشانی، vudp و vtls | سقف‌های امروز: ICMP حداکثر ۲۷ مگابایت و ۴۵ هزار بسته در ثانیه؛ TLS-CDN فقط با ECH | سایت‌های پروفایل |
+| چین | فقط vtls تا وقتی اندازه گرفته شود: دیوار آتشین بستهٔ اولِ کاملاً رمزشده را بی‌صدا می‌بندد و رفتارش با UDP تصادفی سنجیده نشده؛ `dest` روی دامنهٔ خود سرور (SNI را با DNS می‌سنجد)؛ پورت‌هایی جز ۴۴۳ در مجموعه (کل ۴۴۳ در ۲۹ مرداد ۱۴۰۴، ۷۴ دقیقه ریست شد) | قطعی‌ای دیده نشده: لازم نیست | GitHub، کلادفلر، Python و Debian در خارج؛ Baidu، QQ، Taobao و gov.cn در داخل |
+| روسیه | TCP به هاستینگ خارجی بعد از حدود ۱۶ کیلوبایت متوقف می‌شود: اتصال‌های vtls را زیر آن نگه دارید و پخش کنید، یا به رله‌ای در خود روسیه وصل شوید؛ افزونهٔ ECH GREASE را بردارید (ECH آن‌جا از آبان ۱۴۰۳ بسته است و این‌که GREASE هم گیر می‌افتد سنجیده نشده)؛ نام‌های لیست سفید (`vk.com`، `ya.ru`، `www.gosuslugi.ru`) فقط از رله‌ای در خود روسیه `dest` شوند | قطعی با لیست سفید: از راه آن‌چه در لیست سفید می‌ماند (رله‌ای در خود روسیه، DNS از حل‌کننده‌های روسی) | سایت‌های پروفایل |
+| ترکمنستان | نقطه‌های پایانی زیاد و چرخش سریع (بازه‌های کامل شرکت‌ها و CDN‌ها بسته‌اند) | — | سایت‌های پروفایل |
+| بلاروس | چرخش (نشانی‌ها و پورت‌های وی‌پی‌ان‌های شناخته‌شده دور انتخابات ۱۴۰۳ بسته شد) | حامل‌های قطعی، مثل ایران | سایت‌های پروفایل |
+| قزاقستان | `dest` هرگز نامی نباشد که OONI شنودش را دیده؛ اگر fallback با گواهی‌ای جز گواهی `dest` جواب داد، جعبهٔ شنود در کار است: حامل را همان دم مرده حساب کنید | — | سایت‌های پروفایل |
+| امارات، عربستان، قطر، عمان، مصر | اول vtls: بستن تماس اینترنتی در این کشورها به جریان‌های UDP نگاه می‌کند و رفتارش با vudp سنجیده نشده | — | سایت‌های پروفایل |
+| پاکستان، ترکیه، ویتنام، ونزوئلا | `dest` هرگز نام سکویی بسته (ایکس، تلگرام…) نباشد | ونزوئلا: حامل‌های DNS از حل‌کننده‌های اپراتورها، نه حل‌کننده‌های عمومی (۳۲ تایشان دی ۱۴۰۳ بسته شد) | سایت‌های پروفایل |
+| میانمار، ازبکستان، کوبا، اتیوپی | پیش‌فرض‌ها | قطعی‌های منطقه‌ای و سراسری: حامل‌های قطعی، با سقف‌هایی که اول آن‌جا اندازه گرفته شود (هیچ‌کدام معلوم نیست) | سایت‌های پروفایل |
+
+نشانی‌های Lynx از راه اشتراک به اپ می‌رسد (`lynx.probes` در قالب اشتراک خود اپ)، پس پنل فقط باید آن‌ها را از کشور
+کاربر پر کند (`regions.Profile.Probes()`)؛ خود Lynx عوض نمی‌شود.
 
 ## محدودیت‌ها
 

@@ -34,7 +34,7 @@ export function CountriesTab() {
         return (
           <div key={cc} className="flex flex-wrap items-center gap-3 rounded-2xl border border-warn/40 bg-warn/[.08] px-4 py-3 text-[13px]">
             <TriangleAlert className="size-5 text-warn shrink-0" />
-            <span className="flex-1 min-w-0 inline-flex flex-wrap items-center gap-1.5"><Flag cc={cc} />{t("rgUnserved").replace("{n}", n(count)).replace("{country}", nameOf(p))}</span>
+            <span className="flex-1 min-w-0 inline-flex flex-wrap items-center gap-1.5"><Flag cc={cc} />{t(count === 1 ? "rgUnserved1" : "rgUnserved").replace("{n}", n(count)).replace("{country}", nameOf(p))}</span>
             <Button size="sm" variant="primary" loading={busy === "serve" + cc} onClick={() => run("serve" + cc, { served: [...served, cc] })}>{t("rgServe")}</Button>
           </div>
         );
@@ -53,8 +53,8 @@ export function CountriesTab() {
                   <span className="font-semibold">{nameOf(p)}</span>
                   {p.served && <Badge color="var(--ok)">{t("rgServed")}</Badge>}
                   {isDefault && <Badge color="var(--color-primary2)">{t("rgDefault")}</Badge>}
-                  {p.users > 0 && <span className="text-ink3 num">{t("rgUsers").replace("{n}", n(p.users))}</span>}
-                  {p.relays > 0 && <span className="text-ink3 num">{t("rgRelays").replace("{n}", n(p.relays))}</span>}
+                  {p.users > 0 && <span className="text-ink3 num">{t(p.users === 1 ? "rgUsers1" : "rgUsers").replace("{n}", n(p.users))}</span>}
+                  {p.relays > 0 && <span className="text-ink3 num">{t(p.relays === 1 ? "rgRelays1" : "rgRelays").replace("{n}", n(p.relays))}</span>}
                   <span className="ms-auto inline-flex flex-wrap items-center gap-1.5">
                     {p.served && !isDefault && (
                       <Button size="sm" loading={busy === "def" + p.code} onClick={() => run("def" + p.code, { default: p.code })}>{t("rgMakeDefault")}</Button>

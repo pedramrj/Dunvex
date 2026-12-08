@@ -238,7 +238,8 @@ func TestSubscriptionByCountry(t *testing.T) {
 // A relay stands in the country the owner set, else the served one its
 // address is in, else the default; its network watch tries that country's
 // sites, its emergency configs are named for it, and a panel serving several
-// countries gives each user only those of the user's own.
+// countries gives each user only those of the user's own and lists the
+// configs through other countries' relays after the rest.
 func TestRelayCountry(t *testing.T) {
 	srv, st := shutdownServer(t)
 	regionGeo(t, srv)
@@ -291,10 +292,29 @@ func TestRelayCountry(t *testing.T) {
 	if got := names(ivan); got != SOSPrefix+"Moscow · HTTPS" {
 		t.Errorf("ivan (Russia): %s", got)
 	}
-	// one country served: every relay's configs, as before
+	// the configs through a relay in another country come after the user's own
+	// (the last is the emergency config)
+	via := func(u *store.User) string {
+		where := map[int64]string{0: "direct", tehran.ID: "Tehran", moscow.ID: "Moscow"}
+		var out []string
+		for _, c := range srv.orderedConfigs(nil, u) {
+			out = append(out, where[c.RelayID])
+		}
+		return strings.Join(out, ",")
+	}
+	if got := via(alice); got != "direct,Tehran,Moscow,Tehran" {
+		t.Errorf("alice's order (Iran): %s", got)
+	}
+	if got := via(ivan); got != "direct,Moscow,Tehran,Moscow" {
+		t.Errorf("ivan's order (Russia): %s", got)
+	}
+	// one country served: every relay's configs in the panel's order, as before
 	st.SetSetting(regions.ServedKey, "IR")
 	if got := names(ivan); !strings.Contains(got, "Tehran") || !strings.Contains(got, "Moscow") {
 		t.Errorf("one country: %s", got)
+	}
+	if got := via(ivan); got != "direct,Tehran,Moscow,Tehran,Moscow" {
+		t.Errorf("one country's order: %s", got)
 	}
 
 	// the emergency domain's example names the relay's country

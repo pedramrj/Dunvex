@@ -191,13 +191,15 @@ func (s *Server) relayRegion(n *store.Node) *regions.Profile {
 // regionOrder sorts idx (positions in a list) for users in country p: by ISP
 // tier first (what carries traffic on the user's operator stays first, what
 // barely moves stays last), then, among the configs nothing is known about,
+// those through a relay in another country after the rest (away; nil: none),
 // the ones the country's profile prefers first and the ones it says are
 // detected there last. It keeps the panel's order otherwise.
-func regionOrder(idx []int, tier func(i int) (int, float64), p *regions.Profile, preset func(i int) (string, string)) {
+func regionOrder(idx []int, tier func(i int) (int, float64), p *regions.Profile, preset func(i int) (string, string), away func(i int) bool) {
 	rank := func(i int) int {
 		id, group := preset(i)
 		return p.Rank(id, group)
 	}
+	far := func(i int) bool { return away != nil && away(i) }
 	sort.SliceStable(idx, func(a, b int) bool {
 		ta, sa := tier(idx[a])
 		tb, sb := tier(idx[b])
@@ -205,12 +207,41 @@ func regionOrder(idx []int, tier func(i int) (int, float64), p *regions.Profile,
 			return ta < tb
 		}
 		if ta == 1 {
+			if fa, fb := far(idx[a]), far(idx[b]); fa != fb {
+				return fb
+			}
 			if ra, rb := rank(idx[a]), rank(idx[b]); ra != rb {
 				return ra < rb
 			}
 		}
 		return sa > sb
 	})
+}
+
+// awayRelays are the relays standing in another country than p when the
+// panel serves several (nil otherwise): a relay is for the users of its own
+// country, so its configs come after theirs for everyone else.
+func (s *Server) awayRelays(p *regions.Profile) map[int64]bool {
+	if p == nil || len(s.regionsServed()) < 2 {
+		return nil
+	}
+	nodes, err := s.St.Nodes()
+	if err != nil {
+		return nil
+	}
+	var m map[int64]bool
+	for _, n := range nodes {
+		if !n.IsRelay() {
+			continue
+		}
+		if where := s.relayRegion(n); where != nil && where.Code != p.Code {
+			if m == nil {
+				m = map[int64]bool{}
+			}
+			m[n.ID] = true
+		}
+	}
+	return m
 }
 
 // ---------------------------------------------------------------- API

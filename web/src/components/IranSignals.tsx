@@ -173,7 +173,8 @@ function OoniBlock({ view, owner, onSave }: { view: IranView; owner: boolean; on
               <ul className="flex flex-col gap-1">
                 {rows.map((r) => {
                   const usable = r.measured - r.failure;
-                  const line = t("rgOoniLine").replace("{bad}", n(r.anomaly + r.confirmed)).replace("{n}", n(usable));
+                  const bad = r.anomaly + r.confirmed;
+                  const line = t(bad === 1 ? "rgOoniLine1" : "rgOoniLine").replace("{bad}", n(bad)).replace("{n}", n(usable));
                   return (
                     <li key={r.name} className="flex items-center gap-2 text-[12px]" title={r.status === "none" ? undefined : line}>
                       <bdi dir="ltr" className="mono truncate min-w-0 flex-1 sensitive">{r.name}</bdi>
@@ -247,10 +248,11 @@ export function BlockedFromIran({ results, server }: { results: IranResult[]; se
   const mine = results.filter((r) => (r.server ?? "") === server && isBlocked(r.status));
   if (!mine.length) return null;
   const countries = [...new Set(mine.map((r) => c.code(r.country)))];
+  const configs = new Set(mine.map((r) => r.inboundId)).size;
   return (
     <div className="mb-5 rounded-xl border border-bad/30 bg-bad/[.06] px-3.5 py-3 text-[12.5px]">
       <div className="flex items-center gap-2 font-semibold text-bad mb-1.5"><ShieldAlert className="size-4" />
-        {t("rgServerBlocked").replace("{n}", n(new Set(mine.map((r) => r.inboundId)).size)).replace("{country}", countryList(countries, lang, c.regions))}</div>
+        {t(configs === 1 ? "rgServerBlocked1" : "rgServerBlocked").replace("{n}", n(configs)).replace("{country}", countryList(countries, lang, c.regions))}</div>
       <ul className="flex flex-col gap-1">
         {mine.map((r) => (
           <li key={`${r.relayId}-${r.inboundId}-${r.addr}-${r.sni ?? ""}`} className="flex flex-wrap gap-x-2">
