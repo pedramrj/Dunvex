@@ -289,6 +289,73 @@ Phones could speak Velox directly (vtls over TCP and vudp over UDP to the relay)
 and Nox's DNS and CDN carriers. This needs a Dunvex client app on Android and iOS;
 the protocol is ready for it, the app is not built, and the decision is the user's.
 
+## Velox and Nox user inbounds (phase 3)
+
+Phase 3 lets a phone's Dunvex app speak Velox (and, later, Nox) straight to a node
+or relay, instead of Dunvex Core only carrying bytes between two servers we own.
+This section is the contract three sessions build to; it is a **draft** until the
+cross-session fields below are agreed (the Persian mirror follows once they are).
+
+Three sides, three owners:
+
+- **Server side (this work).** A Velox or Nox *user inbound*: a `core/velox` or
+  `core/nox` server a user's app dials directly. It is one more inbound in the
+  existing node/relay inbound model (`internal/node`, `internal/relay`,
+  `store.Inbound`) — its own traffic counters, listed in a user's `InboundIDs`
+  like any protocol — plus panel admin management (the inbound type, key
+  generation, ports) and a server-side function that returns, for one user, the
+  entry data the emitter needs.
+- **Panel emitter** — the app-ui session (`docs/APP.md`): emits the entry in the
+  app's own subscription format.
+- **Client parser** — the app-core session (`clients/core/API.md`): reads the
+  entry and opens the session.
+
+### Per-user credential (the field change to agree)
+
+Today a Velox entry carries only the server's shared `psk` and `serverPub`, so
+every user would share one key: the panel could not revoke a single user, enforce
+that user's limits, or attribute traffic. The `psk` stays as the endpoint's shared
+obfuscation key — it makes the endpoint uniform and is not a user secret. We add a
+per-user credential:
+
+- **`userKey`** — a per-user secret (base64), issued and stored by the panel per
+  user (as a VLESS `uuid` or a Trojan password is today), carried in the Velox
+  (and later Nox) entry. The app presents it *inside* the established, encrypted
+  dvx session (on its first stream, the way Trojan sends its password); the server
+  validates it against the user store, attributes the session to that user,
+  enforces that user's data/device/expiry limits, and revokes by disabling the
+  user or rotating the key. An unauthenticated session is spliced to the decoy, as
+  vtls already does. The key is opaque to the app, which only carries and presents
+  it. One `userKey` per user covers all that user's Velox/Nox inbounds. (Name open
+  to the parser/emitter sessions; the field and its meaning are the contract.)
+
+Proposed entry shape (Velox), one field added to the shape in the app-core docs:
+
+    {"key":"…","name":"Velox","velox":{"psk":"…","serverPub":"…",
+     "serverName":"…","userKey":"…","endpoints":[{"ip":"…","udpLo":0,
+     "udpHi":0,"udpPorts":0,"tlsPort":0}]}}
+
+The server-side entry-data function returns exactly these fields for one user, and
+the emitter builds the entry from it; its signature is agreed with app-ui.
+
+### Order and the pairing rule
+
+- **Velox user inbound first** — the app already has a Velox client.
+- The **Nox server inbound** is built now (it is not a user preset, so the
+  app-has-no-Nox-client rule does not block it), but **no Nox user preset** ships
+  until app-core's Nox client lands — the two go out in one batch.
+
+### Emergency pack
+
+A Nox carrier over DNS or ICMP is a shutdown path, so any phase-3 config meant for
+a shutdown updates the emergency pack (`internal/server/emergency*.go`,
+`docs/EMERGENCY.md`, English and Persian) in the same change.
+
+### Country profiles
+
+Not defined here; the regions work owns them (`docs/COUNTRIES.md`). Once these
+inbounds exist, its "what works where" table should list them.
+
 ## The program
 
 ```
