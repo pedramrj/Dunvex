@@ -633,19 +633,6 @@ func packVia(l pageLang, T map[string]template.HTML, net string, n entryNet) tem
 	return T["aVia"]
 }
 
-// hiddifyChains reports whether every Hiddify that runs a chain through
-// network net (4.0.5 or newer, 5 for WARP MASQUE, as the pack says) opens one
-// on a line of kind k: never Reality on Xray, which it cannot reach and its
-// own address leaves out, or a kind it opens only from a later version.
-func hiddifyChains(k, net string) bool {
-	need := entryHiddify
-	if net == entryMASQUE {
-		need = entryHiddifyMASQUE
-	}
-	st, since := appByID["hiddify"].opens(k)
-	return st == "y" && (since == "" || compareVersions(since, need) <= 0)
-}
-
 // packLocal is the app a local line goes through, known by its port (a
 // Psiphon for Windows by its name), and the key of the text that sets it up.
 func packLocal(port int, label string) (app, setup string) {

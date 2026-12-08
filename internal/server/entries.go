@@ -8,9 +8,10 @@ package server
 //
 // Each network that is on gives every protocol it can carry one more config,
 // "<config> · <network>", only to the apps that can chain it: Hiddify (a
-// "config -> first hop" line), the Clash Meta apps (dialer-proxy), the
-// sing-box apps (detour) and v2rayNG / v2rayN through the Xray JSON
-// subscription (dialerProxy). An app that cannot chain gets none of them.
+// "config -> first hop" line, on the protocols it opens), the Clash Meta apps
+// (dialer-proxy), the sing-box apps (detour) and v2rayNG / v2rayN through the
+// Xray JSON subscription (dialerProxy). An app that cannot chain gets none of
+// them.
 
 import (
 	"context"
@@ -202,8 +203,10 @@ func entryTCPOnly(id string, n entryNet) bool {
 
 // entryCarries reports whether network id can carry the protocol: never a
 // file config (.conf, .ovpn), a Telegram proxy or a DNS or ICMP tunnel; over
-// a TCP-only network, no UDP protocol.
-func entryCarries(id string, n entryNet, p *protocol.Preset) bool {
+// a TCP-only network, no UDP protocol; over Psiphon and Tor, which only
+// Hiddify chains, only a protocol every Hiddify that chains opens (never
+// Reality on Xray).
+func entryCarries(id string, n entryNet, p *protocol.Preset, in *store.Inbound) bool {
 	if p == nil || protocol.IsDNSTunnel(p) || protocol.IsXICMP(p) || protocol.IsOpenVPN(p) {
 		return false
 	}
@@ -217,10 +220,32 @@ func entryCarries(id string, n entryNet, p *protocol.Preset) bool {
 		// Psiphon, Tor and a local port cannot carry)
 		return false
 	}
+	switch id {
+	case entryPsiphon, entryTor: // built into Hiddify only (entryHops)
+		if !hiddifyChains(configKind(p, in), id) {
+			return false
+		}
+	}
 	if entryTCPOnly(id, n) {
 		return p.Network == "tcp" && p.Transport() != "kcp"
 	}
 	return true
+}
+
+// hiddifyChains reports whether every Hiddify that runs a chain through
+// network net (4.0.5 or newer, 5 for WARP MASQUE) opens one on a config of
+// kind k (apps.go): never Reality on Xray, which it cannot reach and its own
+// address leaves out, or a kind it opens only from a later version. A line it
+// cannot run is never given: no copy through Psiphon or Tor (entryCarries), no
+// Hiddify line through another network (entryConfigs), none in the pack
+// (emergency.go).
+func hiddifyChains(k, net string) bool {
+	need := entryHiddify
+	if net == entryMASQUE {
+		need = entryHiddifyMASQUE
+	}
+	st, since := appByID["hiddify"].opens(k)
+	return st == "y" && (since == "" || compareVersions(since, need) <= 0)
 }
 
 // entryOff reports whether the admin turned off this protocol's copy through id.
@@ -255,7 +280,7 @@ func (s *Server) entryItems(u *store.User, items []profileItem) []profileItem {
 			continue
 		}
 		for _, id := range live {
-			if entryEdge(id) || !entryCarries(id, nets[id], it.p) || entryOff(it.in, id) {
+			if entryEdge(id) || !entryCarries(id, nets[id], it.p, it.in) || entryOff(it.in, id) {
 				continue
 			}
 			name := it.name + " · " + entryTitle(id, nets[id])
@@ -366,7 +391,8 @@ func renameLink(link, name string) string {
 }
 
 // entryConfigs adds the entry configs to a user's list (the user page and the
-// links subscription) as the lines Hiddify reads: "config -> first hop".
+// links subscription) as the lines Hiddify reads: "config -> first hop", only
+// on the protocols every Hiddify that chains opens (hiddifyChains).
 func (s *Server) entryConfigs(u *store.User, out []ConfigEntry) []ConfigEntry {
 	nets := s.entryNets()
 	if len(entryLive(nets)) == 0 {
@@ -376,6 +402,9 @@ func (s *Server) entryConfigs(u *store.User, out []ConfigEntry) []ConfigEntry {
 		id, ok := strings.CutPrefix(it.via, entryVia)
 		if !ok {
 			continue
+		}
+		if !entryEdge(id) && !hiddifyChains(configKind(it.p, it.in), id) {
+			continue // a line Hiddify cannot run; the Clash and Xray apps that open the protocol keep their copy (entryHops)
 		}
 		l := protocol.Link(it.p, it.in, u, it.env, it.name)
 		if l == "" || strings.Contains(l, " -> ") {
@@ -784,7 +813,7 @@ func (s *Server) entryCopies(nets map[string]entryNet) map[int64][]entryCopy {
 	for _, in := range inbounds {
 		p := protocol.Get(in.Preset)
 		for _, id := range live {
-			if (entryEdge(id) && edge[id][in.ID]) || (!entryEdge(id) && entryCarries(id, nets[id], p)) {
+			if (entryEdge(id) && edge[id][in.ID]) || (!entryEdge(id) && entryCarries(id, nets[id], p, in)) {
 				out[in.ID] = append(out[in.ID], entryCopy{id, entryTitle(id, nets[id]), !entryOff(in, id)})
 			}
 		}
