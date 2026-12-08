@@ -1,7 +1,8 @@
 // Thin client for the Dunvex admin API.
+import type { Currency, MoneyInfo } from "./money";
 declare global {
   interface Window {
-    __DVX__?: { base: string; version: string };
+    __DVX__?: { base: string; version: string; lang?: string };
   }
 }
 
@@ -156,6 +157,14 @@ export interface Admin {
   balance?: number;
   /** a reseller may add time, data, devices or protocols without paying from the wallet */
   freeChanges?: boolean;
+  /** the admin's own language, calendar and time zone, the same in every browser */
+  prefs?: AdminPrefs;
+}
+
+export interface AdminPrefs {
+  lang?: string;
+  calendar?: string;
+  tz?: string;
 }
 
 export interface Quota {
@@ -169,6 +178,8 @@ export interface Me {
   admin: Admin;
   version: string;
   quota?: Quota;
+  /** the shop's money: its own currency, the ones it sells in (lib/money.ts) */
+  money?: MoneyInfo;
 }
 
 export interface StatusInfo {
@@ -898,7 +909,10 @@ export interface Plan {
   id: number;
   name: string;
   note: string;
+  /** in the shop's own currency */
   price: number;
+  /** in the shop's other currencies (none: not sold in it) */
+  prices?: Record<string, number>;
   dataLimit: number;
   days: number;
   ipLimit: number;
@@ -922,6 +936,8 @@ export interface Order {
   userId: number;
   adminId: number;
   amount: number;
+  /** the currency of amount ("" for an order from before currencies: the shop's own) */
+  currency?: string;
   method: PayMethod;
   status: OrderStatus;
   contact: string;
@@ -944,13 +960,18 @@ export interface Order {
   page: string;
 }
 
-export interface BankCard { number: string; holder: string; bank: string }
+export interface BankCard { number: string; holder: string; bank: string; currency?: string }
 
 export interface BillingSettings {
   shop: boolean;
   bot: boolean;
   title: string;
+  /** an older panel's own name for its money */
   currency: string;
+  /** the shop's own currency, the ones buyers can pay in, and the ones the owner added */
+  currencyCode: string;
+  currencies: string[];
+  customCurrencies: Currency[];
   support: string;
   card: boolean;
   cards: BankCard[];
@@ -983,6 +1004,8 @@ export interface OrderTotals {
   fromWallets: number;
   /** paid but not applied yet */
   undelivered: number;
+  /** money in the shop's other currencies, never added to received */
+  byCurrency?: { currency: string; paid: number; received: number; fromWallets: number }[];
 }
 
 export interface WalletTx { id: number; adminId: number; amount: number; balance: number; orderId: number; note: string; at: number }
@@ -993,6 +1016,7 @@ export interface WalletInfo {
   discount: number;
   methods: PayMethod[] | null;
   currency: string;
+  currencyCode?: string;
   transactions: WalletTx[];
 }
 
@@ -1053,7 +1077,7 @@ export interface AnalyticsData {
   countries: APart[];
   ispDays: APart[];
   devicesNow: { total: number; countries: AKV[]; operators: AKV[]; protocols: AKV[]; servers: AKV[] };
-  sales: { currency: string; series: AMoney[]; total: number; count: number; prevTotal: number; prevCount: number; open: number; buyers: number; byPlan: AMoneyPart[]; byMethod: AMoneyPart[]; byKind: AMoneyPart[]; statuses: Record<string, number> };
+  sales: { currency: string; currencyCode?: string; others?: AMoneyPart[]; series: AMoney[]; total: number; count: number; prevTotal: number; prevCount: number; open: number; buyers: number; byPlan: AMoneyPart[]; byMethod: AMoneyPart[]; byKind: AMoneyPart[]; statuses: Record<string, number> };
   security: {
     events: AEventCount[]; failed: AEventCount[]; failedCount: number; prevFailed: number; recentFails: Event[];
     hits: AHitDay[]; hitTotals: Record<string, number>; hosts: AHost[];

@@ -4,7 +4,7 @@ import { api, BASE, money, type BillingSettings, type BillingSummary, type Inbou
 import { ago, bytes, cx, date, dateTime, GB } from "../lib/format";
 import { monthLabel, monthRange, periodBounds, type Period } from "../lib/period";
 import { usePaged } from "../lib/usePaged";
-import { useI18n, type Key } from "../lib/i18n";
+import { useI18n, type Key, type Lang } from "../lib/i18n";
 import { Badge, Button, Checkbox, ConfirmButton, CopyField, Dialog, Dot, Empty, ErrorState, IconButton, Input, KV, Label, Panel, Segmented, Select, Sheet, Skeleton, StatCard, Tabs, Textarea, Toggle, useToast } from "../components/ui";
 import { type User } from "../lib/api";
 import { PageHead, useSession } from "../App";
@@ -499,7 +499,7 @@ export function WalletHistory({ path, currency, refreshMs = 0 }: { path: string;
   );
 }
 
-export function TxList({ txs, currency, lang }: { txs: WalletTx[]; currency: string; lang: "fa" | "en" }) {
+export function TxList({ txs, currency, lang }: { txs: WalletTx[]; currency: string; lang: Lang }) {
   const { t, n } = useI18n();
   if (txs.length === 0) return <Empty icon={<Wallet className="size-6" />} title={t("noTransactions")} />;
   return (

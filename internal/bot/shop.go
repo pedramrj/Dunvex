@@ -58,16 +58,13 @@ func money(v int64) string {
 func (b *Bot) planLine(p *store.Plan, cur string) string {
 	data := b.t("unlimited")
 	if p.DataLimit > 0 {
-		b.mu.Lock()
-		fa := b.lang != "en"
-		b.mu.Unlock()
-		data = billing.DataText(p.DataLimit, fa)
+		data = dataText(p.DataLimit, b.language())
 	}
 	days := b.t("no_expiry")
 	if p.Days > 0 {
 		days = strconv.Itoa(p.Days) + " " + b.t("days")
 	}
-	return fmt.Sprintf("%s · %s · %s · %s %s", p.Name, data, days, money(p.Price), cur)
+	return fmt.Sprintf("%s · %s · %s · %s %s", p.Name, data, days, b.amount(billing.LoadSettings(b.d.St), p.Price, ""), cur)
 }
 
 // onShopButton handles the buyer's buttons; it reports whether it did.
@@ -94,7 +91,7 @@ func (b *Bot) onShopButton(chat, msg int64, data string) bool {
 			if renew {
 				d += ":r"
 			}
-			kb = append(kb, []button{{Text: b.planLine(p, set.Currency), Data: d}})
+			kb = append(kb, []button{{Text: b.planLine(p, b.curLabel(set, "")), Data: d}})
 		}
 		b.send(chat, map[bool]string{false: b.t("pick_plan"), true: b.t("pick_renew")}[renew], kb)
 	case "sp": // a plan: how to pay
@@ -113,7 +110,7 @@ func (b *Bot) onShopButton(chat, msg int64, data string) bool {
 		for _, m := range set.Methods() {
 			kb = append(kb, []button{{Text: b.t("pay_" + m), Data: "so:" + strconv.FormatInt(p.ID, 10) + ":" + m + r}})
 		}
-		b.send(chat, "<b>"+esc(b.planLine(p, set.Currency))+"</b>\n\n"+b.t("pick_method"), kb)
+		b.send(chat, "<b>"+esc(b.planLine(p, b.curLabel(set, "")))+"</b>\n\n"+b.t("pick_method"), kb)
 	case "so": // order it
 		id, _ := strconv.ParseInt(arg(parts, 1), 10, 64)
 		req := billing.Request{Kind: store.OrderNew, PlanID: id, Method: arg(parts, 2), TGChat: chat, Contact: "telegram " + strconv.FormatInt(chat, 10)}
@@ -159,18 +156,18 @@ func (b *Bot) orderPage(o *store.Order) string {
 // sendPayment tells the buyer how to pay an order.
 func (b *Bot) sendPayment(chat int64, o *store.Order) {
 	set := billing.LoadSettings(b.d.St)
-	head := fmt.Sprintf(b.t("order_head"), o.Code, esc(o.PlanName), money(o.Amount), esc(set.Currency))
+	head := fmt.Sprintf(b.t("order_head"), o.Code, esc(o.PlanName), b.amount(set, o.Amount, o.Currency), esc(b.curLabel(set, o.Currency)))
 	cancel := []button{{Text: b.t("b_cancel"), Data: "sx:" + strconv.FormatInt(o.ID, 10)}}
 	switch o.Method {
 	case store.PayCard:
 		var cards strings.Builder
-		for _, c := range set.Cards {
+		for _, c := range set.CardsFor(set.Cur(o.Currency).Code) {
 			fmt.Fprintf(&cards, "\n<code>%s</code>\n%s", esc(c.Number), esc(strings.TrimSpace(c.Holder+" "+c.Bank)))
 		}
 		b.mu.Lock()
 		b.waiting[chat] = "rc:" + strconv.FormatInt(o.ID, 10)
 		b.mu.Unlock()
-		b.send(chat, head+"\n"+fmt.Sprintf(b.t("pay_card_text"), money(o.Amount), esc(set.Currency))+"\n"+cards.String()+"\n\n"+b.t("send_receipt"), keyboard{cancel})
+		b.send(chat, head+"\n"+fmt.Sprintf(b.t("pay_card_text"), b.amount(set, o.Amount, o.Currency), esc(b.curLabel(set, o.Currency)))+"\n"+cards.String()+"\n\n"+b.t("send_receipt"), keyboard{cancel})
 	case store.PayZarinpal:
 		b.send(chat, head+"\n"+b.t("pay_zp_text"), keyboard{{{Text: b.t("b_pay"), URL: b.orderPage(o) + "/pay"}}, cancel})
 	case store.PayUSDT:
@@ -273,7 +270,7 @@ func (b *Bot) onOrder(o *store.Order, event string) {
 		}
 		if o.Method != store.PayCard && o.Method != store.PayWallet { // card approvals are the admins' own doing
 			for _, id := range b.adminList() {
-				b.send(id, fmt.Sprintf(b.t("adm_paid"), o.Code, esc(o.PlanName), money(o.Amount), esc(set.Currency), b.t("pay_"+o.Method)), nil)
+				b.send(id, fmt.Sprintf(b.t("adm_paid"), o.Code, esc(o.PlanName), b.amount(set, o.Amount, o.Currency), esc(b.curLabel(set, o.Currency)), b.t("pay_"+o.Method)), nil)
 			}
 		}
 	case billing.EventRejected:
@@ -307,7 +304,7 @@ func (b *Bot) orderText(o *store.Order, set billing.Settings) string {
 			who = "🧑‍💼 " + a.Username
 		}
 	}
-	t := fmt.Sprintf(b.t("adm_review"), o.Code, b.t("kind_"+o.Kind), esc(o.PlanName), money(o.Amount), esc(set.Currency), esc(who))
+	t := fmt.Sprintf(b.t("adm_review"), o.Code, b.t("kind_"+o.Kind), esc(o.PlanName), b.amount(set, o.Amount, o.Currency), esc(b.curLabel(set, o.Currency)), esc(who))
 	if o.ReceiptNote != "" {
 		t += "\n📝 <code>" + esc(o.ReceiptNote) + "</code>"
 	}
@@ -377,4 +374,27 @@ func (b *Bot) onOrderAdmin(chat, msg int64, data string) bool {
 		return false
 	}
 	return true
+}
+
+// amount writes a sum in currency code ("" for the shop's own) in the bot's
+// language: 150,000 or 5.50 (Persian keeps its Latin digits in the bot).
+func (b *Bot) amount(set billing.Settings, v int64, code string) string {
+	c := set.Cur(code)
+	lang := b.language()
+	if c.Decimals == 0 && (lang == "fa" || lang == "en") {
+		return money(v)
+	}
+	if lang == "fa" {
+		lang = "en"
+	}
+	return billing.AmountText(v, c, lang)
+}
+
+// curLabel names currency code ("" for the shop's own) after an amount.
+func (b *Bot) curLabel(set billing.Settings, code string) string {
+	c := set.Cur(code)
+	if c.Code == "IRT" && b.language() == "fa" && set.Currency != "" {
+		return set.Currency // the label the owner wrote («تومان», «هزار تومان»)
+	}
+	return billing.Label(c, b.language())
 }

@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useState } from "react";
 import { Monitor, Network, Sparkles, X } from "lucide-react";
 import { api, type Overview } from "../lib/api";
-import { duration } from "../lib/format";
+import { duration, dtf } from "../lib/format";
 import { useI18n, type Key } from "../lib/i18n";
 import { usePrefs, type MissionPreset } from "../lib/prefs";
 import { cx } from "../lib/format";
@@ -30,8 +30,8 @@ export function MissionControl() {
     window.addEventListener("keydown", esc);
     return () => { alive = false; clearInterval(id); clearInterval(c); window.removeEventListener("keydown", esc); };
   }, []);
-  const clock = new Intl.DateTimeFormat(lang === "fa" ? "fa-IR" : "en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit" }).format(now);
-  const day = new Intl.DateTimeFormat(lang === "fa" ? "fa-IR-u-ca-persian" : "en-GB", { weekday: "long", day: "numeric", month: "long" }).format(now);
+  const clock = dtf(lang, { hour: "2-digit", minute: "2-digit", second: "2-digit" }).format(now);
+  const day = dtf(lang, { weekday: "long", day: "numeric", month: "long" }).format(now);
   return (
     <div className="relative min-h-dvh bg-ground">
       <div className="relative z-[1] p-5 lg:p-7 flex flex-col gap-5 min-h-dvh">

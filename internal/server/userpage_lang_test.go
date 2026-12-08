@@ -30,6 +30,7 @@ func TestUserPageLanguage(t *testing.T) {
 	}
 	defer st.Close()
 	srv := &Server{Home: dir, Version: "test", St: st, Sys: sysinfo.NewSampler()}
+	st.SetSetting(store.SettingUserLang, "fa") // a panel that speaks Persian to its users (as older panels do)
 	srv.Mgr = engine.NewManager(st, dir, filepath.Join(dir, "run"), func() protocol.Env { return protocol.Env{Host: "203.0.113.10"} })
 	ts := httptest.NewServer(srv.Handler())
 	defer ts.Close()
@@ -64,6 +65,18 @@ func TestUserPageLanguage(t *testing.T) {
 	if !strings.Contains(fa, `<html lang="fa" dir="rtl">`) || !strings.Contains(fa, "باقی‌مانده") || !strings.Contains(fa, "۱۰ گیگ") {
 		t.Fatal("default page is not Persian")
 	}
+	// without a language for users the page follows the browser, and English when it asks for none Dunvex speaks
+	st.SetSetting(store.SettingUserLang, "")
+	if _, zh := pageAccept(t, ts.URL+"/sub/sara-token-0123456789", "zh-CN,zh;q=0.9"); !strings.Contains(zh, `<html lang="zh" dir="ltr">`) {
+		t.Fatal("a Chinese browser did not get the Chinese page")
+	}
+	if _, ar := pageAccept(t, ts.URL+"/sub/sara-token-0123456789", "ar-EG"); !strings.Contains(ar, `<html lang="ar" dir="rtl">`) || !strings.Contains(ar, "١٠") {
+		t.Fatal("an Arabic browser did not get the Arabic page, right to left with Arabic digits")
+	}
+	if _, xx := pageAccept(t, ts.URL+"/sub/sara-token-0123456789", "de-DE"); !strings.Contains(xx, `<html lang="en" dir="ltr">`) {
+		t.Fatal("a browser asking for no language Dunvex speaks did not get English")
+	}
+	st.SetSetting(store.SettingUserLang, "fa")
 	res, en := page("/sub/sara-token-0123456789?lang=en")
 	if !strings.Contains(en, `<html lang="en" dir="ltr">`) || !strings.Contains(en, "remaining") || !strings.Contains(en, "10 GB") || strings.Contains(en, "باقی‌مانده") {
 		t.Fatal("?lang=en did not give the English page")
@@ -92,7 +105,7 @@ func TestPageMap(t *testing.T) {
 		{Device: engine.Device{IP: "5.120.33.8", Via: []int64{0}}, where: where{Place: &geoip.Place{City: "Tehran", Lat: 35.6892, Lon: 51.389}}},
 		{Device: engine.Device{IP: "10.0.0.1"}}, // no place: not on the map
 	}
-	m, idx := srv.pageRoutes(views, []int64{0}, pageLang{en: true}, "")
+	m, idx := srv.pageRoutes(views, []int64{0}, pageLang{c: "en"}, "")
 	if len(m.Devices) != 2 || len(m.Servers) != 1 || idx[0] != 0 {
 		t.Fatalf("map: %+v", m)
 	}
@@ -108,7 +121,7 @@ func TestPageMap(t *testing.T) {
 	if !strings.HasPrefix(m.Land, "M") || len(m.Land) > len(worldLandPath)/4 || m.Clip[2] <= m.Clip[0] {
 		t.Errorf("the map should carry the region's own land, clipped: clip %v, %d bytes", m.Clip, len(m.Land))
 	}
-	if again, _ := srv.pageRoutes(views, []int64{0}, pageLang{en: true}, clipKey(m.Clip)); again.Land != "" || again.Borders != "" {
+	if again, _ := srv.pageRoutes(views, []int64{0}, pageLang{c: "en"}, clipKey(m.Clip)); again.Land != "" || again.Borders != "" {
 		t.Errorf("the land went again although the page has it")
 	}
 	if fa, _ := srv.pageRoutes(views, []int64{0}, pageLang{}, ""); fa.Devices[0].Name != "تهران" {
@@ -117,4 +130,20 @@ func TestPageMap(t *testing.T) {
 	if empty, _ := srv.pageRoutes(nil, []int64{0}, pageLang{}, ""); len(empty.Devices) != 0 || len(empty.Servers) != 1 {
 		t.Errorf("before any connection the map should still show the server: %+v", empty)
 	}
+}
+
+// pageAccept fetches a page as a browser asking for the languages in accept.
+func pageAccept(t *testing.T, url, accept string) (*http.Response, string) {
+	t.Helper()
+	req, _ := http.NewRequest("GET", url, nil)
+	req.Header.Set("Accept", "text/html")
+	req.Header.Set("User-Agent", "Mozilla/5.0")
+	req.Header.Set("Accept-Language", accept)
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	b, _ := io.ReadAll(res.Body)
+	return res, string(b)
 }

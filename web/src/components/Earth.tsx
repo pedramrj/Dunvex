@@ -6,7 +6,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Minus, Plus, RotateCcw, Search, Server as ServerIcon, Signal, Globe2 } from "lucide-react";
 import { api, type MapPlace, type MapServer, type Operators, type OperatorView, type UserMap } from "../lib/api";
 import { useI18n } from "../lib/i18n";
-import { cx, regionName } from "../lib/format";
+import { bytes, cx, regionName } from "../lib/format";
 import { operatorName } from "../lib/operators";
 import { BORDERS, LAND, WORLD, toXY } from "../lib/world";
 import { navigate } from "../App";
@@ -528,7 +528,7 @@ function OpPaths({ o }: { o: OperatorView }) {
   return (
     <div className="mt-1.5 flex flex-wrap gap-1">
       {shown.map((p) => (
-        <span key={p.inbound + ":" + p.via} title={`${speedPerDay(p.perDay, lang)} · ${t("mapOpPerUser")}`}
+        <span key={p.inbound + ":" + p.via} title={`${bytes(p.perDay, lang)}${t("wPerDay")} · ${t("mapOpPerUser")}`}
           className={cx("text-[11px] px-1.5 py-px rounded-md", p.class === "good" ? "bg-online/[.14] text-online" : "bg-bad/[.12] text-bad")} dir="ltr">
           {p.class === "good" ? "▲ " : "▼ "}{p.name}
         </span>
@@ -537,9 +537,3 @@ function OpPaths({ o }: { o: OperatorView }) {
   );
 }
 
-/** Bytes per day, short. */
-function speedPerDay(b: number, lang: string) {
-  const u = ["B", "KB", "MB", "GB"]; let i = 0, v = b;
-  while (v >= 1024 && i < u.length - 1) { v /= 1024; i++; }
-  return new Intl.NumberFormat(lang === "fa" ? "fa-IR" : "en", { maximumFractionDigits: v < 10 ? 1 : 0 }).format(v) + " " + u[i] + (lang === "fa" ? " در روز" : "/day");
-}

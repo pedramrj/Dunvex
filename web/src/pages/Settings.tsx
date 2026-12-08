@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   ArrowDownUp, Bot, EyeOff, Info as InfoIcon, Layers, Palette, Sparkles, Cpu, Globe, HardDriveDownload, KeyRound, LayoutPanelLeft, Link2, Plus, RefreshCw, Scissors, ScrollText, Send, ShieldCheck, ShieldOff, Trash2,
-  Search, UserCog, Users as UsersIcon, Waves, Webhook,
+  Languages, Search, UserCog, Users as UsersIcon, Waves, Webhook,
 } from "lucide-react";
 import { api, VERSION, type Admin, type CoreStatus, type Role } from "../lib/api";
 import { GB, bytes, cx, date, duration } from "../lib/format";
-import { useI18n, type Key } from "../lib/i18n";
+import { useI18n, type Calendar, type Key, type Lang } from "../lib/i18n";
+import { langInfo, timeZones } from "../lib/langs";
+import { LangSelect } from "../components/LangPicker";
 import {
   Avatar, Badge, Button, ConfirmButton, Dot, Empty, IconButton, Input, Label, Panel, Segmented, Select, Sheet, Skeleton, Tabs, Toggle, useToast,
 } from "../components/ui";
@@ -160,7 +162,7 @@ function OwnerSettings({ tab }: { tab: TabId }) {
           <SaveBar keys={["host", "ip_pause_minutes", "health_hours"]} />
         </Panel>
         <Panel icon={<ShieldCheck className="size-4" />} title={t("dmMovedTitle")}
-          action={<Badge color={info.selfSigned ? "var(--color-ink2)" : "var(--color-online)"}>{info.selfSigned ? (lang === "fa" ? "خودامضا" : "Self-signed") : "TLS ✓"}</Badge>}>
+          action={<Badge color={info.selfSigned ? "var(--color-ink2)" : "var(--color-online)"}>{info.selfSigned ? t("wSelfSigned") : "TLS ✓"}</Badge>}>
           <p className="text-[13.5px] text-ink2 mb-4">
             {t("dmMovedBody")}
             {info.certExpiry ? <>{sep}<span className="num">{date(info.certExpiry, lang)}</span></> : null}
@@ -219,8 +221,14 @@ function OwnerSettings({ tab }: { tab: TabId }) {
           <label><Label>{t("subPath")}</Label><Input dir="ltr" className="mono" value={s.sub_path ?? ""} onChange={(e) => set("sub_path", e.target.value)} /></label>
         </div>
         <p className="mt-3 text-[12.5px] text-ink3 leading-relaxed">{t("panelPortShared")}</p>
-        <div className="mt-5"><Toggle checked={s.panel_tls === "true"} onChange={(v) => set("panel_tls", String(v))} label={lang === "fa" ? "پنل روی HTTPS (با همان گواهی TLS)" : "Serve the panel over HTTPS (same TLS certificate)"} /></div>
-        <SaveBar keys={["panel_port", "panel_path", "sub_path", "panel_tls"]} />
+        <div className="mt-5"><Toggle checked={s.panel_tls === "true"} onChange={(v) => set("panel_tls", String(v))} label={t("wPanelTls")} /></div>
+        <div className="mt-5 grid sm:grid-cols-3 gap-4">
+          <label><Label>{t("panelLang")}</Label><LangSelect value={(s.panel_lang || "") as Lang} onChange={(v) => set("panel_lang", v)} empty={t("panelLangAuto")} /></label>
+          <label><Label hint={t("userLangHint")}>{t("userLang")}</Label><LangSelect value={(s.user_lang || "") as Lang} onChange={(v) => set("user_lang", v)} empty={t("userLangAuto")} /></label>
+          <label><Label>{t("defaultTz")}</Label><ZoneSelect value={s.default_tz || ""} onChange={(v) => set("default_tz", v)} empty="UTC" /></label>
+        </div>
+        <p className="mt-2 text-[12px] text-ink3 leading-relaxed max-w-[70ch]">{t("defaultTzHint")}</p>
+        <SaveBar keys={["panel_port", "panel_path", "sub_path", "panel_tls", "panel_lang", "user_lang", "default_tz"]} />
       </Panel>
     );
 
@@ -235,7 +243,7 @@ function OwnerSettings({ tab }: { tab: TabId }) {
         <label className="sm:col-span-2"><Label hint={t("botTokenHint")}>{t("botToken")}</Label><Input dir="ltr" className="mono text-[12.5px]" value={s.tg_token ?? ""} placeholder="123456789:AA…" onChange={(e) => set("tg_token", e.target.value)} autoComplete="off" /></label>
         <label className="sm:col-span-2"><Label>{t("adminIds")}</Label><Input dir="ltr" className="mono" value={s.tg_admins ?? ""} placeholder="123456789, 987654321" onChange={(e) => set("tg_admins", e.target.value)} />
           <span className="block text-[12px] text-ink3 mt-1.5">{t("adminIdsHint")}</span></label>
-        <label><Label>{t("botLang")}</Label><Select value={s.tg_lang || "fa"} onChange={(v) => set("tg_lang", v)} options={[{ value: "fa", label: "فارسی" }, { value: "en", label: "English" }]} /></label>
+        <label><Label>{t("botLang")}</Label><LangSelect value={(s.tg_lang || "fa") as Lang} onChange={(v) => set("tg_lang", v)} /></label>
         <label><Label>{t("dailyHour")}</Label><Input type="number" min={0} max={23} className="num" value={s.tg_daily_hour ?? "9"} onChange={(e) => set("tg_daily_hour", e.target.value)} /></label>
         <label className="sm:col-span-2"><Label>{t("apiBase")}</Label><Input dir="ltr" className="mono text-[12.5px]" value={s.tg_api ?? ""} placeholder="https://api.telegram.org" onChange={(e) => set("tg_api", e.target.value)} /></label>
       </div>
@@ -335,7 +343,7 @@ function AdminsTab() {
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-2 font-semibold">
                   <span dir="ltr" className="truncate">{a.username}</span>
-                  {a.id === me.admin.id && <span className="text-[11px] text-ink3">({lang === "fa" ? "شما" : "you"})</span>}
+                  {a.id === me.admin.id && <span className="text-[11px] text-ink3">({t("wYou")})</span>}
                   {a.totp && <ShieldCheck className="size-4 text-online" aria-label={t("twoFactor")} />}
                 </div>
                 <div className="text-[12px] text-ink3 num">
@@ -488,8 +496,33 @@ function CoresPanel() {
 
 // ---------------------------------------------------------------- appearance (this browser)
 
+/** The admin's language, calendar and time zone (kept on the account). */
+function LanguagePanel() {
+  const { t, lang, calendar, setCalendar, tz, setTz } = useI18n();
+  const cals = langInfo(lang).calendars;
+  const calKey: Record<Calendar, Key> = { persian: "calPersian", gregory: "calGregory", "islamic-civil": "calHijri" };
+  return (
+    <Panel icon={<Languages className="size-4" />} title={t("langPick")} sub={t("langPickHint")}>
+      <div className="grid sm:grid-cols-3 gap-4">
+        <label><Label>{t("language")}</Label><LangSelect /></label>
+        {cals.length > 1 && (
+          <div><Label>{t("calendar")}</Label>
+            <Segmented value={calendar} onChange={(v) => setCalendar(v as Calendar)} options={cals.map((c) => ({ value: c, label: t(calKey[c]) }))} /></div>
+        )}
+        <label><Label>{t("timeZone")}</Label><ZoneSelect value={tz} onChange={setTz} empty={t("tzDevice")} /></label>
+      </div>
+    </Panel>
+  );
+}
+
+/** Every IANA time zone the browser knows, with an "empty" choice first. */
+export function ZoneSelect({ value, onChange, empty }: { value: string; onChange: (z: string) => void; empty: string }) {
+  const zones = timeZones();
+  return <Select value={value} onChange={onChange} options={[{ value: "", label: empty }, ...zones.map((z) => ({ value: z, label: z.replace(/_/g, " ") }))]} />;
+}
+
 function AppearanceTab() {
-  const { t, n, lang, setLang } = useI18n();
+  const { t, n } = useI18n();
   const { prefs, set } = usePrefs();
   const presets: { id: string; key: Key; widgets: Widget[]; favorites: string[] }[] = [
     { id: "super", key: "presetSuper", widgets: allWidgets, favorites: ["overview", "users", "security"] },
@@ -509,6 +542,7 @@ function AppearanceTab() {
   ] as const;
   return (
     <>
+      <LanguagePanel />
       <Panel icon={<Palette className="size-4" />} title={t("theme")} sub={t("appearanceSub")}>
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
           {themes.map((x) => (
@@ -544,10 +578,6 @@ function AppearanceTab() {
             <Segmented value={prefs.intro} onChange={(v) => set("intro", v)} options={[{ value: "session", label: t("introSession") }, { value: "always", label: t("introAlways") }, { value: "off", label: t("introOff") }]} />
           </div>
           <Toggle checked={prefs.present} onChange={(v) => set("present", v)} label={t("presentOn")} hint={t("presentHint")} />
-          <div>
-            <Label>{t("language")}</Label>
-            <Segmented value={lang} onChange={setLang} options={[{ value: "fa", label: "فارسی" }, { value: "en", label: "English" }]} />
-          </div>
         </div>
       </Panel>
       <Panel title={t("workspacePresets")} sub={t("workspacePresetsSub")}>

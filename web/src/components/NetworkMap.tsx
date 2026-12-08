@@ -2,7 +2,7 @@ import { useId, useMemo, useState } from "react";
 import { Plus } from "lucide-react";
 import type { Group, Line } from "../lib/api";
 import { bytes, cx, groups, speed } from "../lib/format";
-import { useI18n } from "../lib/i18n";
+import { useI18n, type Lang } from "../lib/i18n";
 import { usePrefs } from "../lib/prefs";
 import { Logo } from "./Logo";
 import { Flag } from "./Flag";
@@ -181,7 +181,8 @@ export function NetworkMap({ lines, online, server, cc, onStation, onAdd, height
   );
 }
 
-function StationCard({ l, lang }: { l: Line; lang: "fa" | "en" }) {
+function StationCard({ l, lang }: { l: Line; lang: Lang }) {
+  const { t } = useI18n();
   const g = geo[l.group];
   const left = ((g.from + g.to) / 2 / 1000) * 100;
   return (
@@ -189,9 +190,9 @@ function StationCard({ l, lang }: { l: Line; lang: "fa" | "en" }) {
       style={{ left: `${left}%`, top: g.y < 180 ? "52%" : "6%", transform: "translateX(-50%)" }}>
       <div className="font-semibold text-[13.5px] mb-1" dir="ltr">{l.name}</div>
       <div className="grid grid-cols-2 gap-x-4 gap-y-0.5 text-ink2">
-        <span>{lang === "fa" ? "پورت" : "Port"}</span><span className="mono text-ink text-end">{l.port}</span>
-        <span>{lang === "fa" ? "سرعت" : "Speed"}</span><span className="num text-ink text-end">{speed(l.rateDown + l.rateUp, lang)}</span>
-        <span>{lang === "fa" ? "کل ترافیک" : "Total"}</span><span className="num text-ink text-end">{bytes(l.up + l.down, lang)}</span>
+        <span>{t("wPort")}</span><span className="mono text-ink text-end">{l.port}</span>
+        <span>{t("wSpeed")}</span><span className="num text-ink text-end">{speed(l.rateDown + l.rateUp, lang)}</span>
+        <span>{t("wTotalTraffic")}</span><span className="num text-ink text-end">{bytes(l.up + l.down, lang)}</span>
       </div>
       {l.error && <div className="mt-1.5 text-bad">{l.error}</div>}
     </div>

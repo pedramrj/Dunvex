@@ -34,6 +34,10 @@ body{margin:0;min-height:100vh;color:var(--ink);font:15px/1.8 var(--ui);-webkit-
 .brand b{font:600 16px/1 var(--ui)}
 .lang{font:600 12.5px/1 var(--ui);color:var(--ink2);text-decoration:none;border:1px solid var(--line2);border-radius:8px;padding:7px 10px;min-width:34px;text-align:center;transition:color .15s,border-color .15s}
 .lang:hover{color:var(--ink);border-color:#3a3e46}
+.langs{position:relative}.langs>summary{list-style:none;cursor:pointer;text-transform:uppercase}.langs>summary::-webkit-details-marker{display:none}
+.langs-menu{position:absolute;inset-inline-end:0;top:calc(100% + 6px);z-index:40;min-width:170px;padding:6px;display:grid;gap:2px;border:1px solid var(--line2);border-radius:12px;background:#121317;box-shadow:0 14px 36px rgba(0,0,0,.5)}
+.langs-menu a{padding:9px 11px;border-radius:8px;color:var(--ink2);text-decoration:none;font:500 14.5px/1.35 system-ui,sans-serif;text-align:start}
+.langs-menu a:hover,.langs-menu a[aria-current]{color:var(--ink);background:rgba(255,255,255,.06)}
 h1{margin:6px 0 6px;font:600 30px/1.35 var(--disp);letter-spacing:-.01em;text-wrap:balance}
 h1:lang(fa){letter-spacing:0}
 h2{margin:0;font:600 16.5px/1.45 var(--ui)}
@@ -138,7 +142,7 @@ footer{text-align:center;margin-top:32px}
 <script>try{if(!matchMedia('(prefers-reduced-motion: reduce)').matches)document.documentElement.className='mo'}catch(_){}</script>
 </head>
 <body><div class="page">
-<header class="bar"><a class="brand" href="{{.Base}}"><div class="em" role="img" aria-label="Dunvex"></div><b>{{.Title}}</b></a><span class="sp"></span><span class="ss">STORE</span><a class="lang" href="{{.OtherHref}}" title="{{.T.otherName}}" lang="{{if eq .L "fa"}}en{{else}}fa{{end}}">{{.T.otherLang}}</a></header>
+<header class="bar"><a class="brand" href="{{.Base}}"><div class="em" role="img" aria-label="Dunvex"></div><b>{{.Title}}</b></a><span class="sp"></span><span class="ss">STORE</span><details class="langs"><summary class="lang" title="{{.T.langMenu}}" aria-label="{{.T.langMenu}}">{{.L}}</summary><div class="langs-menu" role="menu">{{range .Langs}}<a role="menuitem" href="{{.Href}}" lang="{{.Code}}" dir="{{.Dir}}"{{if .On}} aria-current="true"{{end}}>{{.Name}}</a>{{end}}</div></details></header>
 
 {{if eq .Mode "plans"}}
 <h1>{{.Heading}}</h1>
@@ -179,7 +183,7 @@ footer{text-align:center;margin-top:32px}
   </aside>
   <form class="mach" method="post" action="{{.Base}}order">
     <h2>{{.T.payMethod}}</h2>
-    <input type="hidden" name="plan" value="{{.Plan.ID}}">
+    <input type="hidden" name="plan" value="{{.Plan.ID}}"><input type="hidden" name="cur" value="{{$.Cur}}">
     {{if .RenewToken}}<input type="hidden" name="renew" value="{{.RenewToken}}">{{end}}
     <div class="methods">
     {{range $i, $m := .Methods}}<label class="method"><input type="radio" name="method" value="{{$m.ID}}" {{if eq $i 0}}checked{{end}} required><div><b>{{$m.Name}}</b><span>{{$m.Note}}</span></div></label>{{end}}

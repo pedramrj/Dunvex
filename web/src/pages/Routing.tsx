@@ -3,6 +3,7 @@ import { Activity, Ban, Cloud, Globe, KeyRound, Layers, ShieldBan, Trash2, Trian
 import { api } from "../lib/api";
 import { cx, date } from "../lib/format";
 import { useI18n, type Key } from "../lib/i18n";
+import { listComma } from "../lib/langs";
 import { Badge, Button, ConfirmButton, Dialog, Dot, ErrorState, Input, KV, Label, Panel, Segmented, Skeleton, Textarea, Toggle, useToast } from "../components/ui";
 import { Flag } from "../components/Flag";
 import { PageHead } from "../App";
@@ -174,7 +175,7 @@ export function RoutingPage() {
                       {t("warpSharedHint")}{" "}
                       {followers.length
                         ? <>{t("warpFollowedBy")} {followers.map((v, i) => (
-                          <Fragment key={v.id}>{i > 0 && (lang === "fa" ? "، " : ", ")}<span className="inline-flex items-center text-ink2"><Flag cc={v.cc} /><bdi>{v.name}</bdi></span></Fragment>
+                          <Fragment key={v.id}>{i > 0 && listComma(lang)}<span className="inline-flex items-center text-ink2"><Flag cc={v.cc} /><bdi>{v.name}</bdi></span></Fragment>
                         ))}</>
                         : t("warpFollowedByNone")}
                     </p>

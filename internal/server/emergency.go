@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/pedramrj/dunvex/internal/i18n"
 	"github.com/pedramrj/dunvex/internal/protocol"
 	"github.com/pedramrj/dunvex/internal/store"
 )
@@ -235,12 +236,13 @@ func (s *Server) packFace(l pageLang) (css string, emblem, metal bool) {
 	}
 	// Persian text in Vazirmatn, titles and figures in Estedad; English in
 	// Geist. Links and file configs keep the system's monospace.
-	if l.en {
-		font("DVX Geist", "Geist-Variable")
-	} else {
+	switch l.info().Script {
+	case "Arab": // Persian, Arabic and Urdu
 		font("DVX Vazirmatn", "Vazirmatn-Variable")
 		font("DVX Estedad", "Estedad-Variable")
-	}
+	case "Latn", "Cyrl":
+		font("DVX Geist", "Geist-Variable")
+	} // Chinese and Burmese: the device's own fonts
 	fmt.Fprintf(&b, ":root{--acc:%s", accentOr(s.St.GetSetting("sub_accent", "")))
 	if d := read("brand/dunvex-emblem.webp"); d != "" {
 		emblem = true
@@ -278,13 +280,13 @@ func (s *Server) emergencyPage(w http.ResponseWriter, r *http.Request, u *store.
 		http.NotFound(w, r)
 		return
 	}
-	l := pageLang{}
-	switch q := r.URL.Query().Get("lang"); q {
-	case "en", "fa":
-		l.en = q == "en" // no cookie is set: the download changes nothing on the page
-	default:
-		if c, err := r.Cookie(pageLangCookie); err == nil {
-			l.en = c.Value == "en"
+	// no cookie is set: the download changes nothing on the page
+	l := s.withZone(pageLang{c: s.userLang(u, r.Header.Get("Accept-Language"))}, u)
+	if q := i18n.Normalize(r.URL.Query().Get("lang")); q != "" {
+		l.c = q
+	} else if c, err := r.Cookie(pageLangCookie); err == nil {
+		if v := i18n.Normalize(c.Value); v != "" {
+			l.c = v
 		}
 	}
 	now := time.Now()
@@ -312,15 +314,19 @@ func (s *Server) emergencyPage(w http.ResponseWriter, r *http.Request, u *store.
 	w.Write(page)
 }
 
-// EmergencyPack is u's pack for the Telegram bot, in English when en: its
-// file name and the file. ok is false when the pack is off or u's
-// subscription is not live.
-func (s *Server) EmergencyPack(u *store.User, en bool) (name string, page []byte, ok bool) {
+// EmergencyPack is u's pack for the Telegram bot, in the language lang (a
+// code of i18n.All; "" for u's own): its file name and the file. ok is false
+// when the pack is off or u's subscription is not live.
+func (s *Server) EmergencyPack(u *store.User, lang string) (name string, page []byte, ok bool) {
 	now := time.Now()
 	if u == nil || !s.emergencyOn() || blockedReason(u, now.Unix()) != "" {
 		return "", nil, false
 	}
-	page, err := s.renderPack(nil, u, pageLang{en: en}, now)
+	l := s.withZone(pageLang{c: i18n.Normalize(lang)}, u)
+	if l.c == "" {
+		l.c = s.userLang(u, "")
+	}
+	page, err := s.renderPack(nil, u, l, now)
 	if err != nil {
 		return "", nil, false
 	}
@@ -609,12 +615,14 @@ func (s *Server) renderPack(r *http.Request, u *store.User, l pageLang, now time
 // packCount is "۲ خط" or "2 lines".
 func packCount(l pageLang, n int) string {
 	switch {
-	case !l.en:
+	case l.fa():
 		return l.num(n) + " خط"
-	case n == 1:
+	case l.isEn() && n == 1:
 		return "1 line"
+	case l.isEn():
+		return fmt.Sprintf("%d lines", n)
 	}
-	return fmt.Sprintf("%d lines", n)
+	return strings.Replace(l.packN("nLines", n), "{n}", l.num(n), 1)
 }
 
 // packVia is what a line that first connects to another network says: only
@@ -691,10 +699,6 @@ func packDevices(need packNeeds, T map[string]template.HTML, l pageLang) (device
 		}
 		return []packLink{{label, raw}}
 	}
-	lx := 0
-	if l.en {
-		lx = 1
-	}
 	opens := func(a *subApp, k string) bool {
 		st, _ := a.opens(k)
 		return st == "y"
@@ -711,10 +715,10 @@ func packDevices(need packNeeds, T map[string]template.HTML, l pageLang) (device
 		switch {
 		case a == "":
 			return b
-		case l.en:
-			return a + "; " + b
+		case l.fa():
+			return a + "؛ " + b
 		}
-		return a + "؛ " + b
+		return a + template.HTML(l.info().Semicolon()) + b
 	}
 
 	// the VPN apps, chosen for the kinds that have no app of their own
@@ -784,8 +788,8 @@ func packDevices(need packNeeds, T map[string]template.HTML, l pageLang) (device
 		for _, k := range need.kinds {
 			if st, since := a.opens(k); st == "y" {
 				label := k
-				if v, ok := kindLabel[k]; ok {
-					label = v[lx]
+				if _, ok := kindLabel[k]; ok {
+					label = l.from("kind", kindLabel, k)
 				}
 				ks = append(ks, named(label, since))
 			}
@@ -927,21 +931,7 @@ func packLineApps(ln packLine, openIn func(string) []string, T map[string]templa
 
 // packList joins names as a sentence does: "A, B or C" (or "and"), in
 // Persian «الف، ب یا ج».
-func packList(l pageLang, names []string, or bool) string {
-	if len(names) < 2 {
-		return strings.Join(names, "")
-	}
-	sep, last := ", ", " and "
-	switch {
-	case !l.en && or:
-		sep, last = "، ", " یا "
-	case !l.en:
-		sep, last = "، ", " و "
-	case or:
-		last = " or "
-	}
-	return strings.Join(names[:len(names)-1], sep) + last + names[len(names)-1]
-}
+func packList(l pageLang, names []string, or bool) string { return l.list(names, or) }
 
 // packEsc is text made safe for the pack's HTML.
 func packEsc(s string) template.HTML { return template.HTML(template.HTMLEscapeString(s)) }
@@ -992,15 +982,20 @@ func packA(href, label string) string {
 
 // packTexts is the pack's texts in l, escaped, with their links in place.
 func packTexts(l pageLang) map[string]template.HTML {
-	i := 0
-	if l.en {
-		i = 1
-	}
 	out := make(map[string]template.HTML, len(packText))
-	for k, v := range packText {
-		out[k] = template.HTML(packTokens.Replace(template.HTMLEscapeString(v[i])))
+	for k := range packText {
+		out[k] = template.HTML(packTokens.Replace(template.HTMLEscapeString(l.from("pack", packText, k))))
 	}
 	return out
+}
+
+// packN is a pack sentence with a count in it, in the plural form the
+// language uses for n when it has one ("nLines_few"…).
+func (l pageLang) packN(key string, n int) string {
+	if v, ok := moreText[l.code()]["pack."+key+"_"+l.info().Plural(int64(n))]; ok {
+		return v
+	}
+	return l.from("pack", packText, key)
 }
 
 // packText is the pack's own texts: {Persian, English}.

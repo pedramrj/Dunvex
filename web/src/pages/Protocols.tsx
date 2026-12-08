@@ -28,10 +28,10 @@ export function ProtocolsPage({ arg }: { arg?: string }) {
   const load = useCallback(() => api<Inbound[]>("inbounds").then(setInbounds).catch((e) => toast(e.message, "error")), [toast]);
   useEffect(() => {
     load();
-    api<Preset[]>("presets").then(setPresets).catch(() => {});
+    api<Preset[]>("presets?lang=" + lang).then(setPresets).catch(() => {});
     api<{ domain: boolean }>("presets/ready").then((r) => setHasDomain(r.domain)).catch(() => {});
     api<NodeView[]>("nodes").then((l) => setNodes(l.filter((x) => x.role !== "relay"))).catch(() => {}); // relays run no protocols
-  }, [load]);
+  }, [load, lang]);
   const nodeName = (id: number) => nodes.find((x) => x.id === id)?.name ?? "?";
   const health = useHealth();
   const worst = useMemo(() => worstByInbound(health.report?.results ?? []), [health.report]);

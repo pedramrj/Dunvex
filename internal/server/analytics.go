@@ -411,6 +411,8 @@ func (s *Server) salesStats(sp analyticsSpan) map[string]any {
 		m[k].Count++
 	}
 	buyers := map[string]bool{}
+	base := set.CurrencyCode
+	others := map[string]*moneyPart{} // money in the shop's other currencies, kept apart
 	for _, o := range orders {
 		if o.CreatedAt >= sp.from {
 			statuses[o.Status]++
@@ -419,6 +421,12 @@ func (s *Server) salesStats(sp analyticsSpan) map[string]any {
 			}
 		}
 		if o.Status != store.OrderPaid || o.PaidAt == 0 {
+			continue
+		}
+		if o.Currency != "" && o.Currency != base {
+			if o.PaidAt >= sp.from {
+				add(others, o.Currency, "", o.Amount)
+			}
 			continue
 		}
 		switch {
@@ -457,7 +465,7 @@ func (s *Server) salesStats(sp analyticsSpan) map[string]any {
 		list = append(list, *b)
 	}
 	sort.Slice(list, func(i, j int) bool { return list[i].T < list[j].T })
-	return map[string]any{"currency": set.Currency, "series": list, "total": total, "count": count, "prevTotal": prevTotal,
+	return map[string]any{"currency": set.Currency, "currencyCode": base, "others": flatM(others), "series": list, "total": total, "count": count, "prevTotal": prevTotal,
 		"prevCount": prevCount, "open": open, "buyers": len(buyers), "byPlan": flatM(plans), "byMethod": flatM(methods),
 		"byKind": flatM(kinds), "statuses": statuses}
 }
@@ -620,6 +628,7 @@ func (s *Server) analyticsDrill(w http.ResponseWriter, r *http.Request) {
 func (s *Server) drillPlan(w http.ResponseWriter, sp analyticsSpan, key string, out map[string]any) {
 	id, _ := strconv.ParseInt(key, 10, 64)
 	orders, _ := s.an().OrdersSince(sp.from)
+	base := billing.LoadSettings(s.St).CurrencyCode // the sums are in the shop's own currency
 	series := map[int64]*moneyBucket{}
 	methods := map[string]*moneyPart{}
 	var total, count int64
@@ -634,7 +643,7 @@ func (s *Server) drillPlan(w http.ResponseWriter, sp analyticsSpan, key string, 
 		if len(recent) < 20 {
 			recent = append(recent, o)
 		}
-		if o.Status != store.OrderPaid || o.PaidAt < sp.from {
+		if o.Status != store.OrderPaid || o.PaidAt < sp.from || o.Currency != "" && o.Currency != base {
 			continue
 		}
 		total += o.Amount
@@ -668,7 +677,7 @@ func (s *Server) drillPlan(w http.ResponseWriter, sp analyticsSpan, key string, 
 		recent[i], recent[j] = recent[j], recent[i]
 	}
 	out["money"], out["total"], out["count"], out["methods"], out["orders"] = list, total, count, ml, recent
-	out["currency"] = billing.LoadSettings(s.St).Currency
+	out["currency"], out["currencyCode"] = billing.LoadSettings(s.St).Currency, base
 	writeJSON(w, 200, out)
 }
 

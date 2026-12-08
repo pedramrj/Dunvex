@@ -562,7 +562,7 @@ func (s *Server) subPage(w http.ResponseWriter, r *http.Request, u *store.User) 
 	now := time.Now().Unix()
 	sub := s.SubURL(r, u)
 	title := s.St.GetSetting("sub_title", "Dunvex")
-	l := s.pageLangFor(w, r)
+	l := s.pageLangUser(w, r, u)
 	v := s.view(r, u, s.Mgr.OnlineUsers(60))
 	pct := 0.0
 	if u.DataLimit > 0 {
@@ -624,7 +624,7 @@ func (s *Server) subPage(w http.ResponseWriter, r *http.Request, u *store.User) 
 		"Days": daysText(v.DaysLeft), "Pending": v.Status == store.StatusPending,
 		"FontBase": s.SubPath() + "_font/", "RingColor": template.CSS(ringColor(pct)), "PctCSS": template.CSS(fmt.Sprintf("%.1f", pct)),
 		"Brand": s.SubPath() + "_brand/", "Paused": "", "DevLimit": "", "Bot": "", "Renew": "", "WebSupport": s.webSupportFor(),
-		"L": l.code(), "Dir": l.dir(), "T": l.texts(), "Accent": template.CSS(accentOr(s.St.GetSetting("sub_accent", ""))),
+		"L": l.code(), "Dir": l.dir(), "T": l.texts(), "Langs": l.langLinks(r), "Accent": template.CSS(accentOr(s.St.GetSetting("sub_accent", ""))),
 	}
 	if u.PausedUntil > now {
 		data["Paused"] = l.num(time.Unix(u.PausedUntil, 0).Format("15:04"))

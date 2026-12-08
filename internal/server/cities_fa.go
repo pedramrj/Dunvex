@@ -59,7 +59,7 @@ func foldCity(s string) string {
 // cityName is a city as the page names it: in English as the data has it,
 // in Persian when known, else "" (the page then names the country).
 func (l pageLang) cityName(city string) string {
-	if l.en || city == "" {
+	if !l.fa() || city == "" {
 		return city
 	}
 	return citiesFa[foldCity(city)]

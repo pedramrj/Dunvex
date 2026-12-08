@@ -18,7 +18,7 @@ import (
 
 // ZarinPal (v4): a payment request gives an authority, the buyer pays on
 // ZarinPal's page and comes back to the callback, where Dunvex verifies the
-// payment. Amounts go in Rial: the shop's Toman × 10.
+// payment. Amounts go in Rial: the shop's Toman × 10 (rials).
 
 func (s *Service) zarinpalBase(set Settings) string {
 	if s.ZarinpalBase != "" {
@@ -84,7 +84,7 @@ func (s *Service) ZarinpalStart(o *store.Order, callback string) (string, error)
 		return "", fmt.Errorf("this order is %s", o.Status)
 	}
 	d, err := s.zarinpal(set, "/pg/v4/payment/request.json", map[string]any{
-		"amount": o.Amount * 10, "callback_url": callback,
+		"amount": rials(o), "callback_url": callback,
 		"description": strings.TrimSpace(orderTitle(set) + " " + o.PlanName + " " + o.Code),
 	})
 	if err != nil {
@@ -121,7 +121,7 @@ func (s *Service) ZarinpalReturn(o *store.Order, authority, status string) error
 	if status != "OK" {
 		return fmt.Errorf("the payment was not completed")
 	}
-	d, err := s.zarinpal(set, "/pg/v4/payment/verify.json", map[string]any{"amount": o.Amount * 10, "authority": authority})
+	d, err := s.zarinpal(set, "/pg/v4/payment/verify.json", map[string]any{"amount": rials(o), "authority": authority})
 	if err != nil {
 		return err
 	}
@@ -245,4 +245,12 @@ func (s *Service) trc20(ctx context.Context, set Settings, sinceMs int64) ([]trc
 		return nil, fmt.Errorf("TronGrid did not answer the list")
 	}
 	return out.Data, nil
+}
+
+// rials is an order's amount in Rial for ZarinPal: a Toman is ten.
+func rials(o *store.Order) int64 {
+	if o.Currency == "IRR" {
+		return o.Amount
+	}
+	return o.Amount * 10
 }

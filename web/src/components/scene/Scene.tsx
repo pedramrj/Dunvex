@@ -7,8 +7,9 @@
 import { lazy, Suspense, useMemo, useState, type ReactNode } from "react";
 import { ArrowDown, ArrowUp, Bell, Globe2, Map as MapIcon, Maximize2, Pause, Play, Server, TableProperties, X } from "lucide-react";
 import type { Event as PanelEvent, IranResult } from "../../lib/api";
-import { ago, bytes, cx, duration, regionName, speed } from "../../lib/format";
-import { useI18n, type Key } from "../../lib/i18n";
+import { ago, bytes, cx, duration, regionName, speed, dtf, nf } from "../../lib/format";
+import { useI18n, type Key, type Lang } from "../../lib/i18n";
+import { isRTL } from "../../lib/langs";
 import { isBlocked } from "../../lib/iran";
 import { operatorName } from "../../lib/operators";
 import { Figure } from "../viz";
@@ -149,8 +150,8 @@ export function Stage({ className, height = 520, mission = true, initial }: { cl
   );
 }
 
-const hourLabel = (t: number, lang: string) =>
-  new Intl.DateTimeFormat(lang === "fa" ? "fa-IR-u-ca-persian" : "en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).format(new Date(t * 1000));
+const hourLabel = (t: number, lang: Lang) =>
+  dtf(lang, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).format(new Date(t * 1000));
 
 /** The replay: the kept hours as marks of their users, a cursor on the shown one, play and pause, and back to live. */
 function ReplayStrip() {
@@ -236,8 +237,8 @@ export function Resources({ className }: { className?: string }) {
         <p className="text-[13px] text-ink2 leading-6">{m.online ? t("rsNoData") : <>{t("rsOffline")}{m.seen ? " · " + t("rsSeen").replace("{ago}", ago(m.seen, lang)) : ""}</>}</p>
       )}
       <dl className="grid grid-cols-2 gap-x-3 gap-y-2 text-[13px] border-t border-hair pt-3">
-        <div className="col-span-2 min-w-0"><dt className="text-ink3">{t("rsNet")}</dt><dd className="num truncate" dir="ltr" style={{ textAlign: lang === "fa" ? "right" : "left" }}>↓ {speed(m.down, lang)}  ↑ {speed(m.up, lang)}</dd></div>
-        {m.tcp != null && <div className="min-w-0"><dt className="text-ink3">{t("rsConns")}</dt><dd className="num truncate">TCP {Intl.NumberFormat(lang === "fa" ? "fa-IR" : "en-US").format(m.tcp)}</dd></div>}
+        <div className="col-span-2 min-w-0"><dt className="text-ink3">{t("rsNet")}</dt><dd className="num truncate" dir="ltr" style={{ textAlign: isRTL(lang) ? "right" : "left" }}>↓ {speed(m.down, lang)}  ↑ {speed(m.up, lang)}</dd></div>
+        {m.tcp != null && <div className="min-w-0"><dt className="text-ink3">{t("rsConns")}</dt><dd className="num truncate">TCP {nf(lang).format(m.tcp)}</dd></div>}
         {m.uptime != null && m.online && <div className="min-w-0"><dt className="text-ink3">{t("rsUp")}</dt><dd className="truncate">{duration(m.uptime, lang)}</dd></div>}
       </dl>
       {machines.length > 1 ? (
@@ -251,7 +252,7 @@ export function Resources({ className }: { className?: string }) {
                   <button onClick={() => select(sel === "s:" + x.id ? null : "s:" + x.id)} aria-pressed={sel === "s:" + x.id}
                     className={cx("row-btn w-full !py-2 gap-2.5", on && "on")}>
                     <span className={cx("led shrink-0", ledOf(x))} />
-                    <Flag cc={x.cc} className="me-0" /><span className="min-w-0 flex-1 text-start"><b className="block font-medium truncate text-[13.5px]" dir="auto" style={{ textAlign: lang === "fa" ? "right" : "left" }}>{x.name}</b></span>
+                    <Flag cc={x.cc} className="me-0" /><span className="min-w-0 flex-1 text-start"><b className="block font-medium truncate text-[13.5px]" dir="auto" style={{ textAlign: isRTL(lang) ? "right" : "left" }}>{x.name}</b></span>
                     {x.role === "relay" && <span className="ss shrink-0">RELAY</span>}
                     <span className="w-[56px] shrink-0"><Cells lit={x.cpu == null ? 0 : Math.round(x.cpu / 10)} n={10} c={(x.cpu ?? 0) >= 90 ? "var(--bad)" : "var(--ok)"} /></span>
                   </button>

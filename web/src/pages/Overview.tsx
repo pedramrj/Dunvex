@@ -8,6 +8,7 @@ import { api, type AnalyticsData, type Group, type Overview } from "../lib/api";
 import { Delta, Figure, TimeChart } from "../components/viz";
 import { ago, bytes, cx, duration, speed, statusMeta } from "../lib/format";
 import { useI18n, type Key } from "../lib/i18n";
+import { listComma } from "../lib/langs";
 import { allWidgets, usePrefs, type Widget } from "../lib/prefs";
 import { ArcGauge, Avatar, Badge, Button, Bytes, Dot, ErrorState, EventMsg, Meter, Num, Panel, Ring, ringColor, Segmented, Sheet, Skeleton, StatCard, Timeline, Toggle } from "../components/ui";
 import { NetworkMap } from "../components/NetworkMap";
@@ -65,7 +66,7 @@ export function OverviewPage() {
   return (
     <div>
       <PageHead
-        eyebrow={<span>{t("welcome")}{lang === "fa" ? "، " : ", "}<bdi dir="ltr" className="text-ink2">{me.admin.username}</bdi></span>}
+        eyebrow={<span>{t("welcome")}{listComma(lang)}<bdi dir="ltr" className="text-ink2">{me.admin.username}</bdi></span>}
         title={t("overview")}
         sub={
           <span className="inline-flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -324,7 +325,7 @@ function ResellerOverview({ d, days, setDays }: { d: Overview; days: number; set
   const stats = useMemo(() => (["active", "pending", "paused", "limited", "expired", "disabled"] as const).map((s) => ({ value: d.statuses[s] ?? 0, color: statusMeta[s].color, label: t(statusMeta[s].key) })), [d.statuses, t]);
   return (
     <div>
-      <PageHead eyebrow={<span>{t("welcome")}{lang === "fa" ? "، " : ", "}<bdi dir="ltr">{me.admin.username}</bdi></span>} title={t("resellerDash")} action={<NewUserButton />} />
+      <PageHead eyebrow={<span>{t("welcome")}{listComma(lang)}<bdi dir="ltr">{me.admin.username}</bdi></span>} title={t("resellerDash")} action={<NewUserButton />} />
       <div className="stagger grid gap-[var(--gap)] xl:grid-cols-12">
         <Panel className="xl:col-span-5" icon={<Sparkles className="size-4" />} title={t("quota")}>
           <div className="grid grid-cols-2 gap-3">

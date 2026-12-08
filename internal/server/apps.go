@@ -448,7 +448,7 @@ func getFrom(os, link string, paid bool, l pageLang) pageGet {
 		switch strings.TrimPrefix(u.Hostname(), "www.") {
 		case "apps.apple.com":
 			g.Label, in = "App Store", "App Store"
-			if l.en {
+			if l.isEn() {
 				in = "the App Store"
 			}
 		case "play.google.com":
@@ -470,8 +470,8 @@ func getFrom(os, link string, paid bool, l pageLang) pageGet {
 // verNum is a version in the page's digits, its dots kept (l.num would make
 // them decimal separators).
 func (l pageLang) verNum(v string) string {
-	if l.en {
-		return v
+	if !l.fa() {
+		return l.info().Digits(v)
 	}
 	return strings.Map(func(r rune) rune {
 		if r >= '0' && r <= '9' {
@@ -511,13 +511,9 @@ func (s *Server) userKinds(u *store.User) []string {
 // pageApps are the apps on the user page, with what each opens of kinds (the
 // visitor's own), and the one suggested first on each system.
 func pageApps(sub, title string, kinds []string, l pageLang) ([]pageApp, map[string]string) {
-	lx := 0
-	if l.en {
-		lx = 1
-	}
 	label := func(k string) string {
-		if v, ok := kindLabel[k]; ok {
-			return v[lx]
+		if _, ok := kindLabel[k]; ok {
+			return l.from("kind", kindLabel, k)
 		}
 		return k
 	}
@@ -602,10 +598,10 @@ func pageApps(sub, title string, kinds []string, l pageLang) ([]pageApp, map[str
 				pa.Cells[i] = true
 			}
 		}
-		pa.Note = a.Note[lx]
+		pa.Note = l.pick("app", a.ID+".note", a.Note[0], a.Note[1])
 		for _, f := range subApps {
 			if f.Of == a.ID && f.Scheme != nil && pa.Add != "" {
-				pa.Form = &pageForm{Name: f.Form[lx], Add: f.Scheme(sub+"/app/"+f.ID, title)}
+				pa.Form = &pageForm{Name: l.pick("app", f.ID+".form", f.Form[0], f.Form[1]), Add: f.Scheme(sub+"/app/"+f.ID, title)}
 			}
 		}
 		out = append(out, pa)
@@ -744,16 +740,12 @@ func (s *Server) pageOwnApps(sub string, kinds []string, entries []ConfigEntry, 
 			byInbound[in.ID] = configKind(protocol.Get(in.Preset), in)
 		}
 	}
-	lx := 0
-	if l.en {
-		lx = 1
-	}
 	var out []pageOwn
 	for _, o := range ownApps {
 		if !slices.Contains(kinds, o.Kind) {
 			continue
 		}
-		po := pageOwn{Kind: o.Kind, Name: o.Name, Mark: o.Mark, Style: template.CSS("--t:" + o.Tint), For: kindLabel[o.Kind][lx], Line: -1,
+		po := pageOwn{Kind: o.Kind, Name: o.Name, Mark: o.Mark, Style: template.CSS("--t:" + o.Tint), For: l.from("kind", kindLabel, o.Kind), Line: -1,
 			Note: l.t("own_" + o.Kind)}
 		var sys []string
 		for _, os := range pageSystems {

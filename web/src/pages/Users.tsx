@@ -5,7 +5,7 @@ import {
 } from "lucide-react";
 import { api, qrURL, saveText, type ConfigEntry, type Event, type Inbound, type DeviceInfo, type Plan, type Status, type TagCount, type User, type UserMap, type WalletInfo } from "../lib/api";
 import { TagChip, TagInput, TagList, hasTag, normalizeTag, sameTag } from "../components/Tags";
-import { GB, ago, bytes, copyText, cx, date, regionName, speed } from "../lib/format";
+import { GB, ago, bytes, clock, copyText, cx, date, regionName, speed } from "../lib/format";
 import { operatorName } from "../lib/operators";
 import { useI18n } from "../lib/i18n";
 import {  Avatar, Badge, Button, Chip, ChipSelect, ConfirmButton, CopyField, Dialog, Dot, Empty, ErrorState, IconButton, Input, KV, Label, Meter, Panel, Ring, ringColor, Segmented, Select, Sheet,
@@ -415,7 +415,7 @@ function ExpiryCell({ u }: { u: User }) {
   const warn = u.daysLeft <= 3;
   return (
     <div>
-      <span className={cx("num text-[13px] font-medium", warn && "text-warn", u.daysLeft === 0 && "text-bad")}>{n(u.daysLeft)} {u.daysLeft === 1 && lang === "en" ? "day left" : t("daysLeft")}</span>
+      <span className={cx("num text-[13px] font-medium", warn && "text-warn", u.daysLeft === 0 && "text-bad")}>{n(u.daysLeft)} {u.daysLeft === 1 ? t("wDayLeft") : t("daysLeft")}</span>
       <div className="text-[11.5px] text-ink3 num">{date(u.expireAt, lang)}</div>
     </div>
   );
@@ -856,7 +856,7 @@ function UserDetail({ u, onClose, onChanged, tagSuggest }: { u: User; onClose: (
         {cur.status === "paused" && (
           <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-violet/40 bg-violet/[.08] px-4 py-3 text-[13.5px]">
             <Smartphone className="size-5 text-violet shrink-0" />
-            <span className="flex-1 min-w-0">{t("pausedUntil")} <b className="num">{new Date(cur.pausedUntil * 1000).toLocaleTimeString(lang === "fa" ? "fa-IR" : "en-GB", { hour: "2-digit", minute: "2-digit" })}</b></span>
+            <span className="flex-1 min-w-0">{t("pausedUntil")} <b className="num">{clock(cur.pausedUntil, lang)}</b></span>
             <Button size="sm" variant="soft" icon={<Play className="size-4" />} onClick={() => act(`users/${cur.id}`, "PUT", { resume: true })}>{t("resume")}</Button>
           </div>
         )}

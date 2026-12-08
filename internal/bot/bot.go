@@ -45,7 +45,7 @@ type Deps struct {
 
 	// Emergency is a user's emergency pack, in English when en: the file's
 	// name and the file; ok is false when there is none for them (nil: no pack).
-	Emergency func(u *store.User, en bool) (name string, data []byte, ok bool)
+	Emergency func(u *store.User, lang string) (name string, data []byte, ok bool)
 }
 
 // Bot polls Telegram and answers. It is safe to Reload at any time.
@@ -858,6 +858,17 @@ func (b *Bot) userText(u *store.User, admin bool) string {
 
 func ago(sec int64, lang string) string {
 	fa := lang == "fa"
+	if !fa && lang != "en" && texts[lang] != nil {
+		switch {
+		case sec < 90:
+			return tl(lang, "ago_now")
+		case sec < 3600:
+			return fmt.Sprintf(tl(lang, "ago_min"), sec/60)
+		case sec < 86400:
+			return fmt.Sprintf(tl(lang, "ago_h"), sec/3600)
+		}
+		return fmt.Sprintf(tl(lang, "ago_d"), sec/86400)
+	}
 	switch {
 	case sec < 90:
 		if fa {
@@ -949,8 +960,11 @@ func (b *Bot) onlineText() string {
 
 func dur(sec int64, lang string) string {
 	d, h := sec/86400, (sec%86400)/3600
-	if lang == "fa" {
+	switch {
+	case lang == "fa":
 		return fmt.Sprintf("%d روز و %d ساعت", d, h)
+	case lang != "en" && texts[lang] != nil:
+		return fmt.Sprintf(tl(lang, "dur"), d, h)
 	}
 	return fmt.Sprintf("%dd %dh", d, h)
 }

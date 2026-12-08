@@ -1,7 +1,8 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ArrowDownRight, ArrowUpRight, Minus } from "lucide-react";
-import { cx } from "../lib/format";
+import { cx, dtf, nf, dirOf } from "../lib/format";
 import { useI18n, type Lang } from "../lib/i18n";
+import { numberTag, weekStart } from "../lib/langs";
 import { usePrefs } from "../lib/prefs";
 import { Flag } from "./Flag";
 
@@ -114,11 +115,10 @@ export function byteTicks(max: number, count = 4): number[] {
  *  for an hourly axis that covers more than a day and a half. */
 export function timeLabel(t: number, step: number, lang: Lang, long = false, span = 0): string {
   const d = new Date(t * 1000);
-  const loc = lang === "fa" ? "fa-IR-u-ca-persian" : "en-GB";
-  if (step < 86400 && !long && span > 129600) return new Intl.DateTimeFormat(loc, { weekday: "short", day: "numeric" }).format(d);
-  if (step < 86400 && !long) return new Intl.DateTimeFormat(loc, { hour: "2-digit", minute: "2-digit", hour12: false }).format(d);
-  if (step < 86400) return new Intl.DateTimeFormat(loc, { weekday: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false }).format(d);
-  return new Intl.DateTimeFormat(loc, long ? { weekday: "short", day: "numeric", month: "long" } : { day: "numeric", month: "short" }).format(d);
+  if (step < 86400 && !long && span > 129600) return dtf(lang, { weekday: "short", day: "numeric" }).format(d);
+  if (step < 86400 && !long) return dtf(lang, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(d);
+  if (step < 86400) return dtf(lang, { weekday: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(d);
+  return dtf(lang, long ? { weekday: "short", day: "numeric", month: "long" } : { day: "numeric", month: "short" }).format(d);
 }
 
 /* ------------------------------------------------------------------ tooltip */
@@ -236,7 +236,7 @@ export function TimeChart({
   return (
     <div className={cx("relative", className)} dir="ltr">
       {n > 1 && (
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 mb-3" dir={lang === "fa" ? "rtl" : "ltr"}>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 mb-3" dir={dirOf(lang)}>
           {series.map((s, i) => (
             <button key={s.key} type="button" onClick={() => setOff((o) => { const c = new Set(o); c.has(i) ? c.delete(i) : c.add(i); return c.size === n ? o : c; })}
               aria-pressed={!off.has(i)} className={cx("viz-legend", off.has(i) && "opacity-40")}>
@@ -292,12 +292,12 @@ export function TimeChart({
           </svg>
         )}
         {data.length === 0 || total === 0 ? (
-          <div className="absolute inset-0 grid place-items-center text-[13px] text-ink3 text-center px-6" dir={lang === "fa" ? "rtl" : "ltr"}>{empty ?? t("vzNoData")}</div>
+          <div className="absolute inset-0 grid place-items-center text-[13px] text-ink3 text-center px-6" dir={dirOf(lang)}>{empty ?? t("vzNoData")}</div>
         ) : null}
         {h && hover !== null && (
           <Tip x={x(hover)} y={Math.min(...series.map((_, si) => y(sums[hover] ?? 0) + si * 0))} w={W}>
-            <div className="text-[11px] text-ink3 mb-1" dir={lang === "fa" ? "rtl" : "ltr"}>{timeLabel(h.t, step, lang, true)}</div>
-            <div dir={lang === "fa" ? "rtl" : "ltr"}>
+            <div className="text-[11px] text-ink3 mb-1" dir={dirOf(lang)}>{timeLabel(h.t, step, lang, true)}</div>
+            <div dir={dirOf(lang)}>
               {series.map((s, si) => !off.has(si) && <TipRow key={s.key} color={s.color} line label={s.label} value={format(h.v[si])} />)}
               {n > 1 && <div className="mt-1 pt-1 border-t border-hair text-[12px] flex justify-between gap-4"><span className="text-ink3">{t("total")}</span><span className="font-semibold num">{format(h.v.reduce((a, b, k) => a + (off.has(k) ? 0 : b), 0))}</span></div>}
             </div>
@@ -367,7 +367,7 @@ export function LiveChart({ samples, height = 180, interval = 3000, series, form
         </svg>
       )}
       {now && (
-        <div className="absolute top-1 end-1 flex flex-col items-end gap-0.5" dir={lang === "fa" ? "rtl" : "ltr"}>
+        <div className="absolute top-1 end-1 flex flex-col items-end gap-0.5" dir={dirOf(lang)}>
           {series.map((s, i) => (
             <span key={s.key} className="viz-chip"><i className="viz-key-line" style={{ background: s.color }} /><b className="num">{format(now.v[i])}</b><span className="text-ink3">{s.label}</span></span>
           ))}
@@ -498,9 +498,9 @@ export function Columns({ data, format, step, height = 180, color = "var(--viz-1
       {data.length === 0 && <div className="absolute inset-0 grid place-items-center text-[13px] text-ink3">{t("vzNoData")}</div>}
       {h && hover !== null && (
         <Tip x={hover * band + band / 2} y={y(h.v)} w={W}>
-          <div className="text-[11px] text-ink3 mb-0.5" dir={lang === "fa" ? "rtl" : "ltr"}>{timeLabel(h.t, step, lang, true)}</div>
-          <div className="text-[13px] font-semibold num" dir={lang === "fa" ? "rtl" : "ltr"}>{format(h.v)}</div>
-          {h.sub && <div className="text-[11.5px] text-ink3" dir={lang === "fa" ? "rtl" : "ltr"}>{h.sub}</div>}
+          <div className="text-[11px] text-ink3 mb-0.5" dir={dirOf(lang)}>{timeLabel(h.t, step, lang, true)}</div>
+          <div className="text-[13px] font-semibold num" dir={dirOf(lang)}>{format(h.v)}</div>
+          {h.sub && <div className="text-[11.5px] text-ink3" dir={dirOf(lang)}>{h.sub}</div>}
         </Tip>
       )}
     </div>
@@ -511,7 +511,7 @@ export function Columns({ data, format, step, height = 180, color = "var(--viz-1
 
 /** Hour-of-day by weekday: when the network is busy, one blue ramp light to dark. */
 export function HeatWeek({ cells, format }: { cells: { dow: number; hour: number; bytes: number }[]; format: (v: number) => string }) {
-  const { lang } = useI18n();
+  const { t, lang } = useI18n();
   const [hover, setHover] = useState<{ d: number; h: number; v: number } | null>(null);
   const grid = useMemo(() => {
     const g = Array.from({ length: 7 }, () => new Array(24).fill(0));
@@ -519,16 +519,16 @@ export function HeatWeek({ cells, format }: { cells: { dow: number; hour: number
     return g;
   }, [cells]);
   const max = Math.max(1, ...grid.flat());
-  // the week starts on Saturday in Iran, Monday elsewhere
-  const order = lang === "fa" ? [6, 0, 1, 2, 3, 4, 5] : [1, 2, 3, 4, 5, 6, 0];
-  const dayName = (d: number) => new Intl.DateTimeFormat(lang === "fa" ? "fa-IR" : "en-GB", { weekday: "short" }).format(new Date(Date.UTC(2023, 0, 1 + d)));
-  const hourName = (h: number) => new Intl.NumberFormat(lang === "fa" ? "fa-IR" : "en-US").format(h);
+  // the week starts where the reader's week does: Saturday in Persian and Arabic, Monday in most others
+  const order = [0, 1, 2, 3, 4, 5, 6].map((i) => (weekStart(lang) + i) % 7);
+  const dayName = (d: number) => new Intl.DateTimeFormat(numberTag(lang), { weekday: "short", timeZone: "UTC" }).format(new Date(Date.UTC(2023, 0, 1 + d)));
+  const hourName = (h: number) => nf(lang).format(h);
   return (
     <div className="relative">
       <div className="grid gap-[3px]" style={{ gridTemplateColumns: "auto repeat(24, minmax(0, 1fr))" }} dir="ltr" onPointerLeave={() => setHover(null)}>
         {order.map((d) => (
           <div key={d} className="contents">
-            <div className="text-[11px] text-ink3 pe-2 leading-none self-center whitespace-nowrap" dir={lang === "fa" ? "rtl" : "ltr"}>{dayName(d)}</div>
+            <div className="text-[11px] text-ink3 pe-2 leading-none self-center whitespace-nowrap" dir={dirOf(lang)}>{dayName(d)}</div>
             {grid[d].map((v, h) => {
               const k = v / max;
               return (
@@ -542,10 +542,10 @@ export function HeatWeek({ cells, format }: { cells: { dow: number; hour: number
         {Array.from({ length: 24 }, (_, h) => <div key={h} className="text-[10px] text-ink3 text-center mt-1 num">{h % 3 === 0 ? hourName(h) : ""}</div>)}
       </div>
       <div className="flex items-center gap-2 mt-3 text-[11px] text-ink3">
-        <span>{lang === "fa" ? "کم" : "Less"}</span>
+        <span>{t("wLess")}</span>
         {[0.12, 0.35, 0.6, 0.85, 1].map((k) => <i key={k} className="size-3 rounded-[3px]" style={{ background: `color-mix(in oklab, var(--viz-1) ${Math.round(8 + Math.pow(k, 0.8) * 92)}%, var(--viz-heat-0))` }} />)}
-        <span>{lang === "fa" ? "زیاد" : "More"}</span>
-        {hover && <span className="ms-auto text-ink2 num">{dayName(hover.d)} · {hourName(hover.h)}:{lang === "fa" ? "۰۰" : "00"} — <b className="text-ink">{format(hover.v)}</b></span>}
+        <span>{t("wMore")}</span>
+        {hover && <span className="ms-auto text-ink2 num">{dayName(hover.d)} · {hourName(hover.h)}:{nf(lang, { minimumIntegerDigits: 2 }).format(0)} — <b className="text-ink">{format(hover.v)}</b></span>}
       </div>
     </div>
   );

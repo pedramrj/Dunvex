@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { domainsEn, domainsFa } from "./i18n-domains";
 import { entriesEn, entriesFa } from "./i18n-entries";
 import { passkeysEn, passkeysFa } from "./i18n-passkeys";
@@ -10,10 +10,19 @@ import { shutdownEn, shutdownFa } from "./i18n-shutdown";
 import { migrateEn, migrateFa } from "./i18n-migrate";
 import { linesEn, linesFa } from "./i18n-lines";
 import { reportEn, reportFa } from "./i18n-report";
+import { worldEn, worldFa } from "./i18n-world";
+import { errorsEn, errorsFa } from "./i18n-errors";
+import { eventsEn, eventsFa } from "./i18n-events";
 
-export type Lang = "fa" | "en";
+import { FALLBACK, browserLang, calendarFor, dateTag, factSep, isLang, langInfo, listComma, numberTag, type Calendar, type Lang } from "./langs";
+import { setFormatPrefs } from "./format";
+
+export type { Calendar, Lang } from "./langs";
 
 const fa = {
+  ...worldFa,
+  ...errorsFa,
+  ...eventsFa,
   ...domainsFa,
   ...entriesFa,
   ...passkeysFa,
@@ -1545,8 +1554,11 @@ const fa = {
   wearIntro: "ترافیکی که آی‌پی هر سرور از آخرین تغییرش برده است، در برابر حدود ۵۰ گیگ یا ۴ روزی که بعدش آی‌پی Reality در ایران بسته شده است. همهٔ ترافیک پروتکل‌های سرور شمرده می‌شود، از جمله آن‌چه از CDN یا رله آمده است.",
 };
 
-type Dict = typeof fa;
+export type Dict = typeof fa;
 const en: Dict = {
+  ...worldEn,
+  ...errorsEn,
+  ...eventsEn,
   ...domainsEn,
   ...entriesEn,
   ...passkeysEn,
@@ -3080,54 +3092,202 @@ const en: Dict = {
 
 export type Key = keyof Dict;
 
+// The texts of the other languages load when one is picked, one folder each
+// (web/src/locales/<code>). A text a language still lacks shows in English.
+const loaders: Partial<Record<Lang, () => Promise<{ default: Partial<Dict> }>>> = {
+  zh: () => import("../locales/zh"),
+  ru: () => import("../locales/ru"),
+  ar: () => import("../locales/ar"),
+  tr: () => import("../locales/tr"),
+  ur: () => import("../locales/ur"),
+  my: () => import("../locales/my"),
+  tk: () => import("../locales/tk"),
+};
+const dicts: Partial<Record<Lang, Partial<Dict>>> = { fa, en };
+
+/** A text in a language whose texts are loaded, or undefined while it has none. */
+export const textIn = (l: Lang, k: Key): string | undefined => dicts[l]?.[k];
+
+/** A text in a language, else in English (for code outside components). */
+export const textOf = (l: Lang, k: Key): string => dicts[l]?.[k] ?? en[k] ?? k;
+
+/** Fetches a language's texts once; Persian and English are always here. */
+export async function loadLang(l: Lang): Promise<boolean> {
+  if (dicts[l]) return true;
+  const load = loaders[l];
+  if (!load) return false;
+  try {
+    dicts[l] = (await load()).default;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+const read = (k: string) => {
+  try {
+    return localStorage.getItem(k) ?? "";
+  } catch {
+    return "";
+  }
+};
+const write = (k: string, v: string) => {
+  try {
+    if (v) localStorage.setItem(k, v);
+    else localStorage.removeItem(k);
+  } catch {}
+};
+
+/** The language to open in: this browser's own choice, else the panel's default, else the one the browser asks for. */
+function firstLang(): Lang {
+  const saved = read("dvx-lang");
+  if (isLang(saved)) return saved;
+  const panel = window.__DVX__?.lang;
+  if (isLang(panel)) return panel;
+  return browserLang() || FALLBACK;
+}
+
+const validZone = (z: string) => {
+  if (!z) return false;
+  try {
+    new Intl.DateTimeFormat("en", { timeZone: z });
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+/** The account's own choices, kept on the server so every browser opens the same. */
+export interface Prefs {
+  lang?: string;
+  calendar?: string;
+  tz?: string;
+}
+
 interface Ctx {
   lang: Lang;
   t: (k: Key) => string;
   setLang: (l: Lang) => void;
+  /** Persian, Arabic and Urdu run right to left. */
+  rtl: boolean;
+  dir: "rtl" | "ltr";
+  /** Intl tag for numbers in this language, its digits spelled out. */
+  numTag: string;
+  /** Intl tag for dates in this language and the calendar chosen. */
+  dateTag: string;
+  /** The calendar dates show in (Persian or Gregorian in Persian; Gregorian or Hijri in Arabic). */
+  calendar: Calendar;
+  setCalendar: (c: Calendar) => void;
+  /** The time zone the panel shows times in: the admin's choice, or "" for this device's own. */
+  tz: string;
+  setTz: (z: string) => void;
+  /** Takes the account's saved choices where this browser has made none; returns what to save back. */
+  applyAccount: (p: Prefs | undefined) => Prefs | null;
+  /** Called with the new choices whenever the admin changes one, to keep them on the account. */
+  onPick: (fn: ((p: Prefs) => void) | null) => void;
   n: (v: number, digits?: number) => string;
   /** A percentage in the current language's digits and percent sign. */
   pc: (v: number, digits?: number) => string;
-  /** The separator between facts: the Persian comma in Persian, where a middle dot beside a digit reads as a zero. */
+  /** The separator between facts: the language's comma where a middle dot beside a digit reads as a zero. */
   sep: string;
+  /** The comma between the items of a list. */
+  comma: string;
 }
 
 const I18n = createContext<Ctx>(null as any);
 
 export function I18nProvider({ children }: { children: ReactNode }) {
-  const [lang, setLangState] = useState<Lang>(() => {
-    try {
-      return (localStorage.getItem("dvx-lang") as Lang) || "fa";
-    } catch {
-      return "fa";
-    }
-  });
+  const [first] = useState(firstLang);
+  const [want, setWant] = useState<Lang>(first);
+  // the language on screen: the one asked for once its texts are here
+  const [lang, setShown] = useState<Lang | null>(dicts[first] ? first : null);
+  const [cal, setCal] = useState(() => read("dvx-cal"));
+  const [tz, setTzState] = useState(() => (validZone(read("dvx-tz")) ? read("dvx-tz") : ""));
+  const picked = useRef<((p: Prefs) => void) | null>(null);
   useEffect(() => {
+    if (dicts[want]) {
+      setShown(want);
+      return;
+    }
+    let live = true;
+    loadLang(want).then((ok) => {
+      if (live) setShown((cur) => (ok ? want : cur ?? FALLBACK));
+    });
+    return () => {
+      live = false;
+    };
+  }, [want]);
+  const shown = lang ?? FALLBACK;
+  const calendar = calendarFor(shown, cal);
+  useEffect(() => {
+    if (!lang) return;
     document.documentElement.lang = lang;
-    document.documentElement.dir = lang === "fa" ? "rtl" : "ltr";
+    document.documentElement.dir = langInfo(lang).rtl ? "rtl" : "ltr";
   }, [lang]);
+  // the helpers outside React (format.ts) write dates in the same calendar and zone
+  setFormatPrefs(calendar, tz);
   const value = useMemo<Ctx>(() => {
-    const dict = lang === "fa" ? fa : en;
+    const dict = dicts[shown] ?? en;
+    const info = langInfo(shown);
+    const ntag = numberTag(shown);
     const nf = new Map<number, Intl.NumberFormat>();
+    const pf = new Map<number, Intl.NumberFormat>();
+    const save = (p: Prefs) => picked.current?.(p);
     return {
-      lang,
-      t: (k) => dict[k] ?? k,
+      lang: shown,
+      t: (k) => dict[k] ?? en[k] ?? k,
       setLang: (l) => {
-        try {
-          localStorage.setItem("dvx-lang", l);
-        } catch {}
-        setLangState(l);
+        write("dvx-lang", l);
+        setWant(l);
+        save({ lang: l });
       },
-      sep: lang === "fa" ? "، " : " · ",
+      rtl: info.rtl,
+      dir: info.rtl ? "rtl" : "ltr",
+      numTag: ntag,
+      dateTag: dateTag(shown, calendar),
+      calendar,
+      setCalendar: (c) => {
+        write("dvx-cal", c);
+        setCal(c);
+        save({ calendar: c });
+      },
+      tz,
+      setTz: (z) => {
+        const v = validZone(z) ? z : "";
+        write("dvx-tz", v);
+        setTzState(v);
+        save({ tz: v });
+      },
+      applyAccount: (p) => {
+        const back: Prefs = {};
+        const own = { lang: read("dvx-lang"), calendar: read("dvx-cal"), tz: read("dvx-tz") };
+        if (own.lang && isLang(own.lang)) {
+          if (own.lang !== p?.lang) back.lang = own.lang;
+        } else if (isLang(p?.lang)) setWant(p!.lang as Lang);
+        if (own.calendar) {
+          if (own.calendar !== p?.calendar) back.calendar = own.calendar;
+        } else if (p?.calendar) setCal(p.calendar);
+        if (own.tz) {
+          if (own.tz !== p?.tz) back.tz = own.tz;
+        } else if (p?.tz && validZone(p.tz)) setTzState(p.tz);
+        return Object.keys(back).length ? back : null;
+      },
+      onPick: (fn) => {
+        picked.current = fn;
+      },
+      sep: factSep(shown),
+      comma: listComma(shown),
       n: (v, digits = 0) => {
-        if (!nf.has(digits)) nf.set(digits, new Intl.NumberFormat(lang === "fa" ? "fa-IR" : "en-US", { maximumFractionDigits: digits, minimumFractionDigits: 0 }));
+        if (!nf.has(digits)) nf.set(digits, new Intl.NumberFormat(ntag, { maximumFractionDigits: digits, minimumFractionDigits: 0 }));
         return nf.get(digits)!.format(v);
       },
       pc: (v, digits = 0) => {
-        if (!nf.has(digits)) nf.set(digits, new Intl.NumberFormat(lang === "fa" ? "fa-IR" : "en-US", { maximumFractionDigits: digits, minimumFractionDigits: 0 }));
-        return nf.get(digits)!.format(v) + (lang === "fa" ? "٪" : "%");
+        if (!pf.has(digits)) pf.set(digits, new Intl.NumberFormat(ntag, { style: "percent", maximumFractionDigits: digits, minimumFractionDigits: 0 }));
+        return pf.get(digits)!.format(v / 100);
       },
     };
-  }, [lang]);
+  }, [shown, calendar, tz]);
+  if (!lang) return null;
   return <I18n.Provider value={value}>{children}</I18n.Provider>;
 }
 
