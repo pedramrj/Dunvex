@@ -58,7 +58,7 @@ type Health struct {
 	CarriersUp   int     `json:"carriersUp"`   // of them: able to carry data now
 	IdleMs       int64   `json:"idleMs"`       // since the last authenticated frame
 	RTTMs        int64   `json:"rttMs"`        // best carrier round trip (0: unknown)
-	LossPct      float64 `json:"lossPct"`      // peer-reported, rate-weighted
+	LossPct      float64 `json:"lossPct"`      // peer-reported, rate-weighted; advisory — Up and DeliveredBps decide, not loss
 	DeliveredBps int64   `json:"deliveredBps"` // sum over the carriers of what the peer reports arriving
 	Standby      bool    `json:"standby"`
 }
