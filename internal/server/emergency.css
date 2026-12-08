@@ -140,6 +140,9 @@ html[lang=fa] .steps li::before{content:counter(st,persian)}
 
 /* part 2: during */
 .during{display:grid;gap:12px}
+.ctry{margin-bottom:12px}
+.ct{display:flex;gap:12px;align-items:baseline;padding:10px 0;border-top:1px solid var(--hair);font-size:14px;line-height:1.85;color:var(--ink2)}
+.ctry h3 + .ct{border-top:0}
 .ladder ol{list-style:none;margin:4px 0 0;padding:0}
 .rg{display:grid;grid-template-columns:30px minmax(0,1fr) auto;gap:4px 14px;align-items:start;padding:14px 0;border-top:1px solid var(--hair)}
 .rg:first-child{border-top:0}
@@ -294,7 +297,7 @@ pre{margin:6px 0 0;padding:10px 12px;border-radius:10px;background:#0a0b0d;borde
   .kd i,.cells i{box-shadow:none!important;border:1px solid #999;background:#fff!important}
   .kd.in i,.cells i.l{background:#111!important}
   .part{margin-top:22px}
-  details.ln,.import,.app,.dnote,.tool,.qa,.rule,.rg,.pr{break-inside:avoid}
+  details.ln,.import,.app,.dnote,.tool,.qa,.rule,.rg,.pr,.ct{break-inside:avoid}
   .ph,.gh,h3.sub,.dev h4{break-inside:avoid;break-after:avoid}
   .devs{grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}
   .lb{grid-template-columns:minmax(0,1fr) auto;align-items:start}

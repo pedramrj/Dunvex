@@ -106,3 +106,12 @@ func CountTags(users []*User) []TagCount {
 	})
 	return out
 }
+
+// SetUserRegionSeen notes the served country a user last fetched the
+// subscription from (a write only when it changed).
+func (s *Store) SetUserRegionSeen(id int64, cc string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, err := s.DB.Exec(`UPDATE users SET region_seen=? WHERE id=? AND region_seen<>?`, cc, id, cc)
+	return err
+}

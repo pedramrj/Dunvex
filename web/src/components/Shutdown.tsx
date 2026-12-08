@@ -3,6 +3,7 @@ import { Radar, Siren } from "lucide-react";
 import { api, type BridgeSettings, type NetRound, type NodeView, type ShutdownSettings } from "../lib/api";
 import { ago, cx, date } from "../lib/format";
 import { useI18n, type Key } from "../lib/i18n";
+import { countryName, sosPrefix, useRegions } from "../lib/regions";
 import { Badge, Dot, Input, Label, Select, Textarea, Toggle, useToast } from "./ui";
 
 // A bridge relay ready for a shutdown (docs/BRIDGE.md): it watches its own
@@ -158,11 +159,25 @@ function EmergencyLine({ x, owner, busy, put }: { x: NodeView; owner: boolean; b
   );
 }
 
+/** A domestic resolver to show as an example, by country (a private address in Iran, the big public ones in China and Russia). */
+const RESOLVER_EXAMPLE: Record<string, string> = { IR: "10.202.10.10:53", CN: "223.5.5.5:53", RU: "77.88.8.8:53" };
+
 /** A bridge relay's shutdown settings, in its settings dialog: the watch, the
  *  carriers that wait for a worse network, more addresses abroad with their
- *  volume budget, a hop through another relay, and the emergency configs. */
-export function ShutdownFields({ bridge, set, servers }: { bridge: BridgeSettings; set: (b: BridgeSettings) => void; servers: NodeView[] }) {
-  const { t } = useI18n();
+ *  volume budget, a hop through another relay, and the emergency configs.
+ *  country is the one the relay stands in (internal/regions). */
+export function ShutdownFields({ bridge, set, servers, country }: { bridge: BridgeSettings; set: (b: BridgeSettings) => void; servers: NodeView[]; country?: string }) {
+  const { t, lang } = useI18n();
+  const regions = useRegions();
+  const cc = (country || regions?.default || "IR").toUpperCase();
+  const profile = regions?.countries.find((p) => p.code === cc);
+  // its country's words; the Iranian ones until the countries load
+  const say = (k: Key, iran: Key) => {
+    if (!profile) return t(iran);
+    const words: Record<string, string> = { "{country}": countryName(cc, lang, regions), "{tld}": "." + profile.tld, "{prefix}": sosPrefix(cc) };
+    return Object.entries(words).reduce((s, [from, to]) => s.split(from).join(to), t(k));
+  };
+  const resolver = RESOLVER_EXAMPLE[cc] ?? "203.0.113.53:53";
   const { level } = useNetWords();
   const watchOptions = useWatchOptions();
   const sd: ShutdownSettings = bridge.shutdown ?? {};
@@ -189,10 +204,10 @@ export function ShutdownFields({ bridge, set, servers }: { bridge: BridgeSetting
       )}
       {on("rdns") && (
         <>
-          <label><Label hint={t("sdRdnsZoneHint")}>{t("sdRdnsZone")}</Label>
+          <label><Label hint={say("rgSdRdnsZoneHint", "sdRdnsZoneHint")}>{t("sdRdnsZone")}</Label>
             <Input dir="ltr" className="mono" value={sd.rdnsZone ?? ""} placeholder="r.example.com" onChange={(e) => up({ rdnsZone: e.target.value.trim() })} /></label>
-          <label><Label hint={t("sdRdnsResolversHint")}>{t("sdRdnsResolvers")}</Label>
-            <Textarea dir="ltr" className="mono min-h-16" rows={2} value={lines(sd.rdnsResolvers)} placeholder="10.202.10.10:53" onChange={(e) => up({ rdnsResolvers: list(e.target.value) })} /></label>
+          <label><Label hint={t("sdRdnsResolversHint")}>{say("rgSdRdnsResolvers", "sdRdnsResolvers")}</Label>
+            <Textarea dir="ltr" className="mono min-h-16" rows={2} value={lines(sd.rdnsResolvers)} placeholder={resolver} onChange={(e) => up({ rdnsResolvers: list(e.target.value) })} /></label>
         </>
       )}
       <label><Label hint={t("sdTargetsHint")}>{t("sdTargets")}</Label>
@@ -213,9 +228,9 @@ export function ShutdownFields({ bridge, set, servers }: { bridge: BridgeSetting
       )}
       <div className="flex flex-col gap-3 rounded-xl border border-hair p-3">
         <div className="flex items-center gap-2 font-semibold text-[13.5px]"><Siren className="size-4 text-bad" />{t("emTitle")}</div>
-        <p className="text-[12.5px] text-ink3">{t("sdEmNote")}</p>
-        <label><Label hint={t("sdEmDomainHint")}>{t("sdEmDomain")}</Label>
-          <Input dir="ltr" className="mono" value={sd.emergencyDomain ?? ""} placeholder="relay.example.ir" onChange={(e) => up({ emergencyDomain: e.target.value.trim() })} /></label>
+        <p className="text-[12.5px] text-ink3">{say("rgSdEmNote", "sdEmNote")}</p>
+        <label><Label hint={say("rgSdEmDomainHint", "sdEmDomainHint")}>{t("sdEmDomain")}</Label>
+          <Input dir="ltr" className="mono" value={sd.emergencyDomain ?? ""} placeholder={"relay.example." + (profile?.tld ?? "ir")} onChange={(e) => up({ emergencyDomain: e.target.value.trim() })} /></label>
         {domain && (
           <>
             <div className="flex flex-wrap gap-4">
@@ -226,17 +241,18 @@ export function ShutdownFields({ bridge, set, servers }: { bridge: BridgeSetting
                   options={[1, 2, 3, 4].map((i) => ({ value: String(i), label: level(i) }))} /></label>
             </div>
             <p className="text-[12px] text-ink3 -mt-1.5">{t("sdEmPortHint")}</p>
-            <Toggle checked={!!sd.emergencyDns} onChange={(v) => up({ emergencyDns: v })} label={t("sdEmDns")} hint={t("sdEmDnsHint")} />
+            <Toggle checked={!!sd.emergencyDns} onChange={(v) => up({ emergencyDns: v })} label={t("sdEmDns")} hint={say("rgSdEmDnsHint", "sdEmDnsHint")} />
             {sd.emergencyDns && (
-              <label><Label hint={t("sdEmResolverHint")}>{t("sdEmResolver")}</Label>
-                <Input dir="ltr" className="mono" value={sd.emergencyResolver ?? ""} placeholder="10.202.10.10:53" onChange={(e) => up({ emergencyResolver: e.target.value.trim() })} /></label>
+              <label><Label hint={say("rgSdEmResolverHint", "sdEmResolverHint")}>{t("sdEmResolver")}</Label>
+                <Input dir="ltr" className="mono" value={sd.emergencyResolver ?? ""} placeholder={resolver} onChange={(e) => up({ emergencyResolver: e.target.value.trim() })} /></label>
             )}
             <div className="field-recess p-3 text-[12.5px] flex flex-col gap-1.5">
               <div className="font-medium text-ink2">{t("sdDnsRecords")}</div>
               <DnsRecord type="A" name={domain} value={t("sdDnsRelayIp")} word />
               {sd.emergencyDns && <DnsRecord type="A" name={`ns.${domain}`} value={t("sdDnsRelayIp")} word />}
               {sd.emergencyDns && <DnsRecord type="NS" name={`t.${domain}`} value={`ns.${domain}`} />}
-              <p className="text-ink3 text-[12px] mt-1">{t("sdDnsInIran")}</p>
+              <p className="text-ink3 text-[12px] mt-1">{cc === "IR" || !profile ? t("rgSdDnsInsideIR") : say("rgSdDnsInside", "sdDnsInIran")}</p>
+              {profile?.icp && <p className="text-warn text-[12px]">{t("rgIcp")}</p>}
             </div>
           </>
         )}

@@ -29,11 +29,11 @@ func TestSettings(t *testing.T) {
 	}
 	defer st.Close()
 	s := Load(st)
-	if !reflect.DeepEqual(s, Defaults()) || s.Active() || s.UsesWarp() || !s.ClientIran {
+	if !reflect.DeepEqual(s, Defaults()) || s.Active() || s.UsesWarp() || !s.ClientDomestic {
 		t.Fatalf("defaults: %+v", s)
 	}
 	for _, bad := range []Settings{
-		{Iran: "maybe"},
+		{Domestic: "maybe"},
 		{Warp: "half"},
 		{Warp: WarpSites},
 		{Warp: WarpSites, WarpGroups: []string{"nope"}},
@@ -43,7 +43,7 @@ func TestSettings(t *testing.T) {
 			t.Errorf("accepted %+v", bad)
 		}
 	}
-	s, err = Save(st, Settings{Iran: IranWarp, Warp: WarpSites, WarpGroups: []string{"ai", "netflix"}, WarpDomains: []string{"https://api.x.ai/"}})
+	s, err = Save(st, Settings{Domestic: DomesticWarp, Warp: WarpSites, WarpGroups: []string{"ai", "netflix"}, WarpDomains: []string{"https://api.x.ai/"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -53,7 +53,7 @@ func TestSettings(t *testing.T) {
 	if c := s.WarpSiteCodes(); !reflect.DeepEqual(c, []string{"category-ai-!cn", "netflix"}) || s.WarpDomains[0] != "api.x.ai" {
 		t.Errorf("codes %v domains %v", c, s.WarpDomains)
 	}
-	if (Settings{BlockAds: true, Iran: IranDirect, Warp: WarpOff}).UsesWarp() {
+	if (Settings{BlockAds: true, Domestic: DomesticDirect, Warp: WarpOff}).UsesWarp() {
 		t.Error("ads alone use WARP")
 	}
 
@@ -79,7 +79,7 @@ func TestServerWarpChoices(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer st.Close()
-	if _, err := Save(st, Settings{BlockAds: true, Iran: IranWarp, Warp: WarpSites, WarpGroups: []string{"ai"}}); err != nil {
+	if _, err := Save(st, Settings{BlockAds: true, Domestic: DomesticWarp, Warp: WarpSites, WarpGroups: []string{"ai"}}); err != nil {
 		t.Fatal(err)
 	}
 	shared := Load(st)
@@ -100,11 +100,11 @@ func TestServerWarpChoices(t *testing.T) {
 		t.Fatalf("saved %+v, read %+v", saved, got)
 	}
 	here := For(st, 0)
-	if here.UsesWarp() || here.Iran != IranDirect || !here.BlockAds {
+	if here.UsesWarp() || here.Domestic != DomesticDirect || !here.BlockAds {
 		t.Errorf("WARP off on this server: %+v", here)
 	}
 	there := For(st, 7)
-	if there.Warp != WarpAll || there.Iran != IranWarp || len(there.WarpGroups) != 0 || len(there.DirectDomains) != 1 || there.DirectDomains[0] != "mybank.com" {
+	if there.Warp != WarpAll || there.Domestic != DomesticWarp || len(there.WarpGroups) != 0 || len(there.DirectDomains) != 1 || there.DirectDomains[0] != "mybank.com" {
 		t.Errorf("its own choice: %+v", there)
 	}
 	if other := For(st, 9); !reflect.DeepEqual(other, shared) {

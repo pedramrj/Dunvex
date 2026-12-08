@@ -80,7 +80,7 @@ func TestSSHBuild(t *testing.T) {
 	}
 
 	// the routing rules are those of every Xray inbound
-	routing.Save(st, routing.Settings{BlockDomains: []string{"blocked.example"}, Iran: routing.IranDirect, Warp: routing.WarpOff})
+	routing.Save(st, routing.Settings{BlockDomains: []string{"blocked.example"}, Domestic: routing.DomesticDirect, Warp: routing.WarpOff})
 	if b, err = m.build(); err != nil {
 		t.Fatal(err)
 	}

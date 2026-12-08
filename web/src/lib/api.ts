@@ -104,6 +104,9 @@ export interface User {
   deviceList?: DeviceInfo[];
   loc?: { city?: string; cc?: string; places: number; org?: string }; // where the user is now (the list)
   tags: string[]; // the owner's labels
+  region?: string; // the country the owner set for the user ("": found by itself)
+  regionSeen?: string; // the served country the subscription was last fetched from
+  country?: { code: string; from: "user" | "tag" | "detected" | "seen" | "default" }; // the country the user is counted in, and why
 }
 
 /** A tag and how many users carry it (GET /users/tags). */
@@ -470,10 +473,11 @@ export interface HealthReport {
   summary: { total: number; ok: number; fail: number; skip: number };
 }
 
-/** One config as one relay inside Iran last tried it (GET /iran). */
+/** One config as one relay inside a served country last tried it (GET /signals). */
 export interface IranResult {
   relayId: number;
   relay: string; // the relay's name
+  country?: string; // the relay's country
   inboundId: number;
   preset: string;
   server?: string; // the node the config runs on; empty = this server
@@ -491,10 +495,11 @@ export interface IranResult {
   lastOk?: number;
 }
 
-/** A relay that runs the check from Iran. */
+/** A relay that runs the check from its country. */
 export interface IranRelay {
   id: number;
   name: string;
+  country?: string; // where its results are seen from
   online: boolean;
   needsUpdate: boolean; // online but reports no rounds (an older version)
   at: number; // its last round
@@ -523,6 +528,7 @@ export interface Wear {
   pct: number;
   level: "fresh" | "worn" | "past";
   reality: boolean;
+  byCountry?: Record<string, number>; // bytes it carried for users in each country, this fortnight
 }
 
 export interface IranView {
@@ -533,6 +539,29 @@ export interface IranView {
   wear: Wear[];
   wearGB: number;
   wearDays: number;
+  countries?: string[]; // where the relays stand
+  ooni?: OoniView;
+}
+
+/** One name's counts in one country from OONI's public data (internal/server/ooni.go). */
+export interface OoniRow {
+  cc: string;
+  name: string;
+  measured: number;
+  ok: number;
+  anomaly: number;
+  confirmed: number;
+  failure: number;
+  status: "blocked" | "some" | "ok" | "none";
+}
+
+export interface OoniView {
+  on: boolean;
+  running: boolean;
+  at: number;
+  since: string;
+  rows: OoniRow[];
+  error?: string;
 }
 
 export interface Inbound {
@@ -764,6 +793,8 @@ export interface NodeView {
   relayShift: number;
   relayMode: "forward" | "reverse" | "bridge";
   relayPort: number; // a reverse relay's tunnel port
+  country?: string; // a relay's country as the owner set it ("": from its address)
+  region?: string; // a relay's country in effect: the owner's, else from its address when served, else the default
   targetName?: string;
   tunnelLinks: number; // this server's links to a reverse relay in front of it
   tunnelError?: string;

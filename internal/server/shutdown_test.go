@@ -10,6 +10,7 @@ import (
 	"github.com/pedramrj/dunvex/internal/dnstt"
 	"github.com/pedramrj/dunvex/internal/pgtest"
 	"github.com/pedramrj/dunvex/internal/protocol"
+	"github.com/pedramrj/dunvex/internal/regions"
 	"github.com/pedramrj/dunvex/internal/relay"
 	"github.com/pedramrj/dunvex/internal/store"
 	"github.com/pedramrj/dunvex/internal/sysinfo"
@@ -253,7 +254,7 @@ func TestEmergencyConfigsComeLast(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		body, T := string(page), packTexts(l)
+		body, T := string(page), packTextsFor(l, regions.Get("IR"))
 		sos := strings.Index(body, `<section class="grp" id="g-sos"`)
 		if sos < 0 || strings.LastIndex(body, `<section class="grp"`) != sos || strings.Index(body, `id="g-relay"`) > sos {
 			t.Fatalf("en %v: the emergency group is not the last", l.en)
@@ -330,6 +331,15 @@ func TestShutdownHopChain(t *testing.T) {
 	b.SetBridge(bs)
 	if msg := srv.settleShutdown(b); !strings.Contains(msg, "already uses UDP port 3478") {
 		t.Errorf("clash on the hop: %q", msg)
+	}
+
+	// a hop the owner put in another country than the relay is refused
+	hop.Country, b.Country = "RU", "IR"
+	if err := st.UpdateNode(hop); err != nil {
+		t.Fatal(err)
+	}
+	if msg := srv.settleShutdown(b); msg != "the hop Whitelisted stands in Russia and this relay in Iran: a hop is a relay inside the same country" {
+		t.Errorf("hop in another country: %q", msg)
 	}
 }
 

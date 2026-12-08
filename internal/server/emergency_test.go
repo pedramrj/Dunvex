@@ -602,7 +602,7 @@ func TestPackEntryNetworks(t *testing.T) {
 		}
 		return strings.Join(out, "\n")
 	}
-	T := packTexts(pageLang{en: true})
+	T := packTextsFor(pageLang{en: true}, nil)
 	has := func(page string, keys ...string) {
 		t.Helper()
 		for _, k := range keys {

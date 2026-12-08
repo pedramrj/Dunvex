@@ -276,7 +276,7 @@ var pageText = map[string][2]string{
 	"yourNet":      {"شبکهٔ شما", "your network"},
 	"onNet":        {"روی", "on"},
 	"inCountry":    {"در کشور شما", "in your country"},
-	"inIran":       {"در ایران", "in Iran"},
+	"inPlace":      {"در {country}", "in {country}"},
 	"whyGood":      {"{where}، این هفته برای {n} کاربر خوب کار کرده است", "Worked well for {n} users {where} this week"},
 	"whyGood1":     {"{where}، این هفته خوب کار کرده است", "Worked well {where} this week"},
 	"whyWeak":      {"{where}، این هفته کند بوده است", "Slow {where} this week"},

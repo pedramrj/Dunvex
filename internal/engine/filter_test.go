@@ -72,7 +72,7 @@ func filterSetup(t *testing.T) (*Manager, *store.Store, map[string]*store.Inboun
 		}
 		ins[id] = in
 	}
-	if _, err := routing.Save(st, routing.Settings{Iran: routing.IranDirect, Block: []string{"ads"}, Notice: true,
+	if _, err := routing.Save(st, routing.Settings{Domestic: routing.DomesticDirect, Block: []string{"ads"}, Notice: true,
 		Kids:  routing.Kids{On: true, Tag: "kids", Block: []string{"adult"}, Domains: []string{"games.example"}},
 		Ended: routing.Ended{On: true, Days: 3, Allow: []string{"shop.example"}},
 		Guard: routing.Guard{On: true, Lists: []string{"threats", "fake"}, Domains: []string{"flagged.example"}, Minutes: 30}}); err != nil {

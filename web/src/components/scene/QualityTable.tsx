@@ -95,9 +95,9 @@ export default function QualityTable({ onClose }: { onClose: () => void }) {
   };
 
   return (
-    <Sheet open onClose={onClose} wide title={t("qmTitle")} sub={t("qmSub")}>
+    <Sheet open onClose={onClose} wide title={t("qmTitle")} sub={t("rgQmSub")}>
       {rows.length === 0 || cols.length === 0 ? (
-        <p className="text-[13.5px] text-ink2 leading-7">{t("qmEmpty")}</p>
+        <p className="text-[13.5px] text-ink2 leading-7">{t("rgQmEmpty")}</p>
       ) : (
         <>
           <div className="qm-wrap">
@@ -156,7 +156,7 @@ export default function QualityTable({ onClose }: { onClose: () => void }) {
               {!picked?.test && !picked?.week && <p className="mt-2 text-[13px] text-ink3">{t("qmNotTested")}</p>}
             </div>
           )}
-          <p className="mt-4 text-[13px] text-ink3 leading-6">{t("qmCoverage")}</p>
+          <p className="mt-4 text-[13px] text-ink3 leading-6">{t("rgQmCoverage")}</p>
         </>
       )}
     </Sheet>
