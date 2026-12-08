@@ -4,21 +4,28 @@
 package selftest
 
 import (
-	"crypto/rand"
+	"math/rand"
 	"testing"
 )
 
 // Padded ciphertext frames look fully encrypted and trigger no FEP exemption.
 func TestCiphertextFramesLookEncrypted(t *testing.T) {
+	// A fixed seed, so CI is reproducible. Fresh crypto/rand frames trip a FEP
+	// exemption by chance — the first six bytes are all printable about 0.26% of
+	// the time, ~12% over 50 frames — which is a coin flip, not a regression.
+	// Seeded bytes are still genuine high-entropy ciphertext with no structure of
+	// their own, which is what the check must pass; its strict "0 exempt" rule is
+	// right for the real captured samples it runs on and is left unchanged.
+	rng := rand.New(rand.NewSource(1))
 	var frames [][]byte
 	for i := 0; i < 50; i++ {
 		f := make([]byte, 200+i)
-		rand.Read(f)
+		rng.Read(f)
 		frames = append(frames, f)
 	}
 	c := CheckDatagramLooksEncrypted(frames)
 	if !c.Pass {
-		t.Fatalf("random frames flagged: %s", c.Detail)
+		t.Fatalf("seeded frames flagged: %s", c.Detail)
 	}
 }
 
@@ -38,11 +45,12 @@ func TestFEPRules(t *testing.T) {
 	if !AnalyzeFEP(make([]byte, 64)).Ex1 {
 		t.Fatal("all-zero bytes should trigger Ex1")
 	}
-	// Random ciphertext triggers none.
+	// High-entropy ciphertext triggers none. Seeded, so the ~0.26% chance that
+	// random bytes happen to start with six printable bytes can't flake CI.
 	buf := make([]byte, 512)
-	rand.Read(buf)
+	rand.New(rand.NewSource(2)).Read(buf)
 	if n := AnalyzeFEP(buf).ExemptCount(); n != 0 {
-		t.Fatalf("random bytes triggered %d FEP rules", n)
+		t.Fatalf("seeded bytes triggered %d FEP rules", n)
 	}
 }
 
@@ -80,7 +88,7 @@ func TestProbeMatchesDecoy(t *testing.T) {
 
 func TestRunBundles(t *testing.T) {
 	frames := [][]byte{make([]byte, 300)}
-	rand.Read(frames[0])
+	rand.New(rand.NewSource(3)).Read(frames[0]) // seeded: a fresh random frame has a ~0.26% FEP-exempt chance
 	r := Run(frames, nil, nil, nil)
 	if len(r.Checks) != 1 || !r.Passed() {
 		t.Fatalf("expected one passing check, got %s", r)
