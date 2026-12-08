@@ -20,6 +20,7 @@ import (
 	"github.com/pedramrj/dunvex/internal/domains"
 	"github.com/pedramrj/dunvex/internal/engine"
 	"github.com/pedramrj/dunvex/internal/protocol"
+	"github.com/pedramrj/dunvex/internal/regions"
 	"github.com/pedramrj/dunvex/internal/store"
 	"github.com/pedramrj/dunvex/internal/tlsmgr"
 	"github.com/pedramrj/dunvex/internal/util"
@@ -187,10 +188,15 @@ func (s *Server) apiMux() http.Handler {
 	h("GET /metrics", A, s.metrics)
 	h("GET /health", A, s.getHealth)
 	h("POST /health/check", A, s.postHealthCheck)
-	h("GET /iran", A, s.getIran)
-	h("PUT /iran", O, s.putIran)
-	h("POST /iran/check", A, s.postIranCheck)
-	h("POST /iran/wear/{id}/reset", O, s.resetWear)
+	// the signals from the served countries (iran.go); /iran is their older name
+	for _, base := range []string{"/signals", "/iran"} {
+		h("GET "+base, A, s.getIran)
+		h("PUT "+base, O, s.putIran)
+		h("POST "+base+"/check", A, s.postIranCheck)
+		h("POST "+base+"/wear/{id}/reset", O, s.resetWear)
+	}
+	h("GET /regions", A, s.getRegions)
+	h("PUT /regions", O, s.putRegions)
 	h("GET /cdn", O, s.getCDN)
 	h("PUT /cdn", O, s.putCDN)
 	h("POST /cdn/check", O, s.checkCDN)
@@ -398,22 +404,24 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
 
 type userView struct {
 	*store.User
-	Status   string   `json:"status"`
-	Online   bool     `json:"online"`
-	Used     int64    `json:"used"`
-	SubURL   string   `json:"subUrl"`
-	SpeedUp  int64    `json:"speedUp"`
-	SpeedDn  int64    `json:"speedDown"`
-	DaysLeft *int     `json:"daysLeft"`
-	Devices  int      `json:"devices"`
-	Owner    string   `json:"owner,omitempty"`
-	Loc      *userLoc `json:"loc,omitempty"` // where the user is now (the list only)
+	Status   string         `json:"status"`
+	Online   bool           `json:"online"`
+	Used     int64          `json:"used"`
+	SubURL   string         `json:"subUrl"`
+	SpeedUp  int64          `json:"speedUp"`
+	SpeedDn  int64          `json:"speedDown"`
+	DaysLeft *int           `json:"daysLeft"`
+	Devices  int            `json:"devices"`
+	Owner    string         `json:"owner,omitempty"`
+	Loc      *userLoc       `json:"loc,omitempty"` // where the user is now (the list only)
+	Country  userRegionInfo `json:"country"`       // the country the user is counted in, and why (regions.go)
 }
 
 func (s *Server) view(r *http.Request, u *store.User, online map[int64]bool) userView {
 	now := time.Now().Unix()
 	v := userView{User: u, Status: u.Status(now), Online: online[u.ID], Used: u.Used(), SubURL: s.SubURL(r, u)}
 	v.Devices = len(s.Mgr.Devices(u.Name))
+	v.Country = s.regionInfo(nil, u) // from the user's own devices, never the admin's request
 	rate := s.Mgr.UserRate(u.ID)
 	v.SpeedUp, v.SpeedDn = rate.Up, rate.Down
 	if u.ExpireAt > 0 {
@@ -496,6 +504,7 @@ type userInput struct {
 	InboundIDs   *[]int64  `json:"inboundIds"`
 	Note         *string   `json:"note"`
 	Tags         *[]string `json:"tags"`
+	Region       *string   `json:"region"` // the user's country ("" = found by itself)
 	Enabled      *bool     `json:"enabled"`
 	UsedReset    bool      `json:"resetUsage"`
 	IPLimit      *int      `json:"ipLimit"`
@@ -506,6 +515,13 @@ type userInput struct {
 func (in *userInput) apply(u *store.User) error {
 	if in.Tags != nil {
 		u.Tags = store.NormalizeTags(*in.Tags)
+	}
+	if in.Region != nil {
+		c := regions.Clean(*in.Region)
+		if c != "" && !regions.Valid(c) {
+			return fmt.Errorf("there is no profile for the country %s", c)
+		}
+		u.Region = c
 	}
 	if in.Name != nil {
 		n := util.SanitizeName(*in.Name)

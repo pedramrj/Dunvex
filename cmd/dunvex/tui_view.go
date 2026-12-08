@@ -705,7 +705,7 @@ func (m *model) viewServers(w int) string {
 		if n.IsRelay() {
 			role = "relay"
 			if n.IsBridge() {
-				role = "iran bridge"
+				role = "bridge relay"
 			}
 		}
 		lines = append(lines, row(w, false, lamp, cell{n.Name, stText, 18}, cell{role, stMuted, 12}, cell{n.Address, stMuted, 22}, cell{seen, stDim, 10}, cell{strconv.Itoa(count(n.ID)), stText, 0}))

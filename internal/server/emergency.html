@@ -48,6 +48,7 @@
 
 <section class="part" id="during" aria-labelledby="during-h">
 <div class="ph"><h2 id="during-h"><span class="pn">{{.N.during}}</span>{{.T.useTitle}}</h2><p>{{.T.useIntro}}</p></div>
+{{if .Country}}<div class="ctry mach"><h3>{{.T.ctryTitle}}</h3>{{range .Country}}<p class="ct"><span class="led am"></span><span>{{.}}</span></p>{{end}}</div>{{end}}
 <div class="during">
 <div class="ladder mach"><h3>{{.T.orderTitle}}</h3>
 <ol>{{range .Rungs}}<li class="rg{{if not .Count}} out{{end}}"><span class="rn">{{.Num}}</span><div class="rt"><b>{{.Name}}</b><small>{{.When}}</small><span class="spd"><span class="cells" aria-hidden="true">{{range .Cells}}<i{{if .}} class="l"{{end}}></i>{{end}}</span>{{.Speed}}</span></div>{{if .Count}}<a class="rc" href="#{{.ID}}">{{.Count}}{{$.I.chev}}</a>{{else}}<span class="rc">{{$.T.notIn}}</span>{{end}}</li>{{end}}</ol>

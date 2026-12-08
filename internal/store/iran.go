@@ -7,10 +7,11 @@ import (
 	"time"
 )
 
-// Two signals for servers whose users are in Iran (docs/IRAN-2026.md):
+// Two signals for servers whose users are in the countries the panel serves
+// (docs/COUNTRIES.md; docs/IRAN-2026.md for Iran):
 //
-//   - "seen from Iran": the last result of each config as a relay inside
-//     Iran tried it (iran_probes), one row per relay, inbound and address;
+//   - "seen from [country]": the last result of each config as a relay inside
+//     the country tried it (iran_probes), one row per relay, inbound and address;
 //   - IP wear: how much traffic each server's address has carried since the
 //     address last changed (ip_wear), against the ~50 GB / ~4 days after
 //     which Iran was reported to block a Reality address.
@@ -46,7 +47,7 @@ var iranTables = []string{
 	)`,
 }
 
-// ---------------------------------------------------------------- seen from Iran
+// ---------------------------------------------------------------- seen from a relay's country
 
 // ProbeRow is the latest result of one config as one relay tried it.
 type ProbeRow struct {

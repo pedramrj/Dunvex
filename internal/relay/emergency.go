@@ -1,9 +1,9 @@
 package relay
 
-// Emergency configs: what users inside Iran connect to when nothing abroad is
-// reachable any more. They point at the relay itself, which stays reachable
-// inside the country, and look like domestic traffic: HTTPS to the relay's own
-// .ir name (the name, the address and a real certificate all match), and a
+// Emergency configs: what users inside the relay's country connect to when
+// nothing abroad is reachable any more. They point at the relay itself, which
+// stays reachable inside the country, and look like domestic traffic: HTTPS to
+// the relay's own name under the country's domain (.ir in Iran) (the name, the address and a real certificate all match), and a
 // DNS tunnel whose zone is under that name. The relay ends each and hands the
 // stream on to the target over its tunnel (the Bridge, or the reverse tunnel),
 // to a protocol of the target's that only listens on loopback: VLESS over

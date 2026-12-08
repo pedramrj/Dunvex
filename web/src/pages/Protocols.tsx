@@ -4,7 +4,7 @@ import { api, type Field, type Group, type HealthResult, type Inbound, type Node
 import { ago, bytes, cx, groupColor, groups } from "../lib/format";
 import { msColor, useHealth, worstByInbound } from "../lib/health";
 import { iranByInbound, useIran } from "../lib/iran";
-import { IranBadge } from "../components/IranSignals";
+import { IranBadge, useCheckWords } from "../components/IranSignals";
 import { useI18n, type Key } from "../lib/i18n";
 import { Flag } from "../components/Flag";
 import { Badge, Button, ConfirmButton, Empty, Input, Label, SectionTitle, Select, Sheet, Skeleton, Toggle, useToast } from "../components/ui";
@@ -43,6 +43,7 @@ export function ProtocolsPage({ arg }: { arg?: string }) {
   const iran = useIran();
   const fromIran = useMemo(() => iranByInbound(iran.view), [iran.view]);
   const canCheckIran = !!iran.view && iran.view.every > 0 && iran.view.relays.some((r) => r.online);
+  const checkWords = useCheckWords(iran.view);
 
   // "add" picks from every protocol, "add-<line>" from one line, "add:<preset>" opens that one
   const adding = arg?.startsWith("add");
@@ -91,7 +92,7 @@ export function ProtocolsPage({ arg }: { arg?: string }) {
           {inbounds && inbounds.length > 0 && canCheckIran && (
             <Button icon={<Globe2 className={cx("size-4", iran.busy && "animate-pulse")} />} disabled={iran.busy} onClick={() => iran.check().catch((e) => toast(e.message, "error"))}
               title={t("iranIntro")}>
-              {iran.busy ? t("iranChecking") : t("iranCheck")}
+              {iran.busy ? t("rgChecking") : checkWords.check}
             </Button>
           )}
           {inbounds && inbounds.length > 0 && (

@@ -11,10 +11,10 @@ package bridge
 // answering side slots to drain its queue — which is how a download keeps
 // flowing in the answer direction.
 //
-// By default the target abroad sends the requests and the Iran relay answers,
+// By default the target abroad sends the requests and the relay answers,
 // the direction #676 found works around one-way echo blocks. ServerRequests
-// flips it for routes where the other way is better — for example an Iranian
-// datacenter that drops echo requests from abroad but lets its own requests
+// flips it for routes where the other way is better — for example a
+// datacenter (one in Iran, say) that drops echo requests from abroad but lets its own requests
 // out and their replies back in. The relay then needs the target's address: the
 // panel passes it, and failing that the relay takes it from the first session
 // that authenticates on another carrier (HintPeer).

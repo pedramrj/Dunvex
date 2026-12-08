@@ -1,7 +1,8 @@
 // Package bridge is the Dunvex Bridge: a resilient, encrypted, multi-carrier
-// tunnel between two Dunvex servers we own. One server sits inside Iran (the
-// relay), the other abroad (the target). Users keep their normal apps and
-// connect to the Iranian relay with the usual protocols; the relay carries
+// tunnel between two Dunvex servers we own. One server sits inside a country
+// with heavy filtering (the relay; Iran first), the other abroad (the
+// target). Users keep their normal apps and connect to the in-country relay
+// with the usual protocols; the relay carries
 // their bytes across the border through the Bridge, over whichever carriers
 // are getting through right now.
 //
@@ -15,7 +16,7 @@
 // ends, the carriers can be unusual (raw ICMP, our own TCP, DNS) and need no
 // support in the user's app.
 //
-// Roles. The server (the relay inside Iran) listens: it binds its carriers and
+// Roles. The server (the relay inside the country) listens: it binds its carriers and
 // answers the one peer that proves the pre-shared key. The client (the target
 // abroad) dials: it opens its carriers toward the relay and keeps the session
 // up. The abroad->Iran direction (client->server here) is the one filtering

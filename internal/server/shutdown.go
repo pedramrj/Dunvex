@@ -7,16 +7,18 @@ package server
 //   - the polling carrier: the relay asks the target for its data in plain
 //     HTTPS requests, straight to the target (by its name, or by address with
 //     its certificate pinned) or through a CDN in front of it;
-//   - the reverse DNS carrier: the relay asks resolvers inside Iran about a
-//     zone the target answers;
+//   - the reverse DNS carrier: the relay asks resolvers inside its country
+//     about a zone the target answers;
 //   - the target's other addresses, each with its own carriers and volume
 //     budget;
-//   - the chain: another relay inside Iran (the hop) forwards the carriers
-//     between this relay and the target when a whitelist keeps them apart;
+//   - the chain: another relay inside the country (the hop) forwards the
+//     carriers between this relay and the target when a whitelist keeps them
+//     apart;
 //   - the network watch, which wakes the dormant carriers and the emergency
-//     configs;
+//     configs, with the sites the relay's country's profile names
+//     (internal/regions);
 //   - the emergency configs themselves: HTTPS and a DNS tunnel to the relay's
-//     own name inside Iran, handed on to the target over the Bridge.
+//     own name inside its country, handed on to the target over the Bridge.
 
 import (
 	"crypto/sha256"
@@ -35,6 +37,7 @@ import (
 	"github.com/pedramrj/dunvex/internal/dnstt"
 	"github.com/pedramrj/dunvex/internal/engine"
 	"github.com/pedramrj/dunvex/internal/protocol"
+	"github.com/pedramrj/dunvex/internal/regions"
 	"github.com/pedramrj/dunvex/internal/relay"
 	"github.com/pedramrj/dunvex/internal/store"
 	"github.com/pedramrj/dunvex/internal/util"
@@ -47,9 +50,21 @@ const (
 	defaultBudgetDays = 4
 )
 
-// EmergencyPrefix starts every emergency config's name: they sort last and
-// say what they are for ("shutdown").
-const EmergencyPrefix = "🆘 قطعی · "
+// EmergencyPrefix starts the name of every emergency config of a relay in
+// Iran: they sort last and say what they are for ("shutdown", in Persian).
+// Relays elsewhere use SOSPrefix, which reads the same in any language.
+const (
+	EmergencyPrefix = "🆘 قطعی · "
+	SOSPrefix       = "🆘 SOS · "
+)
+
+// sosPrefix starts the names of the emergency configs of a relay in country p.
+func sosPrefix(p *regions.Profile) string {
+	if p != nil && p.Code == "IR" {
+		return EmergencyPrefix
+	}
+	return SOSPrefix
+}
 
 // ---------------------------------------------------------------- keys
 
@@ -443,6 +458,11 @@ func (s *Server) netConfig(n *store.Node) *relay.NetConfig {
 	}
 	sd := n.Bridge().Shutdown
 	cfg := &relay.NetConfig{Mode: sd.Watch}
+	if p := s.relayRegion(n); p != nil {
+		// sites abroad that are normally reachable from the relay's country, and
+		// sites inside it (internal/regions)
+		cfg.Foreign, cfg.Domestic = append([]string{}, p.Foreign...), append([]string{}, p.Domestic...)
+	}
 	if sd.EmergencyDomain != "" {
 		keys := s.shutdownKeys(n.ID)
 		ws, socks := emergencyTargetPorts(n.ID)
@@ -547,12 +567,23 @@ func (s *Server) emergencyFor(u *store.User) []emergencyConfig {
 	list, _ := s.St.Nodes()
 	var inbounds []*store.Inbound
 	var out []emergencyConfig
+	// a relay's emergency configs answer inside its own country only: a panel
+	// that serves several gives each user those of the user's country
+	several := len(s.regionsServed()) > 1
+	var mine *regions.Profile
+	if several {
+		mine, _ = s.userRegion(nil, u)
+	}
 	for _, n := range list {
 		if !n.IsBridge() || !n.Enabled {
 			continue
 		}
 		sd := n.Bridge().Shutdown
 		if sd.EmergencyDomain == "" {
+			continue
+		}
+		where := s.relayRegion(n)
+		if several && mine != nil && where != nil && where.Code != mine.Code {
 			continue
 		}
 		if inbounds == nil {
@@ -566,13 +597,13 @@ func (s *Server) emergencyFor(u *store.User) []emergencyConfig {
 		in := &store.Inbound{Preset: "vless-ws-tls", Port: emergencyPort(sd), Enabled: true, NodeID: n.RelayTarget,
 			Params: map[string]any{"path": keys.WSPath, "host": domain, "sni": domain, "fp": "chrome"}}
 		out = append(out, emergencyConfig{protocol.Get(in.Preset), in, protocol.Env{Host: domain, Domain: domain},
-			EmergencyPrefix + n.Name + " · HTTPS", n.ID})
+			sosPrefix(where) + n.Name + " · HTTPS", n.ID})
 		if z := sd.EmergencyZone(); z != "" {
 			resolver := strings.TrimSpace(sd.EmergencyResolver)
 			dns := &store.Inbound{Preset: "dnstt", Port: 53, Enabled: true, NodeID: n.RelayTarget,
 				Params: map[string]any{"xdnsDomain": z, "resolver": resolver, "publicKey": dnstt.PublicKey(keys.DNSPriv)}}
 			out = append(out, emergencyConfig{protocol.Get(dns.Preset), dns, protocol.Env{Host: n.Address},
-				EmergencyPrefix + n.Name + " · DNS", n.ID})
+				sosPrefix(where) + n.Name + " · DNS", n.ID})
 		}
 	}
 	return out
@@ -622,7 +653,7 @@ func (s *Server) settleShutdown(n *store.Node) string {
 	}
 	for _, r := range sd.RDNSResolvers {
 		if _, _, err := net.SplitHostPort(r); err != nil {
-			return fmt.Sprintf("resolver %q needs its port, as in 10.202.10.10:53", r)
+			return fmt.Sprintf("resolver %q needs its port, as in 192.0.2.53:53", r)
 		}
 	}
 	if sd.BudgetGB < 0 || sd.BudgetDays < 0 || sd.BudgetDays > 30 {
@@ -656,7 +687,7 @@ func (s *Server) settleShutdown(n *store.Node) string {
 	if sd.EmergencyDomain != "" {
 		sd.EmergencyDomain = strings.ToLower(strings.TrimSuffix(strings.TrimSpace(sd.EmergencyDomain), "."))
 		if !validName(sd.EmergencyDomain) {
-			return "the emergency configs need the relay's own domain name, as relay.example.ir"
+			return "the emergency configs need the relay's own domain name inside its country, as " + s.relayRegion(n).DomainHint()
 		}
 		if sd.EmergencyPort == 0 {
 			// chosen once: saved configs carry it. Which ports the relay forwards
@@ -724,10 +755,14 @@ func (s *Server) targetPortFree(n *store.Node, port int) string {
 func (s *Server) checkHop(n *store.Node, bs store.BridgeSettings) string {
 	h, err := s.St.NodeByID(bs.Shutdown.Hop)
 	if err != nil || h.ID == n.ID {
-		return "the hop is another relay inside Iran"
+		return "the hop is another relay inside the same country"
 	}
 	if !h.IsRelay() {
-		return h.Name + " is not a relay: a hop is a relay inside Iran whose address the server abroad can reach"
+		return h.Name + " is not a relay: a hop is a relay inside the same country whose address the server abroad can reach"
+	}
+	// only the countries the owner set: the network data can misplace an address
+	if a, b := regions.Get(n.Country), regions.Get(h.Country); a != nil && b != nil && a.Code != b.Code {
+		return fmt.Sprintf("the hop %s stands in %s and this relay in %s: a hop is a relay inside the same country", h.Name, b.Name, a.Name)
 	}
 	taken := map[string]string{}
 	for _, p := range relayOwnPorts(h) {

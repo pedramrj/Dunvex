@@ -15,7 +15,9 @@ import { ShareSheet } from "../components/ShareSheet";
 import { openMigrate } from "../components/Migrate";
 import { ReportLine } from "../components/Report";
 import { PageHead, can, eventMeta, navigate, scoped, useSession } from "../App";
-import { FlagName } from "../components/Flag";
+import { Flag, FlagName } from "../components/Flag";
+import { countryName, useRegions, type RegionsView } from "../lib/regions";
+import { UserCountryField as CountryField } from "../components/Countries";
 
 type Filter = "" | "online" | Status;
 type SortKey = "created" | "name" | "status" | "usage" | "expiry" | "devices" | "speed";
@@ -39,6 +41,7 @@ export function UsersPage({ arg }: { arg?: string }) {
   const { t, lang, n } = useI18n();
   const toast = useToast();
   const { me, reload } = useSession();
+  const regions = useRegions(can(me.admin.role, "admin")); // each user's country, when the panel serves several
   const [users, setUsers] = useState<User[] | null>(null);
   const [q, setQ] = useState("");
   const [filter, setFilter] = useState<Filter>("");
@@ -325,7 +328,7 @@ export function UsersPage({ arg }: { arg?: string }) {
           <div role="list">
             {list.map((u) => (
               <ContextMenu key={u.id} items={rowMenu(u)}>
-                <UserRow u={u} checked={sel.has(u.id)} activeTags={tagSel} onTag={toggleTag} viewOnly={viewOnly}
+                <UserRow u={u} checked={sel.has(u.id)} activeTags={tagSel} onTag={toggleTag} viewOnly={viewOnly} regions={regions}
                   onCheck={(v) => setSel((s) => { const x = new Set(s); v ? x.add(u.id) : x.delete(u.id); return x; })}
                   onQr={() => setQr(u)} onCopy={() => copyText(u.subUrl).then(() => toast(t("copied")))} />
               </ContextMenu>
@@ -421,10 +424,11 @@ function ExpiryCell({ u }: { u: User }) {
   );
 }
 
-function UserRow({ u, checked, onCheck, onQr, onCopy, onTag, activeTags, viewOnly }: {
-  u: User; checked: boolean; onCheck: (v: boolean) => void; onQr: () => void; onCopy: () => void; onTag?: (tag: string) => void; activeTags?: string[]; viewOnly?: boolean;
+function UserRow({ u, checked, onCheck, onQr, onCopy, onTag, activeTags, viewOnly, regions }: {
+  u: User; checked: boolean; onCheck: (v: boolean) => void; onQr: () => void; onCopy: () => void; onTag?: (tag: string) => void; activeTags?: string[]; viewOnly?: boolean; regions?: RegionsView | null;
 }) {
   const { t, lang, n, pc } = useI18n();
+  const several = (regions?.served.length ?? 0) > 1 && !!u.country?.code;
   const pct = u.dataLimit > 0 ? (u.used / u.dataLimit) * 100 : 0;
   return (
     <div role="listitem" style={{ contentVisibility: "auto", containIntrinsicSize: "0 var(--row)" }} className={cx("border-b border-hair transition-colors", checked ? "bg-primary/[.08]" : "hover:bg-fg/[.025]")}>
@@ -434,7 +438,7 @@ function UserRow({ u, checked, onCheck, onQr, onCopy, onTag, activeTags, viewOnl
           <a href={`#/users/${u.id}`} className="min-w-0 flex items-center gap-3 group">
             <Avatar name={u.name} size={38} online={u.online} />
             <span className="min-w-0">
-              <span className="flex flex-wrap items-center gap-x-2 gap-y-1 min-w-0"><span className="font-semibold truncate group-hover:text-primary2" dir="ltr">{u.name}</span>{u.status !== "active" && <StatusBadge status={u.status} />}</span>
+              <span className="flex flex-wrap items-center gap-x-2 gap-y-1 min-w-0"><span className="font-semibold truncate group-hover:text-primary2" dir="ltr">{u.name}</span>{several && <span title={`${countryName(u.country!.code, lang, regions)} · ${t(("rgFrom_" + u.country!.from) as Parameters<typeof t>[0])}`}><Flag cc={u.country!.code} /></span>}{u.status !== "active" && <StatusBadge status={u.status} />}</span>
               <span className="block text-[12px] text-ink3 name-cut" dir="auto">
                 {u.note || (u.online ? <span className="text-online">{t("online")}</span> : ago(u.lastOnlineAt, lang))}
                 {u.owner && <span className="text-violet"> · {u.owner}</span>}
@@ -497,6 +501,7 @@ interface FormState {
   note: string;
   ipLimit: number;
   tags: string[];
+  region: string; // "": found by itself
 }
 
 function UserForm({ open, onClose, onSaved, user, tagSuggest = [] }: { open: boolean; onClose: () => void; onSaved: (u: User, all?: User[]) => void; user?: User; tagSuggest?: string[] }) {
@@ -506,14 +511,15 @@ function UserForm({ open, onClose, onSaved, user, tagSuggest = [] }: { open: boo
   const isAdmin = can(me.admin.role, "admin");
   const [inbounds, setInbounds] = useState<Inbound[]>([]);
   const [busy, setBusy] = useState(false);
+  const regions = useRegions(isAdmin); // admins and the owner read the countries
   const init = (): FormState =>
     user
       ? {
           name: user.name, count: 1, gb: user.dataLimit > 0 ? +(user.dataLimit / GB).toFixed(2) : 0, days: user.daysLeft ?? 0,
           startOnFirstUse: user.status === "pending", resetPeriod: user.resetPeriod, inboundIds: user.inboundIds, note: user.note, ipLimit: user.ipLimit,
-          tags: user.tags ?? [],
+          tags: user.tags ?? [], region: user.region ?? "",
         }
-      : { name: "", count: 1, gb: 30, days: 30, startOnFirstUse: true, resetPeriod: "none", inboundIds: [], note: "", ipLimit: 0, tags: [] };
+      : { name: "", count: 1, gb: 30, days: 30, startOnFirstUse: true, resetPeriod: "none", inboundIds: [], note: "", ipLimit: 0, tags: [], region: "" };
   const [f, setF] = useState<FormState>(init);
   const [daysTouched, setDaysTouched] = useState(false);
   // plans: a new user can come from one; a reseller whose wallet is on must pick one
@@ -544,6 +550,7 @@ function UserForm({ open, onClose, onSaved, user, tagSuggest = [] }: { open: boo
     setBusy(true);
     const body: Record<string, unknown> = { name: f.name, dataLimit: Math.round(f.gb * GB), resetPeriod: f.resetPeriod, note: f.note, ipLimit: f.ipLimit, tags: f.tags };
     if (isAdmin) body.inboundIds = f.inboundIds;
+    if (regions) body.region = f.region;
     if (!user || daysTouched) {
       body.durationDays = f.days;
       body.startOnFirstUse = f.startOnFirstUse;
@@ -572,6 +579,7 @@ function UserForm({ open, onClose, onSaved, user, tagSuggest = [] }: { open: boo
             <Label>{t("tags")}</Label>
             <TagInput value={f.tags} onChange={(v) => set("tags", v)} suggestions={tagSuggest} />
           </div>
+          {regions && <CountryField value={f.region} onChange={(v) => set("region", v)} user={user} regions={regions} />}
         </FormSection>
 
         {!user && plans.length > 0 && (
@@ -811,6 +819,7 @@ function UserDetail({ u, onClose, onChanged, tagSuggest }: { u: User; onClose: (
   const [activity, setActivity] = useState<Event[] | null>(null);
   const confirm = useConfirm();
   const { me } = useSession();
+  const regions = useRegions(can(me.admin.role, "admin"));
   const [plans, setPlans] = useState<Plan[]>([]);
   const [renew, setRenew] = useState(false);
   useEffect(() => {
@@ -889,6 +898,12 @@ function UserDetail({ u, onClose, onChanged, tagSuggest }: { u: User; onClose: (
             <KV label={t("speedNow")}><span className="num">↓ {speed(cur.speedDown, lang)} · ↑ {speed(cur.speedUp, lang)}</span></KV>
             <KV label={t("lastOnline")}>{cur.online ? <span className="text-online inline-flex items-center gap-1.5"><Dot color="var(--color-online)" pulse size={7} />{t("online")}</span> : ago(cur.lastOnlineAt, lang)}</KV>
             <KV label={t("devices")}><span className="num">{n(det?.deviceList?.length ?? cur.devices)} / {cur.ipLimit > 0 ? n(cur.ipLimit) : "∞"}</span></KV>
+            {regions && cur.country?.code && (
+              <KV label={t("rgUserCountry")}>
+                <span className="inline-flex items-center gap-1.5"><Flag cc={cur.country.code} />{countryName(cur.country.code, lang, regions)}</span>
+                <span className="block text-[12px] text-ink3">{t(("rgFrom_" + cur.country.from) as Parameters<typeof t>[0])}</span>
+              </KV>
+            )}
             {(() => { const p = pace(series, cur); return p.avg > 0 ? (
               <KV label={t("connAvg")}><span className="num">{bytes(p.avg, lang)}</span>{p.days != null && <span className={cx("block text-[12px]", p.soon ? "text-warn" : "text-ink3")}>{t("connForecast").replace("{d}", n(p.days))}{p.soon ? t("connForecastSoon") : ""}</span>}</KV>
             ) : null; })()}

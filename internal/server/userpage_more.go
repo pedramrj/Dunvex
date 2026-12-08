@@ -22,6 +22,7 @@ import (
 
 	"github.com/pedramrj/dunvex/internal/billing"
 	"github.com/pedramrj/dunvex/internal/protocol"
+	"github.com/pedramrj/dunvex/internal/regions"
 	"github.com/pedramrj/dunvex/internal/store"
 )
 
@@ -374,8 +375,12 @@ func (s *Server) rankReasons(r *http.Request, u *store.User, l pageLang) (map[pa
 		where = l.t("onNet") + " " + where
 	case "country":
 		where = l.t("inCountry")
-		if cc == "IR" {
-			where = l.t("inIran")
+		if p := regions.Get(cc); p != nil {
+			name := p.NameFa
+			if l.en {
+				name = p.Name
+			}
+			where = strings.ReplaceAll(l.t("inPlace"), "{country}", name)
 		}
 	}
 	return ranks, func(rk pathRank) string {

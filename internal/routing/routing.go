@@ -1,5 +1,6 @@
 // Package routing holds the server's routing choices: what is blocked, how
-// Iranian sites are handled, and what leaves through Cloudflare WARP.
+// the served countries' own sites are handled ("domestic": Iran's, China's…,
+// internal/regions), and what leaves through Cloudflare WARP.
 package routing
 
 import (
@@ -9,6 +10,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/pedramrj/dunvex/internal/regions"
 	"github.com/pedramrj/dunvex/internal/store"
 	"github.com/pedramrj/dunvex/internal/warp"
 )
@@ -19,11 +21,11 @@ const (
 	AccountKey = "warp_account"
 )
 
-// What Iranian sites do on the server.
+// What the served countries' own sites do on the server.
 const (
-	IranDirect = "direct" // through the server's own address
-	IranBlock  = "block"
-	IranWarp   = "warp"
+	DomesticDirect = "direct" // through the server's own address
+	DomesticBlock  = "block"  // refused: the devices reach them themselves
+	DomesticWarp   = "warp"
 )
 
 // What goes through WARP.
@@ -35,15 +37,15 @@ const (
 
 // Settings are the routing choices.
 type Settings struct {
-	BlockAds      bool     `json:"blockAds"`
-	BlockAdult    bool     `json:"blockAdult"`
-	Iran          string   `json:"iran"`
-	ClientIran    bool     `json:"clientIran"` // subscriptions send Iranian sites straight from the device
-	Warp          string   `json:"warp"`
-	WarpGroups    []string `json:"warpGroups"`
-	WarpDomains   []string `json:"warpDomains"`
-	BlockDomains  []string `json:"blockDomains"`
-	DirectDomains []string `json:"directDomains"` // never through WARP
+	BlockAds       bool     `json:"blockAds"`
+	BlockAdult     bool     `json:"blockAdult"`
+	Domestic       string   `json:"domestic"`       // what the served countries' own sites do on the server
+	ClientDomestic bool     `json:"clientDomestic"` // subscriptions send the user's country's sites straight from the device
+	Warp           string   `json:"warp"`
+	WarpGroups     []string `json:"warpGroups"`
+	WarpDomains    []string `json:"warpDomains"`
+	BlockDomains   []string `json:"blockDomains"`
+	DirectDomains  []string `json:"directDomains"` // never through WARP
 
 	// filtering (filter.go)
 	Block    []string `json:"block"`    // site lists (filter ids) blocked for everyone
@@ -52,6 +54,46 @@ type Settings struct {
 	Kids     Kids     `json:"kids"`
 	Ended    Ended    `json:"ended"`
 	Guard    Guard    `json:"guard"`
+
+	// Countries are the countries the panel serves (their own setting,
+	// internal/regions): the server's domestic rule covers their sites.
+	Countries []string `json:"-"`
+}
+
+// MarshalJSON writes the old names of the domestic choices as well, for node
+// agents and API callers from before the countries.
+func (s Settings) MarshalJSON() ([]byte, error) {
+	type plain Settings
+	return json.Marshal(struct {
+		plain
+		Iran       string `json:"iran"`
+		ClientIran bool   `json:"clientIran"`
+	}{plain(s), s.Domestic, s.ClientDomestic})
+}
+
+// UnmarshalJSON also reads the names these choices had when they were about
+// Iran alone ("iran", "clientIran"), so saved settings and older API
+// callers keep their meaning.
+func (s *Settings) UnmarshalJSON(b []byte) error {
+	type plain Settings
+	if err := json.Unmarshal(b, (*plain)(s)); err != nil {
+		return err
+	}
+	var old struct {
+		Domestic       *string `json:"domestic"`
+		ClientDomestic *bool   `json:"clientDomestic"`
+		Iran           *string `json:"iran"`
+		ClientIran     *bool   `json:"clientIran"`
+	}
+	if json.Unmarshal(b, &old) == nil {
+		if old.Domestic == nil && old.Iran != nil {
+			s.Domestic = *old.Iran
+		}
+		if old.ClientDomestic == nil && old.ClientIran != nil {
+			s.ClientDomestic = *old.ClientIran
+		}
+	}
+	return nil
 }
 
 // Group is a list of sites that can go through WARP together.
@@ -72,12 +114,10 @@ var Groups = []Group{
 	{"x", "x"},
 }
 
-// Site lists used by the rules.
+// Site lists used by the rules (the countries' own are in internal/regions).
 const (
-	SiteIran  = "category-ir"
 	SiteAds   = "category-ads-all"
 	SiteAdult = "category-porn"
-	IPIran    = "ir"
 )
 
 // GroupSite is the geosite code of a group id.
@@ -90,9 +130,10 @@ func GroupSite(id string) string {
 	return ""
 }
 
-// Defaults: everything direct, Iranian sites direct on the devices too.
+// Defaults: everything direct, the users' own countries' sites direct on the devices too.
 func Defaults() Settings {
-	return Settings{Iran: IranDirect, ClientIran: true, Warp: WarpOff, Kids: DefaultKids(), Ended: DefaultEnded(), Guard: DefaultGuard()}
+	return Settings{Domestic: DomesticDirect, ClientDomestic: true, Warp: WarpOff, Kids: DefaultKids(), Ended: DefaultEnded(), Guard: DefaultGuard(),
+		Countries: []string{regions.Default}}
 }
 
 // Load reads the settings (defaults when none were saved).
@@ -101,12 +142,13 @@ func Load(st *store.Store) Settings {
 	if raw := st.GetSetting(Key, ""); raw != "" {
 		json.Unmarshal([]byte(raw), &s)
 	}
-	if s.Iran == "" {
-		s.Iran = IranDirect
+	if s.Domestic == "" {
+		s.Domestic = DomesticDirect
 	}
 	if s.Warp == "" {
 		s.Warp = WarpOff
 	}
+	s.Countries = regions.Served(st.GetSetting)
 	return s
 }
 
@@ -133,12 +175,12 @@ func SaveAccount(st *store.Store, a *warp.Account) error {
 }
 
 // UsesWarp reports whether any traffic is sent through WARP.
-func (s Settings) UsesWarp() bool { return s.Warp != WarpOff || s.Iran == IranWarp }
+func (s Settings) UsesWarp() bool { return s.Warp != WarpOff || s.Domestic == DomesticWarp }
 
 // Active reports whether the server applies rules beyond the basic ones
 // (private addresses and BitTorrent), so every protocol should follow them.
 func (s Settings) Active() bool {
-	return s.BlockAds || s.BlockAdult || s.Iran != IranDirect || s.UsesWarp() || len(s.BlockDomains) > 0 ||
+	return s.BlockAds || s.BlockAdult || s.Domestic != DomesticDirect || s.UsesWarp() || len(s.BlockDomains) > 0 ||
 		len(s.Block) > 0 || len(s.BlockIPs) > 0 || s.Kids.On || s.Ended.On || s.Guard.On
 }
 
@@ -193,12 +235,12 @@ func CleanDomains(list []string) ([]string, error) {
 
 // Clean checks and normalises settings before they are saved.
 func (s *Settings) Clean() error {
-	switch s.Iran {
-	case IranDirect, IranBlock, IranWarp:
+	switch s.Domestic {
+	case DomesticDirect, DomesticBlock, DomesticWarp:
 	case "":
-		s.Iran = IranDirect
+		s.Domestic = DomesticDirect
 	default:
-		return fmt.Errorf("unknown choice for Iranian sites: %s", s.Iran)
+		return fmt.Errorf("unknown choice for the countries' own sites: %s", s.Domestic)
 	}
 	w := s.WarpChoice()
 	if err := w.Clean(); err != nil {
@@ -218,5 +260,6 @@ func Save(st *store.Store, s Settings) (Settings, error) {
 		return s, err
 	}
 	b, _ := json.Marshal(s)
+	s.Countries = regions.Served(st.GetSetting) // as Load reads them back
 	return s, st.SetSetting(Key, string(b))
 }

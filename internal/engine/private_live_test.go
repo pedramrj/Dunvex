@@ -182,7 +182,7 @@ func TestPrivateNamesRefusedOnRealCores(t *testing.T) {
 		return n
 	}
 	// through WARP, a name only leaves directly when it is on the direct list
-	viaWarp := routing.Settings{Iran: routing.IranDirect, Warp: routing.WarpAll, DirectDomains: []string{"localtest.me", "cloudflare.com"}}
+	viaWarp := routing.Settings{Domestic: routing.DomesticDirect, Warp: routing.WarpAll, DirectDomains: []string{"localtest.me", "cloudflare.com"}}
 	for _, c := range []struct {
 		name, core string
 		geo, warp  bool

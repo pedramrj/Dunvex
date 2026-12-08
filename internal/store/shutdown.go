@@ -21,7 +21,7 @@ type ShutdownSettings struct {
 	BudgetGB   int      `json:"budgetGb,omitempty"`   // per address and window (0 = 50)
 	BudgetDays int      `json:"budgetDays,omitempty"` // the window (0 = 4)
 
-	// Hop is another relay inside Iran (a node id) the Bridge goes through
+	// Hop is another relay inside the same country (a node id) the Bridge goes through
 	// when the target cannot reach this relay itself (a whitelist lets the
 	// hop's address in): target → hop → this relay, and back.
 	Hop int64 `json:"hop,omitempty"`

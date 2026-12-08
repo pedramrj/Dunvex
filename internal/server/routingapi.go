@@ -248,8 +248,8 @@ func (s *Server) removeWarp(w http.ResponseWriter, r *http.Request) {
 		_, err = routing.SaveChoices(s.St, choices)
 	} else if set.UsesWarp() {
 		set.Warp = routing.WarpOff
-		if set.Iran == routing.IranWarp {
-			set.Iran = routing.IranDirect
+		if set.Domestic == routing.DomesticWarp {
+			set.Domestic = routing.DomesticDirect
 		}
 		_, err = routing.Save(s.St, set)
 	}
