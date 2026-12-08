@@ -632,6 +632,106 @@ func TestBondingBeatsOneLink(t *testing.T) {
 	}
 }
 
+// TestStarvedProbesBackOffAfterWindow checks that a total blackout does not keep
+// every carrier on the fast failover re-probe cadence forever. Once no carrier
+// can send, the fast 250-500 ms cadence lasts only starveFastFor; past it the
+// probe interval returns to the normal, per-install-randomised one. Without that
+// bound a long outage would burn per-address budget and battery and give every
+// install the same tight cadence, for no gain once failover has had its chance.
+func TestStarvedProbesBackOffAfterWindow(t *testing.T) {
+	kp, err := GenerateKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A PSK whose derived probe base sits near the top of the 0.7-1.3 s range, so
+	// the normal interval (>= base/2 >= 625 ms) is clearly slower than the fast
+	// 0.25-0.5 s cadence and the rate check below does not flake.
+	var psk []byte
+	for {
+		psk = NewPSK()
+		if deriveParams(psk, 1285).probeBase >= 1250*time.Millisecond {
+			break
+		}
+	}
+	// Shrink the fast spell so the test does not run for 30 s. Set it per session
+	// via Config (below), not on any package state, so nothing is mutated while
+	// the probe loops run -- the test is race-free under -race.
+	const fastSpell = 1 * time.Second
+
+	opt := MemOpts{Delay: 10 * time.Millisecond}
+	var ac []*MemCarrier
+	var ic, rc []CarrierOpt
+	for i := 0; i < 2; i++ {
+		a, b := MemPair("starve"+string(rune('0'+i)), opt, opt)
+		ac = append(ac, a)
+		ic = append(ic, CarrierOpt{Carrier: a})
+		rc = append(rc, CarrierOpt{Carrier: b})
+	}
+	l, err := Listen(Config{PSK: psk, Static: kp, Carriers: rc, starveFastFor: fastSpell})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	c, err := Dial(Config{PSK: psk, ServerPub: kp.Pub, Carriers: ic, starveFastFor: fastSpell}, 5*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+
+	// Black out every carrier: frames dropped both ways, carrier still reports up.
+	for _, a := range ac {
+		a.Block(true)
+	}
+	// Wait until the client marks both carriers down (probes go unanswered).
+	deadline := time.Now().Add(20 * time.Second)
+	for {
+		st := c.Stats()
+		allDown := len(st.Carriers) == 2
+		for _, cs := range st.Carriers {
+			if !cs.Down {
+				allDown = false
+			}
+		}
+		if allDown {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("carriers never went down under a full block: %+v", st.Carriers)
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	// Let the fast spell (starveFastFor) and the per-carrier fast burst (<= 8
+	// probes) pass, so what we measure next is the fallback cadence.
+	time.Sleep(5 * time.Second)
+
+	snap := func() []int64 {
+		out := make([]int64, len(ac))
+		for i, a := range ac {
+			s, _, _ := a.Counters()
+			out[i] = s
+		}
+		return out
+	}
+	before := snap()
+	const measure = 4 * time.Second
+	time.Sleep(measure)
+	after := snap()
+
+	// Over `measure` the fallback interval (>= 625 ms) sends at most ~6 probes;
+	// the fast cadence (<= 500 ms) would send >= 8. <= 7 means it backed off.
+	// Only an upper bound: a loaded runner can only lower the count, so this
+	// cannot flake in the failing direction.
+	for i := range ac {
+		got := after[i] - before[i]
+		t.Logf("carrier %d sent %d probes in %v of blackout (base %v)",
+			i, got, measure, deriveParams(psk, 1285).probeBase)
+		if got > 7 {
+			t.Fatalf("carrier %d is still fast-probing past the window: %d frames in %v (want <= 7, the normal cadence)",
+				i, got, measure)
+		}
+	}
+}
+
 func TestCarrierCapIsRespected(t *testing.T) {
 	const capB = 1_000_000
 	psk, kp := keys(t)

@@ -112,6 +112,12 @@ type Config struct {
 	Window     int           // kcp send/receive window in segments; default 4096
 	Standby    bool          // start in standby (probes every 5–60 s)
 	Logf       func(format string, args ...any)
+
+	// starveFastFor bounds how long a starved session re-probes every down
+	// carrier on the fast failover cadence (see probeLoop) before falling back
+	// to the normal interval. Unexported: copied into each session at
+	// construction, and shortened by tests. 0 => defaultStarveFastFor.
+	starveFastFor time.Duration
 }
 
 const (
@@ -119,6 +125,12 @@ const (
 	defaultInitRate = 1 << 20
 	defaultWindow   = 4096
 	defaultReorder  = 100 * time.Millisecond
+	// defaultStarveFastFor is how long, once a session has no sendable carrier,
+	// every down carrier stays on the fast 250–500 ms re-probe cadence before
+	// falling back to the normal per-install interval; past the first seconds of
+	// a blackout the fast cadence only burns per-address budget and battery for
+	// no gain, so it is bounded.
+	defaultStarveFastFor = 30 * time.Second
 )
 
 func (c *Config) fill() error {
@@ -145,6 +157,9 @@ func (c *Config) fill() error {
 	}
 	if c.ReorderMax == 0 {
 		c.ReorderMax = defaultReorder
+	}
+	if c.starveFastFor <= 0 {
+		c.starveFastFor = defaultStarveFastFor
 	}
 	for i := range c.Carriers {
 		if c.Carriers[i].Carrier == nil {

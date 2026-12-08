@@ -625,11 +625,15 @@ type sess struct {
 	dupDrop     atomic.Int64
 	lastReprobe atomic.Int64
 	created     time.Time
-	confirmed   atomic.Bool
-	dead        atomic.Bool
-	closed      chan struct{}
-	closeOnce   sync.Once
-	runOnce     sync.Once
+	// starveFastFor bounds the fast failover re-probe spell (see probeLoop). Set
+	// once in newSess, before the goroutines start, and read-only after, so
+	// probeLoop reads it without synchronisation.
+	starveFastFor time.Duration
+	confirmed     atomic.Bool
+	dead          atomic.Bool
+	closed        chan struct{}
+	closeOnce     sync.Once
+	runOnce       sync.Once
 }
 
 func newSess(tr *Transport, sid [sidLen]byte, rec *recState) *sess {
@@ -648,6 +652,9 @@ func newSess(tr *Transport, sid [sidLen]byte, rec *recState) *sess {
 		gapCh:   make(chan struct{}, 1),
 		closed:  make(chan struct{}),
 		created: time.Now(),
+		// Immutable per-session copy of the fast-re-probe bound, taken before
+		// run() starts probeLoop; keeps the window off any shared package state.
+		starveFastFor: tr.cfg.starveFastFor,
 	}
 	for i, c := range tr.carriers {
 		s.paths = append(s.paths, newPath(i, c.opt, tr.cfg.InitRate))
@@ -1283,6 +1290,9 @@ func (s *sess) probeInterval() time.Duration {
 func (s *sess) probeLoop() {
 	t := time.NewTimer(0)
 	defer t.Stop()
+	// starvedSince is when the current spell with no sendable carrier began, or
+	// zero while some carrier can send; it bounds the fast re-probe cadence below.
+	var starvedSince time.Time
 	for {
 		select {
 		case <-s.closed:
@@ -1295,8 +1305,20 @@ func (s *sess) probeLoop() {
 		}
 		now := time.Now()
 		// When no carrier can send, a down one may be the session's only way
-		// back: probe it hard rather than leaving it on the slow interval.
-		starved := !s.anySendable()
+		// back, so probe it hard — but only for a bounded spell. Past that a long
+		// blackout would just burn per-address budget and battery on a cadence
+		// every install shares, for no gain once the first seconds have passed, so
+		// fall back to the normal, per-install-randomised interval. A carrier
+		// coming back ends the spell and arms it again for the next one.
+		fastStarve := false
+		if s.anySendable() {
+			starvedSince = time.Time{}
+		} else {
+			if starvedSince.IsZero() {
+				starvedSince = now
+			}
+			fastStarve = now.Sub(starvedSince) < s.starveFastFor
+		}
 		next := now.Add(5 * time.Second)
 		for j, p := range s.paths {
 			if p.nextProbe.IsZero() {
@@ -1319,14 +1341,14 @@ func (s *sess) probeLoop() {
 				if p.down.Load() || p.stalled.Load() {
 					// Re-probe a dead carrier quickly for the first several tries, so
 					// it is back in use soon after it recovers. Keep probing quickly
-					// past that budget for as long as the session is starved (no other
-					// carrier can send): a stream with data and no live carrier must
-					// find a returning one in milliseconds. Dropping to the slow
-					// interval here is what stalls failover when the active carrier
-					// dies and its replacement went down in an earlier round — worst
-					// on a starved single-core relay, where the slow interval stretches
-					// and nothing else re-probes between kcp retransmits.
-					if (p.downProbes < 8 || starved) && !s.tr.standby.Load() {
+					// past that budget while the session is starved and still in the
+					// fast spell (see above): a stream with data and no live carrier
+					// must find a returning one in milliseconds. Dropping to the slow
+					// interval too early is what stalls failover when the active
+					// carrier dies and its replacement went down in an earlier round —
+					// worst on a starved single-core relay, where the slow interval
+					// stretches and nothing else re-probes between kcp retransmits.
+					if (p.downProbes < 8 || fastStarve) && !s.tr.standby.Load() {
 						if p.downProbes < 8 {
 							p.downProbes++
 						}
