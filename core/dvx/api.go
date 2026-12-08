@@ -250,27 +250,32 @@ type Stats struct {
 
 // CarrierStat is one carrier as the primary session sees it.
 type CarrierStat struct {
-	Name         string  `json:"name"`
-	Kind         string  `json:"kind"`
-	Group        string  `json:"group,omitempty"`
-	Up           bool    `json:"up"`                // can carry data now
-	Started      bool    `json:"started"`           // the carrier started
-	Down         bool    `json:"down,omitempty"`    // probes go unanswered
-	Stalled      bool    `json:"stalled,omitempty"` // sending, but nothing arrives
-	Resting      bool    `json:"resting,omitempty"` // its budget is spent
-	RTTMs        int64   `json:"rttMs"`             // smoothed probe round trip (0 = not yet)
-	RateBps      int64   `json:"rateBps"`           // pacing rate
-	DeliveredBps int64   `json:"deliveredBps"`      // what the peer last reported arriving
-	LossPct      float64 `json:"lossPct"`
-	SentB        int64   `json:"sentB"`
-	RecvB        int64   `json:"recvB"`
-	LastRecvMs   int64   `json:"lastRecvMs,omitempty"` // unix ms of the last authenticated frame
-	BudgetUsed   int64   `json:"budgetUsed,omitempty"`
-	BudgetLimit  int64   `json:"budgetLimit,omitempty"`
-	CapBps       int64   `json:"capBps,omitempty"`
-	CapPPS       int     `json:"capPps,omitempty"`
-	LastErr      string  `json:"lastErr,omitempty"`
-	LastFail     int64   `json:"lastFail,omitempty"` // unix seconds
+	Name         string `json:"name"`
+	Kind         string `json:"kind"`
+	Group        string `json:"group,omitempty"`
+	Up           bool   `json:"up"`                // can carry data now
+	Started      bool   `json:"started"`           // the carrier started
+	Down         bool   `json:"down,omitempty"`    // probes go unanswered
+	Stalled      bool   `json:"stalled,omitempty"` // sending, but nothing arrives
+	Resting      bool   `json:"resting,omitempty"` // its budget is spent
+	RTTMs        int64  `json:"rttMs"`             // smoothed probe round trip (0 = not yet)
+	RateBps      int64  `json:"rateBps"`           // pacing rate
+	DeliveredBps int64  `json:"deliveredBps"`      // what the peer last reported arriving
+	// LossPct is this carrier's raw receiver-timed loss, deliberate pacer overflow
+	// included; the session LossPct and the FEC input use the overflow-excluded
+	// cruise value instead. Advisory only — no scheduler or Lynx decision reads
+	// per-carrier loss (the scheduler ranks by rate, Lynx by Up and delivery), so
+	// the lateness CPU starvation can read as loss here moves neither.
+	LossPct     float64 `json:"lossPct"`
+	SentB       int64   `json:"sentB"`
+	RecvB       int64   `json:"recvB"`
+	LastRecvMs  int64   `json:"lastRecvMs,omitempty"` // unix ms of the last authenticated frame
+	BudgetUsed  int64   `json:"budgetUsed,omitempty"`
+	BudgetLimit int64   `json:"budgetLimit,omitempty"`
+	CapBps      int64   `json:"capBps,omitempty"`
+	CapPPS      int     `json:"capPps,omitempty"`
+	LastErr     string  `json:"lastErr,omitempty"`
+	LastFail    int64   `json:"lastFail,omitempty"` // unix seconds
 }
 
 // Stats is the transport's live state.
