@@ -33,7 +33,7 @@ func (s *Server) firstSetup(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusTooManyRequests, "too many attempts, try again in a few minutes")
 		return
 	}
-	var in struct{ Token, Username, Password string }
+	var in struct{ Token, Username, Password, Lang, TZ string }
 	if err := readJSON(r, &in); err != nil {
 		fail(w, 400, "bad request")
 		return
@@ -75,6 +75,7 @@ func (s *Server) firstSetup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.St.SetSetting("setup_token", "")
+	s.worldStart(in.Lang, in.TZ, r)
 	a, err := s.St.AdminByName(name)
 	if err != nil {
 		fail(w, 500, err.Error())

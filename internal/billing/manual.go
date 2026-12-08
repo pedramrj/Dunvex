@@ -23,10 +23,22 @@ func (s *Service) Record(req Request, amount int64, note, by string) (*store.Ord
 	if amount < 0 || amount > 10_000_000_000 {
 		return nil, fmt.Errorf("the amount is between 0 and 10,000,000,000")
 	}
-	if amount == 0 {
-		amount = p.Price
+	set := LoadSettings(s.St)
+	cur := strings.ToUpper(strings.TrimSpace(req.Currency))
+	if cur == "" {
+		cur = set.CurrencyCode
 	}
-	o := &store.Order{Kind: req.Kind, Method: store.PayManual, Status: store.OrderPending, PlanID: p.ID, PlanName: p.Name, Amount: amount, Terms: p.Terms(),
+	if !contains(set.Currencies, cur) {
+		return nil, fmt.Errorf("the shop does not sell in %s", cur)
+	}
+	if amount == 0 {
+		price, ok := set.Price(p, cur)
+		if !ok {
+			return nil, fmt.Errorf("this plan is not sold in %s", cur)
+		}
+		amount = price
+	}
+	o := &store.Order{Kind: req.Kind, Method: store.PayManual, Status: store.OrderPending, PlanID: p.ID, PlanName: p.Name, Amount: amount, Terms: p.Terms(), Currency: cur,
 		Contact: clip(strings.TrimSpace(req.Contact), 120), Note: clip(strings.TrimSpace(note), 300), Code: newCode(),
 		Token: util.RandomString(24), CreatedAt: s.clock().Unix()}
 	if req.Kind == store.OrderRenew {

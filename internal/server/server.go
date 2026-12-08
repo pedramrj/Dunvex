@@ -406,8 +406,9 @@ func (s *Server) serveUI(w http.ResponseWriter, r *http.Request, rel string) {
 		http.Error(w, "panel UI not built", http.StatusNotFound)
 		return
 	}
-	cfg, _ := json.Marshal(map[string]string{"base": s.PanelPath(), "version": s.Version})
-	html := strings.Replace(string(b), "</head>", "<script>window.__DVX__="+string(cfg)+"</script></head>", 1)
+	lang := s.panelLang(r)
+	cfg, _ := json.Marshal(map[string]string{"base": s.PanelPath(), "version": s.Version, "lang": lang})
+	html := strings.Replace(withPageLang(string(b), lang), "</head>", "<script>window.__DVX__="+string(cfg)+"</script></head>", 1)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Frame-Options", "DENY")

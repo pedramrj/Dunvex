@@ -296,7 +296,7 @@ func TestAppSubscriptions(t *testing.T) {
 // TestPageAppsCoverage: a protocol with an app of its own is not counted
 // against the other apps, and shows on one only when it opens it.
 func TestPageAppsCoverage(t *testing.T) {
-	apps, feat := pageApps("https://x.test/sub/t", "Dunvex", []string{"reality", "xhttp", "mtproto", "ovpn"}, pageLang{en: true})
+	apps, feat := pageApps("https://x.test/sub/t", "Dunvex", []string{"reality", "xhttp", "mtproto", "ovpn"}, pageLang{c: "en"})
 	by := map[string]pageApp{}
 	for _, a := range apps {
 		by[a.ID] = a

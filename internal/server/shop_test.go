@@ -66,6 +66,7 @@ func TestShopEndToEnd(t *testing.T) {
 	hash, _ := HashPassword("owner-pass-1")
 	st.UpsertAdmin("boss", hash)
 	srv := &Server{Home: dir, Version: "test", St: st, Sys: sysinfo.NewSampler()}
+	st.SetSetting(store.SettingUserLang, "fa") // a panel that speaks Persian to its users (as older panels do)
 	srv.Mgr = engine.NewManager(st, filepath.Join(dir, "bin"), filepath.Join(dir, "run"), func() protocol.Env { return srv.Env() })
 	// a stand-in ZarinPal
 	zp := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

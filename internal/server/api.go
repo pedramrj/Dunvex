@@ -19,6 +19,7 @@ import (
 	"github.com/pedramrj/dunvex/internal/coremgr"
 	"github.com/pedramrj/dunvex/internal/domains"
 	"github.com/pedramrj/dunvex/internal/engine"
+	"github.com/pedramrj/dunvex/internal/i18n"
 	"github.com/pedramrj/dunvex/internal/protocol"
 	"github.com/pedramrj/dunvex/internal/store"
 	"github.com/pedramrj/dunvex/internal/tlsmgr"
@@ -40,6 +41,7 @@ func (s *Server) apiMux() http.Handler {
 	h("POST /logout", R, s.logout)
 	h("GET /me", R, s.me)
 	h("PUT /account", R, s.updateAccount)
+	h("PUT /account/prefs", R, s.updatePrefs) // the admin's language, calendar and time zone (world.go)
 	h("POST /account/2fa/setup", R, s.totpSetup)
 	h("POST /account/2fa/enable", R, s.totpEnable)
 	h("POST /account/2fa/disable", R, s.totpDisable)
@@ -123,7 +125,20 @@ func (s *Server) apiMux() http.Handler {
 	h("GET /wallet/history", R, s.myWalletHistory)
 	h("POST /wallet/topup", R, s.topUp)
 
-	h("GET /presets", A, func(w http.ResponseWriter, r *http.Request) { writeJSON(w, 200, protocol.All()) })
+	h("GET /presets", A, func(w http.ResponseWriter, r *http.Request) {
+		// ?lang= gives the English texts in another language where they have one
+		lang := i18n.Normalize(r.URL.Query().Get("lang"))
+		all := protocol.All()
+		if lang == "" || lang == "fa" || lang == "en" {
+			writeJSON(w, 200, all)
+			return
+		}
+		out := make([]protocol.Preset, len(all))
+		for i, p := range all {
+			out[i] = p.In(lang)
+		}
+		writeJSON(w, 200, out)
+	})
 	h("GET /presets/ready", A, s.presetsReady)
 	h("GET /inbounds", A, s.listInbounds)
 	h("GET /inbounds/{id}/names", A, s.inboundNames)
@@ -282,7 +297,11 @@ func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) me(w http.ResponseWriter, r *http.Request) {
 	a := adminOf(r)
-	out := map[string]any{"admin": a, "version": s.Version}
+	set := billing.LoadSettings(s.St)
+	// what the panel needs to write amounts: the shop's own currency, the
+	// ones it sells in, the ones the owner added and an older panel's label
+	out := map[string]any{"admin": a, "version": s.Version, "money": map[string]any{
+		"base": set.CurrencyCode, "currencies": set.Currencies, "custom": set.CustomCurrencies, "label": set.Currency}}
 	if a.Role == store.RoleReseller {
 		out["quota"] = s.quota(a, 0)
 	}
@@ -495,6 +514,8 @@ type userInput struct {
 	ResetPeriod  *string   `json:"resetPeriod"`
 	InboundIDs   *[]int64  `json:"inboundIds"`
 	Note         *string   `json:"note"`
+	Lang         *string   `json:"lang"` // the language of their page, pack and bot ("" = the panel's default)
+	TZ           *string   `json:"tz"`   // their IANA time zone ("" = the panel's default)
 	Tags         *[]string `json:"tags"`
 	Enabled      *bool     `json:"enabled"`
 	UsedReset    bool      `json:"resetUsage"`
@@ -533,6 +554,19 @@ func (in *userInput) apply(u *store.User) error {
 	}
 	if in.Note != nil {
 		u.Note = *in.Note
+	}
+	if in.Lang != nil {
+		l := i18n.Normalize(*in.Lang)
+		if l == "" && *in.Lang != "" {
+			return fmt.Errorf("unknown language")
+		}
+		u.Lang = l
+	}
+	if in.TZ != nil {
+		if !i18n.ValidZone(*in.TZ) {
+			return fmt.Errorf("unknown time zone")
+		}
+		u.TZ = *in.TZ
 	}
 	if in.Enabled != nil {
 		u.Enabled = *in.Enabled
@@ -1478,7 +1512,8 @@ func (s *Server) deleteInbound(w http.ResponseWriter, r *http.Request) {
 var editableSettings = []string{"host", "domain", "sub_title", "sub_update_hours", "support_url", "sub_base_url",
 	"block_torrent", "panel_port", "panel_path", "sub_path", "cert_mode", "cert_file", "key_file", "acme_email",
 	"sub_info_entry", subFlagsSetting, "announce", "panel_tls", "ip_pause_minutes", "sub_accent", healthHoursSetting,
-	"tg_token", "tg_admins", "tg_lang", "tg_daily_hour", "tg_backup", "tg_user_bot", "tg_api", ispOrderSetting, emergencySetting}
+	"tg_token", "tg_admins", "tg_lang", "tg_daily_hour", "tg_backup", "tg_user_bot", "tg_api", ispOrderSetting, emergencySetting,
+	store.SettingPanelLang, store.SettingUserLang, store.SettingDefaultTZ}
 
 func init() { editableSettings = append(editableSettings, trickSettings...) } // the anti-censorship ones (tricks.go)
 
@@ -1588,6 +1623,21 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 		case "panel_tls":
 			if v != "true" {
 				v = "false"
+			}
+		case store.SettingPanelLang, store.SettingUserLang, "tg_lang":
+			l := i18n.Normalize(v)
+			if l == "" && v != "" {
+				fail(w, 400, "unknown language")
+				return
+			}
+			if k == "tg_lang" && l == "" {
+				l = "fa"
+			}
+			v = l
+		case store.SettingDefaultTZ:
+			if !i18n.ValidZone(v) {
+				fail(w, 400, "unknown time zone")
+				return
 			}
 			needRestart = needRestart || v != s.St.GetSetting("panel_tls", "false")
 		case "panel_path", "sub_path":

@@ -3,7 +3,7 @@ import {
   ArrowLeft, Bot, ImagePlus, Lock, LockOpen, MessageCircleQuestion, RadioTower, Send, Settings as SettingsIcon, Smartphone, Trash2, UserRound, X,
 } from "lucide-react";
 import { api, BASE, type SupportInfo, type SupportMessage, type SupportThread } from "../lib/api";
-import { ago, bytes, cx, date, statusMeta } from "../lib/format";
+import { ago, bytes, cx, date, statusMeta, dtf, dirOf } from "../lib/format";
 import { useI18n, type Lang } from "../lib/i18n";
 import { Avatar, Badge, Button, Dot, Empty, IconButton, Meter, Skeleton, StatusBadge, Textarea, useConfirm, useToast } from "../components/ui";
 import { CountTabs, DaySeparator, DetailRow, DetailSection, InboxRow, MessageBubble, MessagePhoto, Receipt, RowTag, SearchField, UnreadCount } from "../components/inbox";
@@ -22,7 +22,7 @@ const avatarOf = (th: SupportThread) => {
   return x && /[A-Za-z0-9]/.test(x) ? x : String(th.chat);
 };
 const clock = (at: number, lang: Lang) =>
-  new Intl.DateTimeFormat(lang === "fa" ? "fa-IR" : "en-GB", { hour: "2-digit", minute: "2-digit" }).format(new Date(at * 1000));
+  dtf(lang, { hour: "2-digit", minute: "2-digit" }).format(new Date(at * 1000));
 /** The direction of a text from the script most of its letters use, so a preview is cut at its own end. */
 const textDir = (s: string) => {
   const rtl = s.match(/[\p{Script=Arabic}\p{Script=Hebrew}]/gu)?.length ?? 0;
@@ -35,9 +35,8 @@ const sameDay = (a: number, b: number) => new Date(a * 1000).toDateString() === 
 function when(at: number, lang: Lang) {
   const now = Date.now() / 1000;
   if (sameDay(at, now)) return clock(at, lang);
-  const loc = lang === "fa" ? "fa-IR" : "en-GB";
-  if (now - at < 6 * 86400) return new Intl.DateTimeFormat(loc, { weekday: "short" }).format(new Date(at * 1000));
-  return new Intl.DateTimeFormat(lang === "fa" ? "fa-IR-u-ca-persian" : "en-GB", { month: "short", day: "numeric" }).format(new Date(at * 1000));
+  if (now - at < 6 * 86400) return dtf(lang, { weekday: "short" }).format(new Date(at * 1000));
+  return dtf(lang, { month: "short", day: "numeric" }).format(new Date(at * 1000));
 }
 
 /** Support: what people write to the bot, one conversation each, answered from here. */
@@ -142,7 +141,7 @@ function ThreadList({ info, filter, setFilter, q, setQ, selected }: {
               avatar={<Avatar name={avatarOf(th)} size={40} online={th.user ? th.user.online : undefined} />}
               title={whoOf(th)} tag={!th.user && <RowTag>{t("spGuest")}</RowTag>} time={when(th.lastAt, lang)}
               previewDir={textDir(th.lastText)}
-              preview={<>{th.lastStaff && <><bdi dir={lang === "fa" ? "rtl" : "ltr"} className="text-ink3">{t("spYou")}</bdi>{" "}</>}{th.lastText || "…"}</>}
+              preview={<>{th.lastStaff && <><bdi dir={dirOf(lang)} className="text-ink3">{t("spYou")}</bdi>{" "}</>}{th.lastText || "…"}</>}
               trailing={th.unread > 0 ? <UnreadCount count={th.unread} />
                 : th.waiting ? <Dot color="var(--color-warn)" size={8} />
                   : !th.open ? <Lock className="shrink-0 size-3.5 text-ink3" aria-label={t("spClosed")} /> : null} />

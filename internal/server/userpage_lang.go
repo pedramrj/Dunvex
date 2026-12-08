@@ -1,102 +1,188 @@
 package server
 
-// The user's page in Persian (the default) or English. The visitor picks the
-// language with the switch at the top (?lang=en or ?lang=fa); the choice is
-// kept in a cookie for a year so the page opens in it next time.
+// The user's page in the visitor's language. The visitor picks one with the
+// switch at the top (?lang=zh, ?lang=fa…); the choice is kept in a cookie for
+// a year, and on the user's account, so the page, the emergency pack and the
+// bot speak it next time. Without a choice the page follows the user's own
+// language, then the panel's language for users (user_lang), then the
+// browser's, then English.
 
 import (
 	"fmt"
 	"math"
 	"net/http"
-	"strings"
 	"time"
+
+	"github.com/pedramrj/dunvex/internal/i18n"
+	"github.com/pedramrj/dunvex/internal/store"
 )
 
-type pageLang struct{ en bool }
+// pageLang is a language of i18n.All ("" is Persian, the zero value) and
+// the time zone dates are written in (nil: as given).
+type pageLang struct {
+	c   string
+	loc *time.Location
+}
 
 const pageLangCookie = "dvx_page_lang"
 
 func (s *Server) pageLangFor(w http.ResponseWriter, r *http.Request) pageLang {
-	if q := r.URL.Query().Get("lang"); q == "en" || q == "fa" {
+	return s.pageLangUser(w, r, nil)
+}
+
+// pageLangUser is pageLangFor for a page of u: a language picked there is
+// kept on u's account too.
+func (s *Server) pageLangUser(w http.ResponseWriter, r *http.Request, u *store.User) pageLang {
+	if q := i18n.Normalize(r.URL.Query().Get("lang")); q != "" {
 		http.SetCookie(w, &http.Cookie{Name: pageLangCookie, Value: q, Path: s.SubPath(), MaxAge: 365 * 86400,
 			HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: r.TLS != nil})
-		return pageLang{en: q == "en"}
+		if u != nil && u.Lang != q {
+			s.St.SetUserLang(u.ID, q)
+			u.Lang = q
+		}
+		return s.withZone(pageLang{c: q}, u)
 	}
 	if c, err := r.Cookie(pageLangCookie); err == nil {
-		return pageLang{en: c.Value == "en"}
+		if v := i18n.Normalize(c.Value); v != "" {
+			return s.withZone(pageLang{c: v}, u)
+		}
 	}
-	return pageLang{}
+	return s.withZone(pageLang{c: s.userLang(u, r.Header.Get("Accept-Language"))}, u)
+}
+
+// userLang is the language u is written to when u has not picked one here:
+// u's own, the panel's for users, the one asked for (a browser's
+// Accept-Language, or Telegram's language code), else English.
+func (s *Server) userLang(u *store.User, asked string) string {
+	if u != nil {
+		if l := i18n.Normalize(u.Lang); l != "" {
+			return l
+		}
+	}
+	if l := i18n.Normalize(s.St.GetSetting(store.SettingUserLang, "")); l != "" {
+		return l
+	}
+	if l := i18n.FromAccept(asked); l != "" {
+		return l
+	}
+	return i18n.Source
+}
+
+// withZone sets the time zone l writes dates in: u's own, else the panel's
+// for users.
+func (s *Server) withZone(l pageLang, u *store.User) pageLang {
+	z := ""
+	if u != nil {
+		z = u.TZ
+	}
+	if z == "" {
+		z = s.St.GetSetting(store.SettingDefaultTZ, "")
+	}
+	if z != "" {
+		l.loc = i18n.Location(z)
+	}
+	return l
 }
 
 func (l pageLang) code() string {
-	if l.en {
-		return "en"
+	if l.c == "" {
+		return "fa"
 	}
-	return "fa"
+	return l.c
 }
 
-func (l pageLang) dir() string {
-	if l.en {
-		return "ltr"
+// info is the language's entry in the registry.
+func (l pageLang) info() i18n.Lang { return i18n.MustGet(l.code()) }
+
+func (l pageLang) fa() bool   { return l.code() == "fa" }
+func (l pageLang) isEn() bool { return l.code() == "en" }
+
+func (l pageLang) dir() string { return l.info().Dir() }
+
+// at is t in the page's time zone.
+func (l pageLang) at(t time.Time) time.Time {
+	if l.loc != nil {
+		return t.In(l.loc)
 	}
-	return "rtl"
+	return t
 }
 
 // num writes a number in the page's digits.
 func (l pageLang) num(v any) string {
 	s := fmt.Sprint(v)
-	if l.en {
-		return s
+	if l.fa() {
+		return faDigits(s)
 	}
-	return faDigits(s)
+	return l.info().Num(s)
 }
 
 // bytes is "26.4 GB" or "۲۶٫۴ گیگ": one decimal below 100, none above.
 func (l pageLang) bytes(b int64) string {
-	if !l.en {
+	if l.fa() {
 		return faBytes(b)
 	}
-	units := []string{"B", "KB", "MB", "GB", "TB"}
-	v, i := float64(b), 0
-	for v >= 1024 && i < len(units)-1 {
-		v /= 1024
-		i++
-	}
-	s := fmt.Sprintf("%.1f", v)
-	if v >= 100 || i == 0 {
-		s = fmt.Sprintf("%.0f", v)
-	}
-	return strings.TrimSuffix(s, ".0") + " " + units[i]
+	return l.info().Bytes(b)
 }
 
-// date is "3 Feb 2027" or the Persian calendar date.
+// date is "3 Feb 2027", the Persian calendar date, or the date as the
+// language writes it.
 func (l pageLang) date(t time.Time) string {
-	if !l.en {
+	t = l.at(t)
+	switch l.code() {
+	case "fa":
 		return faDate(t)
+	case "en":
+		return t.Format("2 Jan 2006")
 	}
-	return t.Format("2 Jan 2006")
+	return l.info().Date(t, "")
 }
 
 func (l pageLang) ago(sec int64) string {
-	if !l.en {
+	if l.fa() {
 		return faAgo(sec)
 	}
-	switch {
-	case sec < 60:
-		return "just now"
-	case sec < 3600:
-		return fmt.Sprint(sec/60) + " min ago"
-	default:
-		return fmt.Sprint(sec/3600) + " h ago"
-	}
+	return l.info().Ago(sec)
 }
 
 // weekdays are the initials under the week's bars, Sunday first.
-func (l pageLang) weekdays() []string {
-	if l.en {
-		return []string{"S", "M", "T", "W", "T", "F", "S"}
+func (l pageLang) weekdays() []string { return l.info().Weekdays() }
+
+// list joins names as a sentence does: "A, B and C", «الف، ب و ج».
+func (l pageLang) list(names []string, or bool) string { return l.info().List(names, or) }
+
+// moreText holds the user-facing sentences in the languages beyond Persian
+// and English, one map per language (texts_<code>.go), each sentence under
+// its table and key: "page.step2", "shop.buyTitle", "pack.title"…
+var moreText = map[string]map[string]string{}
+
+// from is key's sentence from a {Persian, English} table in l, else in
+// English.
+func (l pageLang) from(table string, base map[string][2]string, key string) string {
+	switch l.code() {
+	case "fa":
+		return base[key][0]
+	case "en":
+		return base[key][1]
 	}
-	return []string{"ی", "د", "س", "چ", "پ", "ج", "ش"}
+	if v, ok := moreText[l.code()][table+"."+key]; ok {
+		return v
+	}
+	return base[key][1]
+}
+
+// pick is a sentence written here in Persian and English, or its
+// translation under table.key.
+func (l pageLang) pick(table, key, fa, en string) string {
+	switch l.code() {
+	case "fa":
+		return fa
+	case "en":
+		return en
+	}
+	if v, ok := moreText[l.code()][table+"."+key]; ok {
+		return v
+	}
+	return en
 }
 
 // pageText holds every sentence of the page as {Persian, English}. A sentence
@@ -323,30 +409,39 @@ var pageText = map[string][2]string{
 	"welToSup":     {"رفتن به پشتیبانی", "Go to support"},
 	"welAgain":     {"این راهنما را هر وقت خواستید از دکمهٔ ؟ بالای صفحه دوباره باز کنید.", "Open this guide again any time with the ? at the top."},
 	"welGo":        {"متوجه شدم، شروع کنیم", "Got it, let's start"},
-	"otherLang":    {"EN", "فا"},
-	"otherHref":    {"?lang=en", "?lang=fa"},
-	"otherName":    {"English", "فارسی"},
+	"langMenu":     {"زبان", "Language"},
+}
+
+// langLink is one language in the page's language menu.
+type langLink struct {
+	Code, Name, Dir, Href string
+	On                    bool
+}
+
+// langLinks are this page's address in every language, keeping its query
+// (?renew=, ?plan=), the page's own first.
+func (l pageLang) langLinks(r *http.Request) []langLink {
+	out := make([]langLink, 0, len(i18n.All))
+	for _, x := range i18n.All {
+		q := r.URL.Query()
+		q.Del("e")
+		q.Del("m")
+		q.Set("lang", x.Code)
+		out = append(out, langLink{Code: x.Code, Name: x.Name, Dir: x.Dir(), Href: "?" + q.Encode(), On: x.Code == l.code()})
+	}
+	return out
 }
 
 // texts is the page's sentences in its language.
 func (l pageLang) texts() map[string]string {
 	out := make(map[string]string, len(pageText))
-	i := 0
-	if l.en {
-		i = 1
-	}
-	for k, v := range pageText {
-		out[k] = v[i]
+	for k := range pageText {
+		out[k] = l.t(k)
 	}
 	return out
 }
 
-func (l pageLang) t(key string) string {
-	if l.en {
-		return pageText[key][1]
-	}
-	return pageText[key][0]
-}
+func (l pageLang) t(key string) string { return l.from("page", pageText, key) }
 
 // mapPoint is a place on the page's small map, rounded to a tenth of a degree
 // (the city, which the device list already names). No address is sent.

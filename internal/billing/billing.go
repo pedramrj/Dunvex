@@ -28,6 +28,8 @@ type Card struct {
 	Number string `json:"number"`
 	Holder string `json:"holder"`
 	Bank   string `json:"bank"`
+	// Currency is the money the account takes ("" for the shop's own).
+	Currency string `json:"currency,omitempty"`
 }
 
 // Settings are the shop's settings (kept with the others, keys "bill_…").
@@ -35,8 +37,14 @@ type Settings struct {
 	Shop     bool   `json:"shop"`     // the web shop and the renew button
 	Bot      bool   `json:"bot"`      // selling in the Telegram bot
 	Title    string `json:"title"`    // shown on the shop
-	Currency string `json:"currency"` // label of the money (Toman)
-	Support  string `json:"support"`  // where buyers ask (a Telegram link…)
+	Currency string `json:"currency"` // an older panel's label of its money (Toman)
+	// CurrencyCode is the shop's own currency: plan prices, wallets and
+	// totals; Currencies are the ones buyers can pay in, its own first;
+	// CustomCurrencies the ones the owner added (money.go).
+	CurrencyCode     string     `json:"currencyCode"`
+	Currencies       []string   `json:"currencies"`
+	CustomCurrencies []Currency `json:"customCurrencies"`
+	Support          string     `json:"support"` // where buyers ask (a Telegram link…)
 
 	Card  bool   `json:"card"`
 	Cards []Card `json:"cards"`
@@ -89,9 +97,7 @@ func LoadSettings(st *store.Store) Settings {
 	if s.OrderHours < 1 {
 		s.OrderHours = 24
 	}
-	if strings.TrimSpace(s.Currency) == "" {
-		s.Currency = "تومان"
-	}
+	loadMoney(st, &s)
 	return s
 }
 
@@ -105,7 +111,12 @@ func SaveSettings(st *store.Store, s Settings) error {
 		if c.Number == "" {
 			continue
 		}
-		cards = append(cards, Card{Number: c.Number, Holder: strings.TrimSpace(c.Holder), Bank: strings.TrimSpace(c.Bank)})
+		cards = append(cards, Card{Number: c.Number, Holder: strings.TrimSpace(c.Holder), Bank: strings.TrimSpace(c.Bank),
+			Currency: strings.ToUpper(strings.TrimSpace(c.Currency))})
+	}
+	money, err := checkMoney(&s)
+	if err != nil {
+		return err
 	}
 	switch {
 	case s.Card && len(cards) == 0:
@@ -123,6 +134,11 @@ func SaveSettings(st *store.Store, s Settings) error {
 	}
 	cj, _ := json.Marshal(nonNil(cards))
 	bs := func(v bool) string { return strconv.FormatBool(v) }
+	for k, v := range money {
+		if err := st.SetSetting(k, v); err != nil {
+			return err
+		}
+	}
 	for k, v := range map[string]string{
 		"bill_shop": bs(s.Shop), "bill_bot": bs(s.Bot), "bill_title": strings.TrimSpace(s.Title),
 		"bill_currency": strings.TrimSpace(s.Currency), "bill_support": strings.TrimSpace(s.Support),
@@ -167,24 +183,16 @@ func nonNil(c []Card) []Card {
 	return c
 }
 
-// Methods lists the payment methods buyers can use now.
-func (s Settings) Methods() []string {
-	var out []string
-	if s.Card && len(s.Cards) > 0 {
-		out = append(out, store.PayCard)
-	}
-	if s.Zarinpal && s.ZarinpalMerchant != "" {
-		out = append(out, store.PayZarinpal)
-	}
-	if s.USDT && s.USDTAddress != "" && s.USDTRate > 0 {
-		out = append(out, store.PayUSDT)
-	}
-	return out
-}
+// Methods lists the payment methods buyers can use now in the shop's own
+// currency (MethodsFor for another).
+func (s Settings) Methods() []string { return s.MethodsFor(s.CurrencyCode) }
 
-// Has reports whether a method can be used now.
-func (s Settings) Has(method string) bool {
-	for _, m := range s.Methods() {
+// Has reports whether a method can be used now in the shop's own currency.
+func (s Settings) Has(method string) bool { return s.HasFor(method, s.CurrencyCode) }
+
+// HasFor reports whether a method can be used now for an order in currency code.
+func (s Settings) HasFor(method, code string) bool {
+	for _, m := range s.MethodsFor(code) {
 		if m == method {
 			return true
 		}
@@ -275,23 +283,34 @@ type Request struct {
 	Method  string
 	Contact string
 	TGChat  int64
+	// Currency is what the buyer pays in ("" for the shop's own); a top-up
+	// is always in the shop's own.
+	Currency string
 }
 
 // Create makes an order waiting for its payment.
 func (s *Service) Create(req Request) (*store.Order, error) {
 	set := LoadSettings(s.St)
-	if !set.Has(req.Method) {
+	cur := strings.ToUpper(strings.TrimSpace(req.Currency))
+	if cur == "" || req.Kind == store.OrderTopUp {
+		cur = set.CurrencyCode
+	}
+	if !set.HasFor(req.Method, cur) {
 		return nil, fmt.Errorf("this payment method is not available")
 	}
 	o := &store.Order{Kind: req.Kind, Method: req.Method, Status: store.OrderPending, Contact: clip(strings.TrimSpace(req.Contact), 120),
-		TGChat: req.TGChat, Code: newCode(), Token: util.RandomString(24), CreatedAt: s.clock().Unix()}
+		TGChat: req.TGChat, Code: newCode(), Token: util.RandomString(24), CreatedAt: s.clock().Unix(), Currency: cur}
 	switch req.Kind {
 	case store.OrderNew, store.OrderRenew:
 		p, err := s.St.PlanByID(req.PlanID)
 		if err != nil || !p.Enabled {
 			return nil, fmt.Errorf("this plan is not for sale")
 		}
-		o.PlanID, o.PlanName, o.Amount = p.ID, p.Name, p.Price
+		price, ok := set.Price(p, cur)
+		if !ok {
+			return nil, fmt.Errorf("this plan is not sold in %s", cur)
+		}
+		o.PlanID, o.PlanName, o.Amount = p.ID, p.Name, price
 		o.Terms = p.Terms() // what is bought stays what it was, whatever happens to the plan later
 		if req.Kind == store.OrderRenew {
 			if _, err := s.St.UserByID(req.UserID); err != nil {
@@ -319,7 +338,7 @@ func (s *Service) Create(req Request) (*store.Order, error) {
 	}
 	if req.Method == store.PayUSDT {
 		s.cryptoMu.Lock()
-		amt, err := s.cryptoAmount(o.Amount, set.USDTRate)
+		amt, err := s.cryptoAmount(o.Amount, s.usdtRate(set, cur))
 		if err == nil {
 			o.CryptoAmount = amt
 			err = s.St.CreateOrder(o)
@@ -340,6 +359,19 @@ func clip(s string, n int) string {
 		return string(r[:n])
 	}
 	return s
+}
+
+// usdtRate is how much of currency code (in its smallest unit) one USDT is:
+// a hundred cents for the dollar and USDT itself, the owner's rate for the
+// shop's own currency, else 0 (no USDT for it).
+func (s *Service) usdtRate(set Settings, code string) int64 {
+	switch {
+	case code == "USD" || code == "USDT":
+		return 100
+	case code == set.CurrencyCode:
+		return set.USDTRate
+	}
+	return 0
 }
 
 // cryptoAmount is the USDT to ask for: the price rounded up to a cent, plus a

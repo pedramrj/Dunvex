@@ -1,8 +1,9 @@
 import { createContext, forwardRef, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { AlertTriangle, Check, Copy, Eye, EyeOff, GripVertical, Loader2, RefreshCw, X } from "lucide-react";
-import { copyText, cx, statusMeta } from "../lib/format";
+import { copyText, cx, nf, statusMeta } from "../lib/format";
 import { useI18n } from "../lib/i18n";
+import { isRTL, percentParts, perSecondOf, unitsOf } from "../lib/langs";
 import { usePrefs } from "../lib/prefs";
 import { eventText } from "../lib/events";
 import type { Status } from "../lib/api";
@@ -250,30 +251,29 @@ export function EventMsg({ message, className, truncate }: { message: string; cl
   const { lang } = useI18n();
   const { text, dir } = eventText(message, lang);
   return (
-    <span className={cx(truncate ? "truncate" : "break-words", className)} dir={dir} title={truncate ? text : undefined} style={{ textAlign: lang === "fa" ? "right" : "left" }}>
+    <span className={cx(truncate ? "truncate" : "break-words", className)} dir={dir} title={truncate ? text : undefined} style={{ textAlign: isRTL(lang) ? "right" : "left" }}>
       {text}
     </span>
   );
 }
 
-const LATN = "0123456789";
-const PERS = "۰۱۲۳۴۵۶۷۸۹";
+const DIGIT_SETS = ["0123456789", "۰۱۲۳۴۵۶۷۸۹", "٠١٢٣٤٥٦٧٨٩", "၀၁၂၃၄၅၆၇၈၉"];
 
 /** Rolling number in the current language's digits. Each digit rolls on its own. */
 export function Num({ value, digits = 0, className, suffix }: { value: number; digits?: number; className?: string; suffix?: string }) {
   const { lang } = useI18n();
-  const fa = lang === "fa";
-  const text = new Intl.NumberFormat(fa ? "fa-IR" : "en-US", { maximumFractionDigits: digits, minimumFractionDigits: 0 }).format(
-    Number.isFinite(value) ? value : 0,
-  );
-  const tail = suffix === "%" && fa ? "٪" : suffix;
+  const text = nf(lang, { maximumFractionDigits: digits, minimumFractionDigits: 0 }).format(Number.isFinite(value) ? value : 0);
+  const pct = suffix === "%" ? percentParts(lang) : null;
+  const head = pct?.pre ?? "";
+  const tail = pct ? pct.post : suffix;
   const chars = [...text];
   return (
     <span className={cx("num roll", className)}>
-      <span className="sr-only">{text + (tail ?? "")}</span>
+      <span className="sr-only">{head + text + (tail ?? "")}</span>
+      {head && <span aria-hidden>{head}</span>}
       {chars.map((c, i) => {
         const key = chars.length - i; // keyed from the right so the ones column stays put
-        const set = LATN.includes(c) ? LATN : PERS.includes(c) ? PERS : "";
+        const set = DIGIT_SETS.find((d) => d.includes(c)) ?? "";
         if (!set) return <span key={"s" + key} aria-hidden>{c}</span>;
         const n = set.indexOf(c);
         return (
@@ -290,19 +290,18 @@ export function Num({ value, digits = 0, className, suffix }: { value: number; d
   );
 }
 
-const unitsEn = ["B", "KB", "MB", "GB", "TB", "PB"];
-const unitsFa = ["بایت", "کیلوبایت", "مگابایت", "گیگ", "ترابایت", "پتابایت"];
 
 /** Byte size with a rolling number and its unit. */
 export function Bytes({ value, rate, className }: { value: number; rate?: boolean; className?: string }) {
   const { lang } = useI18n();
   let v = Math.max(0, value || 0);
   let i = 0;
-  while (v >= 1024 && i < unitsEn.length - 1) {
+  const units = unitsOf(lang);
+  while (v >= 1024 && i < units.length - 1) {
     v /= 1024;
     i++;
   }
-  const unit = (lang === "fa" ? unitsFa : unitsEn)[i] + (rate ? (lang === "fa" ? "/ث" : "/s") : "");
+  const unit = units[i] + (rate ? perSecondOf(lang) : "");
   return (
     <span className={cx("inline-flex items-baseline gap-1 whitespace-nowrap", className)}>
       <Num value={v} digits={i === 0 ? 0 : v >= 100 ? 0 : 1} />
@@ -681,14 +680,14 @@ export function Menu({ trigger, items, align = "end" }: { trigger: (open: () => 
   const open = () => {
     const r = anchor.current?.getBoundingClientRect();
     if (!r) return;
-    const rtl = lang === "fa";
+    const rtl = isRTL(lang);
     const atEnd = align === "end" ? !rtl : rtl;
     setPos({ x: atEnd ? r.right : r.left, y: r.bottom + 6 });
   };
   return (
     <>
       <span ref={anchor} className="inline-flex">{trigger(open)}</span>
-      {pos && <Floating x={pos.x} y={pos.y} alignRight={(align === "end") !== (lang === "fa")} onClose={() => setPos(null)}><MenuList items={items} onClose={() => setPos(null)} /></Floating>}
+      {pos && <Floating x={pos.x} y={pos.y} alignRight={(align === "end") !== isRTL(lang)} onClose={() => setPos(null)}><MenuList items={items} onClose={() => setPos(null)} /></Floating>}
     </>
   );
 }
@@ -832,7 +831,7 @@ export function Sheet({ open, onClose, title, sub, children, footer, wide }: { o
     e.preventDefault();
     const x0 = e.clientX, w0 = w;
     const move = (ev: PointerEvent) => {
-      const d = lang === "fa" ? ev.clientX - x0 : x0 - ev.clientX;
+      const d = isRTL(lang) ? ev.clientX - x0 : x0 - ev.clientX;
       setW(Math.max(440, Math.min(window.innerWidth - 80, w0 + d)));
     };
     const up = () => { window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); setW((v) => (set("sheetWidth", v), v)); };
@@ -843,7 +842,7 @@ export function Sheet({ open, onClose, title, sub, children, footer, wide }: { o
     <div className="fixed inset-0 z-50">
       <div className="fade absolute inset-0 bg-[rgba(3,6,12,.55)] backdrop-blur-[2px]" onClick={onClose} />
       <div ref={ref} tabIndex={-1} role="dialog" aria-modal="true"
-        style={{ ["--sheet-from" as any]: lang === "fa" ? "-40px" : "40px", width: `min(100%, ${w}px)` }}
+        style={{ ["--sheet-from" as any]: isRTL(lang) ? "-40px" : "40px", width: `min(100%, ${w}px)` }}
         className="sheet glass-strong absolute top-0 bottom-0 [inset-inline-end:0] flex flex-col outline-none focus-visible:outline-none border-y-0 border-e-0 rounded-none">
         {wide && (
           <div onPointerDown={startResize} className="hidden sm:grid absolute top-0 bottom-0 [inset-inline-start:-6px] w-3 cursor-col-resize place-items-center group z-10" aria-label="resize">

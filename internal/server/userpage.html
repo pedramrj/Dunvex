@@ -44,6 +44,10 @@ h2{margin:0;font:600 16.5px/1.45 var(--ui)}
 .bar b{font:600 16px/1 var(--ui)}
 .lang{font:600 13px/1 var(--ui);color:var(--ink2);text-decoration:none;border:1px solid var(--line2);border-radius:10px;padding:7px 10px;min-width:34px;text-align:center;transition:color .15s,border-color .15s}
 .lang:hover{color:var(--ink);border-color:#3a3e46}
+.langs{position:relative}.langs>summary{list-style:none;cursor:pointer;text-transform:uppercase}.langs>summary::-webkit-details-marker{display:none}
+.langs-menu{position:absolute;inset-inline-end:0;top:calc(100% + 6px);z-index:40;min-width:170px;padding:6px;display:grid;gap:2px;border:1px solid var(--line2);border-radius:12px;background:#121317;box-shadow:0 14px 36px rgba(0,0,0,.5)}
+.langs-menu a{padding:9px 11px;border-radius:8px;color:var(--ink2);text-decoration:none;font:500 14.5px/1.35 system-ui,sans-serif;text-align:start}
+.langs-menu a:hover,.langs-menu a[aria-current]{color:var(--ink);background:rgba(255,255,255,.06)}
 
 /* a machined module: two-stop body, the platinum light along its top, one soft offset shadow */
 .mach{position:relative;background:linear-gradient(180deg,#15161a,#0f1013);border:1px solid #1f2126;border-radius:16px;padding:18px;
@@ -537,7 +541,7 @@ html.mo .led.live.boot{animation:boot .7s steps(1,end) .38s both,pulse 2.4s ease
   <symbol id="i-kq" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.5" stroke-dasharray="2.2 2.1"/><path d="M9.8 9.9a2.25 2.25 0 1 1 3.2 2c-.66.33-1 .8-1 1.45v.35" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/><circle cx="12" cy="16.7" r="1.15" fill="currentColor"/></symbol>
 </svg>
 <div class="page">
-<header class="bar"><div class="em" role="img" aria-label="Dunvex"></div><b>{{.Title}}</b><span class="sp"></span><button class="lang hb" type="button" id="welOpen" aria-haspopup="dialog" aria-controls="welcome" aria-label="{{.T.welOpen}}" title="{{.T.welOpen}}"><svg aria-hidden="true"><use href="#i-help"/></svg></button><a class="lang" href="{{.T.otherHref}}" title="{{.T.otherName}}" lang="{{if eq .L "fa"}}en{{else}}fa{{end}}">{{.T.otherLang}}</a></header>
+<header class="bar"><div class="em" role="img" aria-label="Dunvex"></div><b>{{.Title}}</b><span class="sp"></span><button class="lang hb" type="button" id="welOpen" aria-haspopup="dialog" aria-controls="welcome" aria-label="{{.T.welOpen}}" title="{{.T.welOpen}}"><svg aria-hidden="true"><use href="#i-help"/></svg></button><details class="langs"><summary class="lang" title="{{.T.langMenu}}" aria-label="{{.T.langMenu}}">{{.L}}</summary><div class="langs-menu" role="menu">{{range .Langs}}<a role="menuitem" href="{{.Href}}" lang="{{.Code}}" dir="{{.Dir}}"{{if .On}} aria-current="true"{{end}}>{{.Name}}</a>{{end}}</div></details></header>
 
 {{if .Announce}}<div class="alert note"><span class="led bl"></span><div>{{.Announce}}</div></div>{{end}}
 {{if .Reason}}<div class="alert bad"><span class="led rd"></span><div><b>{{.Reason}}</b> {{if .Renew}}{{.T.renewNow}}{{else}}{{.T.renewSupport}}{{end}}</div></div>{{end}}

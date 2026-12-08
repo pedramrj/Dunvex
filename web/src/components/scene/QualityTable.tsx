@@ -148,7 +148,7 @@ export default function QualityTable({ onClose }: { onClose: () => void }) {
                     <li key={p.inbound + ":" + p.via} className="flex flex-wrap items-center gap-x-2">
                       <span className={cx("led", p.class === "good" ? "on" : p.class === "weak" ? "am" : "")} />
                       <bdi dir="ltr" className="font-medium">{p.name}</bdi>
-                      <span className="text-ink3">· {t("qmWeek").replace("{n}", n(p.users))} · {bytes(p.perDay, lang)}{lang === "fa" ? " در روز برای هر کاربر" : " a day per user"}</span>
+                      <span className="text-ink3">· {t("qmWeek").replace("{n}", n(p.users))} · {bytes(p.perDay, lang)}{t("wPerUserDay")}</span>
                     </li>
                   ))}
                 </ul>

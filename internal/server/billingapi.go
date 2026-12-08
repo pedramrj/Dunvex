@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -49,8 +50,8 @@ func (s *Server) billingSummary(w http.ResponseWriter, r *http.Request) {
 	}
 	now := time.Now()
 	day := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location()).Unix()
-	todayN, todaySum, review := s.St.OrderStats(day)
-	monthN, monthSum, _ := s.St.OrderStats(now.Unix() - 30*86400)
+	todayN, todaySum, review := s.St.OrderStats(day, set.CurrencyCode)
+	monthN, monthSum, _ := s.St.OrderStats(now.Unix()-30*86400, set.CurrencyCode)
 	writeJSON(w, 200, map[string]any{
 		"settings": set, "shopUrl": s.ShopURL(r), "methods": set.Methods(),
 		"stats": map[string]any{"todayCount": todayN, "todayTotal": todaySum, "monthCount": monthN, "monthTotal": monthSum, "review": review},
@@ -118,6 +119,26 @@ func (s *Server) savePlan(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "check the data, days and devices")
 		return
 	}
+	// prices in the shop's other currencies: only ones it sells in
+	set := billing.LoadSettings(s.St)
+	prices := map[string]int64{}
+	for code, v := range in.Prices {
+		code = strings.ToUpper(strings.TrimSpace(code))
+		if v == 0 || code == set.CurrencyCode {
+			continue
+		}
+		if !slices.Contains(set.Currencies, code) {
+			fail(w, 400, "the shop does not sell in "+code+": turn it on in the shop settings first")
+			return
+		}
+		if v < 0 || v > 10_000_000_000 {
+			fail(w, 400, "the price must be above zero")
+			return
+		}
+		prices[code] = v
+	}
+	in.Prices = prices
+	billing.PinBase(s.St) // the prices are in it from now on
 	if id := r.PathValue("id"); id != "" {
 		in.ID, _ = strconv.ParseInt(id, 10, 64)
 		if _, err := s.St.PlanByID(in.ID); err != nil {
@@ -175,6 +196,20 @@ func (s *Server) orderTotals(w http.ResponseWriter, r *http.Request) {
 		fail(w, 500, err.Error())
 		return
 	}
+	// Received is the shop's own currency (orders from before currencies
+	// included); the other currencies stay apart, never added together
+	base := billing.LoadSettings(s.St).CurrencyCode
+	t.Received, t.FromWallets = 0, 0
+	others := []store.CurrencyTotal{}
+	for _, c := range t.ByCurrency {
+		if c.Currency == "" || c.Currency == base {
+			t.Received += c.Received
+			t.FromWallets += c.FromWallets
+		} else if c.Paid > 0 {
+			others = append(others, c)
+		}
+	}
+	t.ByCurrency = others
 	writeJSON(w, 200, t)
 }
 
@@ -194,7 +229,13 @@ func (s *Server) exportOrders(w http.ResponseWriter, r *http.Request) {
 			admins[a.ID] = a.Username
 		}
 	}
-	currency := billing.LoadSettings(s.St).Currency
+	set := billing.LoadSettings(s.St)
+	curName := func(code string) string { // the code, or the label of a currency the owner added
+		if c := set.Cur(code); c.Custom {
+			return c.Symbol
+		}
+		return set.Cur(code).Code
+	}
 	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
 	w.Header().Set("Content-Disposition", `attachment; filename="dunvex-sales-`+time.Now().Format("2006-01-02")+`.csv"`)
 	w.Write([]byte(utf8BOM)) // Excel reads the file as UTF-8 (Persian names)
@@ -208,7 +249,7 @@ func (s *Server) exportOrders(w http.ResponseWriter, r *http.Request) {
 		return time.Unix(t, 0).UTC().Format("2006-01-02 15:04:05")
 	}
 	err = s.St.EachOrder(f, func(o *store.Order) error {
-		return cw.Write([]string{csvCell(o.Code), o.Kind, csvCell(o.PlanName), strconv.FormatInt(o.Amount, 10), csvCell(currency),
+		return cw.Write([]string{csvCell(o.Code), o.Kind, csvCell(o.PlanName), billing.AmountText(o.Amount, set.Cur(o.Currency), "en"), csvCell(curName(o.Currency)),
 			o.Method, o.Status, csvCell(users[o.UserID]), csvCell(admins[o.AdminID]), csvCell(o.Contact),
 			when(o.CreatedAt), when(o.PaidAt), when(o.DoneAt), csvCell(o.PayRef), csvCell(o.Note)})
 	})
@@ -297,7 +338,7 @@ func (s *Server) myWallet(w http.ResponseWriter, r *http.Request) {
 	set := billing.LoadSettings(s.St)
 	txs, _ := s.St.WalletTxs(a.ID, 0, 50)
 	writeJSON(w, 200, map[string]any{"enabled": set.Wallet, "balance": s.St.Balance(a.ID), "discount": set.Discount,
-		"methods": set.Methods(), "currency": set.Currency, "transactions": txs})
+		"methods": set.Methods(), "currency": set.Currency, "currencyCode": set.CurrencyCode, "transactions": txs})
 }
 
 // myWalletHistory pages through a reseller's own wallet lines.

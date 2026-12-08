@@ -114,13 +114,13 @@ func TestCityName(t *testing.T) {
 			t.Errorf("cityName(%q) = %q, want %q", in, got, want)
 		}
 	}
-	if got := (pageLang{en: true}).cityName("Tehrān"); got != "Tehrān" {
+	if got := (pageLang{c: "en"}).cityName("Tehrān"); got != "Tehrān" {
 		t.Errorf("the English page keeps the data's name: %q", got)
 	}
 }
 
 func TestOperatorName(t *testing.T) {
-	fa, en := pageLang{}, pageLang{en: true}
+	fa, en := pageLang{}, pageLang{c: "en"}
 	cases := []struct {
 		asn  uint32
 		org  string

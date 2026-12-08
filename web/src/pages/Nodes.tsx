@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { ArrowRightLeft, CircleArrowUp, Cpu, Globe, HardDrive, LayoutGrid, Link2, List, MemoryStick, Network, Pencil, Plus, Power, RefreshCw, Server, Settings2, ShieldCheck, Trash2, TriangleAlert, Users as UsersIcon } from "lucide-react";
 import { api, type BridgeCarrierPref, type BridgeSettings, type CarrierStat, type ECHStatus, type Geo, type NodeView, type Overview, type RelayStat, type ServerVersion, type Versions } from "../lib/api";
-import { ago, bytes, cx, date, duration, speed } from "../lib/format";
+import { ago, bytes, cx, date, duration, speed, dtf } from "../lib/format";
 import { useI18n } from "../lib/i18n";
 import { Badge, Button, ConfirmButton, CopyField, Dialog, Dot, ErrorState, IconButton, Input, KV, Label, Panel, Segmented, Select, Skeleton, Textarea, Toggle, useToast } from "../components/ui";
 import { Spark } from "../components/charts";
@@ -806,7 +806,7 @@ function AddServerDialog({ open, servers, onClose, onDone }: { open: boolean; se
     if (join && state === "waiting") api(`nodes/joins/${join.id}`, { method: "DELETE" }).catch(() => {});
     onClose();
   };
-  const until = join ? new Intl.DateTimeFormat(lang === "fa" ? "fa-IR" : "en-GB", { hour: "2-digit", minute: "2-digit", day: "numeric", month: "short" }).format(new Date(join.expires * 1000)) : "";
+  const until = join ? dtf(lang, { hour: "2-digit", minute: "2-digit", day: "numeric", month: "short" }).format(new Date(join.expires * 1000)) : "";
   const footer = mode === "token"
     ? <><Button variant="quiet" onClick={close}>{t("cancel")}</Button>
       <Button variant="primary" icon={<Plus className="size-4" />} loading={busy} disabled={!name.trim() || !token.trim().startsWith("dvxnode1.")} onClick={add}>{t("addServer")}</Button></>

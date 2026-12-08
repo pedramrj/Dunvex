@@ -143,6 +143,11 @@ var addedColumns = []struct{ table, column, def string }{
 	{"nodes", "bridge_dns_priv", "TEXT NOT NULL DEFAULT ''"}, // the relay's dnstt private key (hex) for the DNS carrier
 	{"nodes", "names_json", "TEXT NOT NULL DEFAULT ''"},      // more names of the server, configs through each (JSON)
 	{"nodes", "names_only", "BIGINT NOT NULL DEFAULT 0"},     // configs only through the names, not the bare address
+	{"admins", "prefs", "TEXT NOT NULL DEFAULT ''"},          // the admin's language, calendar and time zone (JSON)
+	{"users", "lang", "TEXT NOT NULL DEFAULT ''"},            // the user's language ("" = the panel's default, or their browser's)
+	{"users", "tz", "TEXT NOT NULL DEFAULT ''"},              // the user's IANA time zone ("" = the panel's default)
+	{"orders", "currency", "TEXT NOT NULL DEFAULT ''"},       // the currency the order is priced and paid in
+	{"plans", "prices", "TEXT NOT NULL DEFAULT ''"},          // the plan's prices in other currencies (JSON code: amount)
 }
 
 // schema is every table and index, in order. A new table goes into one of
@@ -175,10 +180,19 @@ func (s *Store) migrate() error {
 			return fmt.Errorf("migrate: %w", err)
 		}
 	}
+	older, err := olderPanel(ctx, conn)
+	if err != nil {
+		return fmt.Errorf("migrate: %w", err)
+	}
 	for _, c := range addedColumns {
 		q := fmt.Sprintf(`ALTER TABLE %s ADD COLUMN IF NOT EXISTS %s %s`, c.table, c.column, columnType(c.def))
 		if _, err := conn.ExecContext(ctx, q); err != nil {
 			return fmt.Errorf("migrate %s.%s: %w", c.table, c.column, err)
+		}
+	}
+	if older {
+		if err := worldDefaults(ctx, conn); err != nil {
+			return fmt.Errorf("migrate: %w", err)
 		}
 	}
 	return s.migrateSeries(ctx, conn)
@@ -270,6 +284,9 @@ type Admin struct {
 	// FreeChanges lets a reseller add time, data, devices or protocols, and
 	// reset usage, without paying from the wallet (the owner's choice)
 	FreeChanges bool `json:"freeChanges"`
+	// Prefs are the admin's own language, calendar and time zone, so the
+	// panel opens the same in every browser.
+	Prefs AdminPrefs `json:"prefs"`
 }
 
 // Can reports whether the admin's role reaches the given role (a scoped role
@@ -279,14 +296,16 @@ func (a *Admin) Can(role string) bool {
 	return rank[a.Role] >= rank[role]
 }
 
-const adminCols = `id,username,password_hash,created_at,role,totp_secret,max_users,max_data,enabled,balance,free_changes`
+const adminCols = `id,username,password_hash,created_at,role,totp_secret,max_users,max_data,enabled,balance,free_changes,prefs`
 
 func scanAdmin(r scanner) (*Admin, error) {
 	a := &Admin{}
 	var enabled, free int
-	if err := r.Scan(&a.ID, &a.Username, &a.PasswordHash, &a.CreatedAt, &a.Role, &a.TOTPSecret, &a.MaxUsers, &a.MaxData, &enabled, &a.Balance, &free); err != nil {
+	var prefs string
+	if err := r.Scan(&a.ID, &a.Username, &a.PasswordHash, &a.CreatedAt, &a.Role, &a.TOTPSecret, &a.MaxUsers, &a.MaxData, &enabled, &a.Balance, &free, &prefs); err != nil {
 		return nil, err
 	}
+	_ = json.Unmarshal([]byte(prefs), &a.Prefs)
 	a.Enabled, a.TOTP, a.FreeChanges = enabled == 1, a.TOTPSecret != "", free == 1
 	if a.Role == "" {
 		a.Role = RoleOwner
@@ -437,6 +456,8 @@ type User struct {
 	TGChat       int64    `json:"-"`           // Telegram chat bound to this user
 	Notified     string   `json:"-"`           // warnings already sent (comma list)
 	Tags         []string `json:"tags"`        // the owner's labels: "vip", "family", "trial"…
+	Lang         string   `json:"lang"`        // the language of their page, pack and bot ("" = the panel's default)
+	TZ           string   `json:"tz"`          // their IANA time zone ("" = the panel's default)
 
 	// ResetUsage makes the next UpdateUser zero the period counters. Without
 	// it UpdateUser leaves them alone, so traffic counted meanwhile is kept.
@@ -500,7 +521,7 @@ func (u *User) AllowsInbound(id int64) bool {
 
 const userCols = `id,name,uuid,password,sub_token,enabled,data_limit,used_up,used_down,lifetime_used,expire_at,duration_days,
 	first_use_at,reset_period,last_reset_at,inbound_ids,note,wg_private,wg_public,wg_index,created_at,last_online_at,
-	ip_limit,paused_until,owner_id,tg_chat,notified,tags`
+	ip_limit,paused_until,owner_id,tg_chat,notified,tags,lang,tz`
 
 type scanner interface{ Scan(dest ...any) error }
 
@@ -511,7 +532,7 @@ func scanUser(r scanner) (*User, error) {
 	err := r.Scan(&u.ID, &u.Name, &u.UUID, &u.Password, &u.SubToken, &enabled, &u.DataLimit, &u.UsedUp, &u.UsedDown,
 		&u.LifetimeUsed, &u.ExpireAt, &u.DurationDays, &u.FirstUseAt, &u.ResetPeriod, &u.LastResetAt, &ids, &u.Note,
 		&u.WGPrivate, &u.WGPublic, &u.WGIndex, &u.CreatedAt, &u.LastOnlineAt,
-		&u.IPLimit, &u.PausedUntil, &u.OwnerID, &u.TGChat, &u.Notified, &tags)
+		&u.IPLimit, &u.PausedUntil, &u.OwnerID, &u.TGChat, &u.Notified, &tags, &u.Lang, &u.TZ)
 	if err != nil {
 		return nil, err
 	}
@@ -615,12 +636,12 @@ func createUser(q execer, u *User) error {
 	}
 	res, err := q.Exec(`INSERT INTO users(name,uuid,password,sub_token,enabled,data_limit,used_up,used_down,lifetime_used,
 		expire_at,duration_days,first_use_at,reset_period,last_reset_at,inbound_ids,note,wg_private,wg_public,wg_index,created_at,last_online_at,
-		ip_limit,paused_until,owner_id,tg_chat,notified,tags)
-		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		ip_limit,paused_until,owner_id,tg_chat,notified,tags,lang,tz)
+		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		u.Name, u.UUID, u.Password, u.SubToken, b2i(u.Enabled), u.DataLimit, u.UsedUp, u.UsedDown, u.LifetimeUsed,
 		u.ExpireAt, u.DurationDays, u.FirstUseAt, u.ResetPeriod, u.LastResetAt, string(ids), u.Note,
 		u.WGPrivate, u.WGPublic, u.WGIndex, u.CreatedAt, u.LastOnlineAt,
-		u.IPLimit, u.PausedUntil, u.OwnerID, u.TGChat, u.Notified, string(tags))
+		u.IPLimit, u.PausedUntil, u.OwnerID, u.TGChat, u.Notified, string(tags), u.Lang, u.TZ)
 	if err != nil {
 		if isDuplicate(err) {
 			return fmt.Errorf("a user named %q already exists", u.Name)
@@ -647,10 +668,10 @@ func updateUser(q execer, u *User) error {
 	_, err := q.Exec(`UPDATE users SET name=?,uuid=?,password=?,sub_token=?,enabled=?,data_limit=?,
 		used_up=CASE WHEN ?=1 THEN 0 ELSE used_up END, used_down=CASE WHEN ?=1 THEN 0 ELSE used_down END,
 		expire_at=?,duration_days=?,first_use_at=?,reset_period=?,last_reset_at=?,inbound_ids=?,note=?,
-		ip_limit=?,paused_until=?,owner_id=?,tg_chat=?,notified=?,tags=? WHERE id=?`,
+		ip_limit=?,paused_until=?,owner_id=?,tg_chat=?,notified=?,tags=?,lang=?,tz=? WHERE id=?`,
 		u.Name, u.UUID, u.Password, u.SubToken, b2i(u.Enabled), u.DataLimit, reset, reset,
 		u.ExpireAt, u.DurationDays, u.FirstUseAt, u.ResetPeriod, u.LastResetAt, string(ids), u.Note,
-		u.IPLimit, u.PausedUntil, u.OwnerID, u.TGChat, u.Notified, string(tags), u.ID)
+		u.IPLimit, u.PausedUntil, u.OwnerID, u.TGChat, u.Notified, string(tags), u.Lang, u.TZ, u.ID)
 	if err != nil && isDuplicate(err) {
 		return fmt.Errorf("a user named %q already exists", u.Name)
 	}

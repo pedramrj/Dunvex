@@ -3,6 +3,7 @@ import { Radar, Siren } from "lucide-react";
 import { api, type BridgeSettings, type NetRound, type NodeView, type ShutdownSettings } from "../lib/api";
 import { ago, cx, date } from "../lib/format";
 import { useI18n, type Key } from "../lib/i18n";
+import { isRTL } from "../lib/langs";
 import { Badge, Dot, Input, Label, Select, Textarea, Toggle, useToast } from "./ui";
 
 // A bridge relay ready for a shutdown (docs/BRIDGE.md): it watches its own
@@ -65,7 +66,7 @@ export function NetWatchSection({ x, owner, onChange }: { x: NodeView; owner: bo
   };
   const c = net ? netColor(net.state) : "var(--text3)";
   const held = !!net && net.mode !== "auto" && net.mode !== "off";
-  const arrow = lang === "fa" ? "←" : "→";
+  const arrow = isRTL(lang) ? "←" : "→";
   const history = (net?.history ?? []).slice(-5).reverse();
   return (
     <div className={cx("mb-4 rounded-2xl border px-4 py-3 flex flex-col gap-2.5 text-[13px]", net && net.state !== "normal" ? "border-warn/40 bg-warn/[.06]" : "border-hair bg-fg/[.02]")}>

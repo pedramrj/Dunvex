@@ -37,6 +37,7 @@ func TestMasqueWhereItRuns(t *testing.T) {
 	st.SetSetting("host", "203.0.113.7")
 	st.SetSetting("domain", "vpn.example.com")
 	srv := &Server{Home: dir, Version: "test", St: st, Sys: sysinfo.NewSampler()}
+	st.SetSetting(store.SettingUserLang, "fa") // a panel that speaks Persian to its users (as older panels do)
 	srv.Mgr = engine.NewManager(st, filepath.Join(dir, "bin"), filepath.Join(dir, "run"), func() protocol.Env { return srv.Env() })
 	cores := func(xray string) []engine.Status {
 		return []engine.Status{{Name: "xray", Version: xray, Installed: true}, {Name: "sing-box", Version: "1.14.4", Installed: true}}
@@ -224,7 +225,7 @@ func TestMasqueWhereItRuns(t *testing.T) {
 	// the emergency pack: a MASQUE line names v2rayNG from 2.4.0 and says
 	// where it is while it is a pre-release (TestMasqueInPack)
 	pack := get("/emergency?lang=en", "Mozilla/5.0")
-	for _, want := range []string{"In v2rayNG (from 2.4.0): import the link", string(packTexts(pageLang{en: true})["aMasqueHand"]), "Username: " + protocol.XrayEmail("sara", here)} {
+	for _, want := range []string{"In v2rayNG (from 2.4.0): import the link", string(packTexts(pageLang{c: "en"})["aMasqueHand"]), "Username: " + protocol.XrayEmail("sara", here)} {
 		if !strings.Contains(pack, want) {
 			t.Errorf("the pack lacks %q", want)
 		}
@@ -254,7 +255,7 @@ func TestMasqueWhereItRuns(t *testing.T) {
 // the page's own list: v2rayNG from 2.4.0, on Android. Nothing on an iPhone
 // or a computer imports the link (v2rayN takes the details typed in).
 func TestMasqueInPack(t *testing.T) {
-	en := pageLang{en: true}
+	en := pageLang{c: "en"}
 	T := packTexts(en)
 	devices, openIn := packDevices(packNeeds{kinds: []string{"masque"}}, T, en)
 	if got := openIn("masque"); !slices.Equal(got, []string{"v2rayNG (from 2.4.0)"}) {

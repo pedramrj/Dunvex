@@ -2,6 +2,8 @@ import { useEffect, useState, type ReactNode } from "react";
 import { ArrowLeft, ArrowRight, Eye, EyeOff, Fingerprint, KeyRound, Languages, Lock, ShieldCheck, Sparkles, Terminal, User } from "lucide-react";
 import { api, ApiError } from "../lib/api";
 import { useI18n } from "../lib/i18n";
+import { LangSelect } from "../components/LangPicker";
+import { isRTL } from "../lib/langs";
 import { Button, Input, Label } from "../components/ui";
 import { Logo } from "../components/Logo";
 import { Signature } from "../components/Signature";
@@ -46,7 +48,7 @@ export function Login({ onDone }: { onDone: () => void }) {
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
   const [pkBusy, setPkBusy] = useState(false);
-  const Arrow = lang === "fa" ? ArrowLeft : ArrowRight;
+  const Arrow = isRTL(lang) ? ArrowLeft : ArrowRight;
   const canPasskey = passkeysPossible();
 
   const passkey = () => {
@@ -142,10 +144,11 @@ export function Login({ onDone }: { onDone: () => void }) {
             )}
           </form>
           )}
-          <button type="button" onClick={() => setLang(lang === "fa" ? "en" : "fa")} className="mt-6 mx-auto inline-flex items-center gap-2 text-ink3 hover:text-ink text-[13px] h-10 px-3 rounded-xl">
-            <Languages className="size-4" />
-            {lang === "fa" ? "English" : "فارسی"}
-          </button>
+          <label className="mt-6 mx-auto flex items-center gap-2 text-ink3 text-[13px] max-w-72">
+            <Languages className="size-4 shrink-0" aria-hidden />
+            <span className="sr-only">{t("language")}</span>
+            <LangSelect value={lang} onChange={setLang} className="h-10 text-[13px]" />
+          </label>
         </div>
       </div>
       <footer className="px-5 pb-6 pt-2"><Signature /></footer>
@@ -169,7 +172,7 @@ function SetupCard({ onDone }: { onDone: () => void }) {
   const [show, setShow] = useState(false);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
-  const Arrow = lang === "fa" ? ArrowLeft : ArrowRight;
+  const Arrow = isRTL(lang) ? ArrowLeft : ArrowRight;
   const score = Math.min(4, [password.length >= 8, password.length >= 12, /[A-Z]/.test(password) && /[a-z]/.test(password), /\d/.test(password) && /[^A-Za-z0-9]/.test(password)].filter(Boolean).length);
   const meter = ["var(--bad)", "var(--bad)", "var(--warn)", "var(--primary2)", "var(--ok)"][score];
   const card = cardCls + " max-w-[420px]";
@@ -190,7 +193,7 @@ function SetupCard({ onDone }: { onDone: () => void }) {
     if (password !== confirm) return setErr(t("passwordsDiffer"));
     setBusy(true);
     setErr("");
-    api("setup", { body: { token, username: username.trim(), password } })
+    api("setup", { body: { token, username: username.trim(), password, lang, tz: Intl.DateTimeFormat().resolvedOptions().timeZone } })
       .then(() => { history.replaceState(null, "", location.pathname + "#/overview"); onDone(); })
       .catch((e: ApiError) => setErr(e.message))
       .finally(() => setBusy(false));
