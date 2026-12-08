@@ -1,0 +1,813 @@
+{
+  "v": 1,
+  "countries": [
+    {
+      "code": "IR",
+      "names": {
+        "en": "Iran",
+        "fa": "ایران"
+      },
+      "updated": "2026-10-01",
+      "prefer": [],
+      "avoid": [
+        "wireguard",
+        "openvpn",
+        "openvpn-tcp"
+      ],
+      "cdn": "good",
+      "shutdowns": [
+        "shutdown",
+        "whitelist",
+        "mobile"
+      ],
+      "direct": {
+        "geosite": [
+          "category-ir"
+        ],
+        "geoip": "ir",
+        "suffixes": [
+          "ir",
+          "xn--mgba3a4f16a"
+        ]
+      },
+      "dns": {
+        "domestic": []
+      },
+      "probes": {
+        "domestic": [
+          "https://www.aparat.com/",
+          "https://www.digikala.com/",
+          "https://www.shaparak.ir/",
+          "https://www.irna.ir/"
+        ],
+        "foreign": [
+          "https://www.google.com/",
+          "https://www.microsoft.com/",
+          "https://www.apple.com/",
+          "https://www.cloudflare.com/"
+        ]
+      }
+    },
+    {
+      "code": "CN",
+      "names": {
+        "en": "China",
+        "fa": "چین"
+      },
+      "updated": "2025-08-20",
+      "prefer": [
+        "vless-reality-vision",
+        "vless-reality-xhttp",
+        "vless-reality-universal",
+        "hysteria2",
+        "anytls",
+        "naive",
+        "trojan-tls"
+      ],
+      "avoid": [
+        "wireguard",
+        "openvpn",
+        "openvpn-tcp",
+        "shadowsocks",
+        "shadowsocks-2022",
+        "vmess-ws",
+        "vmess-kcp",
+        "socks",
+        "http"
+      ],
+      "cdn": "mixed",
+      "shutdowns": [],
+      "direct": {
+        "geosite": [
+          "cn"
+        ],
+        "geoip": "cn",
+        "suffixes": [
+          "cn",
+          "xn--fiqs8s",
+          "xn--fiqz9s"
+        ]
+      },
+      "dns": {
+        "domestic": [
+          "https://223.5.5.5/dns-query",
+          "https://1.12.12.12/dns-query"
+        ]
+      },
+      "probes": {
+        "domestic": [
+          "https://www.baidu.com/",
+          "https://www.qq.com/",
+          "https://www.taobao.com/",
+          "https://www.gov.cn/"
+        ],
+        "foreign": [
+          "https://github.com/",
+          "https://www.cloudflare.com/",
+          "https://www.python.org/",
+          "https://www.debian.org/"
+        ]
+      }
+    },
+    {
+      "code": "RU",
+      "names": {
+        "en": "Russia",
+        "fa": "روسیه"
+      },
+      "updated": "2026-04-07",
+      "prefer": [
+        "vless-reality-vision",
+        "vless-reality-xhttp",
+        "vless-reality-universal",
+        "amneziawg",
+        "trojan-reality"
+      ],
+      "avoid": [
+        "wireguard",
+        "openvpn",
+        "openvpn-tcp",
+        "group:cdn"
+      ],
+      "cdn": "poor",
+      "shutdowns": [
+        "mobile",
+        "whitelist"
+      ],
+      "direct": {
+        "geosite": [
+          "category-ru"
+        ],
+        "geoip": "ru",
+        "suffixes": [
+          "ru",
+          "su",
+          "xn--p1ai"
+        ]
+      },
+      "dns": {
+        "domestic": []
+      },
+      "probes": {
+        "domestic": [
+          "https://ya.ru/",
+          "https://vk.com/",
+          "https://www.gosuslugi.ru/",
+          "https://www.sberbank.ru/"
+        ],
+        "foreign": [
+          "https://www.google.com/",
+          "https://www.microsoft.com/",
+          "https://www.apple.com/",
+          "https://www.cloudflare.com/"
+        ]
+      }
+    },
+    {
+      "code": "TM",
+      "names": {
+        "en": "Turkmenistan",
+        "fa": "ترکمنستان"
+      },
+      "updated": "2025-08-01",
+      "prefer": [
+        "vless-reality-vision",
+        "vless-reality-xhttp",
+        "vless-reality-universal"
+      ],
+      "avoid": [
+        "wireguard",
+        "openvpn",
+        "openvpn-tcp",
+        "group:cdn"
+      ],
+      "cdn": "poor",
+      "shutdowns": [
+        "shutdown"
+      ],
+      "direct": {
+        "geosite": [
+          "category-tm"
+        ],
+        "geoip": "tm",
+        "suffixes": [
+          "tm"
+        ]
+      },
+      "dns": {
+        "domestic": []
+      },
+      "probes": {
+        "domestic": [
+          "https://www.turkmenistan.gov.tm/",
+          "https://www.tmcell.tm/",
+          "https://turkmenportal.com/",
+          "https://www.saglyk.gov.tm/"
+        ],
+        "foreign": [
+          "https://www.microsoft.com/",
+          "https://www.apple.com/",
+          "https://www.bing.com/",
+          "https://www.amazon.com/"
+        ]
+      }
+    },
+    {
+      "code": "MM",
+      "names": {
+        "en": "Myanmar",
+        "fa": "میانمار"
+      },
+      "updated": "2025-07-30",
+      "prefer": [
+        "vless-reality-vision",
+        "vless-reality-xhttp",
+        "hysteria2"
+      ],
+      "avoid": [
+        "wireguard",
+        "openvpn",
+        "openvpn-tcp"
+      ],
+      "cdn": "good",
+      "shutdowns": [
+        "shutdown",
+        "mobile"
+      ],
+      "direct": {
+        "geosite": [],
+        "geoip": "mm",
+        "suffixes": [
+          "mm"
+        ]
+      },
+      "dns": {
+        "domestic": []
+      },
+      "probes": {
+        "domestic": [
+          "https://www.mpt.com.mm/",
+          "https://www.atom.com.mm/",
+          "https://www.mytel.com.mm/",
+          "https://www.kbzbank.com/"
+        ],
+        "foreign": [
+          "https://www.google.com/",
+          "https://www.microsoft.com/",
+          "https://www.apple.com/",
+          "https://www.cloudflare.com/"
+        ]
+      }
+    },
+    {
+      "code": "PK",
+      "names": {
+        "en": "Pakistan",
+        "fa": "پاکستان"
+      },
+      "updated": "2025-11-13",
+      "prefer": [
+        "vless-reality-vision",
+        "vless-reality-xhttp",
+        "hysteria2"
+      ],
+      "avoid": [
+        "wireguard",
+        "openvpn",
+        "openvpn-tcp"
+      ],
+      "cdn": "good",
+      "shutdowns": [
+        "mobile"
+      ],
+      "direct": {
+        "geosite": [],
+        "geoip": "pk",
+        "suffixes": [
+          "pk"
+        ]
+      },
+      "dns": {
+        "domestic": []
+      },
+      "probes": {
+        "domestic": [
+          "https://www.pta.gov.pk/",
+          "https://www.nadra.gov.pk/",
+          "https://www.daraz.pk/",
+          "https://www.jazz.com.pk/"
+        ],
+        "foreign": [
+          "https://www.google.com/",
+          "https://www.microsoft.com/",
+          "https://www.apple.com/",
+          "https://www.cloudflare.com/"
+        ]
+      }
+    },
+    {
+      "code": "TR",
+      "names": {
+        "en": "Turkey",
+        "fa": "ترکیه"
+      },
+      "updated": "2025-09-08",
+      "prefer": [],
+      "avoid": [],
+      "cdn": "good",
+      "shutdowns": [
+        "throttle"
+      ],
+      "direct": {
+        "geosite": [],
+        "geoip": "tr",
+        "suffixes": [
+          "tr"
+        ]
+      },
+      "dns": {
+        "domestic": []
+      },
+      "probes": {
+        "domestic": [
+          "https://www.turkiye.gov.tr/",
+          "https://www.trendyol.com/",
+          "https://www.hepsiburada.com/",
+          "https://www.sahibinden.com/"
+        ],
+        "foreign": [
+          "https://www.google.com/",
+          "https://www.microsoft.com/",
+          "https://www.apple.com/",
+          "https://www.cloudflare.com/"
+        ]
+      }
+    },
+    {
+      "code": "AE",
+      "names": {
+        "en": "United Arab Emirates",
+        "fa": "امارات"
+      },
+      "updated": "2025-12-01",
+      "prefer": [],
+      "avoid": [
+        "wireguard",
+        "openvpn",
+        "openvpn-tcp"
+      ],
+      "cdn": "good",
+      "shutdowns": [],
+      "direct": {
+        "geosite": [],
+        "geoip": "ae",
+        "suffixes": [
+          "ae",
+          "xn--mgbaam7a8h"
+        ]
+      },
+      "dns": {
+        "domestic": []
+      },
+      "probes": {
+        "domestic": [
+          "https://u.ae/",
+          "https://www.etisalat.ae/",
+          "https://www.du.ae/",
+          "https://www.emiratesnbd.com/"
+        ],
+        "foreign": [
+          "https://www.google.com/",
+          "https://www.microsoft.com/",
+          "https://www.apple.com/",
+          "https://www.cloudflare.com/"
+        ]
+      }
+    },
+    {
+      "code": "SA",
+      "names": {
+        "en": "Saudi Arabia",
+        "fa": "عربستان سعودی"
+      },
+      "updated": "2017-09-20",
+      "prefer": [],
+      "avoid": [],
+      "cdn": "good",
+      "shutdowns": [],
+      "direct": {
+        "geosite": [],
+        "geoip": "sa",
+        "suffixes": [
+          "sa",
+          "xn--mgberp4a5d4ar"
+        ]
+      },
+      "dns": {
+        "domestic": []
+      },
+      "probes": {
+        "domestic": [
+          "https://www.my.gov.sa/",
+          "https://www.stc.com.sa/",
+          "https://www.alrajhibank.com.sa/",
+          "https://www.absher.sa/"
+        ],
+        "foreign": [
+          "https://www.google.com/",
+          "https://www.microsoft.com/",
+          "https://www.apple.com/",
+          "https://www.cloudflare.com/"
+        ]
+      }
+    },
+    {
+      "code": "QA",
+      "names": {
+        "en": "Qatar",
+        "fa": "قطر"
+      },
+      "updated": "2017-10-01",
+      "prefer": [],
+      "avoid": [],
+      "cdn": "good",
+      "shutdowns": [],
+      "direct": {
+        "geosite": [],
+        "geoip": "qa",
+        "suffixes": [
+          "qa",
+          "xn--wgbl6a"
+        ]
+      },
+      "dns": {
+        "domestic": []
+      },
+      "probes": {
+        "domestic": [
+          "https://hukoomi.gov.qa/",
+          "https://www.ooredoo.qa/",
+          "https://www.qnb.com/",
+          "https://www.vodafone.qa/"
+        ],
+        "foreign": [
+          "https://www.google.com/",
+          "https://www.microsoft.com/",
+          "https://www.apple.com/",
+          "https://www.cloudflare.com/"
+        ]
+      }
+    },
+    {
+      "code": "OM",
+      "names": {
+        "en": "Oman",
+        "fa": "عمان"
+      },
+      "updated": "2024-12-01",
+      "prefer": [],
+      "avoid": [],
+      "cdn": "good",
+      "shutdowns": [],
+      "direct": {
+        "geosite": [],
+        "geoip": "om",
+        "suffixes": [
+          "om",
+          "xn--mgb9awbf"
+        ]
+      },
+      "dns": {
+        "domestic": []
+      },
+      "probes": {
+        "domestic": [
+          "https://www.omantel.om/",
+          "https://www.oman.om/",
+          "https://www.bankmuscat.com/",
+          "https://www.ooredoo.om/"
+        ],
+        "foreign": [
+          "https://www.google.com/",
+          "https://www.microsoft.com/",
+          "https://www.apple.com/",
+          "https://www.cloudflare.com/"
+        ]
+      }
+    },
+    {
+      "code": "EG",
+      "names": {
+        "en": "Egypt",
+        "fa": "مصر"
+      },
+      "updated": "2025-02-01",
+      "prefer": [],
+      "avoid": [
+        "wireguard",
+        "openvpn",
+        "openvpn-tcp"
+      ],
+      "cdn": "good",
+      "shutdowns": [],
+      "direct": {
+        "geosite": [],
+        "geoip": "eg",
+        "suffixes": [
+          "eg",
+          "xn--wgbh1c"
+        ]
+      },
+      "dns": {
+        "domestic": []
+      },
+      "probes": {
+        "domestic": [
+          "https://www.we.com.eg/",
+          "https://www.ahram.org.eg/",
+          "https://www.cbe.org.eg/",
+          "https://digital.gov.eg/"
+        ],
+        "foreign": [
+          "https://www.google.com/",
+          "https://www.microsoft.com/",
+          "https://www.apple.com/",
+          "https://www.cloudflare.com/"
+        ]
+      }
+    },
+    {
+      "code": "BY",
+      "names": {
+        "en": "Belarus",
+        "fa": "بلاروس"
+      },
+      "updated": "2025-09-04",
+      "prefer": [
+        "vless-reality-vision",
+        "vless-reality-xhttp"
+      ],
+      "avoid": [
+        "wireguard",
+        "openvpn",
+        "openvpn-tcp"
+      ],
+      "cdn": "good",
+      "shutdowns": [
+        "shutdown"
+      ],
+      "direct": {
+        "geosite": [],
+        "geoip": "by",
+        "suffixes": [
+          "by",
+          "xn--90ais"
+        ]
+      },
+      "dns": {
+        "domestic": []
+      },
+      "probes": {
+        "domestic": [
+          "https://www.belta.by/",
+          "https://www.onliner.by/",
+          "https://www.belarusbank.by/",
+          "https://www.president.gov.by/"
+        ],
+        "foreign": [
+          "https://www.google.com/",
+          "https://www.microsoft.com/",
+          "https://www.apple.com/",
+          "https://www.cloudflare.com/"
+        ]
+      }
+    },
+    {
+      "code": "VN",
+      "names": {
+        "en": "Vietnam",
+        "fa": "ویتنام"
+      },
+      "updated": "2025-07-10",
+      "prefer": [],
+      "avoid": [],
+      "cdn": "good",
+      "shutdowns": [],
+      "direct": {
+        "geosite": [],
+        "geoip": "vn",
+        "suffixes": [
+          "vn"
+        ]
+      },
+      "dns": {
+        "domestic": []
+      },
+      "probes": {
+        "domestic": [
+          "https://vnexpress.net/",
+          "https://www.vietcombank.com.vn/",
+          "https://zalo.me/",
+          "https://chinhphu.vn/"
+        ],
+        "foreign": [
+          "https://www.google.com/",
+          "https://www.microsoft.com/",
+          "https://www.apple.com/",
+          "https://www.cloudflare.com/"
+        ]
+      }
+    },
+    {
+      "code": "UZ",
+      "names": {
+        "en": "Uzbekistan",
+        "fa": "ازبکستان"
+      },
+      "updated": "2025-05-31",
+      "prefer": [],
+      "avoid": [],
+      "cdn": "good",
+      "shutdowns": [
+        "shutdown",
+        "mobile"
+      ],
+      "direct": {
+        "geosite": [],
+        "geoip": "uz",
+        "suffixes": [
+          "uz"
+        ]
+      },
+      "dns": {
+        "domestic": []
+      },
+      "probes": {
+        "domestic": [
+          "https://www.gov.uz/",
+          "https://my.gov.uz/",
+          "https://kun.uz/",
+          "https://uzum.uz/"
+        ],
+        "foreign": [
+          "https://www.google.com/",
+          "https://www.microsoft.com/",
+          "https://www.apple.com/",
+          "https://www.cloudflare.com/"
+        ]
+      }
+    },
+    {
+      "code": "KZ",
+      "names": {
+        "en": "Kazakhstan",
+        "fa": "قزاقستان"
+      },
+      "updated": "2024-06-01",
+      "prefer": [],
+      "avoid": [],
+      "cdn": "good",
+      "shutdowns": [
+        "shutdown"
+      ],
+      "direct": {
+        "geosite": [],
+        "geoip": "kz",
+        "suffixes": [
+          "kz",
+          "xn--80ao21a"
+        ]
+      },
+      "dns": {
+        "domestic": []
+      },
+      "probes": {
+        "domestic": [
+          "https://egov.kz/",
+          "https://kaspi.kz/",
+          "https://www.gov.kz/",
+          "https://kolesa.kz/"
+        ],
+        "foreign": [
+          "https://www.google.com/",
+          "https://www.microsoft.com/",
+          "https://www.apple.com/",
+          "https://www.cloudflare.com/"
+        ]
+      }
+    },
+    {
+      "code": "VE",
+      "names": {
+        "en": "Venezuela",
+        "fa": "ونزوئلا"
+      },
+      "updated": "2026-03-04",
+      "prefer": [],
+      "avoid": [],
+      "cdn": "good",
+      "shutdowns": [],
+      "direct": {
+        "geosite": [],
+        "geoip": "ve",
+        "suffixes": [
+          "ve"
+        ]
+      },
+      "dns": {
+        "domestic": []
+      },
+      "probes": {
+        "domestic": [
+          "https://www.cantv.com.ve/",
+          "https://www.bancodevenezuela.com/",
+          "https://www.patria.org.ve/",
+          "https://www.vtv.gob.ve/"
+        ],
+        "foreign": [
+          "https://www.google.com/",
+          "https://www.microsoft.com/",
+          "https://www.apple.com/",
+          "https://www.cloudflare.com/"
+        ]
+      }
+    },
+    {
+      "code": "CU",
+      "names": {
+        "en": "Cuba",
+        "fa": "کوبا"
+      },
+      "updated": "2025-05-30",
+      "prefer": [],
+      "avoid": [],
+      "cdn": "good",
+      "shutdowns": [
+        "shutdown"
+      ],
+      "direct": {
+        "geosite": [],
+        "geoip": "cu",
+        "suffixes": [
+          "cu"
+        ]
+      },
+      "dns": {
+        "domestic": []
+      },
+      "probes": {
+        "domestic": [
+          "https://www.etecsa.cu/",
+          "https://www.cubadebate.cu/",
+          "https://www.granma.cu/",
+          "https://www.ecured.cu/"
+        ],
+        "foreign": [
+          "https://www.google.com/",
+          "https://www.microsoft.com/",
+          "https://www.apple.com/",
+          "https://www.cloudflare.com/"
+        ]
+      }
+    },
+    {
+      "code": "ET",
+      "names": {
+        "en": "Ethiopia",
+        "fa": "اتیوپی"
+      },
+      "updated": "2025-06-01",
+      "prefer": [],
+      "avoid": [],
+      "cdn": "good",
+      "shutdowns": [
+        "shutdown",
+        "mobile"
+      ],
+      "direct": {
+        "geosite": [],
+        "geoip": "et",
+        "suffixes": [
+          "et"
+        ]
+      },
+      "dns": {
+        "domestic": []
+      },
+      "probes": {
+        "domestic": [
+          "https://www.ethiotelecom.et/",
+          "https://www.ena.et/",
+          "https://www.combanketh.et/",
+          "https://www.mint.gov.et/"
+        ],
+        "foreign": [
+          "https://www.google.com/",
+          "https://www.microsoft.com/",
+          "https://www.apple.com/",
+          "https://www.cloudflare.com/"
+        ]
+      }
+    }
+  ]
+}

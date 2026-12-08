@@ -401,6 +401,9 @@ our sources say nothing on VPN use itself.
 3. Run `go test ./internal/regions/ ./internal/server/`: the tests refuse unknown presets, techniques and camouflage,
    a preset both first and last, bad sites or resolvers, a whitelist country without the relay advice, and a foreign
    site in China that is blocked there or served from inside it.
+4. Rewrite the Dunvex app's copy of the profiles, `internal/regions/regions.json`, with
+   `DUNVEX_WRITE_REGIONS=1 go test ./internal/regions -run TestAppFile` (the tests fail until you do), and give the
+   app the new file.
 
 A geosite list missing from the server's `geosite.dat` is skipped (a missing list would stop Xray), so a profile may
 name lists the server does not have yet.
@@ -812,6 +815,9 @@ OpenVPN، هر دو Shadowsocks، VMess روی WebSocket و mKCP، SOCKS و HTTP
 ۳. `go test ./internal/regions/ ./internal/server/` را اجرا کنید: آزمون‌ها پریست، شیوهٔ فیلتر و استتار ناشناخته،
    پریستی که هم اول و هم آخر باشد، سایت یا حل‌کنندهٔ نادرست، کشور دارای لیست سفید بی توصیهٔ رلهٔ داخلی، و سایت
    خارجی‌ای در چین که آن‌جا بسته است یا از داخل خودش سرویس می‌گیرد را رد می‌کنند.
+۴. نسخهٔ پروفایل‌ها در برنامهٔ Dunvex، یعنی `internal/regions/regions.json`، را با
+   `DUNVEX_WRITE_REGIONS=1 go test ./internal/regions -run TestAppFile` از نو بنویسید (تا این کار را نکنید آزمون‌ها
+   رد می‌شوند) و فایل تازه را به برنامه بدهید.
 
 فهرست geosite‌ای که در `geosite.dat` سرور نباشد کنار گذاشته می‌شود (فهرست غایب Xray را از کار می‌اندازد)، پس
 پروفایل می‌تواند فهرست‌هایی را نام ببرد که سرور هنوز ندارد.
