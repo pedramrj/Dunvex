@@ -33,6 +33,10 @@ func (s *Server) serveSub(w http.ResponseWriter, r *http.Request, rest string) {
 		decoy(w)
 		return
 	}
+	if isNotifyPath(format) { // the Dunvex app's notifications, after any of its addresses (notify.go)
+		s.serveNotify(w, r, u)
+		return
+	}
 	s.serveSubUser(w, r, u, format)
 }
 
