@@ -5,6 +5,7 @@ import (
 	"io"
 	"net"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -82,6 +83,26 @@ func smuxCfg() *smux.Config {
 	c.KeepAliveInterval = 5 * time.Second
 	c.KeepAliveTimeout = 25 * time.Second
 	return c
+}
+
+// closeSpy is a carrier that tells whether it was closed.
+type closeSpy struct {
+	Carrier
+	closed atomic.Bool
+}
+
+func (c *closeSpy) Close() error { c.closed.Store(true); return c.Carrier.Close() }
+
+// Closing the target's Conn stops its carriers too: a target whose link drops
+// builds new carriers on the same ports, which the old ones must have let go.
+func TestConnCloseStopsCarriers(t *testing.T) {
+	relaySide, targetSide := newPipeCarrierPair()
+	spy := &closeSpy{Carrier: targetSide}
+	_, _, stop := pairWith(t, []CarrierOpt{{Carrier: relaySide, Priority: 10}}, []CarrierOpt{{Carrier: spy, Priority: 10}})
+	stop()
+	if !spy.closed.Load() {
+		t.Fatal("the target's carrier still runs after its Conn closed")
+	}
 }
 
 // A full stack: relay opens a stream, the target echoes it, several MB flow.

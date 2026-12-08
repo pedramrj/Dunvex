@@ -106,6 +106,16 @@ type Conn struct {
 // Stats is every carrier's live state.
 func (c *Conn) Stats() []CarrierStat { return c.tr.Stats() }
 
+// Close ends the session and stops the carriers. The kcp stream does not own
+// the transport under it, so closing the stream alone would leave every
+// carrier running with its ports bound, and the target's next Dial could not
+// bind them again.
+func (c *Conn) Close() error {
+	err := c.Conn.Close()
+	c.tr.Close()
+	return err
+}
+
 // Dial opens the carriers toward the relay, does the handshake, and returns a
 // reliable byte stream. The caller runs smux over it (as a server, to match
 // the relay opening streams).
