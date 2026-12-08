@@ -711,6 +711,18 @@ func (s *sess) sendable(j int) bool {
 	return s.tr.role == Initiator || s.peer(j) != nil
 }
 
+// anySendable reports whether any carrier can carry data right now. When none
+// can, a down carrier is worth probing hard: it may be the session's only way
+// back.
+func (s *sess) anySendable() bool {
+	for j := range s.paths {
+		if s.sendable(j) {
+			return true
+		}
+	}
+	return false
+}
+
 func (s *sess) probeable(j int) bool {
 	c := s.tr.carriers[j]
 	if !c.started.Load() || !c.opt.Carrier.Up() {
@@ -1282,6 +1294,9 @@ func (s *sess) probeLoop() {
 		case <-t.C:
 		}
 		now := time.Now()
+		// When no carrier can send, a down one may be the session's only way
+		// back: probe it hard rather than leaving it on the slow interval.
+		starved := !s.anySendable()
 		next := now.Add(5 * time.Second)
 		for j, p := range s.paths {
 			if p.nextProbe.IsZero() {
@@ -1301,11 +1316,20 @@ func (s *sess) probeLoop() {
 					s.sendOn(j, probe, now)
 				}
 				iv := s.probeInterval()
-				// A carrier that just went down or stalled is re-probed quickly
-				// a few times, so it is back in use soon after it recovers.
 				if p.down.Load() || p.stalled.Load() {
-					if p.downProbes < 8 && !s.tr.standby.Load() {
-						p.downProbes++
+					// Re-probe a dead carrier quickly for the first several tries, so
+					// it is back in use soon after it recovers. Keep probing quickly
+					// past that budget for as long as the session is starved (no other
+					// carrier can send): a stream with data and no live carrier must
+					// find a returning one in milliseconds. Dropping to the slow
+					// interval here is what stalls failover when the active carrier
+					// dies and its replacement went down in an earlier round — worst
+					// on a starved single-core relay, where the slow interval stretches
+					// and nothing else re-probes between kcp retransmits.
+					if (p.downProbes < 8 || starved) && !s.tr.standby.Load() {
+						if p.downProbes < 8 {
+							p.downProbes++
+						}
 						iv = time.Duration(250+randInt(250)) * time.Millisecond
 					}
 				} else {
