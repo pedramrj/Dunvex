@@ -43,13 +43,11 @@ var noticeRuleNames = []string{"expiry", "data80", "data100", "update", "shutdow
 
 // noticeRule is one automatic notification as the owner set it.
 type noticeRule struct {
-	On       bool   `json:"on"`
-	Days     int    `json:"days,omitempty"`     // expiry: this many days before the end
-	Priority string `json:"priority,omitempty"` // "" = the rule's own
-	TitleFa  string `json:"titleFa,omitempty"`  // "" = the default wording
-	TitleEn  string `json:"titleEn,omitempty"`
-	BodyFa   string `json:"bodyFa,omitempty"`
-	BodyEn   string `json:"bodyEn,omitempty"`
+	On       bool        `json:"on"`
+	Days     int         `json:"days,omitempty"`     // expiry: this many days before the end
+	Priority string      `json:"priority,omitempty"` // "" = the rule's own
+	Title    store.Texts `json:"title,omitempty"`    // the owner's own wording, by language (the others: the default)
+	Body     store.Texts `json:"body,omitempty"`
 }
 
 // noticeRules are the owner's automatic notifications, and how often apps
@@ -59,38 +57,14 @@ type noticeRules struct {
 	Every int                   `json:"every"` // minutes (the answer's poll.every)
 }
 
-// noticeWording is a rule's wording and loudness with the defaults filled in.
+// noticeWording is a rule's wording and loudness with the defaults filled in
+// (the defaults are in notify_wording.go).
 type noticeWording struct {
-	Priority string   `json:"priority"`
-	Days     int      `json:"days,omitempty"`
-	TitleFa  string   `json:"titleFa"`
-	TitleEn  string   `json:"titleEn"`
-	BodyFa   string   `json:"bodyFa"`
-	BodyEn   string   `json:"bodyEn"`
-	Fields   []string `json:"fields"` // the placeholders its text may use
-}
-
-var noticeDefaults = map[string]noticeWording{
-	"expiry": {Priority: store.NoticeNormal, Days: 3, Fields: []string{"{name}", "{days}", "{data}"},
-		TitleFa: "اشتراک شما به‌زودی تمام می‌شود", TitleEn: "Your subscription ends soon",
-		BodyFa: "{days} روز مانده است. برای اینکه وصل بمانید، همین حالا تمدید کنید.",
-		BodyEn: "Days left: {days}. Renew now to stay connected."},
-	"data80": {Priority: store.NoticeNormal, Fields: []string{"{name}", "{days}", "{data}"},
-		TitleFa: "۸۰٪ حجم اشتراک شما مصرف شده", TitleEn: "You have used 80% of your data",
-		BodyFa: "{data} مانده است. پیش از تمام شدن، تمدید کنید.", BodyEn: "{data} left. Renew before it runs out."},
-	"data100": {Priority: store.NoticeHigh, Fields: []string{"{name}", "{days}"},
-		TitleFa: "حجم اشتراک شما تمام شد", TitleEn: "Your data is used up",
-		BodyFa: "برای اینکه دوباره وصل شوید، اشتراک را تمدید کنید.", BodyEn: "Renew your subscription to connect again."},
-	"update": {Priority: store.NoticeNormal, Fields: []string{"{version}"},
-		TitleFa: "نسخهٔ تازهٔ Dunvex آمده است", TitleEn: "A new version of Dunvex is out",
-		BodyFa: "نسخهٔ {version} آمادهٔ نصب است.", BodyEn: "Version {version} is ready to install."},
-	"shutdown": {Priority: store.NoticeHigh, Fields: []string{"{relay}"},
-		TitleFa: "قطعی اینترنت؛ کانفیگ‌های 🆘 آماده‌اند", TitleEn: "Internet shutdown: the 🆘 configs are ready",
-		BodyFa: "رلهٔ {relay} به حالت قطعی رفت. اگر وصل نمی‌شوید، کانفیگ‌های 🆘 را بزنید.",
-		BodyEn: "The {relay} relay switched to shutdown mode. If you cannot connect, use the 🆘 configs."},
-	"server": {Priority: store.NoticeNormal, Fields: []string{"{server}"},
-		TitleFa: "تازه اضافه شد: {server}", TitleEn: "Just added: {server}",
-		BodyFa: "در فهرست سرورهای برنامه است؛ برای دیدنش بزنید.", BodyEn: "It is in the app's server list. Tap to see it."},
+	Priority string      `json:"priority"`
+	Days     int         `json:"days,omitempty"`
+	Title    store.Texts `json:"title"` // by language: every one in noticeLangs
+	Body     store.Texts `json:"body"`
+	Fields   []string    `json:"fields"` // the placeholders its text may use
 }
 
 func validPriority(p string) bool {
@@ -131,18 +105,7 @@ func (s *Server) noticeRules() noticeRules {
 // wording is a rule's setting and its wording with the defaults filled in.
 func (r noticeRules) wording(name string) (noticeRule, noticeWording) {
 	set, w := r.Rules[name], noticeDefaults[name]
-	if set.TitleFa != "" {
-		w.TitleFa = set.TitleFa
-	}
-	if set.TitleEn != "" {
-		w.TitleEn = set.TitleEn
-	}
-	if set.BodyFa != "" {
-		w.BodyFa = set.BodyFa
-	}
-	if set.BodyEn != "" {
-		w.BodyEn = set.BodyEn
-	}
+	w.Title, w.Body = overlayTexts(w.Title, set.Title), overlayTexts(w.Body, set.Body)
 	if validPriority(set.Priority) {
 		w.Priority = set.Priority
 	}
@@ -152,17 +115,56 @@ func (r noticeRules) wording(name string) (noticeRule, noticeWording) {
 	return set, w
 }
 
+// overlayTexts are def with own's texts that are not empty over it (a new map).
+func overlayTexts(def, own store.Texts) store.Texts {
+	out := store.Texts{}
+	for l, v := range def {
+		out[l] = v
+	}
+	for l, v := range own {
+		if v != "" && knownLang(l) {
+			out[l] = v
+		}
+	}
+	return out
+}
+
+// ownWording is a rule's wording as the owner wrote it, kept apart from the
+// default: trimmed, without the empty texts and those the same as the default
+// (nil when nothing is left).
+func ownWording(own, def store.Texts, limit int, what string) (store.Texts, error) {
+	t, err := cleanTexts(own, limit, what)
+	if err != nil {
+		return nil, err
+	}
+	for l, v := range t {
+		if v == def[l] {
+			delete(t, l)
+		}
+	}
+	if len(t) == 0 {
+		return nil, nil
+	}
+	return t, nil
+}
+
 // ruleNoticeOf is the notice of a rule's event, its texts filled with fill.
 func ruleNoticeOf(rule, key string, w noticeWording, fill *strings.Replacer, action string, now, expire int64) *store.Notice {
+	title, body := store.Texts{}, store.Texts{}
+	for l, v := range w.Title {
+		title[l] = fill.Replace(v)
+	}
+	for l, v := range w.Body {
+		body[l] = fill.Replace(v)
+	}
 	return &store.Notice{Rule: rule, RuleKey: key, By: noticeAuto, CreatedAt: now, ExpireAt: expire, Priority: w.Priority,
-		TitleFa: fill.Replace(w.TitleFa), TitleEn: fill.Replace(w.TitleEn), BodyFa: fill.Replace(w.BodyFa), BodyEn: fill.Replace(w.BodyEn),
-		Action: action}
+		Title: title, Body: body, Action: action}
 }
 
 // ruleNotice is the id of a rule's notice with this key and wording (made
 // when missing; kept in memory, as every app's request may need it).
 func (s *Server) ruleNotice(n *store.Notice) (int64, error) {
-	key := strings.Join([]string{n.Rule, n.RuleKey, n.TitleFa, n.TitleEn, n.BodyFa, n.BodyEn, n.Action, n.Priority}, "\x00")
+	key := strings.Join([]string{n.Rule, n.RuleKey, n.Title.JSON(), n.Body.JSON(), n.Action, n.Priority}, "\x00")
 	st := &s.ntf
 	st.mu.Lock()
 	id, ok := st.ruleIDs[key]
@@ -583,15 +585,9 @@ type noticeTelegram struct {
 }
 
 // telegramText is the Telegram message of an app notice: its title and text
-// in the bot's language.
+// in the bot's language (else in English, else in the first language written).
 func (s *Server) telegramText(n *store.Notice) string {
-	title, body := n.TitleFa, n.BodyFa
-	if s.St.GetSetting("tg_lang", "fa") == "en" || title == "" && body == "" {
-		title, body = n.TitleEn, n.BodyEn
-	}
-	if title == "" && body == "" {
-		title, body = n.TitleFa, n.BodyFa
-	}
+	title, body := pairIn(n.Title, n.Body, s.St.GetSetting("tg_lang", "fa"))
 	text := html.EscapeString(body)
 	if title != "" {
 		text = "<b>" + html.EscapeString(title) + "</b>\n\n" + text

@@ -1,26 +1,57 @@
 import { useEffect, useRef, useState } from "react";
 import { BellRing, CalendarClock, CheckCheck, Eye, Hourglass, Inbox, Undo2, Users as UsersIcon } from "lucide-react";
-import { api, type AppNotice, type Inbound, type NoticeAction, type NoticePriority } from "../lib/api";
+import { api, type AppNotice, type Inbound, type NoticeAction, type NoticeLang, type NoticePriority, type Texts } from "../lib/api";
 import { ago, cx, dateTime } from "../lib/format";
-import { useI18n, type Key, type Lang } from "../lib/i18n";
+import { useI18n, type Key } from "../lib/i18n";
 import { Badge, Button, Input, Label, Panel, Segmented, Select, Textarea, useConfirm, useToast } from "./ui";
 import { Logo } from "./Logo";
 
-// The Dunvex app's side of a broadcast: the notification as written (both
-// languages, what tapping it does, priority, when it goes and ends), how the
-// app shows it, and the ones already sent. The contract with the app is in
-// docs/NOTIFICATIONS.md.
+// The Dunvex app's side of a broadcast: the notification as written (in one
+// or more languages, what tapping it does, priority, when it goes and ends),
+// how the app shows it, and the ones already sent. The contract with the app
+// is in docs/NOTIFICATIONS.md.
 
 export const TITLE_MAX = 100;
 export const BODY_MAX = 1000;
 
+/** The languages a notification can be written in, by their own names, in
+ * the order a missing one is filled from after English (noticeLangs in
+ * internal/server/notify.go is the same list). */
+export const NOTICE_LANGS: { code: NoticeLang; name: string; rtl?: boolean }[] = [
+  { code: "fa", name: "فارسی", rtl: true },
+  { code: "en", name: "English" },
+  { code: "zh", name: "中文" },
+  { code: "ru", name: "Русский" },
+  { code: "ar", name: "العربية", rtl: true },
+  { code: "tr", name: "Türkçe" },
+  { code: "ur", name: "اردو", rtl: true },
+  { code: "my", name: "မြန်မာ" },
+  { code: "tk", name: "Türkmençe" },
+];
+const order = NOTICE_LANGS.map((x) => x.code);
+export const langName = (l: NoticeLang) => NOTICE_LANGS.find((x) => x.code === l)?.name ?? l;
+export const langDir = (l: NoticeLang) => (NOTICE_LANGS.find((x) => x.code === l)?.rtl ? "rtl" : "ltr");
+
+/** A language's text as the app shows it: its own, else English's, else the
+ * first language's that has one (textIn on the server). */
+export function textIn(t: Texts | undefined, lang: NoticeLang): string {
+  for (const l of [lang, "en" as const, ...order]) {
+    const v = (t?.[l] ?? "").trim();
+    if (v) return v;
+  }
+  return "";
+}
+
+/** The languages a notification is written in, in order. */
+export const writtenLangs = (x: { title?: Texts; body?: Texts }) =>
+  order.filter((l) => (x.title?.[l] ?? "").trim() !== "" || (x.body?.[l] ?? "").trim() !== "");
+
 export type ActionType = "" | NoticeAction["type"];
 /** The notification being written. */
 export interface AppMsg {
-  titleFa: string;
-  titleEn: string;
-  bodyFa: string;
-  bodyEn: string;
+  title: Texts;
+  body: Texts;
+  langs: NoticeLang[]; // the languages it is being written in (the tabs)
   act: ActionType;
   url: string;
   server: string; // the line's id, for "server"
@@ -43,7 +74,7 @@ const nowS = () => Math.floor(Date.now() / 1000);
 export function emptyAppMsg(): AppMsg {
   const hour = Math.ceil(nowS() / 3600) * 3600;
   return {
-    titleFa: "", titleEn: "", bodyFa: "", bodyEn: "", act: "", url: "", server: "", priority: "normal",
+    title: {}, body: {}, langs: ["fa", "en"], act: "", url: "", server: "", priority: "normal",
     later: false, startAt: localInput(hour + 3600), ends: false, endAt: localInput(hour + 7 * 86400),
   };
 }
@@ -54,8 +85,8 @@ const runes = (s: string) => [...s].length;
 /** Whether the notification can go: some text, within the limits, a whole
  * link, a picked server, a send time ahead and an end after it. */
 export function appMsgOk(m: AppMsg, servers: Inbound[] | null): boolean {
-  if (!(m.titleFa.trim() || m.titleEn.trim() || m.bodyFa.trim() || m.bodyEn.trim())) return false;
-  if (runes(m.titleFa) > TITLE_MAX || runes(m.titleEn) > TITLE_MAX || runes(m.bodyFa) > BODY_MAX || runes(m.bodyEn) > BODY_MAX) return false;
+  if (writtenLangs(m).length === 0) return false;
+  if (order.some((l) => runes(m.title[l] ?? "") > TITLE_MAX || runes(m.body[l] ?? "") > BODY_MAX)) return false;
   if (m.act === "link" && !webLink(m.url)) return false;
   if (m.act === "server" && !(m.server && servers?.some((s) => String(s.id) === m.server))) return false;
   const now = nowS(), start = m.later ? fromInput(m.startAt) : 0;
@@ -68,6 +99,8 @@ export function appMsgOk(m: AppMsg, servers: Inbound[] | null): boolean {
 }
 
 const lineLabel = (i: Inbound) => i.remark || i.name;
+/** The texts trimmed, without the empty ones. */
+const tidy = (t: Texts): Texts => Object.fromEntries(order.map((l) => [l, (t[l] ?? "").trim()]).filter(([, v]) => v));
 
 /** The notification as the server takes it (the "app" field of POST /broadcasts). */
 export function appMsgBody(m: AppMsg, servers: Inbound[] | null) {
@@ -84,8 +117,7 @@ export function appMsgBody(m: AppMsg, servers: Inbound[] | null) {
     }
   }
   return {
-    titleFa: m.titleFa.trim(), titleEn: m.titleEn.trim(), bodyFa: m.bodyFa.trim(), bodyEn: m.bodyEn.trim(),
-    action, priority: m.priority, startAt: m.later ? fromInput(m.startAt) : 0, expireAt: m.ends ? fromInput(m.endAt) : 0,
+    title: tidy(m.title), body: tidy(m.body), action, priority: m.priority, startAt: m.later ? fromInput(m.startAt) : 0, expireAt: m.ends ? fromInput(m.endAt) : 0,
   };
 }
 
@@ -101,18 +133,25 @@ const actions: { id: ActionType; key: Key }[] = [
   { id: "server", key: "ntActServer" },
 ];
 
-/** Writing the app's notification: both languages, the tap, priority, schedule. */
+/** Writing the app's notification: its languages, the tap, priority, schedule. */
 export function AppCompose({ m, set, lang, setLang, release, servers, canPickServer }: {
-  m: AppMsg; set: (m: AppMsg) => void; lang: Lang; setLang: (l: Lang) => void; release: string; servers: Inbound[] | null; canPickServer: boolean;
+  m: AppMsg; set: (m: AppMsg) => void; lang: NoticeLang; setLang: (l: NoticeLang) => void; release: string; servers: Inbound[] | null; canPickServer: boolean;
 }) {
   const { t, n } = useI18n();
   const body = useRef<HTMLTextAreaElement>(null);
-  const fa = lang === "fa";
-  const title = fa ? m.titleFa : m.titleEn, text = fa ? m.bodyFa : m.bodyEn;
-  const setTitle = (v: string) => set(fa ? { ...m, titleFa: v } : { ...m, titleEn: v });
-  const setText = (v: string) => set(fa ? { ...m, bodyFa: v } : { ...m, bodyEn: v });
-  const filled = (l: Lang) => (l === "fa" ? m.titleFa || m.bodyFa : m.titleEn || m.bodyEn).trim() !== "";
-  const otherEmpty = !filled(lang) && filled(fa ? "en" : "fa");
+  const dir = langDir(lang);
+  const title = m.title[lang] ?? "", text = m.body[lang] ?? "";
+  const setTitle = (v: string) => set({ ...m, title: { ...m.title, [lang]: v } });
+  const setText = (v: string) => set({ ...m, body: { ...m.body, [lang]: v } });
+  const written = writtenLangs(m);
+  // what users of this language see while it is empty: English, else the first language written
+  const instead = written.includes(lang) ? "" : written.includes("en") ? "en" : written[0] ?? "";
+  const more = order.filter((l) => !m.langs.includes(l));
+  const addLang = (v: string) => {
+    if (!v) return;
+    set({ ...m, langs: [...m.langs, v as NoticeLang] });
+    setLang(v as NoticeLang);
+  };
   const insert = (p: string) => {
     const el = body.current;
     if (!el) return setText(text + p);
@@ -120,10 +159,10 @@ export function AppCompose({ m, set, lang, setLang, release, servers, canPickSer
     setText(text.slice(0, s) + p + text.slice(e));
     requestAnimationFrame(() => { el.focus(); el.setSelectionRange(s + p.length, s + p.length); });
   };
-  const langLabel = (l: Lang) => (
+  const langLabel = (l: NoticeLang) => (
     <span className="inline-flex items-center gap-1.5">
-      <span className={cx("size-1.5 rounded-full", filled(l) ? "bg-online" : "bg-fg/25")} aria-hidden />
-      {t(l === "fa" ? "ntLangFa" : "ntLangEn")}
+      <span className={cx("size-1.5 rounded-full", written.includes(l) ? "bg-online" : "bg-fg/25")} aria-hidden />
+      <span lang={l}>{langName(l)}</span>
     </span>
   );
   const actHint: Partial<Record<ActionType, string>> = {
@@ -136,17 +175,21 @@ export function AppCompose({ m, set, lang, setLang, release, servers, canPickSer
   return (
     <div className="flex flex-col gap-5">
       <div>
-        <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-          <Segmented value={lang} onChange={setLang} options={[{ value: "fa", label: langLabel("fa") }, { value: "en", label: langLabel("en") }]} />
-          <span className="text-[12px] text-ink3 max-w-sm leading-relaxed">{t("ntLangHint")}</span>
+        <div className="flex flex-wrap items-center gap-1.5 mb-2">
+          <Segmented value={lang} onChange={setLang} options={m.langs.map((l) => ({ value: l, label: langLabel(l) }))} />
+          {more.length > 0 && (
+            <Select className="!w-auto !h-9 text-[13px]" value="" onChange={addLang}
+              options={[{ value: "", label: t("ntAddLang") }, ...more.map((l) => ({ value: l, label: langName(l) }))]} />
+          )}
         </div>
+        <p className="mb-3 text-[12px] text-ink3 leading-relaxed">{t("ntLangHint")}</p>
         <Label hint={<span className={cx("num", runes(title) > TITLE_MAX && "text-bad")}>{n(runes(title))} / {n(TITLE_MAX)}</span>}>{t("ntTitle")}</Label>
-        <Input dir={fa ? "rtl" : "ltr"} value={title} onChange={(e) => setTitle(e.target.value)}
-          placeholder={otherEmpty ? "" : t("ntTitlePh")} aria-label={t("ntTitle")} />
+        <Input dir={dir} lang={lang} value={title} onChange={(e) => setTitle(e.target.value)}
+          placeholder={instead ? "" : t("ntTitlePh")} aria-label={t("ntTitle")} />
         <div className="mt-3">
           <Label hint={<span className={cx("num", runes(text) > BODY_MAX && "text-bad")}>{n(runes(text))} / {n(BODY_MAX)}</span>}>{t("ntBody")}</Label>
-          <Textarea ref={body} dir={fa ? "rtl" : "ltr"} rows={5} value={text} onChange={(e) => setText(e.target.value)} className="leading-relaxed"
-            placeholder={otherEmpty ? t("ntEmptyLang").replace("{other}", t(fa ? "ntLangEn" : "ntLangFa")) : t("ntBodyPh")} />
+          <Textarea ref={body} dir={dir} lang={lang} rows={5} value={text} onChange={(e) => setText(e.target.value)} className="leading-relaxed"
+            placeholder={instead ? t("ntEmptyLang").replace("{other}", langName(instead)) : t("ntBodyPh")} />
           <div className="mt-2 flex flex-wrap items-center gap-1.5">
             <span className="text-[12px] text-ink3 me-1">{t("bcInsert")}</span>
             {appFields.map((p) => (
@@ -210,35 +253,39 @@ export function AppCompose({ m, set, lang, setLang, release, servers, canPickSer
 
 // The preview speaks the app's language, not the panel's: these are the
 // app's own words for the tap, roughly.
-const tapWords: Record<NoticeAction["type"], Record<Lang, string>> = {
-  link: { fa: "باز کردن", en: "Open" },
-  renew: { fa: "تمدید", en: "Renew" },
-  update: { fa: "به‌روزرسانی", en: "Update" },
-  emergency: { fa: "کانفیگ‌های 🆘", en: "🆘 configs" },
-  server: { fa: "دیدن سرور", en: "See the server" },
+const tapWords: Record<NoticeAction["type"], Record<NoticeLang, string>> = {
+  link: { fa: "باز کردن", en: "Open", zh: "打开", ru: "Открыть", ar: "فتح", tr: "Aç", ur: "کھولیں", my: "ဖွင့်ရန်", tk: "Aç" },
+  renew: { fa: "تمدید", en: "Renew", zh: "续订", ru: "Продлить", ar: "تجديد", tr: "Yenile", ur: "تجدید", my: "သက်တမ်းတိုးရန်", tk: "Uzalt" },
+  update: { fa: "به‌روزرسانی", en: "Update", zh: "更新", ru: "Обновить", ar: "تحديث", tr: "Güncelle", ur: "اپ ڈیٹ", my: "အပ်ဒိတ်", tk: "Täzele" },
+  emergency: { fa: "کانفیگ‌های 🆘", en: "🆘 configs", zh: "🆘 配置", ru: "Конфигурации 🆘", ar: "إعدادات 🆘", tr: "🆘 yapılandırmaları", ur: "🆘 کنفیگز", my: "🆘 configs", tk: "🆘 konfigurasiýalar" },
+  server: { fa: "دیدن سرور", en: "See the server", zh: "查看服务器", ru: "Открыть сервер", ar: "عرض الخادم", tr: "Sunucuyu gör", ur: "سرور دیکھیں", my: "ဆာဗာကြည့်ရန်", tk: "Serweri gör" },
 };
 const faDigits = (s: string) => s.replace(/\d/g, (d) => "۰۱۲۳۴۵۶۷۸۹"[+d]).replace(/\./g, "٫");
-const sample = (s: string, lang: Lang) => s
-  .replace(/\{name\}/g, lang === "fa" ? "علی" : "Ali")
+const sampleName: Partial<Record<NoticeLang, string>> = { fa: "علی", ur: "علی", ar: "علي" };
+/** A text filled in for a sample user, as the panel fills it in the language the text is in (Persian digits only in Persian). */
+const sample = (s: string, lang: NoticeLang) => s
+  .replace(/\{name\}/g, sampleName[lang] ?? "Ali")
   .replace(/\{days\}/g, lang === "fa" ? faDigits("12") : "12")
-  .replace(/\{data\}/g, lang === "fa" ? faDigits("23.40") + " GiB" : "23.40 GiB"); // as the panel writes it
+  .replace(/\{data\}/g, lang === "fa" ? faDigits("23.40") + " GiB" : "23.40 GiB");
 
-/** The texts the app shows in a language: that language's, else the other's. */
-export function noticeTexts(x: { titleFa: string; titleEn: string; bodyFa: string; bodyEn: string }, lang: Lang) {
-  const fa = { title: x.titleFa.trim(), body: x.bodyFa.trim() }, en = { title: x.titleEn.trim(), body: x.bodyEn.trim() };
-  const mine = lang === "fa" ? fa : en, other = lang === "fa" ? en : fa;
-  return { title: mine.title || other.title, body: mine.body || other.body };
+/** The language of the text the app shows for lang (textIn's choice). */
+const shownLang = (t: Texts | undefined, lang: NoticeLang): NoticeLang =>
+  [lang, "en" as const, ...order].find((l) => (t?.[l] ?? "").trim() !== "") ?? lang;
+
+/** The texts the app shows in a language: its own, else English's, else the first written. */
+export function noticeTexts(x: { title?: Texts; body?: Texts }, lang: NoticeLang) {
+  return { title: textIn(x.title, lang), body: textIn(x.body, lang) };
 }
 
 /** How the app shows the notification: on the phone, then in its inbox. */
-export function AppPreview({ m, lang }: { m: AppMsg; lang: Lang }) {
+export function AppPreview({ m, lang }: { m: AppMsg; lang: NoticeLang }) {
   const { t } = useI18n();
   const tx = noticeTexts(m, lang);
-  const title = sample(tx.title, lang), body = sample(tx.body, lang);
+  const title = sample(tx.title, shownLang(m.title, lang)), body = sample(tx.body, shownLang(m.body, lang));
   const tap = m.act ? tapWords[m.act][lang] : "";
   const empty = !title && !body;
   return (
-    <div dir={lang === "fa" ? "rtl" : "ltr"} lang={lang}
+    <div dir={langDir(lang)} lang={lang}
       className="rounded-2xl p-4 min-h-48 bg-[linear-gradient(160deg,color-mix(in_oklab,var(--primary)_12%,transparent),color-mix(in_oklab,var(--cyan)_8%,transparent))] border border-hair">
       {empty ? (
         <p className="text-[13px] text-ink3 text-center py-12">{t("ntPreviewEmpty")}</p>
@@ -285,6 +332,7 @@ export const noticeLive = (x: AppNotice, now = nowS()) => !x.canceledAt && (!x.e
 export function NoticeRow({ x, onTakeBack, plans }: { x: AppNotice; onTakeBack?: (x: AppNotice) => void; plans?: { id: number; name: string }[] }) {
   const { t, lang } = useI18n();
   const tx = noticeTexts(x, lang);
+  const langs = x.rule ? [] : writtenLangs(x);
   const now = nowS();
   const scheduled = !x.startedAt && !x.canceledAt;
   const ended = !x.canceledAt && x.expireAt > 0 && x.expireAt <= now;
@@ -308,6 +356,7 @@ export function NoticeRow({ x, onTakeBack, plans }: { x: AppNotice; onTakeBack?:
         {x.channel === "both" && <Badge className="h-5 text-[10.5px] px-2" color="var(--color-ink2)">{t("ntTelegramToo")}</Badge>}
         {x.priority !== "normal" && <Badge className="h-5 text-[10.5px] px-2" color={prioColor[x.priority]}>{t(x.priority === "high" ? "ntPrHigh" : "ntPrLow")}</Badge>}
         {act && <Badge className="h-5 text-[10.5px] px-2" color="var(--color-ink2)">{t(actKey[act] ?? "ntAction")}</Badge>}
+        {langs.length > 0 && <span className="mono text-[11px] uppercase tracking-wide" dir="ltr" title={langs.map(langName).join(" · ")} aria-label={t("ntLangs")}>{langs.join(" · ")}</span>}
         {scheduled && <Badge className="h-5 text-[10.5px] px-2" color="var(--warn)" icon={<CalendarClock className="size-3" />}>{t("ntScheduledFor").replace("{when}", dateTime(x.startAt, lang))}</Badge>}
         {x.canceledAt ? <Badge className="h-5 text-[10.5px] px-2" color="var(--warn)">{t("ntTakenBack")}</Badge> : null}
         {ended && <Badge className="h-5 text-[10.5px] px-2" color="var(--color-ink3)">{t("ntEnded")}</Badge>}

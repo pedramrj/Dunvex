@@ -11,8 +11,9 @@ import (
 // for them at the subscription's address (/sub/<token>/notify; see
 // server/notify.go and docs/NOTIFICATIONS.md).
 //
-// A notice is one message: its title and text in Persian and English, what
-// tapping it does, how loud it is, when it goes out and until when it stays.
+// A notice is one message: its title and text in the languages it was written
+// in, what tapping it does, how loud it is, when it goes out and until when it
+// stays.
 // Its targets are the users it goes to, a row each, with when the app got it
 // and when the user opened it. A target's id is the app's id for the item.
 //
@@ -58,10 +59,8 @@ var noticeTables = []string{
 		plan_id BIGINT NOT NULL DEFAULT 0,
 		days BIGINT NOT NULL DEFAULT 0,
 		user_ids TEXT NOT NULL DEFAULT '',
-		title_fa TEXT NOT NULL DEFAULT '',
-		title_en TEXT NOT NULL DEFAULT '',
-		body_fa TEXT NOT NULL DEFAULT '',
-		body_en TEXT NOT NULL DEFAULT '',
+		title TEXT NOT NULL DEFAULT '{}',
+		body TEXT NOT NULL DEFAULT '{}',
 		action TEXT NOT NULL DEFAULT '',
 		priority TEXT NOT NULL DEFAULT 'normal',
 		start_at BIGINT NOT NULL DEFAULT 0,
@@ -98,6 +97,27 @@ var noticeTables = []string{
 	)`,
 }
 
+// Texts are one text in several languages, by language code ("fa", "en", …).
+type Texts map[string]string
+
+// JSON is t as stored: its texts that are not empty, keys in order.
+func (t Texts) JSON() string {
+	out := make(map[string]string, len(t))
+	for l, v := range t {
+		if v != "" {
+			out[l] = v
+		}
+	}
+	b, _ := json.Marshal(out)
+	return string(b)
+}
+
+func parseTexts(raw string) Texts {
+	t := Texts{}
+	json.Unmarshal([]byte(raw), &t)
+	return t
+}
+
 // Notice is one message for the app.
 type Notice struct {
 	ID         int64   `json:"id"`
@@ -112,10 +132,8 @@ type Notice struct {
 	PlanID     int64   `json:"planId,omitempty"`
 	Days       int     `json:"days,omitempty"` // "ending": within this many days
 	UserIDs    []int64 `json:"-"`              // "selected": the users, until it starts
-	TitleFa    string  `json:"titleFa"`
-	TitleEn    string  `json:"titleEn"`
-	BodyFa     string  `json:"bodyFa"`
-	BodyEn     string  `json:"bodyEn"`
+	Title      Texts   `json:"title"`
+	Body       Texts   `json:"body"`
 	Action     string  `json:"action,omitempty"` // what tapping it does: {"type":…} (JSON)
 	Priority   string  `json:"priority"`
 	StartAt    int64   `json:"startAt"`  // when it goes out (0 = at once)
@@ -130,14 +148,14 @@ type Notice struct {
 }
 
 const noticeCols = `n.id, n.created_at, n.by_admin, n.owner_id, n.channel, n.rule, n.rule_key, n.audience, n.tag, n.plan_id, n.days,
-	n.user_ids, n.title_fa, n.title_en, n.body_fa, n.body_en, n.action, n.priority, n.start_at, n.expire_at, n.started_at,
+	n.user_ids, n.title, n.body, n.action, n.priority, n.start_at, n.expire_at, n.started_at,
 	n.canceled_at, n.canceled_by, n.telegram, n.pruned_total, n.pruned_delivered, n.pruned_read`
 
 func scanNotice(r scanner) (*Notice, error) {
 	n := &Notice{}
-	var ids string
+	var ids, title, body string
 	err := r.Scan(&n.ID, &n.CreatedAt, &n.By, &n.Owner, &n.Channel, &n.Rule, &n.RuleKey, &n.Audience, &n.Tag, &n.PlanID, &n.Days,
-		&ids, &n.TitleFa, &n.TitleEn, &n.BodyFa, &n.BodyEn, &n.Action, &n.Priority, &n.StartAt, &n.ExpireAt, &n.StartedAt,
+		&ids, &title, &body, &n.Action, &n.Priority, &n.StartAt, &n.ExpireAt, &n.StartedAt,
 		&n.CanceledAt, &n.CanceledBy, &n.Telegram, &n.Total, &n.Delivered, &n.Read)
 	if err != nil {
 		return nil, err
@@ -145,6 +163,7 @@ func scanNotice(r scanner) (*Notice, error) {
 	if ids != "" {
 		json.Unmarshal([]byte(ids), &n.UserIDs)
 	}
+	n.Title, n.Body = parseTexts(title), parseTexts(body)
 	return n, nil
 }
 
@@ -233,12 +252,12 @@ func noticeArgs(n *Notice) []any {
 		n.Channel = NoticeApp
 	}
 	return []any{n.CreatedAt, n.By, n.Owner, n.Channel, n.Rule, n.RuleKey, n.Audience, n.Tag, n.PlanID, n.Days, ids,
-		n.TitleFa, n.TitleEn, n.BodyFa, n.BodyEn, n.Action, n.Priority, n.StartAt, n.ExpireAt, n.StartedAt, n.Telegram}
+		n.Title.JSON(), n.Body.JSON(), n.Action, n.Priority, n.StartAt, n.ExpireAt, n.StartedAt, n.Telegram}
 }
 
 const noticeInsert = `INSERT INTO app_notices(created_at, by_admin, owner_id, channel, rule, rule_key, audience, tag, plan_id, days,
-	user_ids, title_fa, title_en, body_fa, body_en, action, priority, start_at, expire_at, started_at, telegram)
-	VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
+	user_ids, title, body, action, priority, start_at, expire_at, started_at, telegram)
+	VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
 
 // CreateNotice keeps a new notice. It goes to nobody yet: StartNotice gives
 // it to its users.
@@ -394,12 +413,13 @@ func (s *Store) RuleNotice(n *Notice) (int64, error) {
 	}
 	defer tx.Rollback()
 	var old Notice
-	err = tx.QueryRow(`SELECT id, title_fa, title_en, body_fa, body_en, action, priority FROM app_notices
+	var title, body string
+	err = tx.QueryRow(`SELECT id, title, body, action, priority FROM app_notices
 		WHERE rule=? AND rule_key=? AND canceled_at=0 ORDER BY id DESC LIMIT 1`, n.Rule, n.RuleKey).Scan(
-		&old.ID, &old.TitleFa, &old.TitleEn, &old.BodyFa, &old.BodyEn, &old.Action, &old.Priority)
+		&old.ID, &title, &body, &old.Action, &old.Priority)
 	switch {
-	case err == nil && (n.RuleKey != "" || old.TitleFa == n.TitleFa && old.TitleEn == n.TitleEn && old.BodyFa == n.BodyFa &&
-		old.BodyEn == n.BodyEn && old.Action == n.Action && old.Priority == n.Priority):
+	case err == nil && (n.RuleKey != "" || title == n.Title.JSON() && body == n.Body.JSON() && old.Action == n.Action &&
+		old.Priority == n.Priority):
 		n.ID = old.ID
 		return old.ID, nil
 	case err != nil && !errors.Is(err, sql.ErrNoRows):
@@ -546,10 +566,8 @@ type NoticeItem struct {
 	Delivered bool
 	Read      bool
 	Gone      bool // taken back
-	TitleFa   string
-	TitleEn   string
-	BodyFa    string
-	BodyEn    string
+	Title     Texts
+	Body      Texts
 	Action    string
 	Priority  string
 }
@@ -558,7 +576,7 @@ type NoticeItem struct {
 // in order, at most limit.
 func (s *Store) NoticesFor(user, since int64, limit int) ([]NoticeItem, error) {
 	rows, err := s.DB.Query(`SELECT t.id, GREATEST(t.id, t.seq) AS chg, t.notice_id, n.rule, t.ref, t.added_at, t.expire_at,
-		t.delivered_at, t.read_at, t.gone_at, n.canceled_at, n.title_fa, n.title_en, n.body_fa, n.body_en, n.action, n.priority
+		t.delivered_at, t.read_at, t.gone_at, n.canceled_at, n.title, n.body, n.action, n.priority
 		FROM app_notice_targets t JOIN app_notices n ON n.id=t.notice_id
 		WHERE t.user_id=? AND GREATEST(t.id, t.seq)>? ORDER BY chg LIMIT ?`, user, since, limit)
 	if err != nil {
@@ -569,11 +587,13 @@ func (s *Store) NoticesFor(user, since int64, limit int) ([]NoticeItem, error) {
 	for rows.Next() {
 		var it NoticeItem
 		var delivered, read, gone, canceled int64
+		var title, body string
 		if err := rows.Scan(&it.ID, &it.Change, &it.NoticeID, &it.Rule, &it.Ref, &it.AddedAt, &it.ExpireAt, &delivered, &read,
-			&gone, &canceled, &it.TitleFa, &it.TitleEn, &it.BodyFa, &it.BodyEn, &it.Action, &it.Priority); err != nil {
+			&gone, &canceled, &title, &body, &it.Action, &it.Priority); err != nil {
 			return nil, err
 		}
 		it.Delivered, it.Read, it.Gone = delivered > 0, read > 0, gone > 0 || canceled > 0
+		it.Title, it.Body = parseTexts(title), parseTexts(body)
 		out = append(out, it)
 	}
 	return out, rows.Err()

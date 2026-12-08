@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Bot, CalendarClock, CircleAlert, CircleCheck, CircleSlash, Megaphone, Package, Send, Smartphone, Square, Tags, TestTube2, UserRound, UserX, Users as UsersIcon } from "lucide-react";
-import { api, type AppNotice, type AudienceCount, type BroadcastAudience, type BroadcastChannel, type BroadcastInfo, type BroadcastRun } from "../lib/api";
+import { api, type AppNotice, type AudienceCount, type BroadcastAudience, type BroadcastChannel, type BroadcastInfo, type BroadcastRun, type NoticeLang } from "../lib/api";
 import { ago, cx, dateTime } from "../lib/format";
-import { useI18n, type Key, type Lang } from "../lib/i18n";
+import { useI18n, type Key } from "../lib/i18n";
 import { Badge, Button, Chip, Empty, Input, Label, Meter, Panel, Segmented, Skeleton, Textarea, Toggle, useConfirm, useToast } from "../components/ui";
 import { PageHead, can, navigate, useSession } from "../App";
 import { TagChip, sameTag } from "../components/Tags";
-import { AppCompose, AppPreview, NoticeHistory, appMsgBody, appMsgOk, emptyAppMsg, startOf, useLines, type AppMsg } from "../components/AppNotify";
+import { AppCompose, AppPreview, NOTICE_LANGS, NoticeHistory, appMsgBody, appMsgOk, emptyAppMsg, startOf, useLines, type AppMsg } from "../components/AppNotify";
 
 const MAX = 3500;
 const audiences: { id: Exclude<BroadcastAudience, "selected" | "tag" | "plan">; key: Key; hint: Key; icon: typeof UsersIcon; color: string }[] = [
@@ -42,7 +42,7 @@ export function BroadcastPage({ arg }: { arg?: string }) {
   const [plan, setPlan] = useState(0);
   const [ch, setCh] = useState<BroadcastChannel | "">("");
   const [msg, setMsg] = useState<AppMsg>(emptyAppMsg);
-  const [edLang, setEdLang] = useState<Lang>(lang);
+  const [edLang, setEdLang] = useState<NoticeLang>(lang);
   const area = useRef<HTMLTextAreaElement>(null);
 
   const load = useCallback(() => api<BroadcastInfo>(`broadcasts?days=${days}`).then((r) => { setInfo(r); setErr(""); }).catch((e) => setErr(e.message)), [days]);
@@ -283,11 +283,11 @@ function AudienceCard({ on, onClick, icon, color, label, count, title, className
 // ---------------------------------------------------------------- preview
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-/** A "both" as Telegram gets it: the title in bold, then the text, in the bot's language (as telegramText on the server). */
-const bothText = (m: AppMsg, lang: Lang) => {
-  let title = m.titleFa.trim(), body = m.bodyFa.trim();
-  if (lang === "en" || (!title && !body)) [title, body] = [m.titleEn.trim(), m.bodyEn.trim()];
-  if (!title && !body) [title, body] = [m.titleFa.trim(), m.bodyFa.trim()];
+/** A "both" as Telegram gets it: the title in bold, then the text, in the bot's language, else English, else the
+ * first language written (pairIn and telegramText on the server). */
+const bothText = (m: AppMsg, lang: NoticeLang) => {
+  const l = [lang, "en" as const, ...NOTICE_LANGS.map((x) => x.code)].find((c) => (m.title[c] ?? "").trim() || (m.body[c] ?? "").trim());
+  const title = l ? (m.title[l] ?? "").trim() : "", body = l ? (m.body[l] ?? "").trim() : "";
   return ((title ? "<b>" + esc(title) + "</b>\n\n" : "") + esc(body)).trim();
 };
 

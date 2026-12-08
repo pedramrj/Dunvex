@@ -8,7 +8,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/pedramrj/dunvex/internal/bot"
 	"github.com/pedramrj/dunvex/internal/store"
@@ -176,10 +175,8 @@ func (s *Server) countBroadcast(w http.ResponseWriter, r *http.Request) {
 
 // appMessage is the app's half of a broadcast.
 type appMessage struct {
-	TitleFa  string          `json:"titleFa"`
-	TitleEn  string          `json:"titleEn"`
-	BodyFa   string          `json:"bodyFa"`
-	BodyEn   string          `json:"bodyEn"`
+	Title    store.Texts     `json:"title"` // by language (noticeLangs), at least one
+	Body     store.Texts     `json:"body"`
 	Action   json.RawMessage `json:"action"`   // {"type":…} or null
 	Priority string          `json:"priority"` // low, normal, high
 	StartAt  int64           `json:"startAt"`  // 0 = now
@@ -189,17 +186,15 @@ type appMessage struct {
 // check tidies the message and says what is wrong with it; it returns the
 // action as stored.
 func (m *appMessage) check(now int64) (string, error) {
-	for _, p := range []*string{&m.TitleFa, &m.TitleEn, &m.BodyFa, &m.BodyEn} {
-		*p = strings.TrimSpace(strings.ReplaceAll(*p, "\r\n", "\n"))
+	var err error
+	if m.Title, err = cleanTexts(m.Title, notifyTitle, "title"); err != nil {
+		return "", err
 	}
-	if m.TitleFa == "" && m.TitleEn == "" && m.BodyFa == "" && m.BodyEn == "" {
+	if m.Body, err = cleanTexts(m.Body, notifyBody, "text"); err != nil {
+		return "", err
+	}
+	if len(m.Title) == 0 && len(m.Body) == 0 {
 		return "", errors.New("write the notification first")
-	}
-	if utf8.RuneCountInString(m.TitleFa) > notifyTitle || utf8.RuneCountInString(m.TitleEn) > notifyTitle {
-		return "", fmt.Errorf("the title is longer than %d characters", notifyTitle)
-	}
-	if utf8.RuneCountInString(m.BodyFa) > notifyBody || utf8.RuneCountInString(m.BodyEn) > notifyBody {
-		return "", fmt.Errorf("the text is longer than %d characters", notifyBody)
 	}
 	if m.Priority == "" {
 		m.Priority = store.NoticeNormal
@@ -306,8 +301,8 @@ func (s *Server) postBroadcast(w http.ResponseWriter, r *http.Request) {
 	}
 	n := &store.Notice{CreatedAt: now, By: a.Username, Owner: req.Owner, Channel: in.Channel, Audience: req.Audience,
 		Tag: store.NormalizeTag(req.Tag), PlanID: req.Plan, Days: req.Days, UserIDs: req.UserIDs,
-		TitleFa: in.App.TitleFa, TitleEn: in.App.TitleEn, BodyFa: in.App.BodyFa, BodyEn: in.App.BodyEn,
-		Action: action, Priority: in.App.Priority, StartAt: in.App.StartAt, ExpireAt: in.App.ExpireAt}
+		Title: in.App.Title, Body: in.App.Body, Action: action, Priority: in.App.Priority, StartAt: in.App.StartAt,
+		ExpireAt: in.App.ExpireAt}
 	if req.Audience != bot.AudienceTag {
 		n.Tag = ""
 	}
@@ -504,25 +499,13 @@ func (s *Server) putNotifySettings(w http.ResponseWriter, r *http.Request) {
 			fail(w, 400, "the days before the end must be between 1 and 30")
 			return
 		}
-		for _, p := range []*string{&rule.TitleFa, &rule.TitleEn, &rule.BodyFa, &rule.BodyEn} {
-			*p = strings.TrimSpace(*p)
-		}
 		d := noticeDefaults[name]
-		if rule.TitleFa == d.TitleFa {
-			rule.TitleFa = ""
+		var err error
+		if rule.Title, err = ownWording(rule.Title, d.Title, notifyTitle, "title"); err == nil {
+			rule.Body, err = ownWording(rule.Body, d.Body, notifyBody, "text")
 		}
-		if rule.TitleEn == d.TitleEn {
-			rule.TitleEn = ""
-		}
-		if rule.BodyFa == d.BodyFa {
-			rule.BodyFa = ""
-		}
-		if rule.BodyEn == d.BodyEn {
-			rule.BodyEn = ""
-		}
-		if utf8.RuneCountInString(rule.TitleFa) > notifyTitle || utf8.RuneCountInString(rule.TitleEn) > notifyTitle ||
-			utf8.RuneCountInString(rule.BodyFa) > notifyBody || utf8.RuneCountInString(rule.BodyEn) > notifyBody {
-			fail(w, 400, "a title or text is too long")
+		if err != nil {
+			fail(w, 400, err.Error())
 			return
 		}
 		out.Rules[name] = rule
