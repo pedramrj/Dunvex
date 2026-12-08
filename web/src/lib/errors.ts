@@ -1,7 +1,7 @@
 // Raw errors from the server (Go, the cores, the network) as a sentence an
 // owner can act on, in the panel's language. The raw text is kept for the
 // details view; anything not recognised is shown as it is.
-import { textOf, type Key } from "./i18n";
+import { textIn, textOf, type Key } from "./i18n";
 import { isRTL, numberTag, type Lang } from "./langs";
 
 export interface Readable {
@@ -9,6 +9,9 @@ export interface Readable {
   fix?: string; // what to do, when there is a clear step
   raw: string; // the original, for the details view
   known: boolean;
+  /** "ltr" when a right-to-left language still lacks the sentence and it shows in
+   *  English: the sentence and its fix then read left to right as one. */
+  dir?: "ltr";
 }
 
 /** What the failed request was reaching, when it changes the advice. */
@@ -76,7 +79,8 @@ export function readable(raw: string, lang: Lang, about?: ErrAbout): Readable {
     const m = re.exec(s);
     if (m) {
       const r = f(m, about);
-      return { text: fill(textOf(lang, r.k), lang, r.v, r.n), fix: r.fix && textOf(lang, r.fix), raw: s, known: true };
+      const dir = isRTL(lang) && !textIn(lang, r.k) ? "ltr" : undefined;
+      return { text: fill(textOf(lang, r.k), lang, r.v, r.n), fix: r.fix && textOf(lang, r.fix), raw: s, known: true, dir };
     }
   }
   return { text: s, raw: s, known: false };

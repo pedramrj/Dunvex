@@ -37,7 +37,7 @@ func (s *Store) SetUserLang(id int64, lang string) error {
 // starts from, for its admins and for its users.
 const (
 	SettingPanelLang = "panel_lang" // the panel's language before an admin picks one
-	SettingUserLang  = "user_lang"  // the users' pages, pack and bot ("" = each visitor's own)
+	SettingUserLang  = "user_lang"  // the users' pages and pack ("" = each visitor's own)
 	SettingDefaultTZ = "default_tz" // the users' time zone ("" = UTC)
 )
 

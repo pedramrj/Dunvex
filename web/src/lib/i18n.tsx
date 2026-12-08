@@ -686,8 +686,8 @@ const fa = {
   pause: "توقف",
   paused2: "متوقف شده",
   peakHour: "پرمصرف‌ترین ساعت",
-  persianFont: "فونت فارسی",
-  persianFontSub: "Estedad یا Vazirmatn؛ متن انگلیسی و اعداد با Geist",
+  arabicFont: "فونت فارسی، عربی و اردو",
+  arabicFontSub: "Estedad یا Vazirmatn؛ متن انگلیسی و اعداد با Geist",
   pin: "سنجاق",
   presentHint: "IP، لینک‌ها و کلیدها محو می‌شوند؛ برای نمایش روی صفحه یا اسکرین‌شات",
   presentOff: "خروج از حالت ارائه",
@@ -2221,8 +2221,8 @@ const en: Dict = {
   pause: "Pause",
   paused2: "Paused",
   peakHour: "Peak hour",
-  persianFont: "Persian font",
-  persianFontSub: "Estedad or Vazirmatn; Latin text and figures use Geist",
+  arabicFont: "Font for Persian, Arabic and Urdu",
+  arabicFontSub: "Estedad or Vazirmatn; Latin text and figures use Geist",
   pin: "Pin",
   presentHint: "IPs, links and keys are blurred, for screens and screenshots",
   presentOff: "Leave presentation mode",
@@ -3114,8 +3114,16 @@ const forms: Partial<Record<Lang, Forms>> = {};
 /** A text in a language whose texts are loaded, or undefined while it has none. */
 export const textIn = (l: Lang, k: Key): string | undefined => dicts[l]?.[k];
 
+/** The English text standing in for one a language still lacks. In a right-to-left
+ *  language it is isolated left to right (U+2066…U+2069), so its punctuation and
+ *  numbers keep their order on the right-to-left page ("Find a page…", not "…Find a page"). */
+const inEnglish = (rtl: boolean, k: Key): string | undefined => {
+  const v = en[k];
+  return v && rtl ? "⁦" + v + "⁩" : v;
+};
+
 /** A text in a language, else in English (for code outside components). */
-export const textOf = (l: Lang, k: Key): string => dicts[l]?.[k] ?? en[k] ?? k;
+export const textOf = (l: Lang, k: Key): string => dicts[l]?.[k] ?? inEnglish(langInfo(l).rtl, k) ?? k;
 
 /** Fetches a language's texts once; Persian and English are always here. */
 export async function loadLang(l: Lang): Promise<boolean> {
@@ -3247,7 +3255,7 @@ export function I18nProvider({ children }: { children: ReactNode }) {
     const save = (p: Prefs) => picked.current?.(p);
     return {
       lang: shown,
-      t: (k, count) => (count === undefined || !pr ? undefined : shapes?.[k + "_" + pr.select(count)]) ?? dict[k] ?? en[k] ?? k,
+      t: (k, count) => (count === undefined || !pr ? undefined : shapes?.[k + "_" + pr.select(count)]) ?? dict[k] ?? inEnglish(info.rtl, k) ?? k,
       setLang: (l) => {
         write("dvx-lang", l);
         setWant(l);

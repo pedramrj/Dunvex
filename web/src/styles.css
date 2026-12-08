@@ -182,16 +182,29 @@
 :root[data-font="estedad"] {
   --font-fa: "DVX Estedad";
 }
-/* Persian text is never below 13px: the small sizes components use for labels and
-   notes grow to 13px in Persian; Latin, numbers set left to right and printed mono
-   labels keep their size */
-:root[lang="fa"] :is(.text-\[10px\], .text-\[10\.5px\], .text-\[11px\], .text-\[11\.5px\], .text-\[12px\], .text-\[12\.5px\]):not(.mono, .ss, .font-mono, .num, [dir="ltr"]) {
+/* Arabic-script text (Persian, Arabic, Urdu) and Burmese are never below 13px,
+   Chinese never below 12px: the small sizes components use for labels and notes
+   grow to that; Latin, numbers set left to right and printed mono labels keep
+   their size */
+:root:is([lang="fa"], [lang="ar"], [lang="ur"], [lang="my"]) :is(.text-\[10px\], .text-\[10\.5px\], .text-\[11px\], .text-\[11\.5px\], .text-\[12px\], .text-\[12\.5px\]):not(.mono, .ss, .font-mono, .num, [dir="ltr"]) {
   font-size: 13px;
 }
-/* Persian text renders with the Persian face first (the Latin face has no Arabic
-   glyphs, so the browser falls through); Latin runs use Geist */
-:root[lang="fa"] {
+:root[lang="zh"] :is(.text-\[10px\], .text-\[10\.5px\], .text-\[11px\], .text-\[11\.5px\]):not(.mono, .ss, .font-mono, .num, [dir="ltr"]) {
+  font-size: 12px;
+}
+/* Arabic-script text renders with the Persian face first (it has every Arabic and
+   Urdu letter; the Latin face has none, so the browser would fall through); Latin
+   runs use Geist */
+:root:is([lang="fa"], [lang="ar"], [lang="ur"]) {
   --font-sans-stack: var(--font-fa), "DVX Geist", system-ui, sans-serif;
+}
+/* Chinese and Burmese use the system's own face for their script (none is bundled:
+   a CJK face alone weighs more than the whole panel); Latin runs use Geist */
+:root[lang="zh"] {
+  --font-sans-stack: "DVX Geist", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", "Source Han Sans SC", system-ui, sans-serif;
+}
+:root[lang="my"] {
+  --font-sans-stack: "DVX Geist", "Myanmar Text", "Noto Sans Myanmar", "Myanmar Sangam MN", "Padauk", system-ui, sans-serif;
 }
 
 @theme inline {
@@ -250,17 +263,26 @@ body {
   text-rendering: optimizeLegibility;
   transition: background-color 0.3s ease, color 0.3s ease;
 }
-:lang(fa) {
+/* joined (Arabic script) and stacked (Burmese) letters are never spaced apart, and
+   need taller lines for their dots, marks and stacks; Chinese is set solid */
+:is(:lang(fa), :lang(ar), :lang(ur)) {
   letter-spacing: 0 !important;
   line-height: 1.85;
+}
+:lang(my) {
+  letter-spacing: 0 !important;
+  line-height: 1.9;
+}
+:lang(zh) {
+  letter-spacing: 0 !important;
 }
 .num {
   font-variant-numeric: tabular-nums;
   font-feature-settings: "tnum" 1;
   unicode-bidi: isolate;
 }
-/* Persian: tabular figures give the separators (٬ and ٫) a whole digit's width, so ۵۵۰٬۰۰۰ read as "۵۵۰ , ۰۰۰" */
-:lang(fa) .num {
+/* Persian and Arabic digits: tabular figures give the separators (٬ and ٫) a whole digit's width, so ۵۵۰٬۰۰۰ read as "۵۵۰ , ۰۰۰" */
+:is(:lang(fa), :lang(ar)) .num {
   font-variant-numeric: normal;
   font-feature-settings: normal;
 }
@@ -1211,7 +1233,7 @@ svg:has(.topo-node:hover) .topo-node:not(:hover) {
   border: 1px solid var(--border2); background: color-mix(in oklab, var(--fg) 3%, transparent);
   font-size: 11.5px; font-weight: 500; line-height: 1; color: var(--text2); white-space: nowrap;
 }
-:root[lang="fa"] .ab-tag:not(.mono) { font-size: 13px; height: 24px; }
+:root:is([lang="fa"], [lang="ar"], [lang="ur"], [lang="my"]) .ab-tag:not(.mono) { font-size: 13px; height: 24px; }
 .ab-links { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 20px; }
 .ab-link { display: inline-flex; align-items: center; gap: 6px; font-size: 13.5px; font-weight: 500; color: var(--primary2); text-decoration: none; text-underline-offset: 3px; border-radius: 6px; }
 .ab-link:hover { text-decoration: underline; }

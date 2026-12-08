@@ -103,10 +103,11 @@ it and what was tested are in [docs/PROTOCOLS.md](docs/PROTOCOLS.md).
 
 ### Sales and support
 
-- **Sales.** Plans sold in a web shop, through the Renew button on every user page and in the Telegram bot. Payment
-  by card to card (a receipt photo approved in one tap), ZarinPal (verified online, with a test mode) or USDT on TRON
-  (found on the chain automatically). Resellers top up a wallet and pay for each user from it at their own discount.
-  See [Sales](docs/BILLING.md).
+- **Sales.** Plans sold in a web shop, through the Renew button on every user page and in the Telegram bot, in one
+  currency or several (Toman, Rial, dollars, USDT, rubles, yuan, lira, dirhams, rupees or your own), with a price per
+  plan in each. Payment by card to card (a receipt photo approved in one tap), ZarinPal (verified online, with a test
+  mode), USDT on TRON or TON, or Toncoin (found on the chain automatically, with no account or API key). Resellers top
+  up a wallet and pay for each user from it at their own discount. See [Sales](docs/BILLING.md).
 - **Telegram bot.** Status, users, a one-line new user, renewals, backups, alerts and a daily report; users receive
   usage warnings.
 - **Free trial.** Someone new to the bot gets a short subscription in one tap, with the data, hours, devices and
@@ -202,15 +203,23 @@ it and what was tested are in [docs/PROTOCOLS.md](docs/PROTOCOLS.md).
 A control-room interface: KPI cards with live sparklines, a live network scene on a map, a globe or an equipment
 rack, server resources, config quality, zoomable analytics with CSV export, live logs, an alert centre, a security
 page and a full-screen mission wall. `Ctrl/Cmd+K` opens a command palette. Navy, OLED and Light themes, density and
-Persian font choices, and a presentation mode that blurs every secret. Persian (right to left) and English, phones
-included, at WCAG AA contrast. The map of where users connect from comes from an offline lookup on the server itself
-(DB-IP country data, CC BY 4.0); addresses are never sent anywhere.
+font choices, and a presentation mode that blurs every secret, on phones too, at WCAG AA contrast. The map of where
+users connect from comes from an offline lookup on the server itself (DB-IP country data, CC BY 4.0); addresses are
+never sent anywhere.
+
+### Languages and time zones
+
+Dunvex speaks Persian, English, Chinese, Russian, Arabic and Turkish on every surface: the panel, users' pages, the
+shop, the emergency pack and the bot. Urdu, Burmese and Turkmen have the emergency pack so far, and English for the
+rest. Each admin picks a language, a calendar (Persian, Gregorian, or Hijri in Arabic) and a time zone; each user
+reads their page in their own language, digits and time zone. Arabic, Persian and Urdu are set right to left. The
+translations beyond Persian and English still need a native speaker's review. See [Languages](docs/LANGUAGES.md).
 
 ### Documentation
 
 | Connecting | Servers | Users and operations |
 | --- | --- | --- |
-| [Protocols](docs/PROTOCOLS.md)<br>[Anti-censorship](docs/ANTI-CENSORSHIP.md)<br>[Filtering in Iran, late 2026](docs/IRAN-2026.md)<br>[Emergency pack for shutdowns](docs/EMERGENCY.md)<br>[DNS tunnels](docs/DNS-TUNNELS.md)<br>[xICMP ping tunnel](docs/XICMP.md)<br>[SSH proxy](docs/SSH.md)<br>[Xray JSON and TLS fragment](docs/XRAY-JSON.md)<br>[Routing and WARP](docs/ROUTING.md)<br>[Filtering and safety](docs/FILTERING.md) | [Servers (nodes)](docs/NODES.md)<br>[Relays and reverse tunnels](docs/RELAY.md)<br>[Bridge](docs/BRIDGE.md)<br>[Domains](docs/DOMAINS.md)<br>[CDN helper](docs/CDN.md)<br>[Config health](docs/CONFIG-HEALTH.md)<br>[Updates](docs/UPDATES.md)<br>[Backups](docs/BACKUP.md)<br>[Database](docs/DATABASE.md) | [Users and tags](docs/USERS.md)<br>[Sales and payments](docs/BILLING.md)<br>[Free trial](docs/TRIAL.md)<br>[Broadcast](docs/BROADCAST.md)<br>[Support inbox](docs/SUPPORT.md)<br>[Webhooks and metrics](docs/INTEGRATIONS.md)<br>[API](docs/API.md)<br>[Audit trail](docs/AUDIT.md)<br>[Roadmap](docs/ROADMAP.md) |
+| [Protocols](docs/PROTOCOLS.md)<br>[Anti-censorship](docs/ANTI-CENSORSHIP.md)<br>[Filtering in Iran, late 2026](docs/IRAN-2026.md)<br>[Emergency pack for shutdowns](docs/EMERGENCY.md)<br>[DNS tunnels](docs/DNS-TUNNELS.md)<br>[xICMP ping tunnel](docs/XICMP.md)<br>[SSH proxy](docs/SSH.md)<br>[Xray JSON and TLS fragment](docs/XRAY-JSON.md)<br>[Routing and WARP](docs/ROUTING.md)<br>[Filtering and safety](docs/FILTERING.md) | [Servers (nodes)](docs/NODES.md)<br>[Relays and reverse tunnels](docs/RELAY.md)<br>[Bridge](docs/BRIDGE.md)<br>[Domains](docs/DOMAINS.md)<br>[CDN helper](docs/CDN.md)<br>[Config health](docs/CONFIG-HEALTH.md)<br>[Updates](docs/UPDATES.md)<br>[Backups](docs/BACKUP.md)<br>[Database](docs/DATABASE.md) | [Users and tags](docs/USERS.md)<br>[Sales and payments](docs/BILLING.md)<br>[Free trial](docs/TRIAL.md)<br>[Broadcast](docs/BROADCAST.md)<br>[Support inbox](docs/SUPPORT.md)<br>[Webhooks and metrics](docs/INTEGRATIONS.md)<br>[API](docs/API.md)<br>[Audit trail](docs/AUDIT.md)<br>[Languages](docs/LANGUAGES.md)<br>[Roadmap](docs/ROADMAP.md) |
 
 ### Build from source
 
@@ -321,10 +330,11 @@ amneziawg-go 3.1، mita 3.39 و TrustTunnel 1.3.
 
 ### فروش و پشتیبانی
 
-- **فروش.** فروش پلن در فروشگاه وب، با دکمهٔ «تمدید» روی صفحهٔ هر کاربر و داخل ربات تلگرام. پرداخت کارت‌به‌کارت (عکس
-  رسید و تأیید با یک لمس)، زرین‌پال (تأیید آنلاین، با حالت آزمایشی) یا تتر روی شبکهٔ ترون (پیدا شدن خودکار روی
-  بلاک‌چین). نماینده‌ها کیف پولشان را شارژ می‌کنند و هزینهٔ هر کاربر با تخفیف خودشان از آن کم می‌شود.
-  راهنما: [فروش](docs/BILLING.md)
+- **فروش.** فروش پلن در فروشگاه وب، با دکمهٔ «تمدید» روی صفحهٔ هر کاربر و داخل ربات تلگرام، با یک ارز یا چند ارز
+  (تومان، ریال، دلار، تتر، روبل، یوآن، لیر، درهم، روپیه یا ارز دلخواه) و قیمت جدا برای هر پلن در هر ارز. پرداخت
+  کارت‌به‌کارت (عکس رسید و تأیید با یک لمس)، زرین‌پال (تأیید آنلاین، با حالت آزمایشی)، تتر روی شبکهٔ ترون یا TON، یا
+  تون‌کوین (پیدا شدن خودکار روی بلاک‌چین، بی حساب کاربری و کلید API). نماینده‌ها کیف پولشان را شارژ می‌کنند و هزینهٔ
+  هر کاربر با تخفیف خودشان از آن کم می‌شود. راهنما: [فروش](docs/BILLING.md)
 - **ربات تلگرام.** وضعیت، کاربران، ساخت کاربر با یک خط، تمدید، پشتیبان، هشدار و گزارش روزانه؛ کاربران هم هشدار مصرف
   می‌گیرند.
 - **تست رایگان.** کسی که تازه به ربات می‌آید با یک لمس اشتراکی کوتاه می‌گیرد (حجم، ساعت، دستگاه و پروتکل‌ها به انتخاب
@@ -414,9 +424,17 @@ amneziawg-go 3.1، mita 3.39 و TrustTunnel 1.3.
 
 رابطی به سبک اتاق کنترل: کارت‌های آماری با نمودار زنده، صحنهٔ زندهٔ شبکه روی نقشه، کره یا رک تجهیزات، منابع سرور،
 کیفیت کانفیگ‌ها، تحلیل ترافیک با زوم و خروجی CSV، لاگ زنده، مرکز اعلان‌ها، صفحهٔ امنیت و حالت دیوار نمایش. پالت فرمان
-با `Ctrl/Cmd+K`؛ پوستهٔ سرمه‌ای، OLED و روشن؛ انتخاب تراکم و فونت فارسی؛ و حالت ارائه که همهٔ اطلاعات حساس را محو
-می‌کند. فارسی (راست‌به‌چپ) و انگلیسی، روی گوشی هم، با کنتراست WCAG AA. نقشهٔ محل اتصال کاربران با جستجوی آفلاین روی
+با `Ctrl/Cmd+K`؛ پوستهٔ سرمه‌ای، OLED و روشن؛ انتخاب تراکم و فونت؛ و حالت ارائه که همهٔ اطلاعات حساس را محو
+می‌کند؛ روی گوشی هم، با کنتراست WCAG AA. نقشهٔ محل اتصال کاربران با جستجوی آفلاین روی
 خود سرور کشیده می‌شود (دادهٔ کشورهای DB-IP با مجوز CC BY 4.0) و هیچ آدرسی به جایی فرستاده نمی‌شود.
+
+### زبان‌ها و منطقهٔ زمانی
+
+Dunvex در همه‌جا فارسی، انگلیسی، چینی، روسی، عربی و ترکی حرف می‌زند: پنل، صفحهٔ کاربران، فروشگاه، بستهٔ اضطراری و ربات.
+اردو، برمه‌ای و ترکمنی فعلاً بستهٔ اضطراری را دارند و بقیه به انگلیسی است. هر ادمین زبان، تقویم (شمسی، میلادی، یا
+قمری در عربی) و منطقهٔ زمانی خودش را انتخاب می‌کند و هر کاربر صفحه‌اش را به زبان، ارقام و ساعت خودش می‌بیند. فارسی،
+عربی و اردو راست‌به‌چپ‌اند. ترجمه‌های غیر از فارسی و انگلیسی هنوز بازبینی گویشور بومی لازم دارند. راهنما:
+[زبان‌ها](docs/LANGUAGES.md)
 
 ### راهنماها
 
@@ -424,7 +442,7 @@ amneziawg-go 3.1، mita 3.39 و TrustTunnel 1.3.
 
 | اتصال | سرورها | کاربران و نگهداری |
 | --- | --- | --- |
-| [پروتکل‌ها](docs/PROTOCOLS.md)<br>[ضدفیلتر](docs/ANTI-CENSORSHIP.md)<br>[فیلترینگ ایران، پاییز ۱۴۰۵](docs/IRAN-2026.md)<br>[بستهٔ اضطراری برای قطعی](docs/EMERGENCY.md)<br>[تونل‌های DNS](docs/DNS-TUNNELS.md)<br>[تونل پینگ xICMP](docs/XICMP.md)<br>[پراکسی SSH](docs/SSH.md)<br>[اشتراک Xray JSON و Fragment](docs/XRAY-JSON.md)<br>[مسیریابی و WARP](docs/ROUTING.md)<br>[فیلترینگ و امنیت](docs/FILTERING.md) | [سرورها](docs/NODES.md)<br>[رله و تونل معکوس](docs/RELAY.md)<br>[پل](docs/BRIDGE.md)<br>[دامنه‌ها](docs/DOMAINS.md)<br>[دستیار CDN](docs/CDN.md)<br>[سلامت کانفیگ‌ها](docs/CONFIG-HEALTH.md)<br>[به‌روزرسانی](docs/UPDATES.md)<br>[پشتیبان‌گیری](docs/BACKUP.md)<br>[دیتابیس](docs/DATABASE.md) | [کاربران و برچسب‌ها](docs/USERS.md)<br>[فروش و پرداخت](docs/BILLING.md)<br>[تست رایگان](docs/TRIAL.md)<br>[پیام همگانی](docs/BROADCAST.md)<br>[صندوق پشتیبانی](docs/SUPPORT.md)<br>[وب‌هوک و آمار](docs/INTEGRATIONS.md)<br>[API](docs/API.md)<br>[گزارش کارهای ادمین‌ها](docs/AUDIT.md)<br>[نقشهٔ راه](docs/ROADMAP.md) |
+| [پروتکل‌ها](docs/PROTOCOLS.md)<br>[ضدفیلتر](docs/ANTI-CENSORSHIP.md)<br>[فیلترینگ ایران، پاییز ۱۴۰۵](docs/IRAN-2026.md)<br>[بستهٔ اضطراری برای قطعی](docs/EMERGENCY.md)<br>[تونل‌های DNS](docs/DNS-TUNNELS.md)<br>[تونل پینگ xICMP](docs/XICMP.md)<br>[پراکسی SSH](docs/SSH.md)<br>[اشتراک Xray JSON و Fragment](docs/XRAY-JSON.md)<br>[مسیریابی و WARP](docs/ROUTING.md)<br>[فیلترینگ و امنیت](docs/FILTERING.md) | [سرورها](docs/NODES.md)<br>[رله و تونل معکوس](docs/RELAY.md)<br>[پل](docs/BRIDGE.md)<br>[دامنه‌ها](docs/DOMAINS.md)<br>[دستیار CDN](docs/CDN.md)<br>[سلامت کانفیگ‌ها](docs/CONFIG-HEALTH.md)<br>[به‌روزرسانی](docs/UPDATES.md)<br>[پشتیبان‌گیری](docs/BACKUP.md)<br>[دیتابیس](docs/DATABASE.md) | [کاربران و برچسب‌ها](docs/USERS.md)<br>[فروش و پرداخت](docs/BILLING.md)<br>[تست رایگان](docs/TRIAL.md)<br>[پیام همگانی](docs/BROADCAST.md)<br>[صندوق پشتیبانی](docs/SUPPORT.md)<br>[وب‌هوک و آمار](docs/INTEGRATIONS.md)<br>[API](docs/API.md)<br>[گزارش کارهای ادمین‌ها](docs/AUDIT.md)<br>[زبان‌ها](docs/LANGUAGES.md)<br>[نقشهٔ راه](docs/ROADMAP.md) |
 
 </div>
 

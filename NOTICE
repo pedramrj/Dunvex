@@ -59,6 +59,8 @@ Bundled fonts (SIL Open Font License 1.1, licence texts in web/src/fonts/):
   - Vazirmatn (The Vazirmatn Project Authors)
   - Geist (Vercel, with basement.studio)
   - JetBrains Mono (The JetBrains Mono Project Authors)
+Estedad and Vazirmatn also set Arabic and Urdu. Chinese and Burmese text uses
+the fonts of the reader's own device; no font for them is bundled.
 
 Built in: the dnstt server and client code by David Fifield (public domain,
 CC0 1.0, https://www.bamsoftware.com/software/dnstt/), in internal/dnstt, with

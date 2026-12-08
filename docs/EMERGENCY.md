@@ -124,11 +124,12 @@ When the pack has them, the rule for a cut-off internet sends the user straight 
 ## Offline and private by design
 
 - **One file, nothing to load.** Its fonts and the cover's metal are inside it as data, taken from the panel's own
-  build: Vazirmatn and Estedad for the Persian pack, Geist for the English one, the emblem and the brushed plate.
+  build: Vazirmatn and Estedad for the Persian, Arabic and Urdu packs, Geist for the English, Russian, Turkish and
+  Turkmen ones, the emblem and the brushed plate; the Chinese and Burmese packs use the device's own fonts.
   Nothing comes from elsewhere: QR codes are inline SVG, and `.conf` and `.ovpn` files are `data:` links inside the
   file. A pack of six lines is about 385 KB in Persian and 335 KB in English (about 185 and 150 KB compressed), most of
-  it the fonts. A panel without its built web interface (as in tests) makes the same pack with system fonts and a
-  plain plate.
+  it the fonts; the Chinese and Burmese packs carry none and are much smaller. A panel without its built web
+  interface (as in tests) makes the same pack with system fonts and a plain plate.
 - **Nothing loads from the network.** A Content-Security-Policy inside the file (`default-src 'none'`) blocks every
   fetch and lets only the file's own style and script run, by their SHA-256 hashes; fonts and pictures may come only
   from `data:` inside the file (`font-src data:; img-src data:`). Links (app downloads, Psiphon, Tor) open only when
@@ -148,12 +149,21 @@ When the pack has them, the rule for a cut-off internet sends the user straight 
 - **No pack for a cut user.** A user whose data or time has run out, or who is disabled, gets none: the link answers
   403, the page shows no button, and neither does the bot (an old button answers that there is no pack).
 
+## Languages
+
+The pack is in nine languages: Persian, English, Chinese, Russian, Arabic, Turkish, Urdu, Burmese and Turkmen. Each
+one is whole: every language has every sentence of the pack, and the build fails when one is missing, even in a
+language whose panel and pages are still partly in English. Each pack is set in its language's direction (right to
+left for Persian, Arabic and Urdu), and writes numbers in its digits and dates in its calendar (the Persian calendar
+in Persian), in the user's time zone. The translations beyond Persian and English still need a native speaker's
+review; see [Languages](LANGUAGES.md).
+
 ## Where users get it
 
 - **User page:** a card, "Emergency pack for an internet shutdown", with a download button, in the page's language
-  (`/sub/<token>/emergency?lang=fa` or `?lang=en`).
-- **Telegram bot:** a "🆘 Emergency pack" button on a linked user's card sends the file, in the bot's language
-  (Settings › Telegram bot › Bot language), at most once a minute per chat.
+  (`/sub/<token>/emergency?lang=fa`, `?lang=en`, `?lang=zh`… any of the nine).
+- **Telegram bot:** a "🆘 Emergency pack" button on a linked user's card sends the file in the language the user
+  picked on their page, else in the bot's (Settings › Telegram bot › Bot language), at most once a minute per chat.
 - **Settings › Subscription › Emergency pack for internet shutdowns** turns it off for everyone (`sub_emergency`). It
   is on by default.
 
@@ -180,16 +190,17 @@ the user page.
   users to update it beforehand.
 - A local-port line does not work on iPhone. Whether Hiddify for iOS runs the Psiphon and WARP chains is not yet
   checked on an iPhone: the pack only asks iPhone users to try them now.
-- The bot sends the pack in the bot's language, not in each user's page language.
+- A user who has never picked a language on their page gets the bot's pack in the bot's language.
 
 Tests: `internal/server/emergency_test.go` (nothing to load and every `url(` a `data:` one, the policy's hashes and
-sources, one style and one script, each language's fonts and the metal taken from the panel's build, every text in both
-languages, the order of the groups, English and Persian, cut users, the setting; the apps chosen for each device and
+sources, one style and one script, each language's fonts and the metal taken from the panel's build, every text in Persian
+and English, the order of the groups, English and Persian, cut users, the setting; the apps chosen for each device and
 the ones each line names, with Hiddify on every device for the lines through another network and a local line's app
 right before Psiphon; with entry networks on, the tunnel's two lines and then the Worker's, each naming its apps, one
 line per other network on a protocol Hiddify opens, with what each needs, no quick-tunnel or Tor
 line, the CDN's own lines kept, and nothing of them when they are off), `internal/server/shutdown_test.go` (the
-relays' emergency configs, a group of their own, last, each line naming its apps) and `internal/bot/pack_test.go`. The
+relays' emergency configs, a group of their own, last, each line naming its apps), `internal/server/texts_lang_test.go` (every sentence of the pack in all nine
+languages, with the same values and markup, in each language's own script) and `internal/bot/pack_test.go`. The
 pack was also opened in Chromium with the network off, on phone and computer screens: one request (the file itself), no
 policy errors, its fonts, style and script ran, nothing spilled sideways from 320 px up, the copy buttons worked, it
 worked without JavaScript, and it printed cleanly on A4.
@@ -319,9 +330,10 @@ VLESS · Reality · Vision (universal) را اضافه کنید.
 ## آفلاین و خصوصی از پایه
 
 - **یک فایل، بدون چیزی برای بارگیری.** فونت‌ها و فلز جلد به‌صورت داده داخل خود فایل‌اند و از بیلد خود پنل برداشته
-  می‌شوند: Vazirmatn و Estedad برای بستهٔ فارسی، Geist برای بستهٔ انگلیسی، و نشان و پلاک براشیده. هیچ چیز از جای دیگری
+  می‌شوند: Vazirmatn و Estedad برای بسته‌های فارسی، عربی و اردو، Geist برای بسته‌های انگلیسی، روسی، ترکی و
+  ترکمنی، و نشان و پلاک براشیده؛ بسته‌های چینی و برمه‌ای با فونت‌های خود دستگاه نوشته می‌شوند. هیچ چیز از جای دیگری
   نمی‌آید: کدهای QR به‌صورت SVG داخل فایل‌اند و فایل‌های `.conf` و `.ovpn` لینک‌های `data:` داخل همان فایل. بسته‌ای با
-  شش خط به فارسی حدود ۳۸۵ و به انگلیسی حدود ۳۳۵ کیلوبایت است (فشرده‌شده حدود ۱۸۵ و ۱۵۰ کیلوبایت) که بیشترش فونت‌هاست.
+  شش خط به فارسی حدود ۳۸۵ و به انگلیسی حدود ۳۳۵ کیلوبایت است (فشرده‌شده حدود ۱۸۵ و ۱۵۰ کیلوبایت) که بیشترش فونت‌هاست؛ بسته‌های چینی و برمه‌ای فونتی ندارند و خیلی کوچک‌ترند.
   پنلی که رابط وب ساخته‌شده ندارد (مثل تست‌ها)، همین بسته را با فونت‌های سیستم و پلاک ساده می‌سازد.
 - **هیچ چیز از شبکه بارگیری نمی‌شود.** یک Content-Security-Policy داخل فایل (`default-src 'none'`) هر درخواستی را
   می‌بندد و فقط استایل و اسکریپت خود فایل را با هش SHA-256 آن‌ها اجرا می‌کند؛ فونت و تصویر فقط از `data:` داخل خود
@@ -341,12 +353,20 @@ VLESS · Reality · Vision (universal) را اضافه کنید.
 - **کاربر قطع‌شده بسته نمی‌گیرد.** کاربری که حجم یا مدتش تمام شده یا غیرفعال است بسته نمی‌گیرد: لینک ۴۰۳ می‌دهد، صفحه
   دکمه را نشان نمی‌دهد و ربات هم نشان نمی‌دهد (دکمهٔ قدیمی جواب می‌دهد که بسته‌ای در دسترس نیست).
 
+## زبان‌ها
+
+بسته به نُه زبان است: فارسی، انگلیسی، چینی، روسی، عربی، ترکی، اردو، برمه‌ای و ترکمنی. هر کدام کامل است: هر زبان همهٔ
+جمله‌های بسته را دارد و اگر یکی کم باشد بیلد شکست می‌خورد، حتی در زبانی که پنل و صفحه‌هایش هنوز بخشی انگلیسی‌اند. هر
+بسته با جهت زبان خودش چیده می‌شود (فارسی، عربی و اردو راست‌به‌چپ)، عددها را با ارقام همان زبان و تاریخ‌ها را با تقویم
+آن (در فارسی تقویم شمسی) و به ساعت منطقهٔ زمانی کاربر می‌نویسد. ترجمه‌های غیر از فارسی و انگلیسی هنوز بازبینی
+گویشور بومی لازم دارند؛ راهنما: [زبان‌ها](LANGUAGES.md).
+
 ## کاربر از کجا می‌گیرد
 
 - **صفحهٔ کاربر:** کارت «بستهٔ اضطراری برای قطعی اینترنت» با دکمهٔ دانلود، به زبان صفحه
-  (`/sub/<token>/emergency?lang=fa` یا `?lang=en`).
-- **ربات تلگرام:** دکمهٔ «🆘 بستهٔ اضطراری» روی کارت کاربرِ متصل، فایل را به زبان ربات (تنظیمات › ربات تلگرام › زبان
-  ربات) می‌فرستد؛ برای هر چت حداکثر دقیقه‌ای یک بار.
+  (`/sub/<token>/emergency?lang=fa`، `?lang=en`، `?lang=zh`… هر کدام از نُه زبان).
+- **ربات تلگرام:** دکمهٔ «🆘 بستهٔ اضطراری» روی کارت کاربرِ متصل، فایل را به زبانی که کاربر روی صفحه‌اش انتخاب کرده، و
+  اگر نکرده به زبان ربات (تنظیمات › ربات تلگرام › زبان ربات)، می‌فرستد؛ برای هر چت حداکثر دقیقه‌ای یک بار.
 - **تنظیمات › اشتراک › بستهٔ اضطراری برای قطعی اینترنت** آن را برای همه خاموش می‌کند (`sub_emergency`). پیش‌فرض روشن
   است.
 
@@ -371,14 +391,15 @@ VLESS · Reality · Vision (universal) را اضافه کنید.
   همین مسیرها را فقط از راه اشتراک می‌گیرند که در قطعی به‌روز نمی‌شود، پس بسته از کاربر می‌خواهد آن را از قبل به‌روز کند.
 - خط پورت محلی روی آیفون کار نمی‌کند. این‌که Hiddify آیفون زنجیره‌های Psiphon و WARP را اجرا می‌کند یا نه، هنوز روی
   آیفون بررسی نشده: بسته فقط از کاربر آیفون می‌خواهد همین حالا امتحانشان کند.
-- ربات بسته را به زبان خودش می‌فرستد، نه به زبان صفحهٔ هر کاربر.
+- کاربری که هیچ‌وقت روی صفحه‌اش زبانی انتخاب نکرده، بستهٔ ربات را به زبان ربات می‌گیرد.
 
 تست‌ها: `internal/server/emergency_test.go` (چیزی برای بارگیری نیست و هر `url(` از نوع `data:` است، هش‌ها و منبع‌های
-policy، فقط یک استایل و یک اسکریپت، فونت‌های هر زبان و فلز جلد از بیلد پنل، همهٔ متن‌ها به هر دو زبان، ترتیب دسته‌ها،
+policy، فقط یک استایل و یک اسکریپت، فونت‌های هر زبان و فلز جلد از بیلد پنل، همهٔ متن‌ها به فارسی و انگلیسی، ترتیب دسته‌ها،
 فارسی و انگلیسی، کاربر قطع‌شده، تنظیمات؛ برنامه‌هایی که برای هر دستگاه انتخاب می‌شوند و برنامه‌هایی که هر خط نام می‌برد،
 با Hiddify روی همهٔ دستگاه‌ها برای خط‌های شبکهٔ دیگر و برنامهٔ خط پورت محلی درست پیش از Psiphon؛ با شبکه‌های ورودی
 روشن: دو خط تونل و بعد خط Worker، هر کدام با نام برنامه‌هایش، یک خط برای هر شبکهٔ دیگر روی پروتکلی که Hiddify باز می‌کند، با آنچه لازم دارد، بدون خط تونل سریع و Tor، خط‌های خود CDN سر جایشان، و هیچ‌کدام وقتی خاموش‌اند)،
-`internal/server/shutdown_test.go` (کانفیگ‌های اضطراری رله‌ها در دستهٔ خودشان، آخر از همه، و هر خط با نام اپ‌هایش) و
-`internal/bot/pack_test.go`. بسته در Chromium با شبکهٔ خاموش، روی صفحهٔ
+`internal/server/shutdown_test.go` (کانفیگ‌های اضطراری رله‌ها در دستهٔ خودشان، آخر از همه، و هر خط با نام اپ‌هایش)،
+`internal/server/texts_lang_test.go` (همهٔ جمله‌های بسته به هر نُه زبان، با همان مقدارها و نشانه‌گذاری، به خط خود هر
+زبان) و `internal/bot/pack_test.go`. بسته در Chromium با شبکهٔ خاموش، روی صفحهٔ
 گوشی و رایانه، هم باز شد: فقط یک درخواست (خود فایل)، بدون خطای policy، فونت‌ها، استایل و اسکریپتش اجرا شد، از ۳۲۰
 پیکسل به بالا چیزی از کنار صفحه بیرون نزد، دکمه‌های کپی کار کردند، بدون جاوااسکریپت هم کار کرد و روی A4 درست چاپ شد.

@@ -71,6 +71,8 @@ var Untranslatable = []string{
 	// Cloudflare dashboard names and token permissions, written as its dashboard shows them
 	"Zone · DNS · Edit", "Zone · Zone Settings · Edit", "My Profile", "API Tokens", "Create Token", "Edit zone DNS",
 	"Zone Resources", "Natural Earth",
+	// the research the country profiles cite, and its licence
+	"OONI Probe", "OONI", "Censored Planet", "GFW Report", "CC BY-NC-SA 4.0", "CC BY-NC-SA", "ICP", "ArvanCloud",
 }
 
 // byLength is Untranslatable with the longest names first.

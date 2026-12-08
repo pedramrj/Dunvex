@@ -13,7 +13,7 @@ export default {
   tzDevice: "Bu cihazla aynı",
   panelLang: "Dil seçmemiş kişiler için panel dili",
   panelLangAuto: "Her kişinin tarayıcı dili",
-  userLang: "Kullanıcı sayfalarının, acil durum paketinin ve botun dili",
+  usersLang: "Kullanıcı sayfalarının ve acil durum paketinin dili",
   userLangAuto: "Her kullanıcının kendi dili (tarayıcısından veya Telegram'dan)",
   userLangHint: "Kullanıcılar sayfalarının dilini kendileri de değiştirebilir.",
   defaultTz: "Kullanıcıların saat dilimi",

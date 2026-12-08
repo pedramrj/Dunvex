@@ -13,7 +13,7 @@ export default {
   tzDevice: "与此设备相同",
   panelLang: "未选择语言者的面板语言",
   panelLangAuto: "每个人的浏览器语言",
-  userLang: "用户页面、应急包和机器人的语言",
+  usersLang: "用户页面和应急包的语言",
   userLangAuto: "每个用户自己的语言（来自其浏览器或 Telegram）",
   userLangHint: "用户也可以自己切换页面的语言。",
   defaultTz: "用户的时区",
