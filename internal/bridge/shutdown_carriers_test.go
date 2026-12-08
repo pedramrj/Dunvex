@@ -151,11 +151,9 @@ func TestPollCarrierLink(t *testing.T) {
 
 // Anything but a POST to the secret path looks like a plain web server.
 func TestPollServerLooksPlain(t *testing.T) {
-	old := pollHold
-	pollHold = 200 * time.Millisecond
-	defer func() { pollHold = old }()
 	addr := freeTCP(t)
 	s := NewPollServer(addr, "/assets/abc.js", nil, false)
+	s.hold = 200 * time.Millisecond // this server's own: never a value that another test's server may still be reading
 	if err := s.Start(func([]byte, any) {}); err != nil {
 		t.Fatal(err)
 	}
