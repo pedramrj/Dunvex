@@ -3,9 +3,11 @@ package server
 import (
 	"compress/gzip"
 	"encoding/json"
+	"fmt"
 	"log"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -170,21 +172,16 @@ func (st *notifyState) ruleDue(user, now int64, force bool) bool {
 
 // ---------------------------------------------------------------- the answer
 
-type notifyText struct {
-	Fa string `json:"fa"`
-	En string `json:"en"`
-}
-
 type notifyItem struct {
-	ID       int64          `json:"id"`
-	At       int64          `json:"at"`
-	Priority string         `json:"priority"`
-	Title    notifyText     `json:"title"`
-	Body     notifyText     `json:"body"`
-	Action   map[string]any `json:"action,omitempty"`
-	Expires  int64          `json:"expires"`
-	Auto     string         `json:"auto"`
-	Read     bool           `json:"read"`
+	ID       int64             `json:"id"`
+	At       int64             `json:"at"`
+	Priority string            `json:"priority"`
+	Title    map[string]string `json:"title"` // by language (see appTexts)
+	Body     map[string]string `json:"body"`
+	Action   map[string]any    `json:"action,omitempty"`
+	Expires  int64             `json:"expires"`
+	Auto     string            `json:"auto"`
+	Read     bool              `json:"read"`
 }
 
 type notifyPoll struct {
@@ -338,8 +335,7 @@ func (s *Server) cursorKnown(since int64) bool {
 }
 
 func (s *Server) notifyItem(r *http.Request, u *store.User, it store.NoticeItem, now int64) notifyItem {
-	title := bothTexts(fillNotice(it.TitleFa, u, now, true), fillNotice(it.TitleEn, u, now, false), notifyTitle)
-	body := bothTexts(fillNotice(it.BodyFa, u, now, true), fillNotice(it.BodyEn, u, now, false), notifyBody)
+	title, body := appTexts(it.Title, it.Body, func(lang, text string) string { return fillNotice(text, u, now, lang) })
 	pri := it.Priority
 	if pri != store.NoticeLow && pri != store.NoticeHigh {
 		pri = store.NoticeNormal
@@ -348,15 +344,73 @@ func (s *Server) notifyItem(r *http.Request, u *store.User, it store.NoticeItem,
 		Expires: it.ExpireAt, Auto: it.Rule, Read: it.Read}
 }
 
-// bothTexts fills a missing language from the other and keeps each in its length.
-func bothTexts(fa, en string, limit int) notifyText {
-	if fa == "" {
-		fa = en
+// noticeLangs are the languages a notice can be written in, in the order a
+// missing one is filled from after English (web/src/components/AppNotify.tsx
+// keeps the same list).
+var noticeLangs = []string{"fa", "en", "zh", "ru", "ar", "tr", "ur", "my", "tk"}
+
+func knownLang(l string) bool { return slices.Contains(noticeLangs, l) }
+
+// textIn is a notice's text for a language, and the language it is in: its
+// own, else English's, else that of the first language that has one.
+func textIn(t store.Texts, lang string) (string, string) {
+	if t[lang] != "" {
+		return lang, t[lang]
 	}
-	if en == "" {
-		en = fa
+	if t["en"] != "" {
+		return "en", t["en"]
 	}
-	return notifyText{Fa: clipText(fa, limit), En: clipText(en, limit)}
+	for _, l := range noticeLangs {
+		if t[l] != "" {
+			return l, t[l]
+		}
+	}
+	return lang, ""
+}
+
+// appTexts are a notice's title and text as the app gets them: in English
+// and in every language the notice was written in, the gaps filled by textIn
+// (so English is there even when nobody wrote it), each put through fill and
+// kept in its length.
+func appTexts(title, body store.Texts, fill func(lang, text string) string) (map[string]string, map[string]string) {
+	t, b := map[string]string{}, map[string]string{}
+	for _, l := range noticeLangs {
+		if l == "en" || title[l] != "" || body[l] != "" {
+			t[l] = clipText(fill(textIn(title, l)), notifyTitle)
+			b[l] = clipText(fill(textIn(body, l)), notifyBody)
+		}
+	}
+	return t, b
+}
+
+// pairIn is a notice's title and text together in one language: lang's when
+// it has either, else English's, else the first language's that has either.
+func pairIn(title, body store.Texts, lang string) (string, string) {
+	for _, l := range append([]string{lang, "en"}, noticeLangs...) {
+		if title[l] != "" || body[l] != "" {
+			return title[l], body[l]
+		}
+	}
+	return "", ""
+}
+
+// cleanTexts tidies texts as they were written: trimmed, the empty ones
+// dropped; a language the app does not know or a text too long is an error.
+func cleanTexts(t store.Texts, limit int, what string) (store.Texts, error) {
+	out := store.Texts{}
+	for l, v := range t {
+		if !knownLang(l) {
+			return nil, fmt.Errorf("unknown language %q", l)
+		}
+		if v = strings.TrimSpace(strings.ReplaceAll(v, "\r\n", "\n")); v == "" {
+			continue
+		}
+		if utf8.RuneCountInString(v) > limit {
+			return nil, fmt.Errorf("the %s in %s is longer than %d characters", what, l, limit)
+		}
+		out[l] = v
+	}
+	return out, nil
 }
 
 func clipText(s string, n int) string {
@@ -369,7 +423,7 @@ func clipText(s string, n int) string {
 // fillNotice puts one user's details into a notice's placeholders: {name},
 // {days} (days left) and {data} (data left), with Persian digits in the
 // Persian text.
-func fillNotice(text string, u *store.User, now int64, fa bool) string {
+func fillNotice(text string, u *store.User, now int64, lang string) string {
 	if !strings.Contains(text, "{") {
 		return text
 	}
@@ -382,7 +436,7 @@ func fillNotice(text string, u *store.User, now int64, fa bool) string {
 	if u.DataLimit > 0 {
 		data = util.HumanBytes(max(0, u.DataLimit-u.Used()))
 	}
-	if fa {
+	if lang == "fa" {
 		days, data = faDigits(days), faDigits(data)
 	}
 	return strings.NewReplacer("{name}", u.Name, "{days}", days, "{data}", data).Replace(text)

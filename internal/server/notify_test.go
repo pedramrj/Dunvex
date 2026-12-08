@@ -8,6 +8,8 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -23,6 +25,9 @@ import (
 )
 
 const appUA = "Dunvex/1.0.0 (android; phone)"
+
+// en is a text in English only.
+func en(s string) map[string]string { return map[string]string{"en": s} }
 
 // notifyAns is the app's view of an answer.
 type notifyAns struct {
@@ -112,24 +117,26 @@ func TestAppNotifications(t *testing.T) {
 	// bad requests
 	for _, bad := range []map[string]any{
 		{"channel": "app", "audience": "all", "app": map[string]any{}},
-		{"channel": "app", "audience": "all", "app": map[string]any{"titleEn": "x", "action": map[string]any{"type": "link", "url": "javascript:alert(1)"}}},
-		{"channel": "app", "audience": "all", "app": map[string]any{"titleEn": "x", "priority": "loud"}},
-		{"channel": "app", "audience": "all", "app": map[string]any{"titleEn": "x", "expireAt": now - 10}},
-		{"channel": "app", "audience": "tag", "app": map[string]any{"titleEn": "x"}},
-		{"channel": "app", "audience": "all", "app": map[string]any{"titleEn": strings.Repeat("x", 101)}},
-		{"channel": "pigeon", "audience": "all", "app": map[string]any{"titleEn": "x"}},
+		{"channel": "app", "audience": "all", "app": map[string]any{"title": en("x"), "action": map[string]any{"type": "link", "url": "javascript:alert(1)"}}},
+		{"channel": "app", "audience": "all", "app": map[string]any{"title": en("x"), "priority": "loud"}},
+		{"channel": "app", "audience": "all", "app": map[string]any{"title": en("x"), "expireAt": now - 10}},
+		{"channel": "app", "audience": "tag", "app": map[string]any{"title": en("x")}},
+		{"channel": "app", "audience": "all", "app": map[string]any{"title": en(strings.Repeat("x", 101))}},
+		{"channel": "pigeon", "audience": "all", "app": map[string]any{"title": en("x")}},
+		{"channel": "app", "audience": "all", "app": map[string]any{"title": map[string]string{"xx": "x"}}},
+		{"channel": "app", "audience": "all", "app": map[string]any{"title": en(" "), "body": map[string]string{"ru": "\n"}}},
 	} {
 		if code, out := owner.do("POST", "/broadcasts", bad); code != 400 {
 			t.Fatalf("%v: %d %v", bad, code, out)
 		}
 	}
-	if code, _ := owner.do("POST", "/broadcasts", map[string]any{"channel": "both", "audience": "all", "app": map[string]any{"titleEn": "x"}}); code != 409 {
+	if code, _ := owner.do("POST", "/broadcasts", map[string]any{"channel": "both", "audience": "all", "app": map[string]any{"title": en("x")}}); code != 409 {
 		t.Fatalf("both without a bot: %d", code)
 	}
 
 	// the owner sends to everyone
 	code, out = owner.do("POST", "/broadcasts", map[string]any{"channel": "app", "audience": "all", "app": map[string]any{
-		"titleFa": "سلام {name}", "titleEn": "Hi {name}", "bodyEn": "{days} days left", "priority": "high",
+		"title": map[string]string{"fa": "سلام {name}", "en": "Hi {name}"}, "body": en("{days} days left"), "priority": "high",
 		"action": map[string]any{"type": "link", "url": "https://example.org/news"}}})
 	if code != 202 || out["total"] != 4.0 || out["startedAt"] == 0.0 {
 		t.Fatalf("send: %d %v", code, out)
@@ -140,7 +147,8 @@ func TestAppNotifications(t *testing.T) {
 		t.Fatalf("alice: %d %+v", code, ans)
 	}
 	it := ans.Items[0]
-	if it.Title.En != "Hi alice" || it.Title.Fa != "سلام alice" || it.Body.En != "10 days left" || it.Body.Fa != "10 days left" ||
+	if len(it.Title) != 2 || len(it.Body) != 2 || it.Title["en"] != "Hi alice" || it.Title["fa"] != "سلام alice" ||
+		it.Body["en"] != "10 days left" || it.Body["fa"] != "10 days left" ||
 		it.Priority != "high" || it.Auto != "" || it.Read || it.Action["type"] != "link" || it.Action["url"] != "https://example.org/news" {
 		t.Fatalf("item: %+v", it)
 	}
@@ -192,7 +200,7 @@ func TestAppNotifications(t *testing.T) {
 	}()
 	time.Sleep(300 * time.Millisecond)
 	code, out = owner.do("POST", "/broadcasts", map[string]any{"channel": "app", "audience": "selected",
-		"userIds": []int64{1, 2}, "app": map[string]any{"titleEn": "Maintenance tonight", "action": map[string]any{"type": "renew"}}})
+		"userIds": []int64{1, 2}, "app": map[string]any{"title": en("Maintenance tonight"), "action": map[string]any{"type": "renew"}}})
 	if code != 202 || out["total"] != 2.0 {
 		t.Fatalf("selected: %d %v", code, out)
 	}
@@ -203,7 +211,7 @@ func TestAppNotifications(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("the held request was not woken")
 	}
-	if held.took > 5*time.Second || len(held.ans.Items) != 1 || held.ans.Items[0].Title.Fa != "Maintenance tonight" ||
+	if held.took > 5*time.Second || len(held.ans.Items) != 1 || len(held.ans.Items[0].Title) != 1 || held.ans.Items[0].Title["en"] != "Maintenance tonight" ||
 		held.ans.Items[0].Action["type"] != "renew" || !strings.Contains(held.ans.Items[0].Action["url"].(string), "/sub/alice-token-0123456789") {
 		t.Fatalf("held: %v %+v", held.took, held.ans)
 	}
@@ -232,8 +240,9 @@ func TestAppNotifications(t *testing.T) {
 		t.Fatalf("bob: %+v", ans)
 	}
 
-	// a reseller reaches only their own users
-	code, out = reseller.do("POST", "/broadcasts", map[string]any{"channel": "app", "audience": "all", "app": map[string]any{"titleEn": "From your seller"}})
+	// a reseller reaches only their own users; written in Russian only, English carries the Russian
+	code, out = reseller.do("POST", "/broadcasts", map[string]any{"channel": "app", "audience": "all",
+		"app": map[string]any{"title": map[string]string{"ru": "От вашего продавца"}}})
 	if code != 202 || out["total"] != 1.0 {
 		t.Fatalf("reseller send: %d %v", code, out)
 	}
@@ -241,13 +250,14 @@ func TestAppNotifications(t *testing.T) {
 		t.Fatalf("reseller history: %v", out["notices"])
 	}
 	_, ans, _ = appCheck(t, ts.URL, "/sub/sam-token-0123456789/notify", appUA)
-	if len(ans.Items) != 2 || ans.Items[1].Title.En != "From your seller" {
+	if s := ans.Items[len(ans.Items)-1]; len(ans.Items) != 2 || len(s.Title) != 2 || s.Title["ru"] != "От вашего продавца" ||
+		s.Title["en"] != "От вашего продавца" || len(s.Body) != 2 || s.Body["en"] != "" {
 		t.Fatalf("sam: %+v", ans)
 	}
 
 	// later: nothing until its time comes
 	code, out = owner.do("POST", "/broadcasts", map[string]any{"channel": "app", "audience": "all",
-		"app": map[string]any{"titleEn": "Tomorrow", "startAt": now + 3600, "expireAt": now + 7200}})
+		"app": map[string]any{"title": en("Tomorrow"), "startAt": now + 3600, "expireAt": now + 7200}})
 	if code != 202 || out["startedAt"] != 0.0 || out["total"] != 0.0 {
 		t.Fatalf("scheduled: %d %v", code, out)
 	}
@@ -259,14 +269,14 @@ func TestAppNotifications(t *testing.T) {
 	st.DB.Exec(`UPDATE app_notices SET start_at=? WHERE id=?`, now-1, later)
 	srv.NoticeTick()
 	_, ans, _ = appCheck(t, ts.URL, fmt.Sprintf("/sub/carl-token-0123456789/notify?since=%d", ans.Cursor), appUA)
-	if len(ans.Items) != 1 || ans.Items[0].Title.En != "Tomorrow" || ans.Items[0].Expires != now+7200 {
+	if len(ans.Items) != 1 || ans.Items[0].Title["en"] != "Tomorrow" || ans.Items[0].Expires != now+7200 {
 		t.Fatalf("carl after: %+v", ans)
 	}
 
 	// pages of fifty
 	for i := 0; i < 55; i++ {
 		owner.do("POST", "/broadcasts", map[string]any{"channel": "app", "audience": "selected", "userIds": []int64{4},
-			"app": map[string]any{"titleEn": fmt.Sprint("many ", i), "priority": "low"}})
+			"app": map[string]any{"title": en(fmt.Sprint("many ", i)), "priority": "low"}})
 	}
 	_, page, _ := appCheck(t, ts.URL, "/sub/carl-token-0123456789/notify", appUA)
 	if len(page.Items) != 50 || !page.More {
@@ -330,7 +340,8 @@ func TestAppNotificationsBoth(t *testing.T) {
 	owner.do("POST", "/login", map[string]string{"username": "boss", "password": "owner-pass-1"})
 
 	msg := map[string]any{"channel": "both", "audience": "all", "button": true,
-		"app": map[string]any{"titleFa": "خبر <تازه>", "bodyFa": "سلام {name}", "titleEn": "News", "bodyEn": "Hi {name}"}}
+		"app": map[string]any{"title": map[string]string{"fa": "خبر <تازه>", "en": "News"},
+			"body": map[string]string{"fa": "سلام {name}", "en": "Hi {name}"}}}
 	// a test: the Telegram half to the bot's admins
 	if code, out := owner.do("POST", "/broadcasts", map[string]any{"channel": "both", "audience": "all", "test": true,
 		"app": msg["app"]}); code != 200 || out["sent"] != 1.0 {
@@ -359,7 +370,7 @@ func TestAppNotificationsBoth(t *testing.T) {
 		t.Fatalf("telegram: %v", got)
 	}
 	mu.Unlock()
-	if _, ans, _ := appCheck(t, ts.URL, "/sub/carl-token-0123456789/notify", appUA); len(ans.Items) != 1 || ans.Items[0].Body.En != "Hi carl" {
+	if _, ans, _ := appCheck(t, ts.URL, "/sub/carl-token-0123456789/notify", appUA); len(ans.Items) != 1 || ans.Items[0].Body["en"] != "Hi carl" {
 		t.Fatalf("app: %+v", ans)
 	}
 	_, out = owner.do("GET", "/broadcasts", nil)
@@ -396,10 +407,19 @@ func TestAppNotificationRules(t *testing.T) {
 	}
 	code, out := owner.do("PUT", "/notify/settings", map[string]any{"every": 60, "rules": map[string]any{
 		"expiry": map[string]any{"on": true, "days": 3}, "data80": map[string]any{"on": true}, "data100": map[string]any{"on": true},
-		"update": map[string]any{"on": true, "titleEn": "Update to {version}"}, "shutdown": map[string]any{"on": true},
-		"server": map[string]any{"on": true}}})
-	if code != 200 || out["every"] != 60.0 || out["rules"].(map[string]any)["update"].(map[string]any)["titleEn"] != "Update to {version}" {
+		"update":   map[string]any{"on": true, "title": map[string]string{"en": "Update to {version}", "fa": noticeDefaults["update"].Title["fa"]}},
+		"shutdown": map[string]any{"on": true}, "server": map[string]any{"on": true}}})
+	if code != 200 || out["every"] != 60.0 {
 		t.Fatalf("settings: %d %v", code, out)
+	}
+	if own := out["rules"].(map[string]any)["update"].(map[string]any)["title"].(map[string]any); len(own) != 1 || own["en"] != "Update to {version}" {
+		t.Fatalf("own wording (the default dropped): %v", own)
+	}
+	for _, bad := range []map[string]any{{"title": map[string]string{"xx": "x"}}, {"body": map[string]string{"zh": strings.Repeat("长", 1001)}}} {
+		bad["on"] = true
+		if code, out := owner.do("PUT", "/notify/settings", map[string]any{"rules": map[string]any{"expiry": bad}}); code != 400 {
+			t.Fatalf("%v: %d %v", bad, code, out)
+		}
 	}
 	os.MkdirAll(filepath.Join(srv.Home, "apps"), 0o755)
 	os.WriteFile(filepath.Join(srv.Home, "apps", "release.json"), []byte(`{"version":"1.2.0"}`), 0o644)
@@ -413,14 +433,16 @@ func TestAppNotificationRules(t *testing.T) {
 	if code != 200 || len(ans.Items) != 3 || ans.Poll.Every != 3600 {
 		t.Fatalf("eve: %d %+v", code, ans)
 	}
-	if it := auto["expiry"]; it.Body.En != "Days left: 2. Renew now to stay connected." || it.Body.Fa != "۲ روز مانده است. برای اینکه وصل بمانید، همین حالا تمدید کنید." ||
-		it.Action["type"] != "renew" || it.Expires != eve.ExpireAt {
+	if it := auto["expiry"]; it.Body["en"] != "Days left: 2. Renew now to stay connected." || it.Body["fa"] != "۲ روز مانده است. برای اینکه وصل بمانید، همین حالا تمدید کنید." ||
+		it.Body["ru"] != "Осталось дней: 2. Продлите сейчас, чтобы не потерять подключение." || len(it.Title) != len(noticeLangs) ||
+		len(it.Body) != len(noticeLangs) || it.Action["type"] != "renew" || it.Expires != eve.ExpireAt {
 		t.Fatalf("expiry: %+v", it)
 	}
-	if it := auto["data80"]; it.Body.En != "1.00 GiB left. Renew before it runs out." {
+	if it := auto["data80"]; it.Body["en"] != "1.00 GiB left. Renew before it runs out." {
 		t.Fatalf("data80: %+v", it)
 	}
-	if it := auto["update"]; it.Title.En != "Update to 1.2.0" || it.Action["version"] != "1.2.0" {
+	if it := auto["update"]; it.Title["en"] != "Update to 1.2.0" || it.Title["tr"] != "Dunvex'in yeni sürümü çıktı" ||
+		it.Body["zh"] != "1.2.0 版现可安装。" || it.Action["version"] != "1.2.0" {
 		t.Fatalf("update: %+v", it)
 	}
 	if _, ans, _ := appCheck(t, ts.URL, "/sub/trial-token-0123456789/notify", appUA); len(ans.Items) != 1 || ans.Items[0].Auto != "update" {
@@ -475,7 +497,7 @@ func TestAppNotificationRules(t *testing.T) {
 	srv.NoticeTick() // seen now: once
 	_, ans, _ = appCheck(t, ts.URL, fmt.Sprintf("/sub/eve-token-0123456789/notify?since=%d", cursor), appUA)
 	if len(ans.Items) != 1 || ans.Items[0].Auto != "server" || ans.Items[0].Action["key"] != fmt.Sprint(in2.ID) ||
-		!strings.Contains(ans.Items[0].Title.En, "Just added: ") || !strings.Contains(ans.Items[0].Title.En, protocol.Get("hysteria2").Name) {
+		!strings.Contains(ans.Items[0].Title["en"], "Just added: ") || !strings.Contains(ans.Items[0].Title["en"], protocol.Get("hysteria2").Name) {
 		t.Fatalf("new line: %+v", ans)
 	}
 	cursor = ans.Cursor
@@ -484,7 +506,7 @@ func TestAppNotificationRules(t *testing.T) {
 	relay := &store.Node{ID: 77, Name: "Tehran", Role: store.RoleRelay}
 	srv.noticeNetState(relay, "filtered", "shutdown")
 	_, ans, _ = appCheck(t, ts.URL, fmt.Sprintf("/sub/eve-token-0123456789/notify?since=%d", cursor), appUA)
-	if len(ans.Items) != 1 || ans.Items[0].Auto != "shutdown" || !strings.Contains(ans.Items[0].Body.En, "Tehran") || ans.Items[0].Action != nil {
+	if len(ans.Items) != 1 || ans.Items[0].Auto != "shutdown" || !strings.Contains(ans.Items[0].Body["en"], "Tehran") || ans.Items[0].Action != nil {
 		t.Fatalf("shutdown: %+v", ans)
 	}
 	sid, cursor := ans.Items[0].ID, ans.Cursor
@@ -515,7 +537,7 @@ func TestNoticePrune(t *testing.T) {
 	now := time.Now().Unix()
 	u := &store.User{Name: "u", UUID: util.UUID(), SubToken: "u-token-0123456789", Enabled: true}
 	st.CreateUser(u)
-	n := &store.Notice{CreatedAt: now - 90*86400, By: "boss", Audience: "all", TitleEn: "old", ExpireAt: now - 40*86400}
+	n := &store.Notice{CreatedAt: now - 90*86400, By: "boss", Audience: "all", Title: store.Texts{"en": "old"}, ExpireAt: now - 40*86400}
 	st.CreateNotice(n)
 	st.StartNotice(n.ID, []int64{u.ID, 9999}, now-90*86400)
 	items, _ := st.NoticesFor(u.ID, 0, 10)
@@ -526,5 +548,88 @@ func TestNoticePrune(t *testing.T) {
 	got, _ := st.NoticeByID(n.ID)
 	if left, _ := st.NoticesFor(u.ID, 0, 10); len(left) != 0 || got.Total != 2 || got.Delivered != 1 {
 		t.Fatalf("pruned: %d left, %+v", len(left), got)
+	}
+}
+
+// The texts the app gets: English always, every language written, the gaps
+// filled from English or else the first language written, each filled in the
+// language its text is in.
+func TestAppTexts(t *testing.T) {
+	fill := func(lang, text string) string { return strings.ReplaceAll(text, "{days}", lang+":3") }
+	for _, c := range []struct {
+		title, body store.Texts
+		wantT       map[string]string
+		wantB       map[string]string
+	}{
+		// Persian only: English carries the Persian, filled as Persian
+		{store.Texts{"fa": "سلام"}, store.Texts{"fa": "{days} روز"},
+			map[string]string{"fa": "سلام", "en": "سلام"}, map[string]string{"fa": "fa:3 روز", "en": "fa:3 روز"}},
+		// Chinese with no title of its own: English's
+		{store.Texts{"en": "Hi"}, store.Texts{"en": "{days} days", "zh": "{days} 天"},
+			map[string]string{"en": "Hi", "zh": "Hi"}, map[string]string{"en": "en:3 days", "zh": "zh:3 天"}},
+		// no English, two others: English takes the first in noticeLangs' order
+		{store.Texts{"tk": "Salam", "ru": "Привет"}, nil,
+			map[string]string{"en": "Привет", "ru": "Привет", "tk": "Salam"}, map[string]string{"en": "", "ru": "", "tk": ""}},
+		// nothing at all: English, empty
+		{nil, nil, map[string]string{"en": ""}, map[string]string{"en": ""}},
+	} {
+		gotT, gotB := appTexts(c.title, c.body, fill)
+		if fmt.Sprint(gotT) != fmt.Sprint(c.wantT) || fmt.Sprint(gotB) != fmt.Sprint(c.wantB) {
+			t.Errorf("%v / %v: got %v / %v, want %v / %v", c.title, c.body, gotT, gotB, c.wantT, c.wantB)
+		}
+	}
+	long, _ := appTexts(store.Texts{"my": strings.Repeat("က", 150)}, nil, fill)
+	if n := len([]rune(long["my"])); n != notifyTitle || long["en"] != long["my"] {
+		t.Errorf("clipped title: %d runes", n)
+	}
+	// Telegram's half: the bot's language, else English, else the first written, title and text together
+	for _, c := range []struct {
+		title, body        store.Texts
+		lang, wantT, wantB string
+	}{
+		{store.Texts{"fa": "ف", "en": "E"}, store.Texts{"en": "e"}, "fa", "ف", ""},
+		{store.Texts{"en": "E"}, store.Texts{"en": "e"}, "fa", "E", "e"},
+		{store.Texts{"zh": "中"}, store.Texts{"ar": "ع"}, "en", "中", ""},
+		{store.Texts{"zh": "中"}, store.Texts{"ar": "ع"}, "ar", "", "ع"},
+	} {
+		if gt, gb := pairIn(c.title, c.body, c.lang); gt != c.wantT || gb != c.wantB {
+			t.Errorf("pairIn %v %v %s: %q %q", c.title, c.body, c.lang, gt, gb)
+		}
+	}
+}
+
+// Every automatic notification has its own wording in every language the app
+// shows, with the same placeholders as the English and only its own.
+func TestNoticeDefaults(t *testing.T) {
+	ph := regexp.MustCompile(`\{[a-z]+\}`)
+	set := func(s string) string {
+		p := ph.FindAllString(s, -1)
+		slices.Sort(p)
+		return strings.Join(slices.Compact(p), " ")
+	}
+	for _, name := range noticeRuleNames {
+		d, ok := noticeDefaults[name]
+		if !ok {
+			t.Fatalf("%s: no default wording", name)
+		}
+		for what, texts := range map[string]store.Texts{"title": d.Title, "body": d.Body} {
+			if len(texts) != len(noticeLangs) {
+				t.Errorf("%s %s: %d languages, want %d", name, what, len(texts), len(noticeLangs))
+			}
+			for _, l := range noticeLangs {
+				v := texts[l]
+				if strings.TrimSpace(v) == "" || len([]rune(v)) > map[string]int{"title": notifyTitle, "body": notifyBody}[what] {
+					t.Errorf("%s %s %s: %q", name, what, l, v)
+				}
+				if set(v) != set(texts["en"]) {
+					t.Errorf("%s %s %s: placeholders %q, English has %q", name, what, l, set(v), set(texts["en"]))
+				}
+				for _, p := range ph.FindAllString(v, -1) {
+					if !slices.Contains(d.Fields, p) {
+						t.Errorf("%s %s %s: %s is not one of its fields %v", name, what, l, p, d.Fields)
+					}
+				}
+			}
+		}
 	}
 }

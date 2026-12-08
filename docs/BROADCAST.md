@@ -5,9 +5,10 @@ maintenance window, a renewal reminder. It reaches users who linked their Telegr
 button on their user page, which opens the bot with `/start` and their token). The bot must be set up in
 **Settings › Telegram**.
 
-**Send through** also offers the **Dunvex app** and **Both**: a notification with a title and text in Persian and
-English, what tapping it does, a priority, a send time and an end, delivered by the panel itself with no other service,
-and with delivered and read counts. That side works without a bot; see [Notifications to the Dunvex app](NOTIFICATIONS.md).
+**Send through** also offers the **Dunvex app** and **Both**: a notification with a title and text in any of the app's
+nine languages, what tapping it does, a priority, a send time and an end, delivered by the panel itself with no other
+service, and with delivered and read counts. That side works without a bot; see
+[Notifications to the Dunvex app](NOTIFICATIONS.md).
 
 ## Who gets it
 

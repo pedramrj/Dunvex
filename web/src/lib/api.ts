@@ -391,6 +391,11 @@ export type NoticeAction =
   | { type: "emergency"; relay?: string }
   | { type: "server"; key?: string; country?: string; name?: string };
 
+/** The languages an app notification can be written in (internal/server/notify.go keeps the same list). */
+export type NoticeLang = "fa" | "en" | "zh" | "ru" | "ar" | "tr" | "ur" | "my" | "tk";
+/** One text in several languages, by language code. */
+export type Texts = Partial<Record<NoticeLang, string>>;
+
 /** A notification for the Dunvex app: written by an admin, or an automatic one (rule). */
 export interface AppNotice {
   id: number;
@@ -404,10 +409,8 @@ export interface AppNotice {
   tag?: string;
   planId?: number;
   days?: number;
-  titleFa: string;
-  titleEn: string;
-  bodyFa: string;
-  bodyEn: string;
+  title: Texts;
+  body: Texts;
   action?: string; // NoticeAction as JSON
   priority: NoticePriority;
   startAt: number; // 0 = at once
@@ -422,12 +425,12 @@ export interface AppNotice {
 }
 
 export type NoticeRuleName = "expiry" | "data80" | "data100" | "update" | "shutdown" | "server";
-/** An automatic notification's settings ("" texts = the default wording). */
-export interface NoticeRule { on: boolean; days?: number; priority?: NoticePriority | ""; titleFa?: string; titleEn?: string; bodyFa?: string; bodyEn?: string }
+/** An automatic notification's settings (a language without its own text keeps the default wording). */
+export interface NoticeRule { on: boolean; days?: number; priority?: NoticePriority | ""; title?: Texts; body?: Texts }
 export interface NotifySettings {
   rules: Record<NoticeRuleName, NoticeRule>;
   every: number; // minutes between the app's background checks
-  defaults: Record<NoticeRuleName, { priority: NoticePriority; days?: number; titleFa: string; titleEn: string; bodyFa: string; bodyEn: string; fields: string[] }>;
+  defaults: Record<NoticeRuleName, { priority: NoticePriority; days?: number; title: Texts; body: Texts; fields: string[] }>;
   stats: Partial<Record<NoticeRuleName, { total: number; delivered: number; read: number }>>;
   recent: Partial<Record<NoticeRuleName, AppNotice[]>>;
   app: { users: number; platforms: Record<string, number>; versions: Record<string, number>; release: string };

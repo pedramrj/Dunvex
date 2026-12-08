@@ -116,9 +116,9 @@ it and what was tested are in [docs/PROTOCOLS.md](docs/PROTOCOLS.md).
 - **Broadcast.** One message to everyone, the active users, those running out or ended, or users you pick, with each
   person's name, days and data filled in, a live preview, a test to yourself and progress you can stop. Resellers
   reach only their own users. See [Broadcast](docs/BROADCAST.md).
-- **App notifications.** The same audiences, through Telegram, the Dunvex app or both: a title and text in Persian and
-  English, what tapping it does, a priority, a send time and an end, delivered and read counts, and taking it back.
-  The panel delivers them itself, with no Google or other service, over the subscription's own addresses. Automatic
+- **App notifications.** The same audiences, through Telegram, the Dunvex app or both: a title and text in any of the
+  app's nine languages, what tapping it does, a priority, a send time and an end, delivered and read counts, and taking
+  it back. The panel delivers them itself, with no Google or other service, over the subscription's own addresses. Automatic
   ones too: the subscription ending, data at 80% and 100%, a new app version, a relay in shutdown mode, a new server.
   See [Notifications to the Dunvex app](docs/NOTIFICATIONS.md).
 - **Support inbox.** Users write to the bot's support line in text or pictures. Each person becomes one conversation
@@ -338,10 +338,10 @@ amneziawg-go 3.1، mita 3.39 و TrustTunnel 1.3.
 - **پیام همگانی.** یک پیام برای همه، کاربران فعال، کسانی که اشتراکشان رو به پایان یا تمام شده، یا کاربرانی که خودتان
   انتخاب می‌کنید؛ با نام، روز و حجم ماندهٔ هر نفر، پیش‌نمایش زنده، ارسال آزمایشی برای خودتان و نوار پیشرفت با دکمهٔ
   توقف. نماینده‌ها فقط به کاربران خودشان پیام می‌دهند. راهنما: [پیام همگانی](docs/BROADCAST.md)
-- **اعلان برنامه.** همان گروه‌ها، از راه تلگرام، برنامهٔ Dunvex یا هر دو: عنوان و متن فارسی و انگلیسی، کاری که لمسش
-  می‌کند، اهمیت، زمان ارسال و پایان، شمار رسیده و خوانده، و پس گرفتن. خود پنل می‌رساندشان، بی گوگل یا سرویس دیگر، از
-  همان آدرس‌های اشتراک. خودکار هم: پایان نزدیک اشتراک، مصرف ۸۰ و ۱۰۰ درصد حجم، نسخهٔ تازهٔ برنامه، رفتن رله به حالت قطعی
-  و سرور تازه. راهنما: [اعلان برنامه](docs/NOTIFICATIONS.md)
+- **اعلان برنامه.** همان گروه‌ها، از راه تلگرام، برنامهٔ Dunvex یا هر دو: عنوان و متن به هر کدام از نه زبان برنامه،
+  کاری که لمسش می‌کند، اهمیت، زمان ارسال و پایان، شمار رسیده و خوانده، و پس گرفتن. خود پنل می‌رساندشان، بی گوگل یا سرویس
+  دیگر، از همان آدرس‌های اشتراک. خودکار هم: پایان نزدیک اشتراک، مصرف ۸۰ و ۱۰۰ درصد حجم، نسخهٔ تازهٔ برنامه، رفتن رله به
+  حالت قطعی و سرور تازه. راهنما: [اعلان برنامه](docs/NOTIFICATIONS.md)
 - **صندوق پشتیبانی.** کاربران در خط پشتیبانی ربات متن یا عکس می‌فرستند. هر نفر یک گفتگو در صفحهٔ پشتیبانی دارد، کنار
   مشخصات اشتراکش؛ جواب شما از راه ربات برمی‌گردد، رسیدها نشان می‌دهند پیام کی به تیم رسید، باز شد و جواب گرفت، و از خود
   تلگرام هم می‌شود جواب داد. راهنما: [پشتیبانی](docs/SUPPORT.md)

@@ -17,9 +17,11 @@ Telegram bot the page still works, for the app alone.
   **by plan**: the users whose latest purchase was that plan. The big number on each audience is who the channel
   reaches now: for the app, the users whose app checked in during the last 30 days; for both, those with Telegram
   linked or the app. The others still get the notification if they open the app before it ends.
-- **Title and text**, in Persian and in English (a title up to 100 characters, the text up to 1000). The app shows the
-  language the user picked; leave one language empty and the other shows instead. `{name}`, `{days}` (days left) and
-  `{data}` (data left) are filled in for each user, with Persian digits in the Persian text.
+- **Title and text**: a tab for Persian and one for English, and **+ Another language** for Chinese, Russian, Arabic,
+  Turkish, Urdu, Burmese or Turkmen (in each, a title up to 100 characters and the text up to 1000). One language is
+  enough. The app shows its own language; where you wrote nothing in it, users see the English, or the first language
+  you wrote when there is no English. `{name}`, `{days}` (days left) and `{data}` (data left) are filled in for each
+  user, with Persian digits in Persian text.
 - **When tapped**: just open it; **Renew** (the shop's renewal page for that user, or their subscription page when the
   shop is off); **Open a link** (a whole `http://` or `https://` address); **Update the app** (to the build in the
   panel's apps folder); **The 🆘 configs**; or **Show a server** (one of the panel's lines; owner and admins).
@@ -27,15 +29,17 @@ Telegram bot the page still works, for the app alone.
 - **When**: now, or later (up to 60 days ahead). A later one goes to whoever is in the audience at that time.
 - **Ends**: never, or at a set time (up to a year). Once it ends it leaves the apps' inboxes.
 - **Both**: the app gets the notification, and the Telegram bot sends the title in bold with the text under it, in the
-  bot's language (**Settings › Telegram**), with the **My account** button when it is on. While another broadcast is
+  bot's language (**Settings › Telegram**) when you wrote that one, else in English, else in the first language you
+  wrote, with the **My account** button when it is on. While another broadcast is
   being sent, the Telegram half waits and goes after it (for up to 6 hours). **Send me a test** sends the Telegram half
   to the bot's admins; the preview shows the app's side.
 
-The preview shows the notification as a phone shows it and as the app's inbox lists it, in either language, for a
-sample user.
+The preview shows the notification as a phone shows it and as the app's inbox lists it, in the language whose tab is
+open, for a sample user.
 
 **App notifications**, under the form, lists what was sent: the audience, the channel, the priority, what tapping it
-does, and for each one the **recipients**, how many apps **received** it and how many users **read** it. **Take back**
+does, the languages it was written in, and for each one the **recipients**, how many apps **received** it and how many
+users **read** it. **Take back**
 removes it from every app's inbox (and from the phone's notifications), and one not sent yet never goes; its Telegram
 half stops too while it is still being sent. Resellers reach only their own users and see only their own
 notifications.
@@ -56,8 +60,10 @@ it back when it no longer holds:
 
 The first four are looked at when the user's app checks in (at most once a minute per user). The other two follow the
 events: the shutdown notice when the panel hears the relay's new state, new servers and lines at the panel's
-once-a-minute look (the first look after the panel starts only notes what is there). Each has a default wording in both
-languages; a text written here replaces it, and an empty one keeps the default. The page shows how many each one sent,
+once-a-minute look (the first look after the panel starts only notes what is there). Each has a default wording in all
+nine of the app's languages (Persian, English, Chinese, Russian, Arabic, Turkish, Urdu, Burmese, Turkmen). Under
+**Wording**, pick a language: a text written there replaces that language's default, and an empty one keeps it (a ✎
+marks the languages you changed). The page shows how many each one sent,
 how many were received and read, the latest update, shutdown and new-server notices with **Take back**, and who has the
 app: users in the last 30 days, their platforms and versions, and the build in the apps folder.
 
@@ -126,11 +132,11 @@ Accept-Encoding: gzip
       "id": 9040,
       "at": 1765190000,
       "priority": "high",
-      "title": {"fa": "اشتراک شما به‌زودی تمام می‌شود", "en": "Your subscription ends soon"},
-      "body": {"fa": "۳ روز مانده است. …", "en": "Days left: 3. …"},
+      "title": {"en": "Renew before Friday", "fa": "تا جمعه تمدید کنید"},
+      "body": {"en": "3 days left. Renew now to keep your plan.", "fa": "۳ روز مانده است. همین حالا تمدید کنید."},
       "action": {"type": "renew", "url": "https://example.org/shop/?renew=…"},
       "expires": 1765794800,
-      "auto": "expiry",
+      "auto": "",
       "read": false
     }
   ],
@@ -156,7 +162,7 @@ Accept-Encoding: gzip
 | `id` | unique per user and delivery; dedupe by it (an answer can repeat an item when the one before was lost) |
 | `at` | when it was sent (Unix seconds) |
 | `priority` | `low`: inbox only (a badge, no system notification); `normal`: a system notification; `high`: heads-up, with sound |
-| `title`, `body` | plain text (no HTML, no Markdown), already filled in for this user; both languages always present (one may repeat the other); a title is at most 100 characters, a body 1000 |
+| `title`, `body` | plain text (no HTML, no Markdown) by language code, already filled in for this user (see **Languages** below); a title is at most 100 characters, a body 1000 |
 | `action` | what tapping it does (below); absent: text only |
 | `expires` | Unix seconds; drop it from the inbox after that (`0`: it stays) |
 | `auto` | `""` for a message an admin wrote; else the rule that sent it: `expiry`, `data80`, `data100`, `update`, `shutdown`, `server` |
@@ -164,6 +170,26 @@ Accept-Encoding: gzip
 
 Errors: `429` with `Retry-After` (seconds): wait that long. Anything else, or an answer that is not this JSON: back off
 (5 s, 15 s, 1 min, … up to 5 min).
+
+### Languages
+
+`title` and `body` are objects keyed by language code: `fa`, `en`, `zh`, `ru`, `ar`, `tr`, `ur`, `my`, `tk`.
+
+- Show the app's own language; when it is not a key, show `en`. `en` is always there.
+- The keys are `en` and the languages the notification was written in; an automatic one has all nine. Both objects have
+  the same keys, and every key holds text (`""` only as below).
+- Where one of the two was not written in a key's language, that key holds the English, else the first language written
+  in the order above. When an admin wrote no English, `en` therefore holds another language's text (Persian first):
+  take the direction (right to left or not) from the text itself, never from the key.
+- A notification may have no title or no text: then `title` (or `body`) is `""` in every language, never both.
+- `{days}` and `{data}` come with Persian digits in Persian text only.
+
+Written as a title in Persian and English and a text in Persian only, with a title and text in Russian, it arrives as:
+
+```json
+"title": {"fa": "تعمیرات امشب", "en": "Maintenance tonight", "ru": "Сегодня ночью техработы"},
+"body": {"fa": "سرورها ساعت ۲ بامداد دوباره راه می‌افتند.", "en": "سرورها ساعت ۲ بامداد دوباره راه می‌افتند.", "ru": "Серверы перезапустятся в 02:00."}
+```
 
 ### Actions
 
@@ -202,9 +228,9 @@ An unknown type: text only.
 | Method | Path | Role | |
 | --- | --- | --- | --- |
 | GET | `/broadcasts?days=7` | R | Also each audience's `app` and `either` counts, `plans`, the app `notices` with `total`, `delivered` and `read`, and `app` (`users`, `release`) |
-| POST | `/broadcasts` | R | `"channel": "app"` or `"both"`, with `app`: `titleFa`, `titleEn`, `bodyFa`, `bodyEn`, `action` (`{"type": …}` or null), `priority`, `startAt` (0 = now), `expireAt` (0 = never); `"audience": "plan"` with `plan` (its id). `"test": true` sends a "both"'s Telegram half to the bot's admins. Answers 202 with the notification |
+| POST | `/broadcasts` | R | `"channel": "app"` or `"both"`, with `app`: `title` and `body` (objects by language code, `{"en": "…", "fa": "…"}`; at least one text), `action` (`{"type": …}` or null), `priority`, `startAt` (0 = now), `expireAt` (0 = never); `"audience": "plan"` with `plan` (its id). `"test": true` sends a "both"'s Telegram half to the bot's admins. Answers 202 with the notification |
 | POST | `/broadcasts/app/{id}/cancel` | R | Take a notification back |
-| GET / PUT | `/notify/settings` | O | The automatic notifications: `rules` (`expiry`, `data80`, `data100`, `update`, `shutdown`, `server`, each `on`, `days`, `priority` and the four texts), `every` (minutes); GET adds `defaults`, `stats`, `recent` and `app` |
+| GET / PUT | `/notify/settings` | O | The automatic notifications: `rules` (`expiry`, `data80`, `data100`, `update`, `shutdown`, `server`, each `on`, `days`, `priority`, and the owner's own `title` and `body` by language code), `every` (minutes); GET adds `defaults` (each rule's wording in all nine languages and its `fields`), `stats`, `recent` and `app` |
 | GET | `/sub/<token>/notify` | the token | The app's notifications (above) |
 
 ---
@@ -227,9 +253,10 @@ An unknown type: text only.
   بسته**: کاربرانی که آخرین خریدشان آن بسته بوده است. عدد درشت هر گروه کسانی‌اند که این راه همین حالا به آن‌ها می‌رسد:
   برای برنامه، کاربرانی که برنامه‌شان در ۳۰ روز گذشته سر زده است؛ برای هر دو، کسانی که تلگرامشان وصل است یا برنامه را
   دارند. بقیه هم اگر پیش از پایان اعلان برنامه را باز کنند، آن را می‌گیرند.
-- **عنوان و متن** به فارسی و انگلیسی (عنوان تا ۱۰۰ نویسه و متن تا ۱۰۰۰). برنامه زبانی را نشان می‌دهد که کاربر انتخاب
-  کرده؛ اگر یکی را خالی بگذارید، دیگری به جایش می‌آید. `{name}`، `{days}` (روزهای مانده) و `{data}` (حجم مانده) برای هر
-  کاربر پر می‌شوند، در متن فارسی با رقم فارسی.
+- **عنوان و متن**: یک زبانه برای فارسی و یکی برای انگلیسی، و **+ زبان دیگر** برای چینی، روسی، عربی، ترکی، اردو، برمه‌ای
+  یا ترکمنی (در هر زبان عنوان تا ۱۰۰ نویسه و متن تا ۱۰۰۰). یک زبان کافی است. برنامه زبان خودش را نشان می‌دهد؛ برای زبانی
+  که ننوشته‌اید انگلیسی نشان داده می‌شود، و اگر انگلیسی هم ننوشته باشید، اولین زبانی که نوشته‌اید. `{name}`، `{days}`
+  (روزهای مانده) و `{data}` (حجم مانده) برای هر کاربر پر می‌شوند، در متن فارسی با رقم فارسی.
 - **با لمس اعلان**: فقط باز شود؛ **تمدید اشتراک** (صفحهٔ تمدید فروشگاه برای همان کاربر، یا اگر فروشگاه خاموش است صفحهٔ
   اشتراکش)؛ **باز کردن لینک** (آدرس کامل با `http://` یا `https://`)؛ **به‌روزرسانی برنامه** (به نسخهٔ پوشهٔ برنامه‌های
   پنل)؛ **کانفیگ‌های 🆘**؛ یا **نشان دادن یک سرور** (یکی از خط‌های پنل؛ برای مالک و مدیرها).
@@ -237,14 +264,16 @@ An unknown type: text only.
 - **زمان ارسال**: همین حالا یا بعداً (تا ۶۰ روز بعد). اعلانِ بعداً به کسانی می‌رسد که آن موقع در گروه‌اند.
 - **پایان**: بی‌پایان یا در زمان مشخص (تا یک سال). پس از پایان از صندوق برنامه‌ها برداشته می‌شود.
 - **هر دو**: اعلان به برنامه می‌رسد و ربات تلگرام هم عنوان را پررنگ و متن را زیرش می‌فرستد، به زبان ربات (**تنظیمات ›
-  تلگرام**)، و اگر روشن باشد با دکمهٔ **حساب من**. اگر پیام همگانی دیگری در حال ارسال باشد، نیمهٔ تلگرام صبر می‌کند و
+  تلگرام**) اگر به آن زبان نوشته باشید، وگرنه به انگلیسی، وگرنه به اولین زبانی که نوشته‌اید، و اگر روشن باشد با دکمهٔ
+  **حساب من**. اگر پیام همگانی دیگری در حال ارسال باشد، نیمهٔ تلگرام صبر می‌کند و
   بعد از آن می‌رود (تا ۶ ساعت). **ارسال آزمایشی به من** نیمهٔ تلگرام را برای مدیران ربات می‌فرستد؛ پیش‌نمایش سمت برنامه
   را نشان می‌دهد.
 
-پیش‌نمایش، اعلان را همان‌طور که روی گوشی دیده می‌شود و در صندوق برنامه می‌آید نشان می‌دهد، به هر دو زبان و برای یک
-کاربر نمونه.
+پیش‌نمایش، اعلان را همان‌طور که روی گوشی دیده می‌شود و در صندوق برنامه می‌آید نشان می‌دهد، به زبان زبانه‌ای که باز است
+و برای یک کاربر نمونه.
 
-بخش **اعلان‌های برنامه** زیر فرم، فرستاده‌ها را نشان می‌دهد: گروه، راه، اهمیت، کاری که لمسش می‌کند، و برای هرکدام
+بخش **اعلان‌های برنامه** زیر فرم، فرستاده‌ها را نشان می‌دهد: گروه، راه، اهمیت، کاری که لمسش می‌کند، زبان‌هایی که به
+آن‌ها نوشته شده، و برای هرکدام
 **گیرنده‌ها**، چند برنامه آن را **گرفتند** و چند کاربر **خواندند**. **پس گرفتن** آن را از صندوق همهٔ برنامه‌ها (و از
 اعلان‌های گوشی) برمی‌دارد، و اگر هنوز نرفته باشد دیگر نمی‌رود؛ نیمهٔ تلگرامش هم اگر در حال ارسال باشد، می‌ایستد.
 نماینده‌ها فقط به کاربران خودشان می‌فرستند و فقط اعلان‌های خودشان را می‌بینند.
@@ -265,8 +294,10 @@ An unknown type: text only.
 
 چهار تای اول هر بار که برنامهٔ کاربر سر می‌زند بررسی می‌شوند (برای هر کاربر حداکثر دقیقه‌ای یک بار). دو تای دیگر دنبال
 رویدادند: اعلان قطعی وقتی پنل وضع تازهٔ رله را می‌شنود، و سرور و خط تازه در بررسی دقیقه‌ای پنل (اولین بررسی پس از روشن
-شدن پنل فقط آن‌چه هست را یادداشت می‌کند). هرکدام متن پیش‌فرضی به هر دو زبان دارد؛ متنی که این‌جا بنویسید جایش را
-می‌گیرد و خالی گذاشتن، پیش‌فرض را نگه می‌دارد. صفحه نشان می‌دهد هرکدام چند تا فرستاده و چند تا رسیده و خوانده شده،
+شدن پنل فقط آن‌چه هست را یادداشت می‌کند). هرکدام متن پیش‌فرضی به هر نه زبان برنامه دارد (فارسی، انگلیسی، چینی، روسی،
+عربی، ترکی، اردو، برمه‌ای، ترکمنی). در **متن اعلان** زبانی را انتخاب کنید: متنی که آن‌جا بنویسید جای پیش‌فرض همان زبان
+را می‌گیرد و خالی گذاشتن، پیش‌فرض را نگه می‌دارد (زبان‌هایی که عوض کرده‌اید با ✎ مشخص‌اند). صفحه نشان می‌دهد هرکدام چند
+تا فرستاده و چند تا رسیده و خوانده شده،
 آخرین اعلان‌های نسخهٔ تازه، قطعی و سرور تازه را با دکمهٔ **پس گرفتن**، و این‌که چه کسانی برنامه را دارند: کاربران ۳۰
 روز گذشته، سیستم‌عامل‌ها و نسخه‌هایشان، و نسخهٔ پوشهٔ برنامه‌ها.
 
@@ -340,7 +371,7 @@ Accept-Encoding: gzip
 | `id` | برای هر کاربر و هر بار رساندن یکتا؛ تکراری‌ها را با آن کنار بگذارید (اگر جواب قبلی گم شده باشد، اعلانی تکرار می‌شود) |
 | `at` | زمان فرستادن (ثانیهٔ یونیکس) |
 | `priority` | `low`: فقط در صندوق (نشان روی آیکون، بی اعلان سیستمی)؛ `normal`: اعلان سیستمی؛ `high`: اعلان فوری با صدا |
-| `title`، `body` | متن ساده (بی HTML و Markdown)، از پیش برای همین کاربر پرشده؛ هر دو زبان همیشه هست (یکی ممکن است تکرار دیگری باشد)؛ عنوان حداکثر ۱۰۰ نویسه و متن ۱۰۰۰ |
+| `title`، `body` | متن ساده (بی HTML و Markdown) با کد زبان، از پیش برای همین کاربر پرشده (بخش **زبان‌ها** را پایین‌تر ببینید)؛ عنوان حداکثر ۱۰۰ نویسه و متن ۱۰۰۰ |
 | `action` | کاری که لمسش می‌کند (پایین‌تر)؛ نبودنش: فقط متن |
 | `expires` | ثانیهٔ یونیکس؛ پس از آن از صندوق بردارید (`0`: می‌ماند) |
 | `auto` | `""` برای پیامی که مدیر نوشته؛ وگرنه قاعده‌ای که آن را فرستاده: `expiry`، `data80`، `data100`، `update`، `shutdown`، `server` |
@@ -348,6 +379,21 @@ Accept-Encoding: gzip
 
 خطاها: `429` با `Retry-After` (به ثانیه): همان‌قدر صبر کنید. هر چیز دیگر، یا جوابی که این JSON نیست: با فاصلهٔ رو به
 افزایش دوباره بپرسید (۵ ثانیه، ۱۵ ثانیه، ۱ دقیقه، … تا ۵ دقیقه).
+
+### زبان‌ها
+
+`title` و `body` شیءهایی با کد زبان‌اند: `fa`، `en`، `zh`، `ru`، `ar`، `tr`، `ur`، `my`، `tk`.
+
+- زبان خود برنامه را نشان دهید؛ اگر آن کد نبود، `en` را. `en` همیشه هست.
+- کدها `en` و زبان‌هایی‌اند که اعلان به آن‌ها نوشته شده؛ اعلان خودکار هر نه تا را دارد. هر دو شیء کدهای یکسان دارند و
+  زیر هر کد متن هست (`""` فقط در حالت پایین).
+- اگر یکی از این دو به زبان یک کد نوشته نشده باشد، زیر آن کد انگلیسی می‌آید، وگرنه اولین زبانی که نوشته شده به ترتیب
+  بالا. پس وقتی مدیر انگلیسی ننوشته، `en` متن زبانی دیگر را دارد (اول فارسی): جهت متن (راست به چپ یا نه) را از خود متن
+  بگیرید، هرگز از کد.
+- اعلان ممکن است عنوان یا متن نداشته باشد: آن‌وقت `title` (یا `body`) در همهٔ زبان‌ها `""` است، هرگز هر دو.
+- `{days}` و `{data}` فقط در متن فارسی با رقم فارسی می‌آیند.
+
+نمونه‌اش در بخش انگلیسی است: عنوانی به فارسی و انگلیسی و متنی فقط به فارسی، با عنوان و متن روسی.
 
 ### کارهای لمس
 

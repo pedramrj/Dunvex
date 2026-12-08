@@ -1,10 +1,10 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { BellRing, ChevronDown, Info as InfoIcon, Smartphone, Timer } from "lucide-react";
-import { api, type AppNotice, type NoticePriority, type NoticeRule, type NoticeRuleName, type NotifySettings } from "../lib/api";
+import { api, type AppNotice, type NoticeLang, type NoticePriority, type NoticeRule, type NoticeRuleName, type NotifySettings, type Texts } from "../lib/api";
 import { cx } from "../lib/format";
 import { useI18n, type Key } from "../lib/i18n";
-import { Badge, Button, Input, Label, Panel, Segmented, Skeleton, Textarea, Toggle, useConfirm, useToast } from "./ui";
-import { BODY_MAX, NoticeRow, NoticeStats, TITLE_MAX } from "./AppNotify";
+import { Badge, Button, Input, Label, Panel, Segmented, Select, Skeleton, Textarea, Toggle, useConfirm, useToast } from "./ui";
+import { BODY_MAX, NOTICE_LANGS, NoticeRow, NoticeStats, TITLE_MAX, langDir } from "./AppNotify";
 
 // Settings › App notifications (owner): the automatic notifications the panel
 // sends to the Dunvex app by itself, their wording, how often the app checks
@@ -15,13 +15,14 @@ const events: NoticeRuleName[] = ["update", "shutdown", "server"];
 const platformName: Record<string, string> = { android: "Android", ios: "iOS", windows: "Windows", linux: "Linux", macos: "macOS", "": "?" };
 
 /** The rules in one shape, to tell whether anything changed. */
+const texts = (x?: Texts) => NOTICE_LANGS.map(({ code }) => (x?.[code] ?? "").trim());
 const canon = (rules: Record<NoticeRuleName, NoticeRule>) => JSON.stringify(names.map((k) => {
   const r = rules[k] ?? { on: false };
-  return [!!r.on, r.days || 0, r.priority || "", (r.titleFa ?? "").trim(), (r.titleEn ?? "").trim(), (r.bodyFa ?? "").trim(), (r.bodyEn ?? "").trim()];
+  return [!!r.on, r.days || 0, r.priority || "", texts(r.title), texts(r.body)];
 }));
 
 export function NotifyTab() {
-  const { t, n } = useI18n();
+  const { t, n, lang } = useI18n();
   const toast = useToast();
   const confirm = useConfirm();
   const [info, setInfo] = useState<NotifySettings | null>(null);
@@ -29,6 +30,7 @@ export function NotifyTab() {
   const [every, setEvery] = useState(30);
   const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState<NoticeRuleName | "">("");
+  const [wl, setWl] = useState<NoticeLang>(lang); // the language whose wording is being changed
   const take = (r: NotifySettings) => { setInfo(r); setRules(r.rules); setEvery(r.every || 30); };
   const load = () => api<NotifySettings>("notify/settings").then(take).catch((e) => toast(e.message, "error"));
   useEffect(() => { load(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -104,14 +106,19 @@ export function NotifyTab() {
                   </button>
                 </div>
                 {open === name && (
-                  <div className="mt-3 ms-14 grid gap-3 sm:grid-cols-2">
-                    <p className="sm:col-span-2 text-[12px] text-ink3">
-                      {t("ntDefaultHint")} {t("ntFields")} {d.fields.map((f) => <bdi key={f} dir="ltr" className="mono text-[11.5px] px-1.5 py-0.5 rounded-md bg-fg/[.06] me-1">{f}</bdi>)}
-                    </p>
-                    <Wording label={`${t("ntTitle")} · ${t("ntLangFa")}`} dir="rtl" max={TITLE_MAX} value={r.titleFa ?? ""} ph={d.titleFa} onChange={(v) => set(name, { titleFa: v })} />
-                    <Wording label={`${t("ntTitle")} · ${t("ntLangEn")}`} dir="ltr" max={TITLE_MAX} value={r.titleEn ?? ""} ph={d.titleEn} onChange={(v) => set(name, { titleEn: v })} />
-                    <Wording label={`${t("ntBody")} · ${t("ntLangFa")}`} dir="rtl" max={BODY_MAX} value={r.bodyFa ?? ""} ph={d.bodyFa} onChange={(v) => set(name, { bodyFa: v })} long />
-                    <Wording label={`${t("ntBody")} · ${t("ntLangEn")}`} dir="ltr" max={BODY_MAX} value={r.bodyEn ?? ""} ph={d.bodyEn} onChange={(v) => set(name, { bodyEn: v })} long />
+                  <div className="mt-3 ms-14 flex flex-col gap-3">
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+                      <span className="inline-flex items-center gap-2 text-[13px] text-ink2">
+                        {t("ntWordingLang")}
+                        <Select className="!w-auto !h-8 text-[13px]" value={wl} onChange={(v) => setWl(v as NoticeLang)}
+                          options={NOTICE_LANGS.map(({ code, name: ln }) => ({ value: code, label: (r.title?.[code] ?? "").trim() || (r.body?.[code] ?? "").trim() ? `${ln} ✎` : ln }))} />
+                      </span>
+                      <span className="text-[12px] text-ink3">
+                        {t("ntDefaultHint")} {t("ntFields")} {d.fields.map((f) => <bdi key={f} dir="ltr" className="mono text-[11.5px] px-1.5 py-0.5 rounded-md bg-fg/[.06] me-1">{f}</bdi>)}
+                      </span>
+                    </div>
+                    <Wording label={t("ntTitle")} lang={wl} max={TITLE_MAX} value={r.title?.[wl] ?? ""} ph={d.title[wl] ?? ""} onChange={(v) => set(name, { title: { ...r.title, [wl]: v } })} />
+                    <Wording label={t("ntBody")} lang={wl} max={BODY_MAX} value={r.body?.[wl] ?? ""} ph={d.body[wl] ?? ""} onChange={(v) => set(name, { body: { ...r.body, [wl]: v } })} long />
                   </div>
                 )}
                 {recent.length > 0 && (
@@ -152,16 +159,17 @@ function Fact({ label, hint, children }: { label: string; hint?: string; childre
   );
 }
 
-function Wording({ label, dir, max, value, ph, onChange, long }: { label: string; dir: "rtl" | "ltr"; max: number; value: string; ph: string; onChange: (v: string) => void; long?: boolean }) {
+function Wording({ label, lang, max, value, ph, onChange, long }: { label: string; lang: NoticeLang; max: number; value: string; ph: string; onChange: (v: string) => void; long?: boolean }) {
   const { n } = useI18n();
   const len = [...value].length;
+  const dir = langDir(lang);
   return (
-    <div className={long ? "sm:col-span-1" : undefined}>
+    <div>
       <Label hint={value ? <span className={cx("num", len > max && "text-bad")}>{n(len)} / {n(max)}</span> : undefined}>{label}</Label>
       {long ? (
-        <Textarea dir={dir} rows={3} value={value} placeholder={ph} onChange={(e) => onChange(e.target.value)} className="leading-relaxed !min-h-20" />
+        <Textarea dir={dir} lang={lang} rows={3} value={value} placeholder={ph} onChange={(e) => onChange(e.target.value)} className="leading-relaxed !min-h-20" />
       ) : (
-        <Input dir={dir} value={value} placeholder={ph} onChange={(e) => onChange(e.target.value)} />
+        <Input dir={dir} lang={lang} value={value} placeholder={ph} onChange={(e) => onChange(e.target.value)} />
       )}
     </div>
   );
