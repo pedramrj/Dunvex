@@ -401,3 +401,53 @@ func countryName(cc string) string {
 	}
 	return cc
 }
+
+// ---------------------------------------------------------------- the app
+
+// appRegion is the user's country as the Dunvex app's own subscription
+// format carries it ("region"): the app shows it and keeps the country's
+// profile from its copy of internal/regions/regions.json.
+type appRegion struct {
+	Code     string `json:"code"`     // the country the panel counts the user in
+	From     string `json:"from"`     // why: user, tag, detected, seen or default
+	SeenFrom string `json:"seenFrom"` // the country the subscription is fetched from now, served or not ("" unknown)
+}
+
+// appDirect is what the app sends straight from the device ("direct"): the
+// user's country's own domains and its geosite.dat and geoip.dat lists,
+// expanded by the panel so the app needs neither file, and the resolvers for
+// those names (none: the device's usual ones).
+type appDirect struct {
+	Suffix  []string `json:"suffix"`
+	Full    []string `json:"full,omitempty"`
+	Keyword []string `json:"keyword,omitempty"`
+	Regex   []string `json:"regex,omitempty"`
+	CIDR4   []string `json:"cidr4,omitempty"`
+	DNS     []string `json:"dns,omitempty"`
+}
+
+// appCountry is what the app's format carries about a user's country: its
+// "region", its "direct" lists (nil when the owner turned direct routing off
+// in Routing) and the sites the app's network watch tries ("lynx.probes",
+// {"domestic": [...], "foreign": [...]} as https:// URLs).
+type appCountry struct {
+	Region appRegion
+	Direct *appDirect
+	Probes map[string][]string
+}
+
+// appCountry is user u's country for the app (r is the subscription fetch, or nil).
+func (s *Server) appCountry(r *http.Request, u *store.User) appCountry {
+	p, from := s.userRegion(r, u)
+	if p == nil {
+		return appCountry{}
+	}
+	c := appCountry{Region: appRegion{Code: p.Code, From: from}, Probes: p.Probes()}
+	if r != nil {
+		_, c.Region.SeenFrom = s.clientNet(r, u)
+	}
+	if l := s.domesticDirect(p); l != nil {
+		c.Direct = &appDirect{Suffix: l.suffix, Full: l.full, Keyword: l.keyword, Regex: l.regex, CIDR4: l.cidr4, DNS: p.DNS}
+	}
+	return c
+}

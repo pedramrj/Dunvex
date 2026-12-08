@@ -20,6 +20,7 @@ import (
 	"github.com/pedramrj/dunvex/internal/protocol"
 	"github.com/pedramrj/dunvex/internal/regions"
 	"github.com/pedramrj/dunvex/internal/relay"
+	"github.com/pedramrj/dunvex/internal/routing"
 	"github.com/pedramrj/dunvex/internal/store"
 	"github.com/pedramrj/dunvex/internal/util"
 )
@@ -232,6 +233,60 @@ func TestSubscriptionByCountry(t *testing.T) {
 	x := string(srv.xrayProfile(httptest.NewRequest("GET", "/sub/x", nil), ru, now))
 	if !strings.Contains(x, `"domain:ru"`) || strings.Contains(x, `"domain:ir"`) {
 		t.Errorf("Russia's Xray profile: %s", x)
+	}
+}
+
+// The Dunvex app's own format carries the user's country, its sites and
+// addresses to send direct with the resolvers for them, and the sites the
+// app's network watch tries there.
+func TestAppCountry(t *testing.T) {
+	srv, st := iranServer(t)
+	regionGeo(t, srv)
+	bin := filepath.Join(srv.Home, "bin")
+	os.MkdirAll(bin, 0o755)
+	geodata.WriteSite(filepath.Join(bin, "geosite.dat"), map[string][]geodata.Domain{
+		"cn": {{Kind: geodata.Suffix, Value: "baidu.com"}, {Kind: geodata.Full, Value: "www.qq.com"}},
+	})
+	geodata.WriteIP(filepath.Join(bin, "geoip.dat"), map[string][]string{"cn": {"1.0.1.0/24"}})
+	srv.Mgr = engine.NewManager(st, bin, filepath.Join(srv.Home, "run"), func() protocol.Env { return srv.Env() })
+	st.SetSetting(regions.ServedKey, "IR,CN")
+	plain := &store.User{Name: "plain"}
+
+	a := srv.appCountry(reqFrom("203.0.113.5"), plain) // fetched from China
+	if a.Region != (appRegion{Code: "CN", From: regionFromDetected, SeenFrom: "CN"}) {
+		t.Fatalf("China's region: %+v", a.Region)
+	}
+	if d := a.Direct; d == nil || strings.Join(d.Suffix, ",") != "cn,xn--fiqs8s,xn--fiqz9s,baidu.com" || strings.Join(d.Full, ",") != "www.qq.com" ||
+		strings.Join(d.CIDR4, ",") != "1.0.1.0/24" || strings.Join(d.DNS, ",") != "https://223.5.5.5/dns-query,https://1.12.12.12/dns-query" {
+		t.Fatalf("China's direct lists: %+v", a.Direct)
+	}
+	if a.Probes["domestic"][0] != "https://www.baidu.com/" || strings.Contains(fmt.Sprint(a.Probes["foreign"]), "google") {
+		t.Fatalf("China's probes: %v", a.Probes)
+	}
+	b, _ := json.Marshal(struct {
+		Region appRegion  `json:"region"`
+		Direct *appDirect `json:"direct,omitempty"`
+	}{a.Region, a.Direct})
+	if !strings.Contains(string(b), `"region":{"code":"CN","from":"detected","seenFrom":"CN"},"direct":{"suffix":["cn",`) ||
+		!strings.Contains(string(b), `"cidr4":["1.0.1.0/24"],"dns":["https://223.5.5.5/dns-query"`) || strings.Contains(string(b), "keyword") {
+		t.Fatalf("the app's JSON: %s", b)
+	}
+
+	// fetched from Turkey, which the panel does not serve: counted in the default
+	a = srv.appCountry(reqFrom("192.0.2.9"), plain)
+	if a.Region != (appRegion{Code: "IR", From: regionFromDefault, SeenFrom: "TR"}) || a.Direct == nil || a.Direct.DNS != nil ||
+		strings.Join(a.Direct.Suffix, ",") != "ir,xn--mgba3a4f16a" || a.Probes["domestic"][0] != "https://www.aparat.com/" {
+		t.Fatalf("Iran's: %+v %+v %v", a.Region, a.Direct, a.Probes)
+	}
+
+	// direct routing turned off in Routing: no lists, the rest as before
+	rs := routing.Load(st)
+	rs.ClientDomestic = false
+	if _, err := routing.Save(st, rs); err != nil {
+		t.Fatal(err)
+	}
+	if a = srv.appCountry(nil, plain); a.Direct != nil || a.Region != (appRegion{Code: "IR", From: regionFromDefault}) || len(a.Probes["foreign"]) != 4 {
+		t.Fatalf("without direct routing: %+v %+v %v", a.Region, a.Direct, a.Probes)
 	}
 }
 
