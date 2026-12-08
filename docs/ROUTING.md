@@ -34,7 +34,7 @@ be:
 | Through WARP | They open with a Cloudflare address; the server's address stays hidden. |
 
 **On users' devices** (on by default, *Each user's own country's sites open directly on their devices*): the
-sing-box and Clash subscriptions send the sites and addresses of the user's own country (as the panel counts it,
+sing-box, Clash and Xray JSON subscriptions send the sites and addresses of the user's own country (as the panel counts it,
 [COUNTRIES.md](COUNTRIES.md)) straight from the phone, outside the VPN, and resolve those names with the phone's own
 DNS; in China with AliDNS and DNSPod over HTTPS, and Clash sends Chinese addresses direct without resolving them.
 Banks and sites that refuse foreign addresses work, and that traffic does not use the server. Apps that only take

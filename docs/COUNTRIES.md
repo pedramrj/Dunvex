@@ -20,7 +20,7 @@ Oman, Egypt, Belarus, Vietnam, Uzbekistan, Kazakhstan, Venezuela, Cuba and Ethio
 | Part | Follows | What happens |
 | --- | --- | --- |
 | Config order | the user's country | Configs that carried traffic this week for users on the same operator still come first and the ones that barely move still come last. Among the configs in between, the presets the profile prefers come first and the ones it says are detected there go last. When the panel serves more than one country, the ones through a relay in another country come after the rest of them. Nothing is hidden. Off with Settings › Subscription › *Order subscriptions by the user's operator*. |
-| Sites that open directly | the user's country | With *Each user's own country's sites open directly on their devices* on (Routing), sing-box and Clash subscriptions send the country's own sites and addresses straight from the device, outside the VPN, resolved by the device's DNS; in China by AliDNS and DNSPod over HTTPS. |
+| Sites that open directly | the user's country | With *Each user's own country's sites open directly on their devices* on (Routing), sing-box, Clash and Xray subscriptions send the country's own sites and addresses straight from the device, outside the VPN, resolved by the device's DNS; in China by AliDNS and DNSPod over HTTPS. |
 | Server routing | the countries served | Routing › *The countries' own sites* (direct, block or WARP) covers the own sites of every country the panel serves. |
 | Emergency configs | the user's country | The 🆘 configs in a subscription are those of the relays in the user's country. |
 | Emergency pack | the user's country | Names the country and its domain, with its own tips: past shutdowns, whitelists, mobile cuts, a poor CDN, blocked QUIC. |
@@ -433,7 +433,7 @@ Dunvex برای کاربرانِ هر کشوری است که اینترنت را
 | بخش | پیرو | چه می‌شود |
 | --- | --- | --- |
 | ترتیب کانفیگ‌ها | کشور کاربر | کانفیگ‌هایی که این هفته برای کاربرانِ همان اپراتور ترافیک رسانده‌اند هنوز اول می‌آیند و کم‌جان‌ها آخر. در میانهٔ فهرست، پریست‌هایی که پروفایل ترجیح می‌دهد اول و آن‌هایی که می‌گوید آن‌جا شناسایی می‌شوند آخر می‌روند. وقتی پنل به بیش از یک کشور سرویس می‌دهد، آن‌هایی که از رلهٔ کشوری دیگر می‌گذرند بعد از بقیهٔ آن‌ها می‌آیند. چیزی پنهان نمی‌شود. خاموش‌کردن: تنظیمات › اشتراک › *ترتیب اشتراک بر اساس اپراتور کاربر*. |
-| سایت‌هایی که مستقیم باز می‌شوند | کشور کاربر | وقتی *سایت‌های کشور هر کاربر روی دستگاه خودش مستقیم باز شوند* (مسیریابی) روشن است، اشتراک sing-box و Clash سایت‌ها و نشانی‌های خودِ آن کشور را مستقیم از دستگاه و بیرون از VPN می‌فرستد و با DNS خود دستگاه حل می‌کند؛ در چین با AliDNS و DNSPod روی HTTPS. |
+| سایت‌هایی که مستقیم باز می‌شوند | کشور کاربر | وقتی *سایت‌های کشور هر کاربر روی دستگاه خودش مستقیم باز شوند* (مسیریابی) روشن است، اشتراک sing-box، Clash و Xray سایت‌ها و نشانی‌های خودِ آن کشور را مستقیم از دستگاه و بیرون از VPN می‌فرستد و با DNS خود دستگاه حل می‌کند؛ در چین با AliDNS و DNSPod روی HTTPS. |
 | مسیریابی سرور | کشورهای سرویس‌گرفته | مسیریابی › *سایت‌های داخلی کشورها* (مستقیم، مسدود یا WARP) سایت‌های خودِ همهٔ کشورهایی را که پنل سرویس می‌دهد در بر می‌گیرد. |
 | کانفیگ‌های اضطراری | کشور کاربر | کانفیگ‌های 🆘 اشتراک مال رله‌های کشور خود کاربرند. |
 | بستهٔ اضطراری | کشور کاربر | نام کشور و دامنه‌اش را می‌برد و نکته‌های خودش را دارد: قطعی‌های گذشته، لیست سفید، قطع اینترنت همراه، CDN ضعیف، QUIC بسته. |
