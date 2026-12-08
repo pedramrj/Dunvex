@@ -42,20 +42,20 @@ Role: **R** any admin (resellers see only their own users), **A** admin or owner
 | GET | `/events?limit=200` | A | Event log |
 | GET | `/network/geo` | A | The server's own location |
 | GET | `/network/clients` | A | Devices of the last 5 minutes by country (counts only, looked up offline) |
-| GET | `/nodes` | A | Other servers with their state |
-| POST | `/nodes` | O | Add a server: `{"name":"Frankfurt","token":"dvxnode1.…"}` (pairs at once); a relay adds `"role":"relay","relayTarget":0,"relayShift":0,"relayOnly":false` (see [RELAY.md](RELAY.md)) |
-| PUT | `/nodes/{id}` | O | Rename, change the address or the domain (`"domain":"de.example.com"`), or turn a server off and on |
+| GET | `/nodes` | A | Other servers with their state; a relay also has `country` (the owner's choice, `""` = from its address) and `region` (the country it stands in) |
+| POST | `/nodes` | O | Add a server: `{"name":"Frankfurt","token":"dvxnode1.…"}` (pairs at once); a relay adds `"role":"relay","relayTarget":0,"relayShift":0,"relayOnly":false` and may add `"country":"RU"` (see [RELAY.md](RELAY.md)) |
+| PUT | `/nodes/{id}` | O | Rename, change the address or the domain (`"domain":"de.example.com"`), set a relay's country (`"country":"RU"`, `""` = from its address), or turn a server off and on |
 | PUT | `/nodes/{id}/names` | O | A server's or relay's other names, configs through each (see [NODES.md](NODES.md)) |
 | POST | `/nodes/{id}/point` | O | Make one of its names point at it through Cloudflare |
 | POST | `/nodes/{id}/update` · `/nodes/update` | O | Bring one node, or every node that is behind, to the panel's version (see [NODES.md](NODES.md)) |
 | DELETE | `/nodes/{id}` | O | Remove a server and its protocols (the node is released) |
 | POST | `/nodes/{id}/sync` | A | Sync a server now |
-| GET | `/users` | R | All users with usage and status; `?tag=vip&tag=iran` keeps users with every tag (see [USERS.md](USERS.md)) |
+| GET | `/users` | R | All users with usage and status, and the country each is counted in (`"country":{"code":"IR","from":"detected"}`, `from` being `user`, `tag`, `detected`, `seen` or `default`); `?tag=vip&tag=iran` keeps users with every tag (see [USERS.md](USERS.md)) |
 | GET | `/users/tags` | R | The tags in use and how many users carry each, the most used first |
 | POST | `/users` | R | Create users: `{"name":"sara","dataLimit":32212254720,"durationDays":30,"ipLimit":2,"tags":["vip"]}` |
 | POST | `/users/bulk` | R | Act on many users at once; `"action":"tag"` or `"untag"` with `"tag":"vip"` adds or removes a tag |
 | GET | `/users/{id}` | R | One user, with connected devices |
-| PUT | `/users/{id}` | R | Change a user (limit, expiry, protocols, note…) |
+| PUT | `/users/{id}` | R | Change a user (limit, expiry, protocols, note, `"region":"RU"` for the user's country with `""` to find it by itself…) |
 | DELETE | `/users/{id}` | R | Delete a user |
 | POST | `/users/{id}/reset` | R | Reset the user's usage |
 | POST | `/users/{id}/regenerate` | R | New UUID, password and subscription link |
@@ -100,16 +100,18 @@ Role: **R** any admin (resellers see only their own users), **A** admin or owner
 | GET | `/versions` | A | Every server's version against the newest release (`?check=1` looks it up now) |
 | POST | `/versions/update` | O | Update everything: this server first (it restarts, the others follow), else the others now |
 | POST | `/users/{id}/renew` | R | Renew a user with a plan: `{"planId":1}` |
-| GET / PUT | `/routing` | O | Blocking, Iranian sites and WARP; the rest is in [ROUTING.md](ROUTING.md) and the filtering in [FILTERING.md](FILTERING.md) |
+| GET / PUT | `/routing` | O | Blocking, the served countries' own sites (`domestic`, `clientDomestic`) and WARP; the rest is in [ROUTING.md](ROUTING.md) and the filtering in [FILTERING.md](FILTERING.md) |
 | POST | `/routing/guard/update` | O | Download the security engine's threat lists now |
 | GET | `/notice/preview` | R | A notice page as users see it: `?kind=blocked\|ended\|warning&lang=fa\|en&mode=fear\|calm` |
 | GET | `/metrics` | A | Prometheus metrics (a read-only API key is enough); see [INTEGRATIONS.md](INTEGRATIONS.md) |
 | GET | `/health` | A | The last config health report; see [CONFIG-HEALTH.md](CONFIG-HEALTH.md) |
 | POST | `/health/check` | A | Start a config health check now (it runs in the background) |
-| GET | `/iran` | A | "Seen from Iran" (the relays, each config's last result per relay) and every server's IP wear; see [IRAN-2026.md](IRAN-2026.md) |
-| PUT | `/iran` | O | `{"every": 30, "wearGB": 50, "wearDays": 4}`: the check's schedule in minutes (0, 10, 30, 60, 180, 360; 0 = off) and the wear threshold |
-| POST | `/iran/check` | A | Ask every relay for a round now (409 while the check is off) |
-| POST | `/iran/wear/{id}/reset` | O | Start a server's wear count again (`0` = this server, else a node id) |
+| GET | `/signals` | A | "Seen from" the relays' countries (the relays with their `country`, each config's last result per relay), every server's IP wear and OONI's view (`ooni`); see [COUNTRIES.md](COUNTRIES.md) and [IRAN-2026.md](IRAN-2026.md). `/iran` is its older name and still answers, here and below |
+| PUT | `/signals` | O | `{"every": 30, "wearGB": 50, "wearDays": 4, "ooni": false}`: the check's schedule in minutes (0, 10, 30, 60, 180, 360; 0 = off), the wear threshold, and whether to look the configs' names up in OONI's public data (off by default) |
+| POST | `/signals/check` | A | Ask every relay for a round now (409 while the check is off) |
+| POST | `/signals/wear/{id}/reset` | O | Start a server's wear count again (`0` = this server, else a node id) |
+| GET | `/regions` | A | The countries: those served, the default, a country per tag, every profile with how many users and relays it has, and the users seen this week in countries that have a profile but are not served; see [COUNTRIES.md](COUNTRIES.md) |
+| PUT | `/regions` | O | `{"served": ["IR","RU"], "default": "IR", "tags": {"moscow": "RU"}}`, any of them: at least one country, the default among those served, and only codes that have a profile |
 | GET / POST | `/webhooks` | O | Webhooks; editing, tests and deliveries are in [INTEGRATIONS.md](INTEGRATIONS.md) |
 | GET / PUT | `/domains` | O | Every name, its DNS check, the certificate; the rest (`/domains/check`, `/domains/cert`, `/domains/cloudflare`, `/domains/point`) is in [DOMAINS.md](DOMAINS.md) |
 | GET / PUT | `/cdn` | O | The first CDN name (or `?name=` another): links through it and its clean addresses; `POST /cdn/check` and `POST /cdn/cloudflare` are in [CDN.md](CDN.md) |

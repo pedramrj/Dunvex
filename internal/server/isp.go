@@ -271,14 +271,16 @@ func (s *Server) clientNetName(r *http.Request, u *store.User) (uint32, string, 
 // ones that carry traffic there first (best first), then those nothing is
 // known about (in the panel's order), then the ones that barely move.
 func ispOrder(n int, key func(i int) pathKey, ranks map[pathKey]pathRank) []int {
-	return orderFor(n, key, ranks, nil, nil)
+	return orderFor(n, key, ranks, nil, nil, nil)
 }
 
 // orderFor is ispOrder with the user's country's profile as well: among the
-// configs nothing is known about on the operator, the ones the country's
-// profile prefers come first and the ones reported detected there last
-// (regions.go). preset says each config's preset and its group.
-func orderFor(n int, key func(i int) pathKey, ranks map[pathKey]pathRank, p *regions.Profile, preset func(i int) (string, string)) []int {
+// configs nothing is known about on the operator, those through a relay in
+// another country come after the rest, the ones the country's profile prefers
+// first and the ones reported detected there last (regions.go). preset says
+// each config's preset and its group; away, whether it goes through a relay
+// in another country (nil: none does).
+func orderFor(n int, key func(i int) pathKey, ranks map[pathKey]pathRank, p *regions.Profile, preset func(i int) (string, string), away func(i int) bool) []int {
 	idx := make([]int, n)
 	for i := range idx {
 		idx[i] = i
@@ -286,7 +288,7 @@ func orderFor(n int, key func(i int) pathKey, ranks map[pathKey]pathRank, p *reg
 	if preset == nil || (p != nil && len(p.Prefer)+len(p.Avoid) == 0) {
 		p = nil // nothing to order by
 	}
-	if len(ranks) == 0 && p == nil {
+	if len(ranks) == 0 && p == nil && away == nil {
 		return idx
 	}
 	tier := func(i int) (int, float64) {
@@ -304,8 +306,17 @@ func orderFor(n int, key func(i int) pathKey, ranks map[pathKey]pathRank, p *reg
 	if p == nil {
 		preset = func(int) (string, string) { return "", "" }
 	}
-	regionOrder(idx, tier, p, preset)
+	regionOrder(idx, tier, p, preset, away)
 	return idx
+}
+
+// awayFunc is whether the config at position i goes through one of the
+// relays in away (nil when there are none).
+func awayFunc(away map[int64]bool, relay func(i int) int64) func(i int) bool {
+	if len(away) == 0 {
+		return nil
+	}
+	return func(i int) bool { return away[relay(i)] }
 }
 
 // ranksFor is the ranking a request's configs are ordered by (nil: as is).
@@ -347,7 +358,8 @@ func (s *Server) orderedConfigs(r *http.Request, u *store.User) []ConfigEntry {
 		return append(list, s.emergencyConfigs(u)...) // the emergency configs always come last
 	}
 	idx := orderFor(len(list), func(i int) pathKey { return pathKey{list[i].InboundID, list[i].RelayID} }, ranks,
-		region, func(i int) (string, string) { return presetGroup(list[i].Preset) })
+		region, func(i int) (string, string) { return presetGroup(list[i].Preset) },
+		awayFunc(s.awayRelays(region), func(i int) int64 { return list[i].RelayID }))
 	out := make([]ConfigEntry, len(list))
 	for i, j := range idx {
 		out[i] = list[j]
@@ -368,7 +380,7 @@ func (s *Server) orderedItems(r *http.Request, u *store.User) []profileItem {
 				return p.ID, p.Group
 			}
 			return "", ""
-		})
+		}, awayFunc(s.awayRelays(region), func(i int) int64 { return list[i].relay }))
 	out := make([]profileItem, len(list))
 	for i, j := range idx {
 		out[i] = list[j]

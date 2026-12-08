@@ -1,8 +1,8 @@
 # Relay servers (v1.15) and reverse tunnels (v1.16)
 
-A **relay** is a second server, usually inside Iran, that users connect to instead of the server abroad. It
-passes their traffic, unchanged, to the server that runs the protocols. Users reach a domestic address (often
-faster and less filtered), and only the relay talks to the server abroad.
+A **relay** is a second server, usually inside a censoring country (Iran, China, Russia…), that users connect to
+instead of the server abroad. It passes their traffic, unchanged, to the server that runs the protocols. Users reach
+a domestic address (often faster and less filtered), and only the relay talks to the server abroad.
 
 The relay runs no protocols and holds no keys: the protocols' encryption goes end to end, from the phone to the
 target server. Usage, limits and expiry are still counted on the target, exactly as before.
@@ -15,9 +15,11 @@ target server. Usage, limits and expiry are still counted on the target, exactly
    `DUNVEX_NODE_PORT=2096 bash <(curl -Ls https://raw.githubusercontent.com/pedramrj/Dunvex/main/install.sh) node`.
    Measured on a Tehran datacenter (Dec 2026), only Cloudflare's web ports came in from abroad (TCP 80, 443,
    2052–2096, 8080, 8443, 8880, plus 53 and 8000; UDP 443, 2053, 3478, 8443), so the default agent port 62050 was
-   unreachable from the panel.
+   unreachable from the panel. In other countries, check first which ports the datacenter lets in from abroad.
 2. In the panel: **Servers › Add server**, paste the token, choose **Relay**, and pick the **target server**: this
    panel's server or one of your nodes.
+3. If the panel serves more than one country, check the relay's country on its card (see
+   [The relay's country](#the-relays-country)).
 
 The panel and the relay talk over mutual TLS with pinned certificates, as with any node.
 
@@ -26,7 +28,8 @@ The panel and the relay talk over mutual TLS with pinned certificates, as with a
 - **Forward** (default): the relay connects to the target server for each user connection.
 - **Reverse**: the target server connects to the relay instead and keeps a few links open to the relay's **tunnel
   port**; user connections travel back over those links. Nothing ever connects from the relay to the server abroad,
-  which helps when connections from Iran to abroad are blocked or slow while the other direction still works.
+  which helps when connections from the relay's country to abroad are blocked or slow while the other direction
+  still works.
 - **Bridge**: the same shape as reverse, but the one TLS link is replaced by the **Dunvex Bridge**, a resilient
   multi-carrier tunnel (ICMP, fake-TCP, UDP, TLS through a CDN with optional ECH, DNS) that probes every second and
   fails over on its own. For the worst conditions, when no single protocol survives the border. See
@@ -94,10 +97,31 @@ relay, and OpenVPN its own `.ovpn` (at the relay's first name when it is given o
 A relay's card shows its target, every forwarded port with its state (listening, or why not), open connections,
 bytes in each direction and the delay from the relay to the target (or that the target is unreachable).
 
-A relay also tries the configs of the servers abroad from its own network ("seen from Iran"): the TCP
-connection and the TLS handshake with each config's name, on a schedule, with no user keys. Its card shows how many
-got through in its last round; the Protocols cards and the servers show which are blocked. See
-[IRAN-2026.md](IRAN-2026.md).
+A relay also tries the configs of the servers abroad from its own network ("seen from" its country, for example
+"Seen from Iran"): the TCP connection and the TLS handshake with each config's name, on a schedule, with no user
+keys. Its card shows how many got through in its last round; the Protocols cards and the servers show which are
+blocked. See [COUNTRIES.md](COUNTRIES.md) and, for Iran, [IRAN-2026.md](IRAN-2026.md).
+
+## The relay's country
+
+A relay stands in one country. The owner sets it under **Servers › the relay › Relay's country**; left on *From its
+address*, it is the country of the relay's address (DB-IP Lite, looked up on the panel's own server) when the panel
+serves that country, else the panel's default (Settings › Countries). A panel that serves Iran alone puts every relay
+in Iran, as before. The country decides:
+
+- where the relay's checks are seen from ("Seen from Russia", for example);
+- which sites its network watch compares to tell a normal day from filtering, a whitelist or a shutdown: four inside
+  the country and four abroad, from the country's profile;
+- who gets its emergency configs: when the panel serves several countries, the 🆘 configs in a subscription are those
+  of the relays in the user's own country. Their names start with «🆘 قطعی · » for a relay in Iran and «🆘 SOS · »
+  elsewhere;
+- where its configs come for users in other countries: when the panel serves several, they get them after the rest
+  (a config that carried traffic on the user's operator this week keeps its place);
+- its emergency domain: a name on the country's own domain, which in China needs an ICP filing (see
+  [SHUTDOWN-RELAYS.md](SHUTDOWN-RELAYS.md));
+- its hop: a relay chained to another for its shutdown configs must stand in the same country.
+
+See [COUNTRIES.md](COUNTRIES.md) for the profiles.
 
 ## Good to know
 
@@ -117,8 +141,10 @@ got through in its last round; the Protocols cards and the servers show which ar
 ## API
 
 `POST /nodes` and `PUT /nodes/{id}` take `"role": "relay"`, `"relayTarget"` (0 = this server, else a node id),
-`"relayShift"`, `"relayOnly"`, `"relayMode"` (`forward`, `reverse` or `bridge`) and `"relayPort"` (the tunnel port in
-reverse mode). In bridge mode they also take `"bridge"`: `{ "carriers": [{ "kind", "on", "priority", "capMBps",
+`"relayShift"`, `"relayOnly"`, `"relayMode"` (`forward`, `reverse` or `bridge`), `"relayPort"` (the tunnel port in
+reverse mode) and `"country"` (a two-letter code with a profile, such as `"RU"`; `""` = from its address; any other
+code is refused with "there is no profile for the country …"). `GET /nodes` gives each relay `country` (the owner's
+choice) and `region` (the country in effect). In bridge mode they also take `"bridge"`: `{ "carriers": [{ "kind", "on", "priority", "capMBps",
 "port", "serverRequests" }], "tlsDomain", "dnsZone", "ech", "echConfig" }`, where `ech` is `""` (off), `"dns"` (the
 CDN's own config from its DNS) or `"set"` (the base64 `echConfig`). A relay's status lists its `forwards`, in reverse
 mode its `tunnel`, and in bridge mode its `bridge` (every carrier's live state). In `GET /nodes` a bridge relay's
@@ -130,7 +156,29 @@ mode its `tunnel`, and in bridge mode its `bridge` (every carrier's live state).
 
 # رله‌ها
 
-بخش‌های بالا هنوز ترجمهٔ فارسی ندارند؛ این بخش ECH پل را می‌گوید.
+بخش‌های بالا هنوز ترجمهٔ فارسی کامل ندارند؛ این بخش‌ها کشور رله و ECH پل را می‌گویند.
+
+## کشور رله
+
+هر رله در یک کشور است. صاحب پنل آن را در **سرورها › رله › کشور رله** تعیین می‌کند؛ اگر روی
+*از روی آدرس* بماند، کشورِ آدرس رله است (DB-IP Lite، که روی سرور خود پنل جست‌وجو می‌شود)
+به شرطی که پنل آن کشور را پوشش دهد، وگرنه کشور پیش‌فرض پنل (تنظیمات › کشورها). پنلی که فقط
+ایران را پوشش می‌دهد مثل قبل همهٔ رله‌ها را در ایران می‌گذارد. کشور رله این‌ها را تعیین می‌کند:
+
+- بررسی‌های رله «دید از» کجاست (مثلاً «دید از روسیه»)؛
+- پایش شبکهٔ رله کدام سایت‌ها را مقایسه می‌کند تا روز عادی را از فیلتر، لیست سفید یا قطعی
+  تشخیص دهد: چهار سایت داخل کشور و چهار سایت خارج، از پروفایل همان کشور؛
+- کانفیگ‌های اضطراری‌اش به چه کسی می‌رسد: وقتی پنل چند کشور را پوشش می‌دهد، کانفیگ‌های 🆘
+  هر اشتراک مال رله‌های کشور خود کاربر است. نامشان برای رله‌ای در ایران با «🆘 قطعی · » و
+  جاهای دیگر با «🆘 SOS · » شروع می‌شود؛
+- جای کانفیگ‌هایش برای کاربرانِ کشورهای دیگر: وقتی پنل چند کشور را پوشش می‌دهد، آن‌ها این
+  کانفیگ‌ها را بعد از بقیه می‌گیرند (کانفیگی که این هفته روی اپراتور کاربر ترافیک رسانده جایش را نگه می‌دارد)؛
+- دامنهٔ اضطراری‌اش: نامی روی دامنهٔ خود کشور، که در چین ثبت ICP لازم دارد (نگاه کنید به
+  [SHUTDOWN-RELAYS.md](SHUTDOWN-RELAYS.md))؛
+- رلهٔ میانی‌اش: رله‌ای که برای کانفیگ‌های قطعی به رلهٔ دیگری زنجیر می‌شود باید با آن در یک
+  کشور باشد.
+
+پروفایل‌ها در [COUNTRIES.md](COUNTRIES.md#پروفایل-کشورها).
 
 ## ECH روی حامل CDN پل
 

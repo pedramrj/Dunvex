@@ -58,7 +58,7 @@ type Profile struct {
 	Code    string `json:"code"` // ISO 3166-1 alpha-2, upper case
 	Name    string `json:"name"`
 	NameFa  string `json:"nameFa"`
-	Updated string `json:"updated"` // the newest finding behind the profile (YYYY-MM-DD)
+	Updated string `json:"updated"` // the newest finding behind the profile (YYYY-MM-DD; the 1st when a source gives only the month)
 
 	Techniques []string `json:"techniques"` // what the censor was seen doing (Tech*)
 	Shutdowns  []string `json:"shutdowns"`  // how the internet was cut there (Tech* shutdown kinds)
@@ -255,7 +255,7 @@ func with(a []string, more ...string) []string { return append(append([]string{}
 // profiles: the panel lists them in this order. Sources: docs/COUNTRIES.md.
 var profiles = []Profile{
 	{
-		Code: "IR", Name: "Iran", NameFa: "ایران", Updated: "2026-05-27",
+		Code: "IR", Name: "Iran", NameFa: "ایران", Updated: "2026-10-01",
 		Techniques: []string{TechSNI, TechIPVolume, TechQUIC, TechProtoFP, TechDNS, TechWhitelist, TechMobile, TechShutdown, TechVPNSites, TechApps},
 		Shutdowns:  []string{TechShutdown, TechWhitelist, TechMobile},
 		Avoid:      avoidVPN, // WireGuard is blackholed after its handshake (net4people #628)
@@ -268,9 +268,9 @@ var profiles = []Profile{
 		Domestic:   []string{"www.aparat.com:443", "www.digikala.com:443", "www.shaparak.ir:443", "www.irna.ir:443"},
 		TLD:        "ir",
 		Note:       "Whitelists and months-long shutdowns in 2026; Reality addresses wear out after ~50 GB; the CDN needs ECH.",
-		NoteFa:     "لیست سفید و قطعی چندماهه در ۱۴۰۵؛ نشانی Reality بعد از حدود ۵۰ گیگ می‌سوزد؛ CDN بی ECH قطع می‌شود.",
-		Legal:      "A Supreme Council of Cyberspace resolution (announced 20 Feb 2024) prohibits using unlicensed VPNs; it names no penalty.",
-		LegalFa:    "مصوبهٔ شورای عالی فضای مجازی (اعلام ۱ اسفند ۱۴۰۲) استفاده از وی‌پی‌ان بی‌مجوز را ممنوع کرده؛ مجازاتی تعیین نکرده است.",
+		NoteFa:     "لیست سفید و قطعی چندماهه از دی ۱۴۰۴؛ نشانی Reality بعد از حدود ۵۰ گیگ می‌سوزد؛ CDN بی ECH قطع می‌شود.",
+		Legal:      "A Supreme Council of Cyberspace resolution (published Feb 2024) prohibits using unlicensed VPNs; it names no penalty, and whether it makes VPN use a crime is disputed.",
+		LegalFa:    "مصوبهٔ شورای عالی فضای مجازی (منتشرشده بهمن ۱۴۰۲) استفاده از وی‌پی‌ان بی‌مجوز را ممنوع کرده؛ مجازاتی تعیین نکرده و جرم بودنش محل بحث است.",
 	},
 	{
 		Code: "CN", Name: "China", NameFa: "چین", Updated: "2025-08-20",
@@ -334,8 +334,8 @@ var profiles = []Profile{
 		TLD:        "tm",
 		Note:       "Over 122,000 domains blocked (2023 study) and whole address ranges; VPNs are hunted and sold on a gray market.",
 		NoteFa:     "بیش از ۱۲۲ هزار دامنه (پژوهش ۲۰۲۳) و بازه‌های کامل نشانی بسته است؛ وی‌پی‌ان را تعقیب می‌کنند و در بازار سیاه می‌فروشند.",
-		Legal:      "Authorities crack down on VPN users and providers (HRW, 2025); people have been questioned, had phones searched and been detained for using VPNs.",
-		LegalFa:    "حکومت کاربران و فروشندگان وی‌پی‌ان را سرکوب می‌کند (دیده‌بان حقوق بشر، ۲۰۲۵)؛ کسانی بازجویی، تفتیش گوشی یا بازداشت شده‌اند.",
+		Legal:      "Authorities cut off homes that often use VPNs until their users sign a promise not to, and search phones (HRW World Report 2025).",
+		LegalFa:    "حکومت اینترنت خانه‌هایی را که زیاد وی‌پی‌ان به کار می‌برند قطع می‌کند تا کاربرانش تعهد بدهند دیگر به کار نبرند، و گوشی‌ها را می‌گردد (گزارش جهانی دیده‌بان حقوق بشر ۲۰۲۵).",
 	},
 	{
 		Code: "MM", Name: "Myanmar", NameFa: "میانمار", Updated: "2025-07-30",
@@ -485,7 +485,7 @@ var profiles = []Profile{
 		Domestic:   []string{"www.belta.by:443", "www.onliner.by:443", "www.belarusbank.by:443", "www.president.gov.by:443"},
 		TLD:        "by",
 		Note:       "Over 14,000 web resources blocked; known VPN addresses and ports blocked around the January 2025 election; all traffic abroad passes the state operator's gateways.",
-		NoteFa:     "بیش از ۱۴ هزار منبع وب بسته است؛ دور انتخابات دی ۱۴۰۳ نشانی و پورت وی‌پی‌ان‌های شناخته‌شده بسته شد؛ همهٔ ترافیک خارج از دروازه‌های اپراتور دولتی می‌گذرد.",
+		NoteFa:     "بیش از ۱۴ هزار منبع وب بسته است؛ دور انتخابات بهمن ۱۴۰۳ نشانی و پورت وی‌پی‌ان‌های شناخته‌شده بسته شد؛ همهٔ ترافیک خارج از دروازه‌های اپراتور دولتی می‌گذرد.",
 		Legal:      "A 4 Sep 2025 resolution sets how sites are blocked during investigations; Freedom House 2025 scores Belarus 20/100.",
 		LegalFa:    "مصوبهٔ ۱۳ شهریور ۱۴۰۴ روال بستن سایت‌ها در تحقیقات را تعیین کرده؛ امتیاز بلاروس در فریدم هاوس ۲۰۲۵: ۲۰ از ۱۰۰.",
 	},
@@ -506,7 +506,7 @@ var profiles = []Profile{
 		LegalFa:    "۳۱ اردیبهشت ۱۴۰۴ به اپراتورها دستور بستن تلگرام داده شد؛ فریدم هاوس از مجازات‌های فزاینده برای کاربران و روزنامه‌نگاران خبر می‌دهد.",
 	},
 	{
-		Code: "UZ", Name: "Uzbekistan", NameFa: "ازبکستان", Updated: "2025-06-01",
+		Code: "UZ", Name: "Uzbekistan", NameFa: "ازبکستان", Updated: "2025-05-31",
 		Techniques: []string{TechSNI, TechApps, TechShutdown, TechMobile},
 		Shutdowns:  []string{TechShutdown, TechMobile},
 		CDN:        CDNGood,
@@ -516,8 +516,8 @@ var profiles = []Profile{
 		Foreign:    foreignUsual,
 		Domestic:   []string{"www.gov.uz:443", "my.gov.uz:443", "kun.uz:443", "uzum.uz:443"},
 		TLD:        "uz",
-		Note:       "Rated Not Free; Signal was blocked in 2021; Karakalpakstan's internet was cut during the July 2022 protests.",
-		NoteFa:     "«نه‌آزاد»؛ سیگنال در ۲۰۲۱ بسته شد؛ اینترنت قره‌قالپاقستان در اعتراض‌های تیر ۱۴۰۱ قطع شد.",
+		Note:       "Rated Not Free (29/100, Freedom House 2025); 1,389 online items banned as extremist, the websites among them blocked; Karakalpakstan's internet was cut during the July 2022 protests.",
+		NoteFa:     "«نه‌آزاد» (۲۹ از ۱۰۰، فریدم هاوس ۲۰۲۵)؛ ۱۳۸۹ مورد آنلاین «افراطی» ممنوع شده و سایت‌هایشان بسته است؛ اینترنت قره‌قالپاقستان در اعتراض‌های تیر ۱۴۰۱ قطع شد.",
 		Legal:      "Freedom House documents site blocking and extensive surveillance; our sources say nothing on VPN use itself.",
 		LegalFa:    "فریدم هاوس از بستن سایت‌ها و نظارت گسترده می‌گوید؛ منابع ما دربارهٔ خودِ استفاده از وی‌پی‌ان چیزی نمی‌گویند.",
 	},
@@ -532,10 +532,10 @@ var profiles = []Profile{
 		Foreign:    foreignUsual,
 		Domestic:   []string{"egov.kz:443", "kaspi.kz:443", "www.gov.kz:443", "kolesa.kz:443"},
 		TLD:        "kz",
-		Note:       "TLS interception with a state root certificate (2019, again on 19 ISPs per OONI 2024); a national shutdown on 5–10 Jan 2022; 73 circumvention sites blocked.",
-		NoteFa:     "شنود TLS با گواهی ریشهٔ دولتی (۲۰۱۹ و باز روی ۱۹ اپراتور طبق OONI ۲۰۲۴)؛ قطع سراسری ۱۵ تا ۲۰ دی ۱۴۰۰؛ ۷۳ سایت دورزدن فیلتر بسته.",
-		Legal:      "Never let users install a state root certificate (the Qaznet certificate); browsers block it, and configs pin their keys.",
-		LegalFa:    "هرگز نگذارید کاربر گواهی ریشهٔ دولتی (Qaznet) نصب کند؛ مرورگرها آن را می‌بندند و کانفیگ‌ها کلیدشان را ثابت دارند.",
+		Note:       "TLS interception: a state root certificate in 2019, and interception certificates on at least 19 networks (OONI, June 2023 to June 2024); a national shutdown on 5–10 Jan 2022; at least 73 circumvention sites blocked.",
+		NoteFa:     "شنود TLS: گواهی ریشهٔ دولتی در ۲۰۱۹ و گواهی‌های شنود روی دست‌کم ۱۹ شبکه (OONI، خرداد ۱۴۰۲ تا خرداد ۱۴۰۳)؛ قطع سراسری ۱۵ تا ۲۰ دی ۱۴۰۰؛ دست‌کم ۷۳ سایت دورزدن فیلتر بسته.",
+		Legal:      "Never ask users to install a state root certificate (the Qaznet certificate): on a device that trusts one, configs relying on the device's certificates can be read. Reality checks its server's own key instead.",
+		LegalFa:    "هرگز از کاربران نخواهید گواهی ریشهٔ دولتی (Qaznet) نصب کنند: روی دستگاهی که به آن اعتماد کند، کانفیگ‌هایی که به گواهی‌های دستگاه تکیه دارند خوانده می‌شوند. Reality به‌جایش کلید خود سرور را می‌سنجد.",
 	},
 	{
 		Code: "VE", Name: "Venezuela", NameFa: "ونزوئلا", Updated: "2026-03-04",
