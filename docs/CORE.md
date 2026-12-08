@@ -293,8 +293,7 @@ the protocol is ready for it, the app is not built, and the decision is the user
 
 Phase 3 lets a phone's Dunvex app speak Velox (and, later, Nox) straight to a node
 or relay, instead of Dunvex Core only carrying bytes between two servers we own.
-This section is the contract three sessions build to; it is a **draft** until the
-cross-session fields below are agreed (the Persian mirror follows once they are).
+This section is the contract the three sessions build to.
 
 Three sides, three owners:
 
@@ -310,7 +309,7 @@ Three sides, three owners:
 - **Client parser** — the app-core session (`clients/core/API.md`): reads the
   entry and opens the session.
 
-### Per-user credential (the field change to agree)
+### Per-user credential
 
 Today a Velox entry carries only the server's shared `psk` and `serverPub`, so
 every user would share one key: the panel could not revoke a single user, enforce
@@ -324,19 +323,35 @@ per-user credential:
   dvx session (on its first stream, the way Trojan sends its password); the server
   validates it against the user store, attributes the session to that user,
   enforces that user's data/device/expiry limits, and revokes by disabling the
-  user or rotating the key. An unauthenticated session is spliced to the decoy, as
-  vtls already does. The key is opaque to the app, which only carries and presents
-  it. One `userKey` per user covers all that user's Velox/Nox inbounds. (Name open
-  to the parser/emitter sessions; the field and its meaning are the contract.)
+  user or rotating the key. The key is opaque to the app, which only carries and
+  presents it. One `userKey` per user covers all that user's Velox/Nox inbounds.
 
-Proposed entry shape (Velox), one field added to the shape in the app-core docs:
+Rejection happens at two separate layers. *Before* the dvx handshake, a probe that
+fails the PSK path never becomes a session: vtls splices it to the decoy site,
+exactly as it does today. *After* the handshake the session is already dvx and can
+no longer be spliced, so a missing, malformed, revoked or over-limit `userKey` is
+answered by closing the session after a short random delay, saying nothing — a
+prober cannot tell a wrong key from a dead port.
+
+One threat `userKey` does not close: every subscriber of a server holds that
+server's `psk` and `serverPub`, so a subscriber who turns hostile can confirm the
+endpoint speaks Dunvex — the same exposure as Reality's public key. `userKey` fixes
+revocation, per-user limits and attribution, not this. The mitigations (rotating
+the `psk`, or a per-group `psk` so a leak scopes to one group) are later work, not
+phase 3.
+
+The entry shape (Velox), one field added to the app-core shape:
 
     {"key":"…","name":"Velox","velox":{"psk":"…","serverPub":"…",
      "serverName":"…","userKey":"…","endpoints":[{"ip":"…","udpLo":0,
      "udpHi":0,"udpPorts":0,"tlsPort":0}]}}
 
-The server-side entry-data function returns exactly these fields for one user, and
-the emitter builds the entry from it; its signature is agreed with app-ui.
+The server-side entry-data function is called once per (inbound, user). The emitter
+already loops over a user's inbounds and their relay variants; for a Velox inbound
+it calls this function for `{psk, serverPub, serverName, userKey, endpoints[]}` and
+fills the common fields (`key`, `group`, `family`, `country`, `emergency`) as it
+does for the other kinds — the Velox inbound is one more entry in the user's
+`InboundIDs`. The exact Go signature is agreed with the app-ui session.
 
 ### Order and the pairing rule
 
@@ -619,6 +634,85 @@ Lynx خودش شبکه را پروب نمی‌کند: رله آشکارساز ق
 گوشی می‌تواند مستقیماً Velox (vtls و vudp تا رله) و حامل‌های DNS و CDN در Nox را صحبت
 کند. این به اپ Dunvex برای اندروید و iOS نیاز دارد؛ پروتکل آماده است، اپ ساخته نشده و
 تصمیمش با کاربر است.
+
+## ورودی‌های کاربری Velox و Nox (فاز ۳)
+
+فاز ۳ به اپ Dunvex روی گوشی اجازه می‌دهد مستقیماً با یک نود یا رله Velox (و بعدها
+Nox) صحبت کند، به‌جای اینکه Dunvex Core فقط بایت‌ها را میان دو سروری که خودمان داریم
+جابه‌جا کند. این بخش قراردادی است که سه نشست بر اساسش می‌سازند.
+
+سه سمت، سه مالک:
+
+- **سمت سرور (این کار).** یک *ورودی کاربری* Velox یا Nox: سروری در `core/velox` یا
+  `core/nox` که اپِ کاربر مستقیم با آن تماس می‌گیرد. این یک ورودی دیگر در همان مدل
+  ورودیِ نود/رلهٔ موجود است (`internal/node`، `internal/relay`، `store.Inbound`) —
+  شمارنده‌های ترافیک خودش، فهرست‌شده در `InboundIDs` کاربر مثل هر پروتکل دیگر — به‌علاوهٔ
+  مدیریت ادمین در پنل (نوع ورودی، ساخت کلید، پورت‌ها) و تابعی سمت سرور که برای یک
+  کاربر دادهٔ ورودیِ موردنیاز امیتر را برمی‌گرداند.
+- **امیتر پنل (emitter)** — نشست app-ui (`docs/APP.md`): ورودی را در قالب اشتراکِ خودِ
+  اپ منتشر می‌کند.
+- **تجزیه‌گر کلاینت** — نشست app-core (`clients/core/API.md`): ورودی را می‌خواند و جلسه
+  را باز می‌کند.
+
+### اعتبارنامهٔ هر کاربر
+
+امروز ورودی Velox فقط `psk` و `serverPub` مشترکِ سرور را حمل می‌کند، پس همهٔ کاربران
+یک کلید مشترک دارند: پنل نمی‌تواند یک کاربر را باطل کند، محدودیت‌هایش را اعمال کند یا
+ترافیکش را نسبت دهد. `psk` همچنان کلید پوششِ مشترکِ نقطهٔ پایانی می‌ماند — نقطهٔ پایانی
+را یکدست می‌کند و رازِ کاربر نیست. یک اعتبارنامهٔ هر کاربر اضافه می‌کنیم:
+
+- **`userKey`** — رازی برای هر کاربر (base64) که پنل برای هر کاربر صادر و ذخیره می‌کند
+  (همان‌طور که امروز `uuid` در VLESS یا گذرواژه در Trojan)، و در ورودی Velox (و بعدها
+  Nox) حمل می‌شود. اپ آن را **درونِ** جلسهٔ dvxِ برقرار و رمزشده ارائه می‌دهد (روی اولین
+  استریم، همان‌طور که Trojan گذرواژه‌اش را می‌فرستد)؛ سرور آن را با مخزن کاربران بررسی
+  می‌کند، جلسه را به آن کاربر نسبت می‌دهد، محدودیت‌های حجم/دستگاه/انقضای آن کاربر را
+  اعمال می‌کند، و با غیرفعال‌کردن کاربر یا چرخاندن کلید باطلش می‌کند. کلید برای اپ مات
+  است؛ اپ تنها آن را حمل و ارائه می‌کند. یک `userKey` برای هر کاربر همهٔ ورودی‌های
+  Velox/Nox آن کاربر را پوشش می‌دهد.
+
+رد کردن در دو لایهٔ جداگانه رخ می‌دهد. **پیش از** هندشیک dvx، پروبی که مسیر PSK را رد
+نکند هرگز جلسه نمی‌شود و سایت واقعی (decoy) می‌گیرد — همان کاری که vtls امروز می‌کند.
+**پس از** هندشیک، جلسه دیگر dvx است و دیگر نمی‌توان سایت واقعی به آن داد، پس یک
+`userKey` که غایب، بدشکل، باطل یا فراتر از حد باشد با بستن جلسه پس از یک تأخیر کوتاه و
+تصادفی و بی‌هیچ پاسخی رد می‌شود — پروب‌کننده نمی‌تواند کلید اشتباه را از پورت مرده
+تشخیص دهد.
+
+یک تهدید هست که `userKey` نمی‌بنددش: هر مشترکِ یک سرور `psk` و `serverPub` آن را دارد،
+پس مشترکی که خصمانه شود می‌تواند تأیید کند آن نقطهٔ پایانی Dunvex صحبت می‌کند — همان
+افشایی که کلید عمومی Reality دارد. `userKey` ابطال، محدودیت هر کاربر و نسبت‌دادن را حل
+می‌کند، نه این را. راه‌کارهای کاهش (چرخاندن `psk`، یا `psk` برای هر گروه تا نشت به یک
+گروه محدود شود) کار بعدی‌اند، نه فاز ۳.
+
+قالب ورودی (Velox)، یک فیلد به قالب app-core اضافه می‌شود:
+
+    {"key":"…","name":"Velox","velox":{"psk":"…","serverPub":"…",
+     "serverName":"…","userKey":"…","endpoints":[{"ip":"…","udpLo":0,
+     "udpHi":0,"udpPorts":0,"tlsPort":0}]}}
+
+تابع دادهٔ ورودیِ سمت سرور یک بار برای هر (ورودی، کاربر) صدا زده می‌شود. امیتر همین
+حالا روی ورودی‌های یک کاربر و گونه‌های رله‌شان حلقه می‌زند؛ برای یک ورودی Velox این
+تابع را برای `{psk, serverPub, serverName, userKey, endpoints[]}` صدا می‌زند و
+فیلدهای مشترک (`key`، `group`، `family`، `country`، `emergency`) را مثل بقیهٔ انواع پر
+می‌کند — ورودی Velox یک مدخل دیگر در `InboundIDs` کاربر است. امضای دقیق Go با نشست
+app-ui توافق می‌شود.
+
+### ترتیب و قاعدهٔ جفت‌شدن
+
+- **اول ورودی کاربری Velox** — اپ همین حالا کلاینت Velox دارد.
+- **ورودی سروری Nox** همین حالا ساخته می‌شود (پریست کاربری نیست، پس قاعدهٔ «اپ کلاینت
+  Nox ندارد» آن را مسدود نمی‌کند)، اما **هیچ پریست کاربری Nox** تا وقتی کلاینت Nox
+  نشست app-core برسد منتشر نمی‌شود — این دو در یک بسته با هم بیرون می‌آیند.
+
+### بستهٔ اضطراری
+
+حامل Nox روی DNS یا ICMP یک مسیر زمان قطعی است، پس هر پیکربندی فاز ۳ که برای قطعی در
+نظر گرفته شده بستهٔ اضطراری را (`internal/server/emergency*.go`، `docs/EMERGENCY.md`،
+انگلیسی و فارسی) در همان تغییر به‌روز می‌کند.
+
+### پروفایل‌های کشور
+
+اینجا تعریف نمی‌شوند؛ کار regions مالکشان است (`docs/COUNTRIES.md`). به‌محض اینکه این
+ورودی‌ها وجود داشته باشند، جدولِ «چه چیزی کجا کار می‌کند»ِ آن باید فهرستشان کند.
 
 ## آزمون‌ها
 
