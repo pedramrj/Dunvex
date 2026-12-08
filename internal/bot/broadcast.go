@@ -28,7 +28,11 @@ const (
 	AudienceEnded    = "ended"    // over the data limit or expired
 	AudienceSelected = "selected" // the users picked in the panel
 	AudienceTag      = "tag"      // the users with a tag
+	AudiencePlan     = "plan"     // the users whose latest paid order was for a plan
 )
+
+// ErrBroadcastBusy is the answer while another message is being sent.
+var ErrBroadcastBusy = errors.New("another message is being sent: wait for it or stop it")
 
 // BroadcastRequest is what an admin sends.
 type BroadcastRequest struct {
@@ -37,6 +41,7 @@ type BroadcastRequest struct {
 	Audience string  `json:"audience"` // one of the Audience values
 	UserIDs  []int64 `json:"userIds"`  // for AudienceSelected
 	Tag      string  `json:"tag"`      // for AudienceTag
+	Plan     int64   `json:"plan"`     // for AudiencePlan
 	Days     int     `json:"days"`     // AudienceEnding: expires within this many days (0 = 7)
 	Button   bool    `json:"button"`   // add the "my account" button under the message
 	By       string  `json:"-"`        // the admin who sends it
@@ -52,6 +57,7 @@ type Broadcast struct {
 	Owner       int64    `json:"owner,omitempty"`
 	Audience    string   `json:"audience"`
 	Tag         string   `json:"tag,omitempty"`
+	Plan        int64    `json:"plan,omitempty"`
 	Text        string   `json:"text"`
 	HTML        bool     `json:"html"`
 	Total       int      `json:"total"`
@@ -97,7 +103,7 @@ func endingSoon(u *store.User, now int64, days int) bool {
 func inAudience(u *store.User, now int64, aud string, days int) bool {
 	st := u.Status(now)
 	switch aud {
-	case AudienceAll, AudienceSelected, AudienceTag:
+	case AudienceAll, AudienceSelected, AudienceTag, AudiencePlan:
 		return true
 	case AudienceActive:
 		return st == store.StatusActive || st == store.StatusPending
@@ -115,11 +121,24 @@ func (b *Bot) audienceUsers(req BroadcastRequest) ([]*store.User, error) {
 	if err != nil {
 		return nil, err
 	}
+	var plan map[int64]bool
+	if req.Audience == AudiencePlan {
+		if plan, err = b.d.St.PlanUserIDs(req.Plan); err != nil {
+			return nil, err
+		}
+	}
+	return SelectAudience(users, req, plan, time.Now().Unix()), nil
+}
+
+// SelectAudience picks the users of a request's audience out of users
+// (linked to Telegram or not), within the owner's reach. plan holds the
+// users on the request's plan (AudiencePlan). The Dunvex app's
+// notifications use it too.
+func SelectAudience(users []*store.User, req BroadcastRequest, plan map[int64]bool, now int64) []*store.User {
 	pick := map[int64]bool{}
 	for _, id := range req.UserIDs {
 		pick[id] = true
 	}
-	now := time.Now().Unix()
 	var out []*store.User
 	for _, u := range users {
 		if req.Owner != 0 && u.OwnerID != req.Owner {
@@ -131,11 +150,14 @@ func (b *Bot) audienceUsers(req BroadcastRequest) ([]*store.User, error) {
 		if req.Audience == AudienceTag && !u.HasTag(req.Tag) {
 			continue
 		}
+		if req.Audience == AudiencePlan && !plan[u.ID] {
+			continue
+		}
 		if inAudience(u, now, req.Audience, req.Days) {
 			out = append(out, u)
 		}
 	}
-	return out, nil
+	return out
 }
 
 // AudienceCounts sizes every audience for the panel (owner as in BroadcastRequest).
@@ -241,6 +263,17 @@ func (r BroadcastRequest) Check() error {
 	if utf8.RuneCountInString(t) > maxText {
 		return fmt.Errorf("the message is longer than %d characters", maxText)
 	}
+	if err := r.CheckAudience(); err != nil {
+		return err
+	}
+	if r.HTML {
+		return checkHTML(t)
+	}
+	return nil
+}
+
+// CheckAudience says what is wrong with the request's audience.
+func (r BroadcastRequest) CheckAudience() error {
 	switch r.Audience {
 	case AudienceAll, AudienceActive, AudienceEnding, AudienceEnded:
 	case AudienceSelected:
@@ -251,11 +284,12 @@ func (r BroadcastRequest) Check() error {
 		if store.NormalizeTag(r.Tag) == "" {
 			return errors.New("pick the tag first")
 		}
+	case AudiencePlan:
+		if r.Plan <= 0 {
+			return errors.New("pick the plan first")
+		}
 	default:
 		return fmt.Errorf("unknown audience %q", r.Audience)
-	}
-	if r.HTML {
-		return checkHTML(t)
 	}
 	return nil
 }
@@ -455,12 +489,12 @@ func (b *Bot) StartBroadcast(r BroadcastRequest) (*Broadcast, error) {
 	bc.mu.Lock()
 	if bc.running != nil {
 		bc.mu.Unlock()
-		return nil, errors.New("another message is being sent: wait for it or stop it")
+		return nil, ErrBroadcastBusy
 	}
 	now := time.Now()
 	run := &Broadcast{ID: now.UnixMilli(), At: now.Unix(), // milliseconds: exact in JavaScript (below 2^53)
 		By: r.By, Owner: r.Owner, Audience: r.Audience, Tag: map[bool]string{true: store.NormalizeTag(r.Tag)}[r.Audience == AudienceTag],
-		Text: strings.TrimSpace(r.Text), HTML: r.HTML, Total: len(to)}
+		Plan: map[bool]int64{true: r.Plan}[r.Audience == AudiencePlan], Text: strings.TrimSpace(r.Text), HTML: r.HTML, Total: len(to)}
 	bc.running, bc.cancel = run, make(chan struct{})
 	cancel := bc.cancel
 	bc.mu.Unlock()

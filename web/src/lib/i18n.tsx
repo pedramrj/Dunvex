@@ -10,6 +10,7 @@ import { shutdownEn, shutdownFa } from "./i18n-shutdown";
 import { migrateEn, migrateFa } from "./i18n-migrate";
 import { linesEn, linesFa } from "./i18n-lines";
 import { reportEn, reportFa } from "./i18n-report";
+import { notifyEn, notifyFa } from "./i18n-notify";
 
 export type Lang = "fa" | "en";
 
@@ -25,6 +26,7 @@ const fa = {
   ...migrateFa,
   ...linesFa,
   ...reportFa,
+  ...notifyFa,
   brand: "دانوکس",
   overview: "نمای کلی",
   users: "کاربران",
@@ -1558,6 +1560,7 @@ const en: Dict = {
   ...migrateEn,
   ...linesEn,
   ...reportEn,
+  ...notifyEn,
   brand: "Dunvex",
   overview: "Overview",
   users: "Users",

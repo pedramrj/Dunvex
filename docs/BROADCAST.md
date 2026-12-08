@@ -5,6 +5,10 @@ maintenance window, a renewal reminder. It reaches users who linked their Telegr
 button on their user page, which opens the bot with `/start` and their token). The bot must be set up in
 **Settings › Telegram**.
 
+**Send through** also offers the **Dunvex app** and **Both**: a notification with a title and text in Persian and
+English, what tapping it does, a priority, a send time and an end, delivered by the panel itself with no other service,
+and with delivered and read counts. That side works without a bot; see [Notifications to the Dunvex app](NOTIFICATIONS.md).
+
 ## Who gets it
 
 | Audience | Users |
@@ -15,9 +19,10 @@ button on their user page, which opens the bot with `/start` and their token). T
 | Ended | users over their data limit or past their expiry: for a renewal message |
 | Picked users | select users on the **Users** page and press **Message** |
 | By tag | the users with one tag (shown when some users carry tags; see [USERS.md](USERS.md)) |
+| By plan | the users whose latest purchase was one plan (shown when the shop has plans) |
 
 Each audience shows two numbers: how many have linked Telegram (they get the message), and how many users it has in
-all. A **reseller** sees and reaches only their own users, and sees only their own messages.
+all. For the app, the first is how many have the app; for both, how many have either. A **reseller** sees and reaches only their own users, and sees only their own messages.
 
 ## The message
 
@@ -57,7 +62,7 @@ written, with the same `{name}`, `{days}`, `{data}` and `{link}`.
 
 | Method | Path | Role | |
 | --- | --- | --- | --- |
-| GET | `/broadcasts?days=7` | R | Audience sizes (`users`, `linked`), each tag's (`tags`), the bot's state and the history |
-| POST | `/broadcasts` | R | Send: `text`, `html`, `audience` (`all`, `active`, `ending`, `ended`, `selected`, `tag`), `userIds`, `tag`, `days`, `button`; `"test": true` sends to the bot's admins only (owner and admins). Answers 202 with the broadcast |
+| GET | `/broadcasts?days=7` | R | Audience sizes (`users`, `linked`, `app`, `either`), each tag's (`tags`) and plan's (`plans`), the bot's state, the history and the app's notifications (`notices`) |
+| POST | `/broadcasts` | R | Send: `text`, `html`, `audience` (`all`, `active`, `ending`, `ended`, `selected`, `tag`, `plan`), `userIds`, `tag`, `plan`, `days`, `button`; `"test": true` sends to the bot's admins only (owner and admins). Answers 202 with the broadcast. With `"channel": "app"` or `"both"` and `app`, a notification to the Dunvex app ([NOTIFICATIONS.md](NOTIFICATIONS.md)) |
 | POST | `/broadcasts/count` | R | The size of a picked audience: `{"userIds": [...]}` |
 | POST | `/broadcasts/{id}/cancel` | R | Stop the running broadcast |

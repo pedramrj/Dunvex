@@ -31,6 +31,7 @@ func (s *Server) JobList(tick func()) ([]jobs.Periodic, []jobs.Task) {
 		{Name: "series.minute", Every: time.Minute, Run: func(context.Context) error { return s.SeriesMinute() }},
 		{Name: "series.prune", Every: 6 * time.Hour, RunOnStart: true, Run: func(context.Context) error { return s.St.PruneSeries() }},
 		{Name: "pitr.schedule", Every: time.Hour, Timeout: 6 * time.Hour, RunOnStart: true, Run: s.PITRTick},
+		{Name: "notify.tick", Every: time.Minute, Run: func(context.Context) error { s.NoticeTick(); return nil }},
 	}
 	if tick != nil {
 		periodic = append(periodic, jobs.Periodic{Name: "bot.tick", Every: time.Minute, Run: func(context.Context) error { tick(); return nil }})
