@@ -3,11 +3,12 @@
 Dunvex keeps the clock right on every server it runs on: the panel, each node and each relay, also where NTP cannot
 get through.
 
-A clock that is off loses connections. TLS fails once the certificates look expired or not yet valid; Dvx, Nox, Velox
-and the Bridge refuse a handshake more than two minutes off; Shadowsocks 2022 refuses past 30 seconds and the Telegram
-proxy (MTProto) past five. NTP (UDP port 123) is blocked by some providers and in some countries, and inside a country
-during a shutdown, so a server can drift with nothing to fix it. Dunvex does it itself, from the time HTTPS sites
-give, the way `htpdate` does, with nothing to install.
+A clock that is off loses connections. TLS fails once the certificates look expired or not yet valid; Dvx, Nox, Velox,
+VMess and the Bridge refuse a handshake more than two minutes off; Mieru refuses some connections from two minutes and
+all of them from four; Shadowsocks 2022 refuses past 30 seconds and the Telegram proxy (MTProto) past five. REALITY has
+no time limit as Dunvex sets it up, so its lines keep working while a clock is off. NTP (UDP port 123) is blocked by
+some providers and in some countries, and inside a country during a shutdown, so a server can drift with nothing to fix
+it. Dunvex does it itself, from the time HTTPS sites give, the way `htpdate` does, with nothing to install.
 
 ## Never against NTP
 
@@ -100,7 +101,10 @@ The Overview (`GET /overview`) has `clock`, and each server's status on the Serv
 | `waiting`, `off` | NTP still gets its chance; clock keeping is turned off |
 | `problem`, `detail` | `tls_clock`, `unreachable`, `too_few`, `disagree`, `permission` or `kernel`, and the error behind it |
 
-A phone whose clock is off fails the same way: its date and time should be set automatically.
+A phone whose clock is off fails the same way: its date and time should be set automatically. WireGuard and AmneziaWG
+also refuse a device whose clock was set back after a handshake, until its clock passes that handshake's time again or
+WireGuard restarts on the server. The emergency pack tells users to set the clock automatically, or by hand from a clock
+they trust when it cannot set itself in a shutdown ([EMERGENCY.md](EMERGENCY.md)).
 
 ---
 
@@ -109,10 +113,12 @@ A phone whose clock is off fails the same way: its date and time should be set a
 Dunvex ساعت همهٔ سرورهایی را که رویشان اجرا می‌شود درست نگه می‌دارد: پنل، هر سرور و هر رله، حتی جایی که NTP راه ندارد.
 
 ساعت نادرست اتصال‌ها را می‌اندازد. TLS وقتی گواهی‌ها منقضی یا هنوز نامعتبر به نظر برسند از کار می‌افتد؛ Dvx، Nox،
-Velox و پل دست‌دادنی را که بیش از دو دقیقه اختلاف داشته باشد رد می‌کنند؛ Shadowsocks 2022 از سی ثانیه و پراکسی تلگرام
-(MTProto) از پنج ثانیه به بالا. بعضی دیتاسنترها و بعضی کشورها NTP (پورت UDP شمارهٔ ۱۲۳) را می‌بندند و در قطعی اینترنت
-داخل کشور هم بسته است، پس ساعت سرور ممکن است بی‌آن‌که چیزی درستش کند جابه‌جا شود. Dunvex این کار را خودش می‌کند، از
-روی زمانی که سایت‌های HTTPS می‌دهند (مثل `htpdate`) و بی‌آن‌که چیزی نصب شود.
+Velox، VMess و پل دست‌دادنی را که بیش از دو دقیقه اختلاف داشته باشد رد می‌کنند؛ Mieru بعضی از اتصال‌ها را از دو دقیقه و
+همه را از چهار دقیقه به بالا رد می‌کند؛ Shadowsocks 2022 از سی ثانیه و پراکسی تلگرام (MTProto) از پنج ثانیه به بالا.
+REALITY آن‌طور که Dunvex تنظیمش می‌کند محدودیت زمانی ندارد، پس خط‌هایش با ساعت نادرست هم کار می‌کنند. بعضی دیتاسنترها و
+بعضی کشورها NTP (پورت UDP شمارهٔ ۱۲۳) را می‌بندند و در قطعی اینترنت داخل کشور هم بسته است، پس ساعت سرور ممکن است
+بی‌آن‌که چیزی درستش کند جابه‌جا شود. Dunvex این کار را خودش می‌کند، از روی زمانی که سایت‌های HTTPS می‌دهند (مثل
+`htpdate`) و بی‌آن‌که چیزی نصب شود.
 
 ## هرگز در برابر NTP
 
@@ -195,4 +201,7 @@ Velox و پل دست‌دادنی را که بیش از دو دقیقه اختل
 نمای کلی (`GET /overview`) فیلد `clock` دارد و وضعیت هر سرور در صفحهٔ سرورها (`GET /nodes`) فیلد `status.clock`؛
 فیلدها همان‌هایی‌اند که در جدول بخش انگلیسی آمده است.
 
-گوشی‌ای که ساعتش جابه‌جاست هم همین‌طور وصل نمی‌شود: تاریخ و ساعت گوشی باید روی خودکار باشد.
+گوشی‌ای که ساعتش جابه‌جاست هم همین‌طور وصل نمی‌شود: تاریخ و ساعت گوشی باید روی خودکار باشد. WireGuard و AmneziaWG
+دستگاهی را هم که ساعتش بعد از یک دست‌دادن عقب کشیده شده رد می‌کنند، تا وقتی ساعتش دوباره از زمان آن دست‌دادن بگذرد یا
+WireGuard روی سرور دوباره راه بیفتد. بستهٔ اضطراری به کاربران می‌گوید ساعت را روی خودکار بگذارند، یا اگر در قطعی خودش
+تنظیم نمی‌شود، دستی و از روی ساعتی که به آن اطمینان دارند تنظیمش کنند ([EMERGENCY.md](EMERGENCY.md)).
