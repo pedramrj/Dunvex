@@ -57,7 +57,7 @@ func warpCmd(home string, args []string) error {
 			time.Unix(a.Created, 0).Format("2006-01-02"))
 		sends := map[string]string{routing.WarpOff: "nothing", routing.WarpAll: "everything",
 			routing.WarpSites: "sites: " + strings.Join(append(append([]string{}, set.WarpGroups...), set.WarpDomains...), ", ")}[set.Warp]
-		fmt.Printf("Through WARP: %s; Iranian sites: %s\n", sends, set.Iran)
+		fmt.Printf("Through WARP: %s; the served countries own sites: %s\n", sends, set.Domestic)
 	case "on":
 		switch {
 		case a == nil:
@@ -117,8 +117,8 @@ func warpCmd(home string, args []string) error {
 		set := routing.Load(st)
 		if set.UsesWarp() {
 			set.Warp = routing.WarpOff
-			if set.Iran == routing.IranWarp {
-				set.Iran = routing.IranDirect
+			if set.Domestic == routing.DomesticWarp {
+				set.Domestic = routing.DomesticDirect
 			}
 			if _, err := routing.Save(st, set); err != nil {
 				return err

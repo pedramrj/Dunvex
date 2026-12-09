@@ -1,5 +1,5 @@
 // Package relay forwards TCP and UDP ports to another server. A relay server
-// (usually inside Iran) takes the users' connections on its own address and
+// (usually inside a country with heavy filtering) takes the users' connections on its own address and
 // passes them, unchanged, to the server that runs the protocols, so the
 // protocols' encryption stays end to end.
 package relay

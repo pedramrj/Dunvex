@@ -72,7 +72,6 @@ func init() {
 		"page.getPaid":       "Ücretli, {s} üzerinden",
 		"page.hide":          "Kapat",
 		"page.inCountry":     "ülkenizde",
-		"page.inIran":        "İran'da",
 		"page.kindN":         "desteklenmiyor",
 		"page.kindQ":         "doğrulanmadı",
 		"page.kindY":         "destekleniyor",
@@ -334,5 +333,6 @@ func init() {
 
 		"app.sing-box.note":     "iPhone'da resmî uygulama şimdilik yalnızca TestFlight üzerinden güncelleniyor.",
 		"app.v2rayng-xray.form": "Xray JSON, yönlendirmeli",
+		"page.inPlace":          "{country} içinde",
 	})
 }

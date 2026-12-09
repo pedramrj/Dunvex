@@ -121,6 +121,8 @@ var addedColumns = []struct{ table, column, def string }{
 	{"users", "tg_chat", "BIGINT NOT NULL DEFAULT 0"},
 	{"users", "notified", "TEXT NOT NULL DEFAULT ''"},
 	{"users", "tags", "TEXT NOT NULL DEFAULT '[]'"},
+	{"users", "region", "TEXT NOT NULL DEFAULT ''"},      // the country the owner set ("" = found by itself)
+	{"users", "region_seen", "TEXT NOT NULL DEFAULT ''"}, // the served country the user last fetched from
 	{"admins", "role", "TEXT NOT NULL DEFAULT 'owner'"},
 	{"admins", "totp_secret", "TEXT NOT NULL DEFAULT ''"},
 	{"admins", "max_users", "BIGINT NOT NULL DEFAULT 0"},
@@ -148,13 +150,14 @@ var addedColumns = []struct{ table, column, def string }{
 	{"users", "tz", "TEXT NOT NULL DEFAULT ''"},              // the user's IANA time zone ("" = the panel's default)
 	{"orders", "currency", "TEXT NOT NULL DEFAULT ''"},       // the currency the order is priced and paid in
 	{"plans", "prices", "TEXT NOT NULL DEFAULT ''"},          // the plan's prices in other currencies (JSON code: amount)
+	{"nodes", "country", "TEXT NOT NULL DEFAULT ''"},         // the country a relay is in ("" = from its address)
 }
 
 // schema is every table and index, in order. A new table goes into one of
 // these lists; the importer and the backups pick it up from here too.
 func schema() []string {
 	var out []string
-	for _, l := range [][]string{migrations, accessTables, nodeTables, billingTables, trialTables, supportTables, passkeyTables, iranTables, auditTables, snapshotTables, aliasTables, entryTables} {
+	for _, l := range [][]string{migrations, accessTables, nodeTables, billingTables, trialTables, supportTables, passkeyTables, iranTables, auditTables, snapshotTables, aliasTables, entryTables, noticeTables} {
 		out = append(out, l...)
 	}
 	return out
@@ -456,6 +459,8 @@ type User struct {
 	TGChat       int64    `json:"-"`           // Telegram chat bound to this user
 	Notified     string   `json:"-"`           // warnings already sent (comma list)
 	Tags         []string `json:"tags"`        // the owner's labels: "vip", "family", "trial"…
+	Region       string   `json:"region"`      // the country the owner set for the user ("" = found by itself)
+	RegionSeen   string   `json:"regionSeen"`  // the served country the user last fetched the subscription from
 	Lang         string   `json:"lang"`        // the language of their page, pack and bot ("" = the panel's default)
 	TZ           string   `json:"tz"`          // their IANA time zone ("" = the panel's default)
 
@@ -521,7 +526,7 @@ func (u *User) AllowsInbound(id int64) bool {
 
 const userCols = `id,name,uuid,password,sub_token,enabled,data_limit,used_up,used_down,lifetime_used,expire_at,duration_days,
 	first_use_at,reset_period,last_reset_at,inbound_ids,note,wg_private,wg_public,wg_index,created_at,last_online_at,
-	ip_limit,paused_until,owner_id,tg_chat,notified,tags,lang,tz`
+	ip_limit,paused_until,owner_id,tg_chat,notified,tags,region,region_seen,lang,tz`
 
 type scanner interface{ Scan(dest ...any) error }
 
@@ -532,7 +537,7 @@ func scanUser(r scanner) (*User, error) {
 	err := r.Scan(&u.ID, &u.Name, &u.UUID, &u.Password, &u.SubToken, &enabled, &u.DataLimit, &u.UsedUp, &u.UsedDown,
 		&u.LifetimeUsed, &u.ExpireAt, &u.DurationDays, &u.FirstUseAt, &u.ResetPeriod, &u.LastResetAt, &ids, &u.Note,
 		&u.WGPrivate, &u.WGPublic, &u.WGIndex, &u.CreatedAt, &u.LastOnlineAt,
-		&u.IPLimit, &u.PausedUntil, &u.OwnerID, &u.TGChat, &u.Notified, &tags, &u.Lang, &u.TZ)
+		&u.IPLimit, &u.PausedUntil, &u.OwnerID, &u.TGChat, &u.Notified, &tags, &u.Region, &u.RegionSeen, &u.Lang, &u.TZ)
 	if err != nil {
 		return nil, err
 	}
@@ -636,12 +641,12 @@ func createUser(q execer, u *User) error {
 	}
 	res, err := q.Exec(`INSERT INTO users(name,uuid,password,sub_token,enabled,data_limit,used_up,used_down,lifetime_used,
 		expire_at,duration_days,first_use_at,reset_period,last_reset_at,inbound_ids,note,wg_private,wg_public,wg_index,created_at,last_online_at,
-		ip_limit,paused_until,owner_id,tg_chat,notified,tags,lang,tz)
-		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		ip_limit,paused_until,owner_id,tg_chat,notified,tags,region,region_seen,lang,tz)
+		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		u.Name, u.UUID, u.Password, u.SubToken, b2i(u.Enabled), u.DataLimit, u.UsedUp, u.UsedDown, u.LifetimeUsed,
 		u.ExpireAt, u.DurationDays, u.FirstUseAt, u.ResetPeriod, u.LastResetAt, string(ids), u.Note,
 		u.WGPrivate, u.WGPublic, u.WGIndex, u.CreatedAt, u.LastOnlineAt,
-		u.IPLimit, u.PausedUntil, u.OwnerID, u.TGChat, u.Notified, string(tags), u.Lang, u.TZ)
+		u.IPLimit, u.PausedUntil, u.OwnerID, u.TGChat, u.Notified, string(tags), u.Region, u.RegionSeen, u.Lang, u.TZ)
 	if err != nil {
 		if isDuplicate(err) {
 			return fmt.Errorf("a user named %q already exists", u.Name)
@@ -668,10 +673,10 @@ func updateUser(q execer, u *User) error {
 	_, err := q.Exec(`UPDATE users SET name=?,uuid=?,password=?,sub_token=?,enabled=?,data_limit=?,
 		used_up=CASE WHEN ?=1 THEN 0 ELSE used_up END, used_down=CASE WHEN ?=1 THEN 0 ELSE used_down END,
 		expire_at=?,duration_days=?,first_use_at=?,reset_period=?,last_reset_at=?,inbound_ids=?,note=?,
-		ip_limit=?,paused_until=?,owner_id=?,tg_chat=?,notified=?,tags=?,lang=?,tz=? WHERE id=?`,
+		ip_limit=?,paused_until=?,owner_id=?,tg_chat=?,notified=?,tags=?,region=?,lang=?,tz=? WHERE id=?`,
 		u.Name, u.UUID, u.Password, u.SubToken, b2i(u.Enabled), u.DataLimit, reset, reset,
 		u.ExpireAt, u.DurationDays, u.FirstUseAt, u.ResetPeriod, u.LastResetAt, string(ids), u.Note,
-		u.IPLimit, u.PausedUntil, u.OwnerID, u.TGChat, u.Notified, string(tags), u.Lang, u.TZ, u.ID)
+		u.IPLimit, u.PausedUntil, u.OwnerID, u.TGChat, u.Notified, string(tags), u.Region, u.Lang, u.TZ, u.ID)
 	if err != nil && isDuplicate(err) {
 		return fmt.Errorf("a user named %q already exists", u.Name)
 	}

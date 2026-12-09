@@ -72,7 +72,6 @@ func init() {
 		"page.getPaid":       "مدفوع، من {s}",
 		"page.hide":          "إغلاق",
 		"page.inCountry":     "في بلدك",
-		"page.inIran":        "في إيران",
 		"page.kindN":         "غير مدعوم",
 		"page.kindQ":         "غير مؤكد",
 		"page.kindY":         "مدعوم",
@@ -334,5 +333,6 @@ func init() {
 
 		"app.sing-box.note":     "على iPhone لا يُحدَّث التطبيق الرسمي حاليًا إلا عبر TestFlight.",
 		"app.v2rayng-xray.form": "Xray JSON مع التوجيه",
+		"page.inPlace":          "في {country}",
 	})
 }

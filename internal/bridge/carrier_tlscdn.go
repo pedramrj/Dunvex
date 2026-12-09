@@ -1,7 +1,7 @@
 package bridge
 
 // The TLS-over-CDN carrier: a WebSocket inside TLS. In the Bridge the relay
-// inside Iran is the listener and the target abroad dials it, here over wss to
+// inside the country is the listener and the target abroad dials it, here over wss to
 // the relay's own domain, which may sit behind a CDN. With a CDN in front the
 // carrier can use Encrypted Client Hello (ech.go): the relay's domain then
 // travels encrypted to the CDN and a filter sees only the config's public

@@ -244,7 +244,7 @@ func nodeServe(home string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	restart := false
-	prober := relay.NewProber() // "seen from Iran": idle until the panel sends a relay its targets
+	prober := relay.NewProber() // "seen from" the relay's country: idle until the panel sends a relay its targets
 
 	// a relay watches its own network for a shutdown; idle on other servers
 	netw := shutdownWiring(mgr, rl, cert, certDir)

@@ -156,8 +156,8 @@ func pollCert(s BridgeCarrierSpec) (*tls.Certificate, error) {
 }
 
 // SystemResolvers is the resolvers this server is set to use ("ip:53"), from
-// /etc/resolv.conf: in Iran, its provider's, which reach zones abroad through
-// a shutdown when little else does.
+// /etc/resolv.conf: inside the country, its provider's, which reached zones
+// abroad through Iran's shutdowns when little else did.
 func SystemResolvers() []string {
 	f, err := os.Open("/etc/resolv.conf")
 	if err != nil {

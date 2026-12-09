@@ -100,14 +100,14 @@ func (rp *routePlan) useRouter() bool {
 	return rp.set.Active() && (rp.dat != "" || rp.warp() || len(rp.set.BlockDomains) > 0 || len(rp.set.BlockIPs) > 0)
 }
 
-// iranOut is where Iranian sites go ("" = no rule needed).
-func (rp *routePlan) iranOut() string {
+// domesticOut is where the served countries' own sites go ("" = no rule needed).
+func (rp *routePlan) domesticOut() string {
 	switch {
 	case rp.dat == "":
 		return ""
-	case rp.set.Iran == routing.IranBlock:
+	case rp.set.Domestic == routing.DomesticBlock:
 		return "block"
-	case rp.set.Iran == routing.IranWarp && rp.warp():
+	case rp.set.Domestic == routing.DomesticWarp && rp.warp():
 		return warpTag
 	case rp.set.Warp == routing.WarpAll && rp.warp():
 		return "direct" // everything else leaves through WARP
@@ -200,11 +200,22 @@ func (rp *routePlan) xrayRouting(blockTorrent bool, mitaOrTT bool) (rules []obj,
 	if len(s.DirectDomains) > 0 && rp.warp() {
 		rules = append(rules, obj{"domain": domainList("domain:", s.DirectDomains), "outboundTag": "direct"})
 	}
-	if out := rp.iranOut(); out != "" {
-		rules = append(rules,
-			obj{"domain": []string{"geosite:" + routing.SiteIran, "domain:ir"}, "outboundTag": out},
-			obj{"ip": []string{"geoip:" + routing.IPIran}, "outboundTag": out})
-		strategy = "IPIfNonMatch" // a name not on the list is resolved and checked against Iran's addresses
+	if out, d := rp.domesticOut(), rp.domestic(); out != "" && !d.empty() {
+		var names, ips []string
+		for _, c := range d.sites {
+			names = append(names, "geosite:"+c)
+		}
+		names = append(names, domainList("domain:", d.suffixes)...)
+		for _, c := range d.ips {
+			ips = append(ips, "geoip:"+c)
+		}
+		if len(names) > 0 {
+			rules = append(rules, obj{"domain": names, "outboundTag": out})
+		}
+		if len(ips) > 0 {
+			rules = append(rules, obj{"ip": ips, "outboundTag": out})
+			strategy = "IPIfNonMatch" // a name not on the lists is resolved and checked against the countries' addresses
+		}
 	}
 	if rp.warp() && s.Warp == routing.WarpSites {
 		var ds []string
@@ -316,7 +327,10 @@ func (m *Manager) singboxRouting(rp *routePlan, blockTorrent bool) (rules, ruleS
 			rules = append(rules, obj{"domain_suffix": s.DirectDomains, "outbound": "direct"})
 		}
 	}
-	irOut := rp.iranOut()
+	irOut, dom := rp.domesticOut(), rp.domestic()
+	if dom.empty() {
+		irOut = ""
+	}
 	act := func(out string) obj {
 		if out == "block" {
 			return obj{"action": "reject"}
@@ -324,9 +338,20 @@ func (m *Manager) singboxRouting(rp *routePlan, blockTorrent bool) (rules, ruleS
 		return obj{"outbound": out}
 	}
 	if irOut != "" {
-		r := act(irOut)
-		r["rule_set"] = []string{site(routing.SiteIran, "ir")}
-		rules = append(rules, r)
+		var sets []string
+		for _, c := range dom.sites {
+			sets = append(sets, site(c))
+		}
+		if len(sets) > 0 {
+			r := act(irOut)
+			r["rule_set"] = sets
+			rules = append(rules, r)
+		}
+		if len(dom.suffixes) > 0 {
+			r := act(irOut)
+			r["domain_suffix"] = dom.suffixes
+			rules = append(rules, r)
+		}
 	}
 	if rp.warp() && s.Warp == routing.WarpSites {
 		r := obj{"outbound": warpTag}
@@ -347,15 +372,24 @@ func (m *Manager) singboxRouting(rp *routePlan, blockTorrent bool) (rules, ruleS
 		}
 	}
 	if irOut != "" {
-		// names not on the list are checked against Iran's addresses (looked up above)
-		tag := "ip-" + routing.IPIran
-		if path, e := m.ipRuleSet(rp.dat, routing.IPIran, tag); e == nil {
+		// names not on the lists are checked against the countries' addresses (looked up above)
+		var tags []string
+		for _, c := range dom.ips {
+			tag := "ip-" + c
+			path, e := m.ipRuleSet(rp.dat, c, tag)
+			if e != nil {
+				if err == nil {
+					err = e
+				}
+				continue
+			}
 			ruleSets = append(ruleSets, obj{"type": "local", "tag": tag, "format": "source", "path": path})
+			tags = append(tags, tag)
+		}
+		if len(tags) > 0 {
 			r := act(irOut)
-			r["rule_set"] = []string{tag}
+			r["rule_set"] = tags
 			rules = append(rules, r)
-		} else if err == nil {
-			err = e
 		}
 	}
 	return

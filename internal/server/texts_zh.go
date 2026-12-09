@@ -72,7 +72,6 @@ func init() {
 		"page.getPaid":       "付费，来自 {s}",
 		"page.hide":          "关闭",
 		"page.inCountry":     "在你的国家",
-		"page.inIran":        "在伊朗",
 		"page.kindN":         "不支持",
 		"page.kindQ":         "未确认",
 		"page.kindY":         "支持",
@@ -334,5 +333,6 @@ func init() {
 
 		"app.sing-box.note":     "在 iPhone 上，官方应用目前只能通过 TestFlight 更新。",
 		"app.v2rayng-xray.form": "Xray JSON，带路由规则",
+		"page.inPlace":          "在{country}",
 	})
 }

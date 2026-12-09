@@ -1,10 +1,10 @@
 package relay
 
 // The relay's view of its own network. Every round it tries a few addresses
-// abroad (TCP, then a TLS handshake), a few inside Iran, a ping abroad, and a
-// lookup that only a resolver reaching abroad can answer, and it looks at its
-// Bridge. From that it names the state Iran's network is in, as seen from
-// this server:
+// abroad (TCP, then a TLS handshake), a few inside its country, a ping
+// abroad, and a lookup that only a resolver reaching abroad can answer, and
+// it looks at its Bridge. From that it names the state the country's network
+// is in, as seen from this server:
 //
 //	normal     abroad answers
 //	filtered   abroad connects, but most TLS handshakes are cut or reset
@@ -70,7 +70,7 @@ func ParseNetState(name string) (NetState, bool) {
 type NetConfig struct {
 	Mode     string   `json:"mode,omitempty"`     // "auto" or "": detect; "off": no probes, normal; a state's name: hold it
 	Foreign  []string `json:"foreign,omitempty"`  // host:port abroad, tried over TCP and TLS
-	Domestic []string `json:"domestic,omitempty"` // host:port inside Iran, tried over TCP
+	Domestic []string `json:"domestic,omitempty"` // host:port inside the relay's country, tried over TCP
 	Ping     []string `json:"ping,omitempty"`     // addresses abroad to ping
 	Lookup   []string `json:"lookup,omitempty"`   // zones abroad: a random name under each is looked up
 	EverySec int      `json:"every,omitempty"`    // seconds between rounds (60: a light, ordinary-looking load)
@@ -79,8 +79,10 @@ type NetConfig struct {
 	Emergency *EmergencyConfig `json:"emergency,omitempty"`
 }
 
-// Defaults for a NetConfig that leaves a list empty: sites abroad that Iran's
-// filter normally lets through, sites at home, and public resolvers abroad.
+// Defaults for a NetConfig that leaves a list empty (a panel from before the
+// countries): sites abroad that Iran's filter normally lets through, sites in
+// Iran, and public resolvers abroad. The panel sends the lists of the relay's
+// country (internal/regions).
 var (
 	DefaultForeign  = []string{"www.google.com:443", "www.microsoft.com:443", "www.apple.com:443", "www.cloudflare.com:443"}
 	DefaultDomestic = []string{"www.aparat.com:443", "www.digikala.com:443", "www.shaparak.ir:443", "www.irna.ir:443"}

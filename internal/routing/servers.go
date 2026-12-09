@@ -26,11 +26,11 @@ func (s Settings) WarpChoice() Choice {
 }
 
 // With puts a server's own WARP choice in place of the shared one. A server
-// with WARP off sends nothing through it, Iranian sites included.
+// with WARP off sends nothing through it, the countries' own sites included.
 func (s Settings) With(c Choice) Settings {
 	s.Warp, s.WarpGroups, s.WarpDomains, s.DirectDomains = c.Warp, c.WarpGroups, c.WarpDomains, c.DirectDomains
-	if s.Warp == WarpOff && s.Iran == IranWarp {
-		s.Iran = IranDirect
+	if s.Warp == WarpOff && s.Domestic == DomesticWarp {
+		s.Domestic = DomesticDirect
 	}
 	return s
 }
