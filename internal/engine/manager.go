@@ -131,9 +131,11 @@ type Manager struct {
 	dnsNow  map[int]*dnsmux.Mux // a copy of dns.mux for status calls (guarded by mu)
 	dnsttOn int                 // dnstt servers running (guarded by mu)
 
-	ssh    *sshRun          // the built-in SSH server (guarded by applyMu)
-	sshNow *sshproxy.Server // the same, for the collector and status calls (guarded by mu)
-	sshIn  int64            // its inbound (guarded by mu)
+	ssh      *sshRun              // the built-in SSH server (guarded by applyMu)
+	sshNow   *sshproxy.Server     // the same, for the collector and status calls (guarded by mu)
+	sshIn    int64                // its inbound (guarded by mu)
+	velox    map[int64]*veloxRun  // the Velox user inbounds, by inbound (guarded by applyMu)
+	veloxNow map[int64]*veloxGate // the same, for the collector (guarded by mu)
 
 	decoy front.Decoy // the decoy HTTPS site of Reality inbounds that steal this server's own name
 
@@ -253,6 +255,7 @@ func (m *Manager) Run(stop <-chan struct{}) {
 			m.AWG.Stop()
 			m.stopDNS()
 			m.stopSSH()
+			m.stopVelox()
 			m.decoy.Close()
 			porthop.Close()
 			return
@@ -306,11 +309,12 @@ type built struct {
 	udp           map[int]string     // public UDP port → loopback address (TrustTunnel's QUIC behind the router)
 	dns           map[int]*dnsPort   // shared DNS ports
 	dnstt         map[int64]dnsttPlan
-	slip          []byte   // Slipstream's command line, one argument per line (one per server)
-	slipIn        int64    // its inbound
-	vay           []byte   // VayDNS's command line, one argument per line (one per server)
-	vayIn         int64    // its inbound
-	ssh           *sshPlan // the built-in SSH server (one per server)
+	slip          []byte              // Slipstream's command line, one argument per line (one per server)
+	slipIn        int64               // its inbound
+	vay           []byte              // VayDNS's command line, one argument per line (one per server)
+	vayIn         int64               // its inbound
+	ssh           *sshPlan            // the built-in SSH server (one per server)
+	velox         map[int64]veloxPlan // the Velox user inbounds (one each)
 	errs          map[int64]string
 	active        map[string]bool
 	notice        map[string]bool       // users kept on the recharge notice
@@ -642,6 +646,16 @@ func (m *Manager) build() (b built, err error) {
 			b.ssh = &sshPlan{inbound: in.ID, listen: net.JoinHostPort(env.Listen, strconv.Itoa(in.Port)), hostKey: in.Str("hostKey"),
 				upstream: "127.0.0.1:" + strconv.Itoa(socks), users: pw}
 			xin = append(xin, protocol.SSHSocks(in, socks))
+		case "velox":
+			if len(us) == 0 {
+				continue // nobody may use it: it stays off
+			}
+			socks := m.internalPort(in.ID, used)
+			if e := m.veloxBuild(&b, in, us, env, socks); e != "" {
+				b.errs[in.ID] = e
+				continue
+			}
+			xin = append(xin, protocol.VeloxSocks(in, socks))
 		case "xray":
 			if protocol.IsXICMP(p) {
 				if xicmpIn != 0 {
@@ -923,6 +937,9 @@ func (m *Manager) Apply() error {
 	if e := m.sshApply(b.ssh); e != "" {
 		ierrs[b.ssh.inbound] = e
 	}
+	for id, e := range m.veloxApply(b.velox) {
+		ierrs[id] = e
+	}
 	for id, e := range m.dnsApply(b.dns, true) {
 		ierrs[id] = e
 	}
@@ -1084,6 +1101,7 @@ func (m *Manager) collect() bool {
 	m.mitaCollect(byName, ud, id)
 	m.ttCollect(byName, ud, id)
 	m.sshCollect(byName, ud)
+	m.veloxCollect(ud)
 	for _, t := range id {
 		totUp, totDown = totUp+t.Up, totDown+t.Down
 	}

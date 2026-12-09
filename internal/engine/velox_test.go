@@ -13,35 +13,36 @@ import (
 	"github.com/pedramrj/dunvex/internal/store"
 )
 
-// veloxUserAuth turns the users allowed on a Velox inbound into the per-stream
-// key check (the second rejection layer). Only a user with a valid 32-byte
-// base64 userKey becomes a candidate; a wrong key, the zero key, and an empty
-// user set are all rejected.
-func TestVeloxUserAuthMatchesOnlyValidKeys(t *testing.T) {
+// The gate's auth is the per-stream key check (the second rejection layer):
+// only a user with a valid 32-byte base64 userKey is a candidate, and a valid
+// key returns that user's id so the stream's bytes are attributed to them. A
+// wrong key, the zero key, and an empty user set are all rejected. The check is
+// constant time, so its timing never tells a prober which key was close.
+func TestVeloxGateAuthMatchesOnlyValidKeys(t *testing.T) {
 	var kb [velox.UserKeyLen]byte
 	for i := range kb {
 		kb[i] = byte(i + 1)
 	}
 	users := []*store.User{
-		{Name: "with-key", UserKey: base64.StdEncoding.EncodeToString(kb[:])},
-		{Name: "no-key", UserKey: ""},
-		{Name: "bad-key", UserKey: "!!not base64!!"},
-		{Name: "short-key", UserKey: base64.StdEncoding.EncodeToString([]byte("too short"))},
+		{ID: 7, Name: "with-key", UserKey: base64.StdEncoding.EncodeToString(kb[:])},
+		{ID: 8, Name: "no-key", UserKey: ""},
+		{ID: 9, Name: "bad-key", UserKey: "!!not base64!!"},
+		{ID: 10, Name: "short-key", UserKey: base64.StdEncoding.EncodeToString([]byte("too short"))},
 	}
-	auth := veloxUserAuth(users)
-	if !auth(kb) {
-		t.Fatal("a valid userKey was rejected")
+	g := newVeloxGate("", users)
+	if id, ok := g.auth(kb); !ok || id != 7 {
+		t.Fatalf("a valid userKey gave (id=%d ok=%v), want (7, true)", id, ok)
 	}
 	var wrong [velox.UserKeyLen]byte
 	wrong[0], wrong[31] = 0xAA, 0xBB
-	if auth(wrong) {
+	if _, ok := g.auth(wrong); ok {
 		t.Fatal("a wrong key was accepted")
 	}
 	var zero [velox.UserKeyLen]byte
-	if auth(zero) {
+	if _, ok := g.auth(zero); ok {
 		t.Fatal("the zero key was accepted — empty/short keys must not become a match")
 	}
-	if veloxUserAuth(nil)(kb) {
+	if _, ok := newVeloxGate("", nil).auth(kb); ok {
 		t.Fatal("an empty user set accepted a key")
 	}
 }
