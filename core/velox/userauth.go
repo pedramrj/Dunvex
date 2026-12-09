@@ -76,6 +76,26 @@ func randDelay(minMS, spanMS int) time.Duration {
 // rejected one) it pauses for a short random time and closes the stream, with
 // no reply; serve is never called and sees nothing.
 func UserInbound(auth UserAuth, serve func(net.Conn)) func(net.Conn) {
+	return UserInboundID(
+		func(key [UserKeyLen]byte) (int64, bool) { return 0, auth(key) },
+		func(c net.Conn, _ int64) { serve(c) },
+	)
+}
+
+// UserAuthID is UserAuth with attribution: on a match it also names the user,
+// so the server can count, limit and revoke that one user's traffic. ok is
+// false (and id is meaningless) for every non-match. Like UserAuth it MUST
+// compare the key in constant time against each candidate.
+type UserAuthID func(key [UserKeyLen]byte) (id int64, ok bool)
+
+// UserInboundID is UserInbound with attribution. On a good key it hands serve
+// the stream — positioned just past the key — together with the matched user
+// id, and serve owns and closes it from there. On any failure (an unreadable or
+// rejected key) it pauses for a short random time and closes the stream with no
+// reply; serve is never called. The wire is identical to UserInbound: the
+// client still sends only the UserKeyLen-byte key, so attribution is a
+// server-side concern alone and needs no change from the app.
+func UserInboundID(auth UserAuthID, serve func(c net.Conn, id int64)) func(net.Conn) {
 	return func(c net.Conn) {
 		var key [UserKeyLen]byte
 		c.SetReadDeadline(time.Now().Add(authReadTimeout))
@@ -85,11 +105,12 @@ func UserInbound(auth UserAuth, serve func(net.Conn)) func(net.Conn) {
 			return
 		}
 		c.SetReadDeadline(time.Time{}) // clear it; serve sets its own
-		if !auth(key) {
+		id, ok := auth(key)
+		if !ok {
 			rejectDelay()
 			c.Close()
 			return
 		}
-		serve(c)
+		serve(c, id)
 	}
 }

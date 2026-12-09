@@ -95,6 +95,74 @@ func TestUserInboundBadKeyRejectsSilently(t *testing.T) {
 	}
 }
 
+// UserInboundID is UserInbound with attribution: a good key reaches serve
+// together with the matched user id, so the server can count and limit that
+// user; a bad key is still closed silently after the delay.
+func TestUserInboundIDAttributesUser(t *testing.T) {
+	var key [UserKeyLen]byte
+	copy(key[:], bytes.Repeat([]byte{0x7C}, UserKeyLen))
+	auth := func(k [UserKeyLen]byte) (int64, bool) {
+		if k == key {
+			return 42, true
+		}
+		return 0, false
+	}
+	type res struct {
+		id   int64
+		body string
+	}
+	got := make(chan res, 1)
+	serve := func(c net.Conn, id int64) {
+		b, _ := io.ReadAll(c)
+		got <- res{id, string(b)}
+		c.Close()
+	}
+
+	client, stream := net.Pipe()
+	go UserInboundID(auth, serve)(stream)
+	go func() {
+		client.Write(key[:])
+		client.Write([]byte("tgt\n"))
+		client.Close()
+	}()
+
+	select {
+	case r := <-got:
+		if r.id != 42 || r.body != "tgt\n" {
+			t.Fatalf("serve saw id=%d body=%q, want id 42 and the bytes after the key", r.id, r.body)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("serve was not called for a good key")
+	}
+}
+
+func TestUserInboundIDBadKeyRejectsSilently(t *testing.T) {
+	auth := func(k [UserKeyLen]byte) (int64, bool) { return 0, false }
+	serveCalled := make(chan struct{}, 1)
+	serve := func(c net.Conn, _ int64) { serveCalled <- struct{}{} }
+
+	delayed, restore := stubRejectDelay()
+	defer restore()
+
+	client, stream := net.Pipe()
+	go UserInboundID(auth, serve)(stream)
+	go func() {
+		var bad [UserKeyLen]byte
+		client.Write(bad[:])
+	}()
+
+	select {
+	case <-delayed:
+	case <-time.After(2 * time.Second):
+		t.Fatal("a bad key was rejected without the timing delay")
+	}
+	select {
+	case <-serveCalled:
+		t.Fatal("serve was called for a bad key")
+	case <-time.After(100 * time.Millisecond):
+	}
+}
+
 func TestUserInboundShortKeyRejects(t *testing.T) {
 	authRan := make(chan struct{}, 1)
 	auth := func(k [UserKeyLen]byte) bool { authRan <- struct{}{}; return true }
