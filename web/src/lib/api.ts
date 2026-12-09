@@ -660,6 +660,39 @@ export interface Inbound {
   shared?: boolean;
 }
 
+/** A server's clock, as its clock keeper sees it (internal/clockkeeper). */
+export interface ClockState {
+  /** where its time comes from: a time daemon (ntp), Dunvex from HTTPS sites, nothing, or the system cannot say */
+  source: "ntp" | "dunvex-https" | "unsynced" | "unknown";
+  /** clock keeping is off in Settings: Dunvex only watches */
+  off?: boolean;
+  /** unsynchronized only briefly: NTP gets its chance before Dunvex acts */
+  waiting?: boolean;
+  /** offset_ms holds a reading */
+  known?: boolean;
+  /** how far the clock is behind true time, ms (negative: ahead) */
+  offset_ms?: number;
+  /** ± how sure that is, ms */
+  margin_ms?: number;
+  /** unix ms of the last reading from HTTPS sites that worked */
+  checked_at?: number;
+  /** how many sites agreed in it */
+  sites?: number;
+  /** they were the country's own sites (abroad was out of reach) */
+  domestic?: boolean;
+  /** unix ms of Dunvex's last correction, its size (ms, positive: forward) and kind */
+  adjusted_at?: number;
+  adjust_ms?: number;
+  stepped?: boolean;
+  /** corrections since the server started */
+  adjusts?: number;
+  /** why Dunvex could not check or correct the clock, and the error behind it */
+  problem?: "tls_clock" | "unreachable" | "too_few" | "disagree" | "permission" | "kernel";
+  detail?: string;
+  /** "": fine (or cannot say); "warn"; "bad": connections fail */
+  level?: "" | "warn" | "bad";
+}
+
 /** Health a node reports. */
 export interface NodeStatus {
   version: string;
@@ -693,6 +726,8 @@ export interface NodeStatus {
   certExpiry?: number;
   certError?: string;
   certBusy?: boolean;
+  /** its clock (nodes before the clock keeper send none) */
+  clock?: ClockState;
 }
 
 /** One Bridge carrier's live state. */
@@ -974,6 +1009,8 @@ export interface Overview {
   serverName?: string;
   /** this server's country, from where its address is */
   serverCC?: string;
+  /** this server's clock */
+  clock?: ClockState;
 }
 
 export interface ConfigEntry {

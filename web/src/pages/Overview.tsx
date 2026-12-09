@@ -19,6 +19,7 @@ import { NewUserButton, PageHead, can, eventMeta, navigate, useSession } from ".
 import { CoreErrors } from "../components/ErrText";
 import { Rack } from "../components/Rack";
 import { ReportPanel } from "../components/Report";
+import { ClockLine, ClockWarning } from "../components/Clock";
 
 // the live map and its world data load only when the widget is on screen
 const EarthCard = lazy(() => import("../components/Earth").then((m) => ({ default: m.EarthCard })));
@@ -116,6 +117,7 @@ export function OverviewPage() {
           )}
           {show("health") && (
             <Panel className="xl:col-span-4" icon={<Cpu className="size-4" />} title={t("serverHealth")} sub={<span dir="auto" className={d.serverName ? undefined : "mono"}>{server}</span>}>
+              <ClockWarning c={d.clock} />
               <ArcGauge value={sys.cpu} label={t("cpu")} sub={`${n(sys.cores)} ${t("coresUnit", sys.cores)}`} />
               <div className="mt-4 grid grid-cols-2 gap-3">
                 <Res label={t("ram")} value={pct(sys.memUsed, sys.memTotal)} sub={`${bytes(sys.memUsed, lang, 1)} / ${bytes(sys.memTotal, lang, 0)}`} />
@@ -130,6 +132,7 @@ export function OverviewPage() {
                 <Row k={t("connections")} v={<span className="num">TCP {n(sys.tcp)}{sep}UDP {n(sys.udp)}</span>} />
                 <Row k={t("load")} v={<span className="mono text-[12px]" dir="ltr">{(sys.load ?? []).map((x) => x.toFixed(2)).join("  ") || "—"}</span>} />
                 <Row k={t("swap")} v={<span className="num">{sys.swapTotal ? `${bytes(sys.swapUsed, lang)} / ${bytes(sys.swapTotal, lang)}` : "—"}</span>} />
+                <Row wide k={t("clock")} v={<ClockLine c={d.clock} />} />
               </dl>
             </Panel>
           )}
@@ -294,9 +297,9 @@ function Res({ label, value, sub }: { label: string; value: number; sub: string 
   );
 }
 
-function Row({ k, v }: { k: string; v: React.ReactNode }) {
+function Row({ k, v, wide }: { k: string; v: React.ReactNode; wide?: boolean }) {
   return (
-    <div className="min-w-0">
+    <div className={cx("min-w-0", wide && "col-span-2")}>
       <dt className="text-[11px] text-ink3">{k}</dt>
       <dd className="truncate">{v}</dd>
     </div>

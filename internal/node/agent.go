@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/pedramrj/dunvex/internal/clockkeeper"
 	"github.com/pedramrj/dunvex/internal/coremgr"
 	"github.com/pedramrj/dunvex/internal/engine"
 	"github.com/pedramrj/dunvex/internal/protocol"
@@ -51,6 +52,10 @@ type Agent struct {
 	// (its emergency configs get their own certificate: ecert)
 	Net   *relay.NetWatch
 	ecert emergencyCert
+
+	// Clock keeps the server's clock right where NTP is blocked (the panel
+	// decides how; nil: not kept)
+	Clock *clockkeeper.Keeper
 
 	// the node's own certificate (CertDir holds it; Obtain is tlsmgr.Renew
 	// unless a test replaces it)
@@ -239,6 +244,10 @@ func (a *Agent) Status() Status {
 		st.Probe = a.Prober.Report()
 	}
 	st.Net = a.netReport()
+	if a.Clock != nil {
+		c := a.Clock.State()
+		st.Clock = &c
+	}
 	if st.CoreErrors == nil {
 		st.CoreErrors = map[string]string{}
 	}
@@ -349,6 +358,10 @@ func (a *Agent) Apply(s State) error {
 	a.saveJSON(keyNet, s.Net)
 	engine.SetEmergencyInbounds(s.Emergency) // the engine applies them below
 	a.saveJSON(keyEmergency, s.Emergency)
+	if s.Clock != nil && a.Clock != nil {
+		a.Clock.SetConfig(*s.Clock)
+		a.saveJSON(keyClock, s.Clock) // a relay cut off from the panel in a shutdown still knows its sites at home
+	}
 	a.Mgr.ClearPortErrors()
 	if err := a.Mgr.Apply(); err != nil {
 		log.Printf("node apply: %v", err) // reported per core and inbound in the status
@@ -368,6 +381,7 @@ const (
 	keyProbe        = "relay_probe"
 	keyNet          = "relay_net"
 	keyEmergency    = "relay_emergency_inbounds"
+	keyClock        = "node_clock"
 )
 
 // RestoreForwards starts the forwards, tunnel port and tunnel links the
@@ -410,6 +424,17 @@ func (a *Agent) RestoreForwards() {
 		a.Prober.Apply(probe)
 	}
 	a.applyNet(netCfg) // a relay in a shutdown wakes its emergency configs without the panel
+}
+
+// RestoreClock gives the clock keeper what the panel sent last, so a
+// restarted server keeps its clock before the panel calls (or in a shutdown,
+// when it cannot).
+func (a *Agent) RestoreClock() {
+	var cfg *clockkeeper.Config
+	a.loadJSON(keyClock, &cfg)
+	if cfg != nil && a.Clock != nil {
+		a.Clock.SetConfig(*cfg)
+	}
 }
 
 func (a *Agent) loadJSON(key string, v any) {

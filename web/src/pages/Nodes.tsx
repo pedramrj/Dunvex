@@ -13,6 +13,7 @@ import { NameState, ServerNamesDialog } from "../components/ServerNames";
 import { Cells } from "../components/Rack";
 import { BlockedFromIran, IranPanel, WearBox } from "../components/IranSignals";
 import { useIran } from "../lib/iran";
+import { ClockBadge, ClockLine, ClockWarning } from "../components/Clock";
 import { CarrierWhen, NetWatchSection, ShutdownFields } from "../components/Shutdown";
 import { RelayCountryField } from "../components/Countries";
 import { countryName, useRegions, type RegionsView } from "../lib/regions";
@@ -107,6 +108,7 @@ export function NodesPage() {
         </div>
         <div className="ms-auto flex flex-wrap items-center gap-1.5">
           <Badge color={problems ? "var(--bad)" : "var(--ok)"}><Dot color={problems ? "var(--bad)" : "var(--ok)"} size={6} pulse={!problems} />{problems ? t("issues") : t("healthy")}</Badge>
+          <ClockBadge c={d.clock} />
           <Badge color="var(--primary2)">{t("thisServer")}</Badge>
           {owner && <IconButton label={t("rename")} onClick={() => { setName(d.serverName ?? ""); setRenaming(true); }}><Pencil className="size-4" /></IconButton>}
         </div>
@@ -118,6 +120,7 @@ export function NodesPage() {
           {owner && self.can === "panel" && <Button size="sm" variant="primary" loading={selfBusy} onClick={updateSelf}>{t("nodeUpdate")}</Button>}
         </div>
       )}
+      <ClockWarning c={d.clock} />
       {iran.view && <BlockedFromIran results={iran.view.results} server="" />}
       {iran.view && <WearBox w={iran.view.wear.find((w) => w.serverId === 0)} gb={iran.view.wearGB} days={iran.view.wearDays} owner={owner} onReset={iran.resetWear} />}
       <Rings cpu={s.cpu} mem={pct(s.memUsed, s.memTotal)} disk={pct(s.diskUsed, s.diskTotal)} />
@@ -130,6 +133,7 @@ export function NodesPage() {
         <KV label={t("thisMonth")}>{bytes(d.month.down + d.month.up, lang)}</KV>
         <KV label={t("users")}><span className="inline-flex items-center gap-1"><UsersIcon className="size-3.5 text-ink3" /><span className="num">{n(d.users)}{sep}{n(d.online)} {t("online", d.online)}</span></span></KV>
         <KV label={t("protocols")}><span className="inline-flex items-center gap-1"><Network className="size-3.5 text-ink3" /><span className="num">{n(d.inboundsOn)} / {n(d.inbounds)}</span></span></KV>
+        <KV className="col-span-2" label={t("clock")}><ClockLine c={d.clock} /></KV>
       </div>
       <div className="grid sm:grid-cols-2 gap-4">
         <div><div className="text-[11.5px] text-ink3 mb-1">{t("cpu")} · {t("last6min")}</div><Spark values={hist.map((h) => h.cpu)} color="var(--warn)" height={44} /></div>
@@ -168,7 +172,7 @@ export function NodesPage() {
             <tbody>
               <tr className="border-b border-hair">
                 <td className="px-4 h-14"><span className="inline-flex items-center gap-2"><Server className="size-4 text-primary2" /><span className="inline-flex items-center"><Flag cc={d.serverCC} /><span dir="auto">{mainName}</span></span><Badge color="var(--primary2)">{t("thisServer")}</Badge></span></td>
-                <td className="px-4"><Badge color={problems ? "var(--bad)" : "var(--ok)"}>{problems ? t("issues") : t("healthy")}</Badge></td>
+                <td className="px-4"><span className="inline-flex flex-wrap items-center gap-1.5"><Badge color={problems ? "var(--bad)" : "var(--ok)"}>{problems ? t("issues") : t("healthy")}</Badge><ClockBadge c={d.clock} /></span></td>
                 <td className="px-4 whitespace-nowrap"><span dir="ltr" className="mono text-[12px]">{self?.version ?? "—"}</span> {self && <VersionBadge v={self} latest={vers?.latest} />}</td>
                 <td className="px-4 mono sensitive" dir="ltr">{s.publicIp}</td>
                 <td className="px-4 num">{pc(s.cpu, 0)}</td>
@@ -182,7 +186,7 @@ export function NodesPage() {
                 return (
                   <tr key={x.id} className="border-b border-hair last:border-0">
                     <td className="px-4 h-14"><span className="inline-flex items-center gap-2">{x.role === "relay" ? <ArrowRightLeft className="size-4 text-violet" /> : <Server className="size-4 text-cyan" />}<span className="inline-flex items-center"><Flag cc={x.cc} /><span dir="auto">{x.name}</span></span></span></td>
-                    <td className="px-4"><Badge color={st.c}>{t(st.k)}</Badge></td>
+                    <td className="px-4"><span className="inline-flex flex-wrap items-center gap-1.5"><Badge color={st.c}>{t(st.k)}</Badge><ClockBadge c={ns?.clock} /></span></td>
                     <td className="px-4 whitespace-nowrap"><span dir="ltr" className="mono text-[12px]">{ns?.version ?? "—"}</span> {verOf(x.id) && <VersionBadge v={verOf(x.id)!} latest={vers?.latest} />}</td>
                     <td className="px-4 mono sensitive" dir="ltr">{x.address}</td>
                     <td className="px-4 num">{ns ? pc(ns.cpu, 0) : "—"}</td>
@@ -316,6 +320,7 @@ function NodeCard({ node: x, ver, latest, servers, owner, onChange, iran, onRese
           )}
           {isRelay && <Badge color="var(--color-violet)">{t("relayTo")} <bdi dir="ltr">{x.relayTarget ? x.targetName : t("thisServer")}</bdi>{x.relayMode === "reverse" ? ` · ${t("relayModeReverse")}` : x.relayMode === "bridge" ? ` · ${t("relayModeBridge")}` : ""}</Badge>}
           <Badge color={st.c}><Dot color={st.c} size={6} pulse={x.online} />{t(st.k)}</Badge>
+          <ClockBadge c={ns?.clock} />
           {x.link && <span title={t("nodeLinkedHint")}><Badge color="var(--color-cyan)" icon={<Link2 className="size-3.5" />}>{t("nodeLinked")}</Badge></span>}
           {owner && (
             <>
@@ -371,6 +376,7 @@ function NodeCard({ node: x, ver, latest, servers, owner, onChange, iran, onRese
           <span className="min-w-0">{t("nodeCertError")} <bdi dir="ltr" className="break-words text-ink2">{ns.certError}</bdi></span>
         </div>
       )}
+      <ClockWarning c={ns?.clock} />
       {iran && !isRelay && <BlockedFromIran results={iran.results} server={x.name} />}
       {iran && !isRelay && <WearBox w={iran.wear.find((w) => w.serverId === x.id)} gb={iran.wearGB} days={iran.wearDays} owner={owner} onReset={onResetWear} />}
       {iran && isRelay && <RelayIranLine iran={iran} id={x.id} cc={x.region} />}
@@ -393,6 +399,7 @@ function NodeCard({ node: x, ver, latest, servers, owner, onChange, iran, onRese
                 <KV label={t("protocols")}><span className="num">{n(x.inbounds)}</span></KV>
               </>
             )}
+            {ns.clock && <KV className="col-span-2" label={t("clock")}><ClockLine c={ns.clock} /></KV>}
             <KV label={t("ram")}><span className="num flex flex-wrap gap-x-1 whitespace-normal"><span>{bytes(ns.memUsed, lang)}</span><span>/ {bytes(ns.memTotal, lang)}</span></span></KV>
             {isRelay
               ? <KV label={t("relayShift")}><span className="num" dir="ltr">{x.relayShift > 0 ? "+" : ""}{n(x.relayShift)}</span></KV>

@@ -1,0 +1,25 @@
+import type { Dict } from "../../lib/i18n";
+
+export default {
+  clock: "Saat",
+  clockNtp: "NTP doğru tutuyor",
+  clockHttps: "Dunvex HTTPS sitelerinden doğru tutuyor",
+  clockHttpsHome: "Dunvex ülkenin kendi sitelerinden doğru tutuyor",
+  clockWaiting: "NTP bekleniyor",
+  clockUnkept: "doğru tutan bir şey yok",
+  clockOffNote: "saat ayarı Ayarlar'da kapalı",
+  clockBehind: "{t} geride",
+  clockAhead: "{t} ileride",
+  clockOnTime: "tam zamanında",
+  clockFixed: "{ago} {d} düzeltildi",
+  clockPrTls: "o kadar kaymış ki sitelerin TLS sertifikaları süresi dolmuş görünüyor: saati bir kez elle ayarlayın, sonrasında Dunvex doğru tutar",
+  clockPrUnreach: "zaman sitelerinin hiçbiri yanıt vermiyor",
+  clockPrFew: "yanıt veren zaman sitesi çok az",
+  clockPrDisagree: "zaman siteleri birbirini tutmuyor",
+  clockPrPerm: "Dunvex'in bu sunucunun saatini ayarlama izni yok",
+  clockPrKernel: "sistem saati ayarlamayı reddetti",
+  clockWarnTitle: "Bu sunucunun saati kaymış",
+  clockWarnHint: "Saat kaymışken bağlantılar başarısız olur: sertifikalar süresi dolmuş görününce TLS, iki dakikayı aşınca Dvx ve Velox, otuz saniyeyi aşınca Shadowsocks 2022, beşi aşınca MTProto.",
+  clockKeep: "Sunucuların saatlerini doğru tut",
+  clockKeepHint: "NTP'nin engellendiği yerlerde Dunvex her sunucunun saatini büyük HTTPS sitelerinin verdiği zamana göre ayarlar (internet kesintisinde ülkenin kendi sitelerine göre). NTP'nin doğru tuttuğu bir saate asla dokunmaz.",
+} satisfies Partial<Dict>;

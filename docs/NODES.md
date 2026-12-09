@@ -92,9 +92,15 @@ backup, the new binary, a restart), and once it is back and the other servers an
 its new version by itself (the Logs page says how it went). When this server is already current it updates the others
 at once. A node that runs the panel's version while a newer release exists waits for the panel, and its card says so.
 
+## The clock
+
+Each node keeps its own clock right where NTP is blocked, from the time well-known HTTPS sites give, and reports it to
+the panel: the Servers page shows how far off it is and where its time comes from, and warns from two seconds off. See
+[CLOCK.md](CLOCK.md).
+
 ## API
 
 `POST /nodes` and `PUT /nodes/{id}` take `"domain"` (`""` removes it). `POST /nodes/{id}/update` updates one node,
 `POST /nodes/update` every node that is behind. A node's view has `domain`, `realCert` and `update` (`via`:
 `panel` or `github`; `newer`; `reason` when it cannot be updated from the panel); its status has `domain`,
-`realCert`, `certExpiry`, `certError`, `os` and `arch`.
+`realCert`, `certExpiry`, `certError`, `os`, `arch` and `clock` ([CLOCK.md](CLOCK.md)).
