@@ -45,7 +45,7 @@ CDN configs at 1–3 KB/s, SSH at about 3.3 MB/s). SSH looks like an ordinary ad
 ## How it fits in
 
 - Every forward is handed to a **SOCKS inbound of Xray on loopback** (tag `in-<id>`, TCP and UDP), so routing rules
-  (blocked sites, ads, Iranian sites, WARP), the torrent block and the inbound's own usage counters apply.
+  (blocked sites, ads, the served countries' own sites, WARP), the torrent block and the inbound's own usage counters apply.
 - That inbound has no accounts: the SSH server signs users in itself. A change of users (a new user, a pause, an
   expiry, a password change) reaches the SSH server alone and **never restarts Xray**; whoever lost access is cut
   off at once, everyone else stays connected.

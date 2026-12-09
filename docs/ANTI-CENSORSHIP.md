@@ -5,7 +5,8 @@ configs harder to filter: **ECH**, **multiplexing (with TCP Brutal)**, **WireGua
 upload and download**. Each goes only where the user's app reads it; an app that does not know an option connects as
 before. Saving any of them starts a [config check](CONFIG-HEALTH.md) at once.
 
-What the filter in Iran does in late 2026, and which option answers what: [IRAN-2026.md](IRAN-2026.md). Two more
+What the filter in Iran does in late 2026, and which option answers what: [IRAN-2026.md](IRAN-2026.md); what works in
+the other countries Dunvex has a profile for: [COUNTRIES.md](COUNTRIES.md). Two more
 tools live on the Protocols page: **Reality "steal oneself"** (the config uses this server's own domain and probes
 meet a real HTTPS site on this server, which passes the check that a name's DNS matches the server) and **Hysteria2
 port hopping** (the apps change UDP port every half minute; the server sends the range to the one port).

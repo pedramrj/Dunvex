@@ -8,6 +8,8 @@ import { api, type AnalyticsData, type Group, type Overview } from "../lib/api";
 import { Delta, Figure, TimeChart } from "../components/viz";
 import { ago, bytes, cx, duration, speed, statusMeta } from "../lib/format";
 import { useI18n, type Key } from "../lib/i18n";
+import { useMoney } from "../lib/money";
+import { listComma } from "../lib/langs";
 import { allWidgets, usePrefs, type Widget } from "../lib/prefs";
 import { ArcGauge, Avatar, Badge, Button, Bytes, Dot, ErrorState, EventMsg, Meter, Num, Panel, Ring, ringColor, Segmented, Sheet, Skeleton, StatCard, Timeline, Toggle } from "../components/ui";
 import { NetworkMap } from "../components/NetworkMap";
@@ -65,7 +67,7 @@ export function OverviewPage() {
   return (
     <div>
       <PageHead
-        eyebrow={<span>{t("welcome")}{lang === "fa" ? "، " : ", "}<bdi dir="ltr" className="text-ink2">{me.admin.username}</bdi></span>}
+        eyebrow={<span>{t("welcome")}{listComma(lang)}<bdi dir="ltr" className="text-ink2">{me.admin.username}</bdi></span>}
         title={t("overview")}
         sub={
           <span className="inline-flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -114,7 +116,7 @@ export function OverviewPage() {
           )}
           {show("health") && (
             <Panel className="xl:col-span-4" icon={<Cpu className="size-4" />} title={t("serverHealth")} sub={<span dir="auto" className={d.serverName ? undefined : "mono"}>{server}</span>}>
-              <ArcGauge value={sys.cpu} label={t("cpu")} sub={`${n(sys.cores)} ${t("coresUnit")}`} />
+              <ArcGauge value={sys.cpu} label={t("cpu")} sub={`${n(sys.cores)} ${t("coresUnit", sys.cores)}`} />
               <div className="mt-4 grid grid-cols-2 gap-3">
                 <Res label={t("ram")} value={pct(sys.memUsed, sys.memTotal)} sub={`${bytes(sys.memUsed, lang, 1)} / ${bytes(sys.memTotal, lang, 0)}`} />
                 <Res label={t("disk")} value={pct(sys.diskUsed, sys.diskTotal)} sub={`${bytes(sys.diskUsed, lang, 0)} / ${bytes(sys.diskTotal, lang, 0)}`} />
@@ -149,7 +151,7 @@ export function OverviewPage() {
 
         {show("network") && (
           <div style={order("network")}>
-          <Panel icon={<Network className="size-4" />} title={t("network")} sub={<span className="num">{n(d.inboundsOn)} / {n(d.inbounds)} {t("stations")}</span>}
+          <Panel icon={<Network className="size-4" />} title={t("network")} sub={<span className="num">{n(d.inboundsOn)} / {n(d.inbounds)} {t("stations", d.inbounds)}</span>}
             action={isAdmin && <a href="#/network" className="text-[13px] text-primary2 hover:underline">{t("networkCenter")}</a>}>
             <NetworkMap lines={d.lines} online={d.online} server={server} cc={d.serverCC} onStation={(id) => navigate("protocols", String(id))} onAdd={(g: Group) => navigate("protocols", "add-" + g)} />
           </Panel>
@@ -324,7 +326,7 @@ function ResellerOverview({ d, days, setDays }: { d: Overview; days: number; set
   const stats = useMemo(() => (["active", "pending", "paused", "limited", "expired", "disabled"] as const).map((s) => ({ value: d.statuses[s] ?? 0, color: statusMeta[s].color, label: t(statusMeta[s].key) })), [d.statuses, t]);
   return (
     <div>
-      <PageHead eyebrow={<span>{t("welcome")}{lang === "fa" ? "، " : ", "}<bdi dir="ltr">{me.admin.username}</bdi></span>} title={t("resellerDash")} action={<NewUserButton />} />
+      <PageHead eyebrow={<span>{t("welcome")}{listComma(lang)}<bdi dir="ltr">{me.admin.username}</bdi></span>} title={t("resellerDash")} action={<NewUserButton />} />
       <div className="stagger grid gap-[var(--gap)] xl:grid-cols-12">
         <Panel className="xl:col-span-5" icon={<Sparkles className="size-4" />} title={t("quota")}>
           <div className="grid grid-cols-2 gap-3">
@@ -363,6 +365,7 @@ function ResellerOverview({ d, days, setDays }: { d: Overview; days: number; set
 /** This week against the week before: the four figures an owner checks first, and the week's traffic. */
 function WeekPulse() {
   const { t, lang, n } = useI18n();
+  const m = useMoney();
   const [a, setA] = useState<AnalyticsData | null>(null);
   useEffect(() => {
     let alive = true;
@@ -374,7 +377,7 @@ function WeekPulse() {
   if (!a) return <Skeleton className="h-[300px]" />;
   const tot = a.traffic.total.up + a.traffic.total.down;
   const prev = a.traffic.prev.up + a.traffic.prev.down;
-  const money = (v: number) => n(v) + (a.sales.currency ? " " + a.sales.currency : "");
+  const money = (v: number) => m.fmt(v);
   const rows: { label: string; value: React.ReactNode; delta: React.ReactNode; to: string }[] = [
     { label: t("anTotalTraffic"), value: <Figure text={bytes(tot, lang)} />, delta: <Delta now={tot} prev={prev} />, to: "traffic" },
     { label: t("anActiveUsers"), value: n(a.users.activeCount), delta: <Delta now={a.users.activeCount} prev={a.users.prevActive} />, to: "users" },

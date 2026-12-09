@@ -216,7 +216,7 @@ func TestStoreQueries(t *testing.T) {
 	if list, _ := st.Orders(OrderFilter{Status: "open"}); len(list) != 1 {
 		t.Fatal("open orders")
 	}
-	if _, _, open := st.OrderStats(0); open != 1 {
+	if _, _, open := st.OrderStats(0, "IRT"); open != 1 {
 		t.Fatal("order stats")
 	}
 

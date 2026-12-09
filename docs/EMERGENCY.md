@@ -34,7 +34,13 @@ file is the key to the subscription, and a table of contents for its six parts:
    Browser or Psiphon for Windows gets a note for it. Every device also gets Psiphon, and Orbot (phones) or Tor Browser
    (computers). The pack holds no subscription address, so the address the page makes for each app is not in it: its
    lines are imported one by one.
-2. **During a shutdown.** The order to try, as a ladder of the eight groups: when each one helps, how fast it is (from
+2. **During a shutdown.** First a box, *In ‹the user's country›*, with up to four tips from that country's profile
+   ([COUNTRIES.md](COUNTRIES.md)): that it has cut the internet off entirely before (save the file and install the
+   apps now), that it has narrowed the internet to a whitelist of domestic sites (the relay lines and emergency configs
+   have the best chance then), that mobile data goes first (try home or office Wi-Fi), that lines through Cloudflare
+   are often blocked or slowed there (try the relay lines first), or that UDP and QUIC are sometimes blocked (move on
+   from Hysteria and TUIC); a country with none of these gets no box. Then the order to try, as a ladder of the eight
+   groups: when each one helps, how fast it is (from
    "fastest" to "slowest"), and how many lines the pack has for it, or "not in your pack". What to expect on the DNS
    and ping tunnels: messages and text work; video, video calls and downloads do not, so turn off automatic photo and
    video downloads in messengers. And five rules: try the groups of part 3 in order, each line at most 3 times, one
@@ -53,7 +59,7 @@ file is the key to the subscription, and a table of contents for its six parts:
    | Through another network | one line per network, its best protocol for the user among those Hiddify opens (never Reality on Xray): WARP, WARP MASQUE, Psiphon, a local app's port, the service's own proxy; marked "Hiddify only" | 5 |
    | DNS tunnels | XDNS, dnstt, Slipstream, VayDNS | 6 |
    | Ping tunnel | xICMP | 2 |
-   | Emergency configs | a relay's own shutdown-only configs, HTTPS on its `.ir` domain and a DNS tunnel under it, named «🆘 قطعی · …»; they answer only once the relay wakes them | 4 |
+   | Emergency configs | a relay's own shutdown-only configs, HTTPS on its domain in its country (`.ir` in Iran) and a DNS tunnel under it, named «🆘 قطعی · …» for a relay in Iran and «🆘 SOS · …» elsewhere; only the relays in the user's country; they answer only once the relay wakes them | 4 |
 
    Each line opens from its name and has its app, its link in a text box (selectable without JavaScript), a copy
    button, a QR code when the link fits in one, the details an app without links needs typed in (for an open DNS
@@ -84,9 +90,9 @@ after the CDN:
 
 | Entry copy | Opens in | In a shutdown |
 | --- | --- | --- |
-| Cloudflare Tunnel, named | the apps of its kind, which the line names | while Cloudflare can be reached from Iran; works even if the server's address is blocked; not in a complete cut |
+| Cloudflare Tunnel, named | the apps of its kind, which the line names | while Cloudflare can be reached from the user's country; works even if the server's address is blocked; not in a complete cut |
 | Cloudflare Worker, own name | the apps of its kind (WebSocket lines) | same as the tunnel |
-| Cloudflare Worker, workers.dev | the apps of its kind (WebSocket lines) | often filtered in Iran even before a shutdown |
+| Cloudflare Worker, workers.dev | the apps of its kind (WebSocket lines) | often filtered in Iran even before a shutdown (the group says so to users in Iran) |
 | Quick tunnel (trycloudflare.com) | the apps of its kind | not in the pack: the address changes when the server restarts |
 | WARP, WARP MASQUE | pack: Hiddify 4.0.5+ (MASQUE 5+); Clash Meta, sing-box, v2rayNG (its Xray address) only by subscription | only while Cloudflare's WARP addresses stay open; connect once beforehand |
 | Psiphon | Hiddify 4.0.5+ | Psiphon has its own ways around blocking; try after the Cloudflare lines |
@@ -113,22 +119,35 @@ Vision (universal) for them.
 
 ## The relays' emergency configs
 
-A relay inside Iran can hold emergency configs ([SHUTDOWN-RELAYS.md](SHUTDOWN-RELAYS.md)), and the pack gives them a group
-of their own, last, as the subscription does. The group says what they are and when they come alive: made only for a
-shutdown, off and silent until the relay detects one (or the admin wakes them), on the relay's own `.ir` domain so the
-way to it never leaves Iran, and with keys that never change, so the copy in the pack still works on the day. Each of
+A relay inside a censoring country can hold emergency configs ([SHUTDOWN-RELAYS.md](SHUTDOWN-RELAYS.md)), and the pack
+gives them a group of their own, last, as the subscription does. The group says what they are and when they come
+alive: made only for a shutdown, off and silent until the relay detects one (or the admin wakes them), on the relay's
+own domain in the user's country (`.ir` in Iran) so the way to it never leaves the country, and with keys that never
+change, so the copy in the pack still works on the day. The texts name the user's country and its domain; when the
+panel serves several countries, the group holds only the relays in the user's own country. Each of
 its lines names the apps that open it, as every line does: the HTTPS one the VPN apps the pack lists for it, the DNS
 one SlipNet. If they do not answer, they are not on yet, and the group says to try the other groups and come back.
 When the pack has them, the rule for a cut-off internet sends the user straight to them and to the DNS tunnels.
 
+## The user's country
+
+The pack is written for the user's country, worked out as for the subscription
+([COUNTRIES.md](COUNTRIES.md#a-users-country-a-relays-country)): the tips box in part 2, the country's name and domain
+in the texts about the relays and their emergency configs, the workers.dev warning only for Iran, and, when the panel
+serves several countries, only the emergency configs of the relays in that country. A pack sent by the bot has no
+request to look at, so it goes by the country set on the user or on a tag, else the one the subscription was last
+fetched from, else the default. A panel that serves Iran alone makes the pack it made before, with the Iran tips
+added.
+
 ## Offline and private by design
 
 - **One file, nothing to load.** Its fonts and the cover's metal are inside it as data, taken from the panel's own
-  build: Vazirmatn and Estedad for the Persian pack, Geist for the English one, the emblem and the brushed plate.
+  build: Vazirmatn and Estedad for the Persian, Arabic and Urdu packs, Geist for the English, Russian, Turkish and
+  Turkmen ones, the emblem and the brushed plate; the Chinese and Burmese packs use the device's own fonts.
   Nothing comes from elsewhere: QR codes are inline SVG, and `.conf` and `.ovpn` files are `data:` links inside the
   file. A pack of six lines is about 385 KB in Persian and 335 KB in English (about 185 and 150 KB compressed), most of
-  it the fonts. A panel without its built web interface (as in tests) makes the same pack with system fonts and a
-  plain plate.
+  it the fonts; the Chinese and Burmese packs carry none and are much smaller. A panel without its built web
+  interface (as in tests) makes the same pack with system fonts and a plain plate.
 - **Nothing loads from the network.** A Content-Security-Policy inside the file (`default-src 'none'`) blocks every
   fetch and lets only the file's own style and script run, by their SHA-256 hashes; fonts and pictures may come only
   from `data:` inside the file (`font-src data:; img-src data:`). Links (app downloads, Psiphon, Tor) open only when
@@ -148,12 +167,21 @@ When the pack has them, the rule for a cut-off internet sends the user straight 
 - **No pack for a cut user.** A user whose data or time has run out, or who is disabled, gets none: the link answers
   403, the page shows no button, and neither does the bot (an old button answers that there is no pack).
 
+## Languages
+
+The pack is in nine languages: Persian, English, Chinese, Russian, Arabic, Turkish, Urdu, Burmese and Turkmen. Each
+one is whole: every language has every sentence of the pack, and the build fails when one is missing, even in a
+language whose panel and pages are still partly in English. Each pack is set in its language's direction (right to
+left for Persian, Arabic and Urdu), and writes numbers in its digits and dates in its calendar (the Persian calendar
+in Persian), in the user's time zone. The translations beyond Persian and English still need a native speaker's
+review; see [Languages](LANGUAGES.md).
+
 ## Where users get it
 
 - **User page:** a card, "Emergency pack for an internet shutdown", with a download button, in the page's language
-  (`/sub/<token>/emergency?lang=fa` or `?lang=en`).
-- **Telegram bot:** a "🆘 Emergency pack" button on a linked user's card sends the file, in the bot's language
-  (Settings › Telegram bot › Bot language), at most once a minute per chat.
+  (`/sub/<token>/emergency?lang=fa`, `?lang=en`, `?lang=zh`… any of the nine).
+- **Telegram bot:** a "🆘 Emergency pack" button on a linked user's card sends the file in the language the user
+  picked on their page, else in the bot's (Settings › Telegram bot › Bot language), at most once a minute per chat.
 - **Settings › Subscription › Emergency pack for internet shutdowns** turns it off for everyone (`sub_emergency`). It
   is on by default.
 
@@ -180,16 +208,19 @@ the user page.
   users to update it beforehand.
 - A local-port line does not work on iPhone. Whether Hiddify for iOS runs the Psiphon and WARP chains is not yet
   checked on an iPhone: the pack only asks iPhone users to try them now.
-- The bot sends the pack in the bot's language, not in each user's page language.
+- A user who has never picked a language on their page gets the bot's pack in the bot's language.
 
 Tests: `internal/server/emergency_test.go` (nothing to load and every `url(` a `data:` one, the policy's hashes and
-sources, one style and one script, each language's fonts and the metal taken from the panel's build, every text in both
-languages, the order of the groups, English and Persian, cut users, the setting; the apps chosen for each device and
+sources, one style and one script, each language's fonts and the metal taken from the panel's build, every text in Persian
+and English, the order of the groups, English and Persian, cut users, the setting; the apps chosen for each device and
 the ones each line names, with Hiddify on every device for the lines through another network and a local line's app
 right before Psiphon; with entry networks on, the tunnel's two lines and then the Worker's, each naming its apps, one
 line per other network on a protocol Hiddify opens, with what each needs, no quick-tunnel or Tor
 line, the CDN's own lines kept, and nothing of them when they are off), `internal/server/shutdown_test.go` (the
-relays' emergency configs, a group of their own, last, each line naming its apps) and `internal/bot/pack_test.go`. The
+relays' emergency configs, a group of their own, last, each line naming its apps), `internal/server/texts_lang_test.go`
+(every sentence of the pack in all nine languages, with the same values and markup, in each language's own script),
+`internal/server/regions_test.go` (the tips of Russia, Iran and China, no placeholder left, and each user getting only
+the emergency configs of the relays in their country) and `internal/bot/pack_test.go`. The
 pack was also opened in Chromium with the network off, on phone and computer screens: one request (the file itself), no
 policy errors, its fonts, style and script ran, nothing spilled sideways from 320 px up, the copy buttons worked, it
 worked without JavaScript, and it printed cleanly on A4.
@@ -228,7 +259,12 @@ SlipNet برای تونل‌های dnstt، Slipstream و VayDNS، از گیت‌
 Psiphon ویندوز یادداشتی برایش می‌آید. روی همهٔ دستگاه‌ها Psiphon هم هست، و Orbot (گوشی) یا Tor Browser (رایانه). در بسته
 نشانی اشتراک نیست، پس نشانی‌ای که صفحه برای هر برنامه می‌سازد هم در آن نیست: خط‌هایش یکی‌یکی وارد می‌شوند.
 
-۲. **هنگام قطعی.** ترتیب امتحان، به شکل نردبانی از هشت دسته: هر دسته کی به کار می‌آید، چقدر سریع است (از «سریع‌ترین»
+۲. **هنگام قطعی.** اول کادری با عنوان *در ‹کشور کاربر›* و حداکثر چهار نکته از پروفایل همان کشور
+   ([COUNTRIES.md](COUNTRIES.md#پروفایل-کشورها)): این‌که آن کشور پیش‌تر اینترنت را کامل قطع کرده (فایل را همین حالا
+   ذخیره و برنامه‌ها را نصب کنید)، اینترنت را به فهرست سفیدی از سایت‌های داخلی محدود کرده (آن روزها خط‌های رله و
+   کانفیگ‌های اضطراری بیشترین شانس را دارند)، اینترنت همراه زودتر قطع می‌شود (با وای‌فای خانه یا محل کار امتحان کنید)،
+   خط‌های کلادفلر آن‌جا زیاد بسته یا کند می‌شوند (اول خط‌های رله)، یا UDP و QUIC گاهی بسته می‌شود (از Hysteria و TUIC
+   بگذرید)؛ کشوری که هیچ‌کدام را ندارد کادری نمی‌گیرد. بعد ترتیب امتحان، به شکل نردبانی از هشت دسته: هر دسته کی به کار می‌آید، چقدر سریع است (از «سریع‌ترین»
 تا «کندترین») و بسته چند خط از آن دارد، یا «در بستهٔ شما نیست». انتظار درست از تونل‌های DNS و پینگ: پیام و متن کار
 می‌کند؛ ویدیو، تماس تصویری و دانلود نه، پس دانلود خودکار عکس و ویدیو را در پیام‌رسان‌ها خاموش کنید. و پنج قاعده:
 دسته‌های بخش ۳ را به ترتیب امتحان کنید، هر خط حداکثر ۳ بار با یک دقیقه فاصله، و وقتی اولین خط یک دسته ۳ بار وصل نشد
@@ -247,7 +283,7 @@ Psiphon ویندوز یادداشتی برایش می‌آید. روی همهٔ 
 | از راه شبکهٔ دیگر | یک خط برای هر شبکه، با بهترین پروتکلش برای کاربر از میان آن‌هایی که Hiddify باز می‌کند (هرگز Reality روی Xray): WARP، WARP MASQUE، Psiphon، پورت یک برنامهٔ محلی، پروکسی خود سرویس؛ با برچسب «فقط Hiddify» | ۵ |
 | تونل‌های DNS | XDNS، dnstt، Slipstream و VayDNS | ۶ |
 | تونل پینگ | xICMP | ۲ |
-| کانفیگ‌های اضطراری | کانفیگ‌های مخصوص قطعی هر رله: HTTPS روی دامنهٔ ‎`.ir`‎ خودش و تونل DNS زیر آن، با نام «🆘 قطعی · …»؛ فقط وقتی رله بیدارشان کند جواب می‌دهند | ۴ |
+| کانفیگ‌های اضطراری | کانفیگ‌های مخصوص قطعی هر رله: HTTPS روی دامنهٔ خودش در کشورش (‎`.ir`‎ در ایران) و تونل DNS زیر آن، با نام «🆘 قطعی · …» برای رله‌ای در ایران و «🆘 SOS · …» در جاهای دیگر؛ فقط رله‌های کشور کاربر؛ فقط وقتی رله بیدارشان کند جواب می‌دهند | ۴ |
 
 هر خط با نامش باز می‌شود و این‌ها را دارد: برنامه‌اش، لینکش در یک کادر متنی (بدون جاوااسکریپت هم قابل انتخاب)، دکمهٔ
 کپی، کد QR اگر لینک در یک کد جا شود، مشخصاتی که برنامهٔ بدون لینک باید دستی بگیرد (برای تونل DNS باز، SSH،
@@ -279,9 +315,9 @@ WebTunnel یا obfs4 را از `@GetBridgesBot`، `bridges.torproject.org` یا 
 
 | کپی ورودی | در کدام برنامه باز می‌شود | در قطعی |
 | --- | --- | --- |
-| تونل کلادفلر، با نام | برنامه‌های نوع خودش، که خط نامشان را می‌برد | تا وقتی کلادفلر از ایران در دسترس است؛ حتی اگر نشانی سرور بسته شود کار می‌کند؛ در قطع کامل نه |
+| تونل کلادفلر، با نام | برنامه‌های نوع خودش، که خط نامشان را می‌برد | تا وقتی کلادفلر از کشور کاربر در دسترس است؛ حتی اگر نشانی سرور بسته شود کار می‌کند؛ در قطع کامل نه |
 | Worker کلادفلر، با نام خودتان | برنامه‌های نوع خودش (خط‌های WebSocket) | مثل تونل |
-| Worker کلادفلر، روی workers.dev | برنامه‌های نوع خودش (خط‌های WebSocket) | در ایران اغلب حتی پیش از قطعی فیلتر است |
+| Worker کلادفلر، روی workers.dev | برنامه‌های نوع خودش (خط‌های WebSocket) | در ایران اغلب حتی پیش از قطعی فیلتر است (دسته این را به کاربران ایران می‌گوید) |
 | تونل سریع (trycloudflare.com) | برنامه‌های نوع خودش | در بسته نیست: نشانی‌اش هر بار که سرور دوباره روشن شود عوض می‌شود |
 | WARP و WARP MASQUE | در بسته: Hiddify نسخهٔ ۴٫۰٫۵ به بعد (MASQUE: ۵ به بعد)؛ Clash Meta، sing-box و v2rayNG (با نشانی Xray خودش) فقط از راه اشتراک | فقط تا وقتی نشانی‌های WARP کلادفلر باز باشند؛ از قبل یک بار وصل شوید |
 | Psiphon | Hiddify نسخهٔ ۴٫۰٫۵ به بعد | Psiphon راه‌های خودش را برای دور زدن فیلتر دارد؛ بعد از خط‌های کلادفلر امتحان کنید |
@@ -308,20 +344,32 @@ VLESS · Reality · Vision (universal) را اضافه کنید.
 
 ## کانفیگ‌های اضطراری رله‌ها
 
-رلهٔ داخل ایران می‌تواند کانفیگ اضطراری داشته باشد ([SHUTDOWN-RELAYS.md](SHUTDOWN-RELAYS.md)) و بسته، مثل اشتراک، آن‌ها
+رلهٔ داخل کشوری با سانسور می‌تواند کانفیگ اضطراری داشته باشد ([SHUTDOWN-RELAYS.md](SHUTDOWN-RELAYS.md)) و بسته، مثل اشتراک، آن‌ها
 را در دستهٔ جدای خودشان و آخر از همه می‌آورد. توضیح دسته می‌گوید این‌ها چه هستند و کی روشن می‌شوند: فقط برای قطعی ساخته
-شده‌اند، تا وقتی رله قطعی را تشخیص ندهد (یا مدیر بیدارشان نکند) خاموش و بی‌صدا هستند، روی دامنهٔ ‎`.ir`‎ خود رله کار
-می‌کنند پس راه کاربر تا آن‌جا از ایران بیرون نمی‌رود، و کلیدشان عوض نمی‌شود پس نسخهٔ داخل بسته روز قطعی هم کار می‌کند.
+شده‌اند، تا وقتی رله قطعی را تشخیص ندهد (یا مدیر بیدارشان نکند) خاموش و بی‌صدا هستند، روی دامنهٔ خود رله در کشور کاربر
+(‎`.ir`‎ در ایران) کار می‌کنند پس راه کاربر تا آن‌جا از کشور بیرون نمی‌رود، و کلیدشان عوض نمی‌شود پس نسخهٔ داخل بسته روز
+قطعی هم کار می‌کند. متن‌ها نام کشور کاربر و دامنه‌اش را می‌برند؛ وقتی پنل چند کشور را پوشش می‌دهد، دسته فقط رله‌های
+کشور خود کاربر را دارد.
 هر خط، مثل همهٔ خط‌ها، می‌گوید با کدام اپ‌ها باز می‌شود: HTTPS با اپ‌های VPN که بسته برایش نام می‌برد، و DNS با SlipNet.
 اگر جواب ندادند هنوز روشن نشده‌اند، و دسته می‌گوید دسته‌های دیگر را امتحان کنند و بعد برگردند. وقتی بسته آن‌ها را دارد،
 قاعدهٔ «وقتی هیچ سایت خارجی باز نمی‌شود» کاربر را مستقیم به همین‌ها و تونل‌های DNS می‌فرستد.
 
+## کشور کاربر
+
+بسته برای کشور کاربر نوشته می‌شود، که مثل اشتراک به دست می‌آید
+([COUNTRIES.md](COUNTRIES.md#کشور-کاربر-کشور-رله)): کادر نکته‌ها در بخش ۲، نام و دامنهٔ کشور در متن‌های رله‌ها و
+کانفیگ‌های اضطراری‌شان، هشدار workers.dev فقط برای ایران، و وقتی پنل چند کشور را پوشش می‌دهد، فقط کانفیگ‌های اضطراری
+رله‌های همان کشور. بسته‌ای که ربات می‌فرستد درخواستی برای نگاه کردن ندارد، پس کشوری را می‌گیرد که روی کاربر یا یکی از
+برچسب‌هایش تعیین شده، وگرنه کشوری که اشتراک آخرین بار از آن گرفته شد، وگرنه کشور پیش‌فرض. پنلی که فقط ایران را پوشش
+می‌دهد همان بستهٔ قبلی را می‌سازد، به‌اضافهٔ نکته‌های ایران.
+
 ## آفلاین و خصوصی از پایه
 
 - **یک فایل، بدون چیزی برای بارگیری.** فونت‌ها و فلز جلد به‌صورت داده داخل خود فایل‌اند و از بیلد خود پنل برداشته
-  می‌شوند: Vazirmatn و Estedad برای بستهٔ فارسی، Geist برای بستهٔ انگلیسی، و نشان و پلاک براشیده. هیچ چیز از جای دیگری
+  می‌شوند: Vazirmatn و Estedad برای بسته‌های فارسی، عربی و اردو، Geist برای بسته‌های انگلیسی، روسی، ترکی و
+  ترکمنی، و نشان و پلاک براشیده؛ بسته‌های چینی و برمه‌ای با فونت‌های خود دستگاه نوشته می‌شوند. هیچ چیز از جای دیگری
   نمی‌آید: کدهای QR به‌صورت SVG داخل فایل‌اند و فایل‌های `.conf` و `.ovpn` لینک‌های `data:` داخل همان فایل. بسته‌ای با
-  شش خط به فارسی حدود ۳۸۵ و به انگلیسی حدود ۳۳۵ کیلوبایت است (فشرده‌شده حدود ۱۸۵ و ۱۵۰ کیلوبایت) که بیشترش فونت‌هاست.
+  شش خط به فارسی حدود ۳۸۵ و به انگلیسی حدود ۳۳۵ کیلوبایت است (فشرده‌شده حدود ۱۸۵ و ۱۵۰ کیلوبایت) که بیشترش فونت‌هاست؛ بسته‌های چینی و برمه‌ای فونتی ندارند و خیلی کوچک‌ترند.
   پنلی که رابط وب ساخته‌شده ندارد (مثل تست‌ها)، همین بسته را با فونت‌های سیستم و پلاک ساده می‌سازد.
 - **هیچ چیز از شبکه بارگیری نمی‌شود.** یک Content-Security-Policy داخل فایل (`default-src 'none'`) هر درخواستی را
   می‌بندد و فقط استایل و اسکریپت خود فایل را با هش SHA-256 آن‌ها اجرا می‌کند؛ فونت و تصویر فقط از `data:` داخل خود
@@ -341,12 +389,20 @@ VLESS · Reality · Vision (universal) را اضافه کنید.
 - **کاربر قطع‌شده بسته نمی‌گیرد.** کاربری که حجم یا مدتش تمام شده یا غیرفعال است بسته نمی‌گیرد: لینک ۴۰۳ می‌دهد، صفحه
   دکمه را نشان نمی‌دهد و ربات هم نشان نمی‌دهد (دکمهٔ قدیمی جواب می‌دهد که بسته‌ای در دسترس نیست).
 
+## زبان‌ها
+
+بسته به نُه زبان است: فارسی، انگلیسی، چینی، روسی، عربی، ترکی، اردو، برمه‌ای و ترکمنی. هر کدام کامل است: هر زبان همهٔ
+جمله‌های بسته را دارد و اگر یکی کم باشد بیلد شکست می‌خورد، حتی در زبانی که پنل و صفحه‌هایش هنوز بخشی انگلیسی‌اند. هر
+بسته با جهت زبان خودش چیده می‌شود (فارسی، عربی و اردو راست‌به‌چپ)، عددها را با ارقام همان زبان و تاریخ‌ها را با تقویم
+آن (در فارسی تقویم شمسی) و به ساعت منطقهٔ زمانی کاربر می‌نویسد. ترجمه‌های غیر از فارسی و انگلیسی هنوز بازبینی
+گویشور بومی لازم دارند؛ راهنما: [زبان‌ها](LANGUAGES.md).
+
 ## کاربر از کجا می‌گیرد
 
 - **صفحهٔ کاربر:** کارت «بستهٔ اضطراری برای قطعی اینترنت» با دکمهٔ دانلود، به زبان صفحه
-  (`/sub/<token>/emergency?lang=fa` یا `?lang=en`).
-- **ربات تلگرام:** دکمهٔ «🆘 بستهٔ اضطراری» روی کارت کاربرِ متصل، فایل را به زبان ربات (تنظیمات › ربات تلگرام › زبان
-  ربات) می‌فرستد؛ برای هر چت حداکثر دقیقه‌ای یک بار.
+  (`/sub/<token>/emergency?lang=fa`، `?lang=en`، `?lang=zh`… هر کدام از نُه زبان).
+- **ربات تلگرام:** دکمهٔ «🆘 بستهٔ اضطراری» روی کارت کاربرِ متصل، فایل را به زبانی که کاربر روی صفحه‌اش انتخاب کرده، و
+  اگر نکرده به زبان ربات (تنظیمات › ربات تلگرام › زبان ربات)، می‌فرستد؛ برای هر چت حداکثر دقیقه‌ای یک بار.
 - **تنظیمات › اشتراک › بستهٔ اضطراری برای قطعی اینترنت** آن را برای همه خاموش می‌کند (`sub_emergency`). پیش‌فرض روشن
   است.
 
@@ -371,14 +427,16 @@ VLESS · Reality · Vision (universal) را اضافه کنید.
   همین مسیرها را فقط از راه اشتراک می‌گیرند که در قطعی به‌روز نمی‌شود، پس بسته از کاربر می‌خواهد آن را از قبل به‌روز کند.
 - خط پورت محلی روی آیفون کار نمی‌کند. این‌که Hiddify آیفون زنجیره‌های Psiphon و WARP را اجرا می‌کند یا نه، هنوز روی
   آیفون بررسی نشده: بسته فقط از کاربر آیفون می‌خواهد همین حالا امتحانشان کند.
-- ربات بسته را به زبان خودش می‌فرستد، نه به زبان صفحهٔ هر کاربر.
+- کاربری که هیچ‌وقت روی صفحه‌اش زبانی انتخاب نکرده، بستهٔ ربات را به زبان ربات می‌گیرد.
 
 تست‌ها: `internal/server/emergency_test.go` (چیزی برای بارگیری نیست و هر `url(` از نوع `data:` است، هش‌ها و منبع‌های
-policy، فقط یک استایل و یک اسکریپت، فونت‌های هر زبان و فلز جلد از بیلد پنل، همهٔ متن‌ها به هر دو زبان، ترتیب دسته‌ها،
+policy، فقط یک استایل و یک اسکریپت، فونت‌های هر زبان و فلز جلد از بیلد پنل، همهٔ متن‌ها به فارسی و انگلیسی، ترتیب دسته‌ها،
 فارسی و انگلیسی، کاربر قطع‌شده، تنظیمات؛ برنامه‌هایی که برای هر دستگاه انتخاب می‌شوند و برنامه‌هایی که هر خط نام می‌برد،
 با Hiddify روی همهٔ دستگاه‌ها برای خط‌های شبکهٔ دیگر و برنامهٔ خط پورت محلی درست پیش از Psiphon؛ با شبکه‌های ورودی
 روشن: دو خط تونل و بعد خط Worker، هر کدام با نام برنامه‌هایش، یک خط برای هر شبکهٔ دیگر روی پروتکلی که Hiddify باز می‌کند، با آنچه لازم دارد، بدون خط تونل سریع و Tor، خط‌های خود CDN سر جایشان، و هیچ‌کدام وقتی خاموش‌اند)،
-`internal/server/shutdown_test.go` (کانفیگ‌های اضطراری رله‌ها در دستهٔ خودشان، آخر از همه، و هر خط با نام اپ‌هایش) و
-`internal/bot/pack_test.go`. بسته در Chromium با شبکهٔ خاموش، روی صفحهٔ
+`internal/server/shutdown_test.go` (کانفیگ‌های اضطراری رله‌ها در دستهٔ خودشان، آخر از همه، و هر خط با نام اپ‌هایش)،
+`internal/server/texts_lang_test.go` (همهٔ جمله‌های بسته به هر نُه زبان، با همان مقدارها و نشانه‌گذاری، به خط خود هر
+زبان)، `internal/server/regions_test.go` (نکته‌های روسیه، ایران و چین، هیچ جای‌خالی پرنشده، و هر کاربر فقط با
+کانفیگ‌های اضطراری رله‌های کشور خودش) و `internal/bot/pack_test.go`. بسته در Chromium با شبکهٔ خاموش، روی صفحهٔ
 گوشی و رایانه، هم باز شد: فقط یک درخواست (خود فایل)، بدون خطای policy، فونت‌ها، استایل و اسکریپتش اجرا شد، از ۳۲۰
 پیکسل به بالا چیزی از کنار صفحه بیرون نزد، دکمه‌های کپی کار کردند، بدون جاوااسکریپت هم کار کرد و روی A4 درست چاپ شد.

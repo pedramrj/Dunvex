@@ -42,7 +42,7 @@ export function SupportSettingsPanel() {
           <Input type="number" min={50} max={4000} className="num" value={f.maxLen} onChange={(e) => num("maxLen", e.target.value)} /></label>
         <label><Label hint={f.keep === 0 ? t("spsKeepAll") : undefined}>{t("spsKeep")}</Label>
           <Input type="number" min={0} className="num" value={f.keep} onChange={(e) => num("keep", e.target.value)} /></label>
-        <label><Label hint={f.days === 0 ? t("never") : n(f.days) + " " + t("days")}>{t("spsDays")}</Label>
+        <label><Label hint={f.days === 0 ? t("never") : n(f.days) + " " + t("days", f.days)}>{t("spsDays")}</Label>
           <Input type="number" min={0} max={3650} className="num" value={f.days} onChange={(e) => num("days", e.target.value)} /></label>
         <label className="sm:col-span-2"><Label hint={<span className="num">{n(f.note.length)} / {n(300)}</span>}>{t("spsNote")}</Label>
           <Input dir="auto" maxLength={300} value={f.note} placeholder={t("spsNotePh")} onChange={(e) => setF({ ...f, note: e.target.value })} /></label>

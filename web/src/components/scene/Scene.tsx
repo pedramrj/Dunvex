@@ -7,8 +7,9 @@
 import { lazy, Suspense, useMemo, useState, type ReactNode } from "react";
 import { ArrowDown, ArrowUp, Bell, Globe2, Map as MapIcon, Maximize2, Pause, Play, Server, TableProperties, X } from "lucide-react";
 import type { Event as PanelEvent, IranResult } from "../../lib/api";
-import { ago, bytes, cx, duration, regionName, speed } from "../../lib/format";
-import { useI18n, type Key } from "../../lib/i18n";
+import { ago, bytes, cx, duration, regionName, speed, dtf, nf } from "../../lib/format";
+import { useI18n, type Key, type Lang } from "../../lib/i18n";
+import { isRTL } from "../../lib/langs";
 import { isBlocked } from "../../lib/iran";
 import { operatorName } from "../../lib/operators";
 import { Figure } from "../viz";
@@ -21,6 +22,7 @@ import { SceneProvider, selServer, useScene, type Machine, type Sel } from "./st
 import { FlowPanel } from "./Flow";
 import type { Overview } from "../../lib/api";
 import { Flag } from "../Flag";
+import { useCheckWords } from "../IranSignals";
 
 const Globe = lazy(() => import("./Globe"));
 const Gear = lazy(() => import("./Gear"));
@@ -138,9 +140,9 @@ export function Stage({ className, height = 520, mission = true, initial }: { cl
         {view !== "gear" && (
           <div className="absolute top-3 [inset-inline-start:12px] flex flex-wrap gap-1.5 max-w-[80%] pointer-events-none">
             {replay.at != null && <span className="stat-chip !border-[color-mix(in_oklab,var(--warn)_55%,transparent)]"><span className="led am" />{t("rpAt").replace("{time}", hourLabel(replay.at, lang))}</span>}
-            <span className="stat-chip"><span className="led on live" />{n(map?.users ?? 0)} {t("mapStatUsers")}</span>
-            <span className="stat-chip">{n(map?.devices ?? 0)} {t("mapStatDevices")}</span>
-            <span className="stat-chip">{n(countries)} {t("mapStatCountries")}</span>
+            <span className="stat-chip"><span className="led on live" />{n(map?.users ?? 0)} {t("mapStatUsers", map?.users ?? 0)}</span>
+            <span className="stat-chip">{n(map?.devices ?? 0)} {t("mapStatDevices", map?.devices ?? 0)}</span>
+            <span className="stat-chip">{n(countries)} {t("mapStatCountries", countries)}</span>
           </div>
         )}
       </div>
@@ -149,8 +151,8 @@ export function Stage({ className, height = 520, mission = true, initial }: { cl
   );
 }
 
-const hourLabel = (t: number, lang: string) =>
-  new Intl.DateTimeFormat(lang === "fa" ? "fa-IR-u-ca-persian" : "en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).format(new Date(t * 1000));
+const hourLabel = (t: number, lang: Lang) =>
+  dtf(lang, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).format(new Date(t * 1000));
 
 /** The replay: the kept hours as marks of their users, a cursor on the shown one, play and pause, and back to live. */
 function ReplayStrip() {
@@ -168,7 +170,7 @@ function ReplayStrip() {
     replay.seek(points[k].t);
   };
   return (
-    <div className="replay-strip" aria-label={t("rpTitle")}>
+    <div className="replay-strip" aria-label={t("scReplay")}>
       <button className="btn-ico shrink-0" onClick={() => replay.play(!playing)} aria-label={playing ? t("rpPause") : t("rpPlay")} title={playing ? t("rpPause") : t("rpPlay")}>
         {playing ? <Pause className="size-4" /> : <Play className="size-4" />}
       </button>
@@ -236,8 +238,8 @@ export function Resources({ className }: { className?: string }) {
         <p className="text-[13px] text-ink2 leading-6">{m.online ? t("rsNoData") : <>{t("rsOffline")}{m.seen ? " · " + t("rsSeen").replace("{ago}", ago(m.seen, lang)) : ""}</>}</p>
       )}
       <dl className="grid grid-cols-2 gap-x-3 gap-y-2 text-[13px] border-t border-hair pt-3">
-        <div className="col-span-2 min-w-0"><dt className="text-ink3">{t("rsNet")}</dt><dd className="num truncate" dir="ltr" style={{ textAlign: lang === "fa" ? "right" : "left" }}>↓ {speed(m.down, lang)}  ↑ {speed(m.up, lang)}</dd></div>
-        {m.tcp != null && <div className="min-w-0"><dt className="text-ink3">{t("rsConns")}</dt><dd className="num truncate">TCP {Intl.NumberFormat(lang === "fa" ? "fa-IR" : "en-US").format(m.tcp)}</dd></div>}
+        <div className="col-span-2 min-w-0"><dt className="text-ink3">{t("rsNet")}</dt><dd className="num truncate" dir="ltr" style={{ textAlign: isRTL(lang) ? "right" : "left" }}>↓ {speed(m.down, lang)}  ↑ {speed(m.up, lang)}</dd></div>
+        {m.tcp != null && <div className="min-w-0"><dt className="text-ink3">{t("rsConns")}</dt><dd className="num truncate">TCP {nf(lang).format(m.tcp)}</dd></div>}
         {m.uptime != null && m.online && <div className="min-w-0"><dt className="text-ink3">{t("rsUp")}</dt><dd className="truncate">{duration(m.uptime, lang)}</dd></div>}
       </dl>
       {machines.length > 1 ? (
@@ -251,7 +253,7 @@ export function Resources({ className }: { className?: string }) {
                   <button onClick={() => select(sel === "s:" + x.id ? null : "s:" + x.id)} aria-pressed={sel === "s:" + x.id}
                     className={cx("row-btn w-full !py-2 gap-2.5", on && "on")}>
                     <span className={cx("led shrink-0", ledOf(x))} />
-                    <Flag cc={x.cc} className="me-0" /><span className="min-w-0 flex-1 text-start"><b className="block font-medium truncate text-[13.5px]" dir="auto" style={{ textAlign: lang === "fa" ? "right" : "left" }}>{x.name}</b></span>
+                    <Flag cc={x.cc} className="me-0" /><span className="min-w-0 flex-1 text-start"><b className="block font-medium truncate text-[13.5px]" dir="auto" style={{ textAlign: isRTL(lang) ? "right" : "left" }}>{x.name}</b></span>
                     {x.role === "relay" && <span className="ss shrink-0">RELAY</span>}
                     <span className="w-[56px] shrink-0"><Cells lit={x.cpu == null ? 0 : Math.round(x.cpu / 10)} n={10} c={(x.cpu ?? 0) >= 90 ? "var(--bad)" : "var(--ok)"} /></span>
                   </button>
@@ -276,10 +278,11 @@ function Split({ parts }: { parts: { n: number; color: string }[] }) {
   );
 }
 
-/** The quality from inside Iran and of the config check, for the selected server or all. */
+/** The quality from inside the served countries and of the config check, for the selected server or all. */
 export function Quality({ className }: { className?: string }) {
   const { iran, health, sel, machines, admin } = useScene();
   const { t, lang, n } = useI18n();
+  const words = useCheckWords(iran, !!admin);
   const [table, setTable] = useState(false);
   const sid = selServer(sel);
   const m = sid != null ? machines.find((x) => x.id === sid) : undefined;
@@ -302,9 +305,9 @@ export function Quality({ className }: { className?: string }) {
         <span className="text-[13px] text-ink3 ms-auto truncate"><bdi>{m ? t("qOnly").replace("{name}", m.name) : t("qAll")}</bdi></span>
       </header>
       <div className="min-w-0">
-        <div className="flex items-center gap-2 mb-1.5"><span className={cx("led", blocked ? "rd" : open ? "on" : "")} /><b className="font-semibold text-[14px]">{t("qIran")}</b></div>
+        <div className="flex items-center gap-2 mb-1.5"><span className={cx("led", blocked ? "rd" : open ? "on" : "")} /><b className="font-semibold text-[14px]">{words.inside}</b></div>
         {!iran || iran.relays.length === 0 ? (
-          <p className="text-[13px] text-ink3 leading-6">{t("qNoRelay")}</p>
+          <p className="text-[13px] text-ink3 leading-6">{words.noRelay}</p>
         ) : ir.length === 0 ? (
           <p className="text-[13px] text-ink3 leading-6">{t("qNoneHere")}</p>
         ) : (

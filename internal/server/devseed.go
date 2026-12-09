@@ -25,7 +25,7 @@ func init() {
 		go seedBridgeRelay(s)
 	}
 	skipSync = func(n *store.Node) bool {
-		return n.ID != 0 && (n.ID == seededBridgeID || (os.Getenv("DUNVEX_DEV_SEED") == "1" && (n.Name == "Frankfurt" || n.Name == "Helsinki")))
+		return n.ID != 0 && (n.ID == seededBridgeID || (os.Getenv("DUNVEX_DEV_SEED") == "1" && (n.Name == "Frankfurt" || n.Name == "Helsinki" || n.Name == seedMoscow)))
 	}
 }
 
@@ -57,6 +57,7 @@ func seedBridgeRelay(s *Server) {
 	for {
 		s.hub().setSeedStatus(id)
 		s.seedNetReport(id)
+		seedRegions(s)
 		for _, n := range mustNodes(s) {
 			if !n.IsRelay() && (n.Name == "Frankfurt" || n.Name == "Helsinki") {
 				s.hub().setSeedServer(n.ID, n.Name)

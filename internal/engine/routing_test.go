@@ -13,6 +13,7 @@ import (
 	"github.com/pedramrj/dunvex/internal/geodata"
 	"github.com/pedramrj/dunvex/internal/pgtest"
 	"github.com/pedramrj/dunvex/internal/protocol"
+	"github.com/pedramrj/dunvex/internal/regions"
 	"github.com/pedramrj/dunvex/internal/routing"
 	"github.com/pedramrj/dunvex/internal/store"
 	"github.com/pedramrj/dunvex/internal/util"
@@ -70,7 +71,7 @@ func TestRoutingDefaults(t *testing.T) {
 func TestRoutingRules(t *testing.T) {
 	m, st := routingSetup(t)
 	routing.SaveAccount(st, fakeAccount())
-	if _, err := routing.Save(st, routing.Settings{BlockAds: true, Iran: routing.IranBlock, Warp: routing.WarpSites,
+	if _, err := routing.Save(st, routing.Settings{BlockAds: true, Domestic: routing.DomesticBlock, Warp: routing.WarpSites,
 		WarpGroups: []string{"ai", "netflix"}, WarpDomains: []string{"x.ai"}, BlockDomains: []string{"example.org"}, DirectDomains: []string{"bank.com"}}); err != nil {
 		t.Fatal(err)
 	}
@@ -82,7 +83,7 @@ func TestRoutingRules(t *testing.T) {
 		`{"ip":["geoip:private"],"outboundTag":"block"}`,
 		`{"domain":["geosite:category-ads-all","domain:example.org"],"outboundTag":"block"}`,
 		`{"domain":["domain:bank.com"],"outboundTag":"direct"}`,
-		`{"domain":["geosite:category-ir","domain:ir"],"outboundTag":"block"}`,
+		`{"domain":["geosite:category-ir","domain:ir","domain:xn--mgba3a4f16a"],"outboundTag":"block"}`,
 		`{"ip":["geoip:ir"],"outboundTag":"block"}`,
 		`{"domain":["geosite:category-ai-!cn","geosite:netflix","domain:x.ai"],"outboundTag":"warp"}`,
 	} {
@@ -110,6 +111,7 @@ func TestRoutingRules(t *testing.T) {
 		`{"action":"reject","domain_suffix":["example.org"]}`,
 		`{"domain_suffix":["bank.com"],"outbound":"direct"}`,
 		`{"action":"reject","rule_set":["site-category-ir"]}`,
+		`{"action":"reject","domain_suffix":["ir","xn--mgba3a4f16a"]}`,
 		`{"domain_suffix":["x.ai"],"outbound":"warp","rule_set":["site-category-ai-not-cn","site-netflix"]}`,
 		`{"action":"reject","rule_set":["ip-ir"]}`,
 		`{"action":"reject","protocol":["bittorrent"]}`,
@@ -132,7 +134,7 @@ func TestRoutingRules(t *testing.T) {
 		}
 		files[s["tag"].(string)] = string(b)
 	}
-	if f := files["site-category-ir"]; !strings.Contains(f, `"domain_suffix":["ir","aparat.com"]`) || !strings.Contains(f, `"domain":["www.digikala.com"]`) {
+	if f := files["site-category-ir"]; !strings.Contains(f, `"domain_suffix":["aparat.com"]`) || !strings.Contains(f, `"domain":["www.digikala.com"]`) {
 		t.Errorf("Iran's list: %s", f)
 	}
 	if f := files["site-category-ads-all"]; !strings.Contains(f, `"domain_regex":["^ad\\d+\\.x\\.com$"]`) {
@@ -146,15 +148,49 @@ func TestRoutingRules(t *testing.T) {
 	}
 }
 
+// Every served country's own sites follow the domestic choice: the lists the
+// .dat files have, the countries' own domains, and only the address lists
+// that exist (a missing one would stop Xray).
+func TestRoutingServedCountries(t *testing.T) {
+	m, st := routingSetup(t)
+	st.SetSetting(regions.ServedKey, "TR,IR,RU")
+	if _, err := routing.Save(st, routing.Settings{Domestic: routing.DomesticBlock}); err != nil {
+		t.Fatal(err)
+	}
+	rp := m.routePlan()
+	rules, _, _, strategy := rp.xrayRouting(false, false)
+	all := js(rules)
+	if !strings.Contains(all, `{"domain":["geosite:category-ir","domain:ir","domain:xn--mgba3a4f16a","domain:ru","domain:su","domain:xn--p1ai","domain:tr"],"outboundTag":"block"}`) ||
+		!strings.Contains(all, `{"ip":["geoip:ir"],"outboundTag":"block"}`) || strings.Contains(all, "geosite:category-ru") ||
+		strings.Contains(all, "geoip:tr") || strategy != "IPIfNonMatch" {
+		t.Errorf("Xray: %s %s", strategy, all)
+	}
+	srules, sets, _, _, _, _, err := m.singboxRouting(rp, false)
+	sall := js(srules)
+	if err != nil || !strings.Contains(sall, `{"action":"reject","domain_suffix":["ir","xn--mgba3a4f16a","ru","su","xn--p1ai","tr"]}`) ||
+		!strings.Contains(sall, `{"action":"reject","rule_set":["ip-ir"]}`) || len(sets) != 2 {
+		t.Errorf("sing-box: %v %s %s", err, sall, js(sets))
+	}
+
+	// a panel that serves only Turkey: its domain, no lists this server has
+	st.SetSetting(regions.ServedKey, "TR")
+	rp = m.routePlan()
+	rules, _, _, strategy = rp.xrayRouting(false, false)
+	if all = js(rules); !strings.Contains(all, `{"domain":["domain:tr"],"outboundTag":"block"}`) || strings.Contains(all, "geoip:tr") || strings.Contains(all, "geoip:ir") ||
+		strings.Contains(all, "category-ir") || strategy == "IPIfNonMatch" {
+		t.Errorf("Turkey alone: %s %s", strategy, all)
+	}
+}
+
 func TestRoutingEverythingThroughWarp(t *testing.T) {
 	m, st := routingSetup(t)
 	routing.SaveAccount(st, fakeAccount())
-	routing.Save(st, routing.Settings{Iran: routing.IranDirect, Warp: routing.WarpAll})
+	routing.Save(st, routing.Settings{Domestic: routing.DomesticDirect, Warp: routing.WarpAll})
 	rp := m.routePlan()
 	rules, outs, _, strategy := rp.xrayRouting(true, false)
 	// what no rule matches leaves through the first outbound: WARP; Iran stays direct
 	if outs[0]["tag"] != "warp" || strategy != "IPIfNonMatch" ||
-		!strings.Contains(js(rules), `{"domain":["geosite:category-ir","domain:ir"],"outboundTag":"direct"}`) {
+		!strings.Contains(js(rules), `{"domain":["geosite:category-ir","domain:ir","domain:xn--mgba3a4f16a"],"outboundTag":"direct"}`) {
 		t.Errorf("outbounds %s rules %s", js(outs), js(rules))
 	}
 	if strings.Contains(js(rules), `"router"`) {
@@ -185,7 +221,7 @@ func TestWarpDeviceWithoutRules(t *testing.T) {
 
 func TestRoutingWithoutWarpDevice(t *testing.T) {
 	m, st := routingSetup(t)
-	routing.Save(st, routing.Settings{Iran: routing.IranWarp, Warp: routing.WarpAll})
+	routing.Save(st, routing.Settings{Domestic: routing.DomesticWarp, Warp: routing.WarpAll})
 	rp := m.routePlan()
 	rules, outs, ins, strategy := rp.xrayRouting(true, true)
 	// no device yet: nothing is routed to a WARP that does not exist
@@ -211,7 +247,7 @@ func TestMieruAndTrustTunnelLeaveThroughXray(t *testing.T) {
 	if b.xray != nil || strings.Contains(string(b.mita), "egress") || strings.Contains(string(b.tt.Main), "socks5") {
 		t.Fatal("routing off, yet Mieru or TrustTunnel go through Xray")
 	}
-	routing.Save(st, routing.Settings{BlockAds: true, Iran: routing.IranDirect, Warp: routing.WarpOff})
+	routing.Save(st, routing.Settings{BlockAds: true, Domestic: routing.DomesticDirect, Warp: routing.WarpOff})
 	if b, err = m.build(); err != nil {
 		t.Fatal(err)
 	}
@@ -232,7 +268,7 @@ func TestWarpOverMasque(t *testing.T) {
 	a := fakeAccount()
 	a.Transport, a.MasqueKey, a.MasquePeer, a.MasqueV4 = warp.MASQUE, "a2V5", "-----BEGIN PUBLIC KEY-----", "162.159.198.2"
 	routing.SaveAccount(st, a)
-	routing.Save(st, routing.Settings{Iran: routing.IranDirect, Warp: routing.WarpSites, WarpDomains: []string{"chatgpt.com"}})
+	routing.Save(st, routing.Settings{Domestic: routing.DomesticDirect, Warp: routing.WarpSites, WarpDomains: []string{"chatgpt.com"}})
 	p := protocol.Get("vless-reality-vision")
 	st.CreateInbound(&store.Inbound{Preset: p.ID, Port: 2443, Enabled: true, Params: protocol.Defaults(p, nil, "")})
 	rp := m.routePlan()
@@ -278,9 +314,9 @@ func TestPrivateAddressesRefusedAfterLookup(t *testing.T) {
 		set  routing.Settings
 	}{
 		{"defaults", true, false, routing.Defaults()},
-		{"no site lists", false, false, routing.Settings{Iran: routing.IranDirect, BlockDomains: []string{"example.org"}}},
-		{"everything through WARP", true, true, routing.Settings{Iran: routing.IranDirect, Warp: routing.WarpAll, DirectDomains: []string{"bank.com"}}},
-		{"sites through WARP", true, true, routing.Settings{BlockAds: true, Iran: routing.IranBlock, Warp: routing.WarpSites,
+		{"no site lists", false, false, routing.Settings{Domestic: routing.DomesticDirect, BlockDomains: []string{"example.org"}}},
+		{"everything through WARP", true, true, routing.Settings{Domestic: routing.DomesticDirect, Warp: routing.WarpAll, DirectDomains: []string{"bank.com"}}},
+		{"sites through WARP", true, true, routing.Settings{BlockAds: true, Domestic: routing.DomesticBlock, Warp: routing.WarpSites,
 			WarpDomains: []string{"x.ai"}, DirectDomains: []string{"bank.com"}}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -372,7 +408,7 @@ func TestNoWarpWithoutProtocols(t *testing.T) {
 	warpReg.Lock()
 	warpReg.last = time.Time{} // no wait from an earlier test
 	warpReg.Unlock()
-	routing.Save(st, routing.Settings{Iran: routing.IranDirect, Warp: routing.WarpAll})
+	routing.Save(st, routing.Settings{Domestic: routing.DomesticDirect, Warp: routing.WarpAll})
 	if rp := m.routePlan(); rp.serves {
 		t.Fatal("an empty server counted as serving")
 	}
@@ -387,7 +423,7 @@ func TestNoWarpWithoutProtocols(t *testing.T) {
 func TestOwnWarpChoiceApplies(t *testing.T) {
 	m, st := routingSetup(t)
 	routing.SaveAccount(st, fakeAccount())
-	routing.Save(st, routing.Settings{Iran: routing.IranDirect, Warp: routing.WarpOff})
+	routing.Save(st, routing.Settings{Domestic: routing.DomesticDirect, Warp: routing.WarpOff})
 	routing.SaveChoices(st, map[int64]routing.Choice{0: {Warp: routing.WarpAll}})
 	if _, outs, _, _ := m.routePlan().xrayRouting(true, false); outs[0]["tag"] != "warp" {
 		t.Errorf("this server's own choice sends everything through WARP: %s", js(outs))
@@ -410,7 +446,7 @@ func TestWarpRegistrationErrorKept(t *testing.T) {
 	warpReg.Unlock()
 	p := protocol.Get("vless-reality-vision")
 	st.CreateInbound(&store.Inbound{Preset: p.ID, Port: 8443, Enabled: true, Params: protocol.Defaults(p, nil, "")})
-	routing.Save(st, routing.Settings{Iran: routing.IranDirect, Warp: routing.WarpAll})
+	routing.Save(st, routing.Settings{Domestic: routing.DomesticDirect, Warp: routing.WarpAll})
 	if m.WarpError() != "" {
 		t.Fatal("an error before anything was tried")
 	}

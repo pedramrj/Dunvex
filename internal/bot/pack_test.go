@@ -29,8 +29,8 @@ func TestEmergencyPackButton(t *testing.T) {
 	var langs []bool
 	b := New(Deps{St: st, Mgr: mgr, Sys: sysinfo.NewSampler(), Version: "test",
 		SubURL: func(u *store.User) string { return "https://example.com/sub/" + u.SubToken },
-		Emergency: func(u *store.User, en bool) (string, []byte, bool) {
-			langs = append(langs, en)
+		Emergency: func(u *store.User, lang string) (string, []byte, bool) {
+			langs = append(langs, lang == "en")
 			return "Dunvex-emergency-2026-12-03.html", []byte("<!doctype html>"), true
 		}})
 	fake := &fakeTelegram{}

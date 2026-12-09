@@ -1,6 +1,6 @@
 import { useId, useMemo, useRef, useState } from "react";
 import { Download, RotateCcw } from "lucide-react";
-import { bytes, cx, speed } from "../lib/format";
+import { bytes, cx, speed, dtf } from "../lib/format";
 import { useI18n } from "../lib/i18n";
 
 type Pt = { t: number; up: number; down: number };
@@ -75,7 +75,8 @@ export function AreaChart({
   const h = hover !== null ? view[hover] : null;
 
   const exportCSV = () => {
-    const rows = [["time", ...series.map((s) => s.label)].join(","), ...data.map((d) => [new Date(d.x * 1000).toISOString(), ...d.v].join(","))];
+    // a label shown in English on a right-to-left page carries direction marks (lib/i18n.tsx); the file needs none
+    const rows = [["time", ...series.map((s) => s.label.replace(/[⁦-⁩]/g, ""))].join(","), ...data.map((d) => [new Date(d.x * 1000).toISOString(), ...d.v].join(","))];
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([rows.join("\n")], { type: "text/csv" }));
     a.download = (exportName ?? "dunvex") + ".csv";
@@ -191,7 +192,7 @@ export function UsageChart({ series, days = 30, height = 230, exportName }: { se
   const { lang, t } = useI18n();
   const data = useMemo(() => bucket(series, days), [series, days]);
   const fmt = useMemo(
-    () => new Intl.DateTimeFormat(lang === "fa" ? "fa-IR-u-ca-persian" : "en-GB", days <= 2 ? { hour: "2-digit", minute: "2-digit" } : { month: "short", day: "numeric" }),
+    () => dtf(lang, days <= 2 ? { hour: "2-digit", minute: "2-digit" } : { month: "short", day: "numeric" }),
     [lang, days],
   );
   const total = data.reduce((s, d) => s + d.v[0] + d.v[1], 0);
@@ -223,7 +224,7 @@ function Fig({ label, value }: { label: string; value: string }) {
 export function LiveChart({ live, height = 150 }: { live: Pt[]; height?: number }) {
   const { lang, t } = useI18n();
   const data = live.map((p) => ({ x: p.t, v: [p.down, p.up] }));
-  const fmt = useMemo(() => new Intl.DateTimeFormat(lang === "fa" ? "fa-IR" : "en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit" }), [lang]);
+  const fmt = useMemo(() => dtf(lang, { hour: "2-digit", minute: "2-digit", second: "2-digit" }), [lang]);
   if (data.length < 2) return <div style={{ height }} className="shimmer rounded-xl" />;
   return (
     <AreaChart data={data} height={height} legend={false} format={(v) => speed(v, lang)} label={(x) => fmt.format(new Date(x * 1000))}

@@ -1,0 +1,28 @@
+import type { Dict } from "../../lib/i18n";
+
+export default {
+  connNoAnswer: "Panelin sunucusu yanıt vermedi: ağ kesik ya da sunucu yeniden başlıyor.",
+  connDownTitle: "Panelin sunucusuna ulaşılamıyor",
+  connDownBody: "Oturumunuz hâlâ açık; bağlantı geri gelir gelmez panel açılır.",
+  connRetryIn: "{n} sn sonra yeniden denenecek",
+  connRetryNow: "Şimdi dene",
+  connBanner: "Sunucuyla bağlantı koptu; yeniden bağlanılıyor. Gördükleriniz {ago} alındı.",
+  connRetry: "Tekrar dene",
+  bkHidden: "Seçilenlerden {n} tanesi geçerli filtrelerle gizli",
+  bkClearHidden: "Gizlilerin seçimini kaldır",
+  bkConfirmTitle: "{action}: {n} kullanıcı",
+  bkConfirmBody: "Bu, seçili her kullanıcıya uygulanır:",
+  bkHiddenWarn: "Bunlardan {n} tanesi geçerli filtrelerde görünmüyor.",
+  bkMore: "ve {n} tane daha",
+  supportRole: "Destek",
+  supportRoleHint: "Destek gelen kutusu ve kullanıcıları görüntüleme; kullanıcılarda, ağda veya ayarlarda değişiklik yok",
+  financeRole: "Finans",
+  financeRoleHint: "Satışlar: siparişler, makbuzlar, bayi cüzdanları ve dışa aktarmalar; kullanıcıları görüntüleme",
+  suTitle: "Parolanızı onaylayın",
+  suBody: "Bu hassas bir işlem: devam etmek için parolanızı yeniden yazın. 10 dakika boyunca tekrar sorulmayacak.",
+  suPassword: "Parola",
+  suCode: "Doğrulayıcı uygulamanızdaki 6 haneli kod",
+  suConfirm: "Onayla ve devam et",
+  spWeb: "Abonelik sayfası",
+  spWebHint: "Bu konuşma abonelik sayfasından geldi; yanıt orada görünür ve Telegram botu gerekmez.",
+} satisfies Partial<Dict>;

@@ -1,7 +1,9 @@
 // Thin client for the Dunvex admin API.
+import type { Lang } from "./langs";
+import type { Currency, MoneyInfo } from "./money";
 declare global {
   interface Window {
-    __DVX__?: { base: string; version: string };
+    __DVX__?: { base: string; version: string; lang?: string };
   }
 }
 
@@ -73,6 +75,10 @@ export type Status = "active" | "pending" | "limited" | "expired" | "disabled" |
 export interface User {
   id: number;
   name: string;
+  /** the language of their page, pack and bot ("" = the panel's default) */
+  lang?: string;
+  /** their IANA time zone ("" = the panel's default) */
+  tz?: string;
   uuid: string;
   password: string;
   subToken: string;
@@ -104,6 +110,9 @@ export interface User {
   deviceList?: DeviceInfo[];
   loc?: { city?: string; cc?: string; places: number; org?: string }; // where the user is now (the list)
   tags: string[]; // the owner's labels
+  region?: string; // the country the owner set for the user ("": found by itself)
+  regionSeen?: string; // the served country the subscription was last fetched from
+  country?: { code: string; from: "user" | "tag" | "detected" | "seen" | "default" }; // the country the user is counted in, and why
 }
 
 /** A tag and how many users carry it (GET /users/tags). */
@@ -156,6 +165,14 @@ export interface Admin {
   balance?: number;
   /** a reseller may add time, data, devices or protocols without paying from the wallet */
   freeChanges?: boolean;
+  /** the admin's own language, calendar and time zone, the same in every browser */
+  prefs?: AdminPrefs;
+}
+
+export interface AdminPrefs {
+  lang?: string;
+  calendar?: string;
+  tz?: string;
 }
 
 export interface Quota {
@@ -169,6 +186,8 @@ export interface Me {
   admin: Admin;
   version: string;
   quota?: Quota;
+  /** the shop's money: its own currency, the ones it sells in (lib/money.ts) */
+  money?: MoneyInfo;
 }
 
 export interface StatusInfo {
@@ -346,7 +365,11 @@ export interface PITRInfo {
   last?: { at: number; target: number; error?: string };
 }
 
-export type BroadcastAudience = "all" | "active" | "ending" | "ended" | "selected" | "tag";
+export type BroadcastAudience = "all" | "active" | "ending" | "ended" | "selected" | "tag" | "plan";
+/** How a broadcast travels: the Telegram bot, the Dunvex app or both. */
+export type BroadcastChannel = "telegram" | "app" | "both";
+/** An audience's size: its users, those the bot reaches, those with the app, and those with either. */
+export interface AudienceCount { users: number; linked: number; app: number; either: number }
 
 /** One message sent (or sending) to many users through the Telegram bot. */
 export interface BroadcastRun {
@@ -368,11 +391,68 @@ export interface BroadcastRun {
 }
 
 export interface BroadcastInfo {
-  counts: Record<"all" | "active" | "ending" | "ended", { users: number; linked: number }>;
-  tags?: { tag: string; users: number; linked: number }[]; // the audience of every tag
-  history: BroadcastRun[];
+  counts: Record<"all" | "active" | "ending" | "ended", AudienceCount>;
+  tags?: ({ tag: string } & AudienceCount)[]; // the audience of every tag
+  plans?: ({ id: number; name: string } & AudienceCount)[]; // users by their latest plan
+  history: BroadcastRun[]; // Telegram
+  notices: AppNotice[]; // the Dunvex app
+  app: { users: number; release: string }; // users whose app checked in lately; the build in the apps folder
   userBot: boolean;
-  bot?: { configured: boolean; running: boolean; username: string; admins: number };
+  bot?: { configured: boolean; running: boolean; username: string; admins: number; lang?: "fa" | "en" };
+}
+
+export type NoticePriority = "low" | "normal" | "high";
+/** What tapping a notification does in the app. */
+export type NoticeAction =
+  | { type: "link"; url: string }
+  | { type: "renew" }
+  | { type: "update"; version?: string }
+  | { type: "emergency"; relay?: string }
+  | { type: "server"; key?: string; country?: string; name?: string };
+
+/** The languages an app notification can be written in: every language of the panel (lib/langs.ts; noticeLangs in internal/server/notify.go). */
+export type NoticeLang = Lang;
+/** One text in several languages, by language code. */
+export type Texts = Partial<Record<NoticeLang, string>>;
+
+/** A notification for the Dunvex app: written by an admin, or an automatic one (rule). */
+export interface AppNotice {
+  id: number;
+  createdAt: number;
+  by: string;
+  owner?: number;
+  channel: "app" | "both";
+  rule?: string; // "" = an admin wrote it
+  ruleKey?: string;
+  audience: BroadcastAudience;
+  tag?: string;
+  planId?: number;
+  days?: number;
+  title: Texts;
+  body: Texts;
+  action?: string; // NoticeAction as JSON
+  priority: NoticePriority;
+  startAt: number; // 0 = at once
+  expireAt: number; // 0 = it stays
+  startedAt: number; // 0 = not sent yet
+  canceledAt?: number;
+  canceledBy?: string;
+  telegram?: string; // a "both": {"button":…} until it goes, then {"id":…} or {"error":…}
+  total: number;
+  delivered: number;
+  read: number;
+}
+
+export type NoticeRuleName = "expiry" | "data80" | "data100" | "update" | "shutdown" | "server";
+/** An automatic notification's settings (a language without its own text keeps the default wording). */
+export interface NoticeRule { on: boolean; days?: number; priority?: NoticePriority | ""; title?: Texts; body?: Texts }
+export interface NotifySettings {
+  rules: Record<NoticeRuleName, NoticeRule>;
+  every: number; // minutes between the app's background checks
+  defaults: Record<NoticeRuleName, { priority: NoticePriority; days?: number; title: Texts; body: Texts; fields: string[] }>;
+  stats: Partial<Record<NoticeRuleName, { total: number; delivered: number; read: number }>>;
+  recent: Partial<Record<NoticeRuleName, AppNotice[]>>;
+  app: { users: number; platforms: Record<string, number>; versions: Record<string, number>; release: string };
 }
 
 /** One person's conversation with support through the Telegram bot. */
@@ -470,10 +550,11 @@ export interface HealthReport {
   summary: { total: number; ok: number; fail: number; skip: number };
 }
 
-/** One config as one relay inside Iran last tried it (GET /iran). */
+/** One config as one relay inside a served country last tried it (GET /signals). */
 export interface IranResult {
   relayId: number;
   relay: string; // the relay's name
+  country?: string; // the relay's country
   inboundId: number;
   preset: string;
   server?: string; // the node the config runs on; empty = this server
@@ -491,10 +572,11 @@ export interface IranResult {
   lastOk?: number;
 }
 
-/** A relay that runs the check from Iran. */
+/** A relay that runs the check from its country. */
 export interface IranRelay {
   id: number;
   name: string;
+  country?: string; // where its results are seen from
   online: boolean;
   needsUpdate: boolean; // online but reports no rounds (an older version)
   at: number; // its last round
@@ -523,6 +605,7 @@ export interface Wear {
   pct: number;
   level: "fresh" | "worn" | "past";
   reality: boolean;
+  byCountry?: Record<string, number>; // bytes it carried for users in each country, this fortnight
 }
 
 export interface IranView {
@@ -533,6 +616,29 @@ export interface IranView {
   wear: Wear[];
   wearGB: number;
   wearDays: number;
+  countries?: string[]; // where the relays stand
+  ooni?: OoniView;
+}
+
+/** One name's counts in one country from OONI's public data (internal/server/ooni.go). */
+export interface OoniRow {
+  cc: string;
+  name: string;
+  measured: number;
+  ok: number;
+  anomaly: number;
+  confirmed: number;
+  failure: number;
+  status: "blocked" | "some" | "ok" | "none";
+}
+
+export interface OoniView {
+  on: boolean;
+  running: boolean;
+  at: number;
+  since: string;
+  rows: OoniRow[];
+  error?: string;
 }
 
 export interface Inbound {
@@ -764,6 +870,8 @@ export interface NodeView {
   relayShift: number;
   relayMode: "forward" | "reverse" | "bridge";
   relayPort: number; // a reverse relay's tunnel port
+  country?: string; // a relay's country as the owner set it ("": from its address)
+  region?: string; // a relay's country in effect: the owner's, else from its address when served, else the default
   targetName?: string;
   tunnelLinks: number; // this server's links to a reverse relay in front of it
   tunnelError?: string;
@@ -898,7 +1006,10 @@ export interface Plan {
   id: number;
   name: string;
   note: string;
+  /** in the shop's own currency */
   price: number;
+  /** in the shop's other currencies (none: not sold in it) */
+  prices?: Record<string, number>;
   dataLimit: number;
   days: number;
   ipLimit: number;
@@ -911,7 +1022,7 @@ export interface Plan {
 }
 
 export type OrderStatus = "pending" | "review" | "paid" | "rejected" | "cancelled" | "expired";
-export type PayMethod = "card" | "zarinpal" | "usdt" | "wallet" | "manual";
+export type PayMethod = "card" | "zarinpal" | "usdt" | "usdt_ton" | "ton" | "wallet" | "manual";
 
 export interface Order {
   id: number;
@@ -922,6 +1033,8 @@ export interface Order {
   userId: number;
   adminId: number;
   amount: number;
+  /** the currency of amount ("" for an order from before currencies: the shop's own) */
+  currency?: string;
   method: PayMethod;
   status: OrderStatus;
   contact: string;
@@ -944,13 +1057,18 @@ export interface Order {
   page: string;
 }
 
-export interface BankCard { number: string; holder: string; bank: string }
+export interface BankCard { number: string; holder: string; bank: string; currency?: string }
 
 export interface BillingSettings {
   shop: boolean;
   bot: boolean;
   title: string;
+  /** an older panel's own name for its money */
   currency: string;
+  /** the shop's own currency, the ones buyers can pay in, and the ones the owner added */
+  currencyCode: string;
+  currencies: string[];
+  customCurrencies: Currency[];
   support: string;
   card: boolean;
   cards: BankCard[];
@@ -961,6 +1079,11 @@ export interface BillingSettings {
   usdtAddress: string;
   usdtRate: number;
   tronApiKey: string;
+  /** USDT on TON and Toncoin, to one TON address; Toncoin at the owner's price */
+  tonUsdt: boolean;
+  ton: boolean;
+  tonAddress: string;
+  tonRate: number;
   wallet: boolean;
   discount: number;
   orderHours: number;
@@ -983,6 +1106,8 @@ export interface OrderTotals {
   fromWallets: number;
   /** paid but not applied yet */
   undelivered: number;
+  /** money in the shop's other currencies, never added to received */
+  byCurrency?: { currency: string; paid: number; received: number; fromWallets: number }[];
 }
 
 export interface WalletTx { id: number; adminId: number; amount: number; balance: number; orderId: number; note: string; at: number }
@@ -993,6 +1118,7 @@ export interface WalletInfo {
   discount: number;
   methods: PayMethod[] | null;
   currency: string;
+  currencyCode?: string;
   transactions: WalletTx[];
 }
 
@@ -1053,7 +1179,7 @@ export interface AnalyticsData {
   countries: APart[];
   ispDays: APart[];
   devicesNow: { total: number; countries: AKV[]; operators: AKV[]; protocols: AKV[]; servers: AKV[] };
-  sales: { currency: string; series: AMoney[]; total: number; count: number; prevTotal: number; prevCount: number; open: number; buyers: number; byPlan: AMoneyPart[]; byMethod: AMoneyPart[]; byKind: AMoneyPart[]; statuses: Record<string, number> };
+  sales: { currency: string; currencyCode?: string; others?: AMoneyPart[]; series: AMoney[]; total: number; count: number; prevTotal: number; prevCount: number; open: number; buyers: number; byPlan: AMoneyPart[]; byMethod: AMoneyPart[]; byKind: AMoneyPart[]; statuses: Record<string, number> };
   security: {
     events: AEventCount[]; failed: AEventCount[]; failedCount: number; prevFailed: number; recentFails: Event[];
     hits: AHitDay[]; hitTotals: Record<string, number>; hosts: AHost[];

@@ -69,28 +69,35 @@ var billingTables = []string{
 
 // Plan is something a customer can buy: data, days, devices and protocols.
 type Plan struct {
-	ID           int64   `json:"id"`
-	Name         string  `json:"name"`
-	Note         string  `json:"note"`
-	Price        int64   `json:"price"`
-	DataLimit    int64   `json:"dataLimit"` // bytes, 0 = unlimited
-	Days         int     `json:"days"`      // 0 = no time limit
-	IPLimit      int     `json:"ipLimit"`
-	InboundIDs   []int64 `json:"inboundIds"` // empty = every protocol
-	StartOnFirst bool    `json:"startOnFirstUse"`
-	Enabled      bool    `json:"enabled"`
-	Sort         int     `json:"sort"`
-	CreatedAt    int64   `json:"createdAt"`
+	ID    int64  `json:"id"`
+	Name  string `json:"name"`
+	Note  string `json:"note"`
+	Price int64  `json:"price"` // in the shop's own currency, in its smallest unit
+	// Prices are the plan's prices in the shop's other currencies, by code
+	// (in each one's smallest unit); a currency missing here is not offered.
+	Prices       map[string]int64 `json:"prices"`
+	DataLimit    int64            `json:"dataLimit"` // bytes, 0 = unlimited
+	Days         int              `json:"days"`      // 0 = no time limit
+	IPLimit      int              `json:"ipLimit"`
+	InboundIDs   []int64          `json:"inboundIds"` // empty = every protocol
+	StartOnFirst bool             `json:"startOnFirstUse"`
+	Enabled      bool             `json:"enabled"`
+	Sort         int              `json:"sort"`
+	CreatedAt    int64            `json:"createdAt"`
 }
 
-const planCols = `id,name,note,price,data_limit,days,ip_limit,inbound_ids,start_on_first,enabled,sort,created_at`
+const planCols = `id,name,note,price,data_limit,days,ip_limit,inbound_ids,start_on_first,enabled,sort,created_at,prices`
 
 func scanPlan(r scanner) (*Plan, error) {
 	p := &Plan{}
-	var ids string
+	var ids, prices string
 	var first, enabled int
-	if err := r.Scan(&p.ID, &p.Name, &p.Note, &p.Price, &p.DataLimit, &p.Days, &p.IPLimit, &ids, &first, &enabled, &p.Sort, &p.CreatedAt); err != nil {
+	if err := r.Scan(&p.ID, &p.Name, &p.Note, &p.Price, &p.DataLimit, &p.Days, &p.IPLimit, &ids, &first, &enabled, &p.Sort, &p.CreatedAt, &prices); err != nil {
 		return nil, err
+	}
+	p.Prices = map[string]int64{}
+	if prices != "" {
+		json.Unmarshal([]byte(prices), &p.Prices)
 	}
 	p.StartOnFirst, p.Enabled = first == 1, enabled == 1
 	json.Unmarshal([]byte(ids), &p.InboundIDs)
@@ -136,19 +143,24 @@ func (s *Store) SavePlan(p *Plan) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	ids, _ := json.Marshal(nonNil(p.InboundIDs))
+	prices := ""
+	if len(p.Prices) > 0 {
+		b, _ := json.Marshal(p.Prices)
+		prices = string(b)
+	}
 	if p.ID == 0 {
 		p.CreatedAt = time.Now().Unix()
-		res, err := s.DB.Exec(`INSERT INTO plans(name,note,price,data_limit,days,ip_limit,inbound_ids,start_on_first,enabled,sort,created_at)
-			VALUES(?,?,?,?,?,?,?,?,?,?,?)`, p.Name, p.Note, p.Price, p.DataLimit, p.Days, p.IPLimit, string(ids),
-			b2i(p.StartOnFirst), b2i(p.Enabled), p.Sort, p.CreatedAt)
+		res, err := s.DB.Exec(`INSERT INTO plans(name,note,price,data_limit,days,ip_limit,inbound_ids,start_on_first,enabled,sort,created_at,prices)
+			VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`, p.Name, p.Note, p.Price, p.DataLimit, p.Days, p.IPLimit, string(ids),
+			b2i(p.StartOnFirst), b2i(p.Enabled), p.Sort, p.CreatedAt, prices)
 		if err != nil {
 			return err
 		}
 		p.ID, _ = res.LastInsertId()
 		return nil
 	}
-	_, err := s.DB.Exec(`UPDATE plans SET name=?,note=?,price=?,data_limit=?,days=?,ip_limit=?,inbound_ids=?,start_on_first=?,enabled=?,sort=? WHERE id=?`,
-		p.Name, p.Note, p.Price, p.DataLimit, p.Days, p.IPLimit, string(ids), b2i(p.StartOnFirst), b2i(p.Enabled), p.Sort, p.ID)
+	_, err := s.DB.Exec(`UPDATE plans SET name=?,note=?,price=?,data_limit=?,days=?,ip_limit=?,inbound_ids=?,start_on_first=?,enabled=?,sort=?,prices=? WHERE id=?`,
+		p.Name, p.Note, p.Price, p.DataLimit, p.Days, p.IPLimit, string(ids), b2i(p.StartOnFirst), b2i(p.Enabled), p.Sort, prices, p.ID)
 	return err
 }
 
@@ -171,6 +183,8 @@ const (
 	PayCard     = "card"     // card to card, with a receipt an admin approves
 	PayZarinpal = "zarinpal" // online gateway
 	PayUSDT     = "usdt"     // USDT on TRON, found on the chain
+	PayTON      = "ton"      // Toncoin, found on the TON chain
+	PayUSDTTON  = "usdt_ton" // USDT on TON, found on the TON chain
 	PayWallet   = "wallet"   // a reseller's balance
 	PayManual   = "manual"   // recorded by an admin
 
@@ -190,9 +204,10 @@ type Order struct {
 	Kind         string `json:"kind"` // new | renew | topup
 	PlanID       int64  `json:"planId"`
 	PlanName     string `json:"planName"`
-	UserID       int64  `json:"userId"`  // renewed, or created when paid
-	AdminID      int64  `json:"adminId"` // the reseller of a top-up
-	Amount       int64  `json:"amount"`
+	UserID       int64  `json:"userId"`   // renewed, or created when paid
+	AdminID      int64  `json:"adminId"`  // the reseller of a top-up
+	Amount       int64  `json:"amount"`   // in Currency's smallest unit
+	Currency     string `json:"currency"` // its code (IRT, USD…)
 	Method       string `json:"method"`
 	Status       string `json:"status"`
 	Contact      string `json:"contact"`
@@ -236,14 +251,14 @@ func (t *PlanTerms) Plan(id int64) *Plan {
 }
 
 const orderCols = `id,code,token,kind,plan_id,plan_name,user_id,admin_id,amount,method,status,contact,tg_chat,
-	receipt,receipt_note,pay_ref,crypto_amount,note,created_at,paid_at,done_at,terms,deliver_error,deliver_tries`
+	receipt,receipt_note,pay_ref,crypto_amount,note,created_at,paid_at,done_at,terms,deliver_error,deliver_tries,currency`
 
 func scanOrder(r scanner) (*Order, error) {
 	o := &Order{}
 	var terms string
 	err := r.Scan(&o.ID, &o.Code, &o.Token, &o.Kind, &o.PlanID, &o.PlanName, &o.UserID, &o.AdminID, &o.Amount, &o.Method,
 		&o.Status, &o.Contact, &o.TGChat, &o.Receipt, &o.ReceiptNote, &o.PayRef, &o.CryptoAmount, &o.Note,
-		&o.CreatedAt, &o.PaidAt, &o.DoneAt, &terms, &o.DeliverError, &o.DeliverTries)
+		&o.CreatedAt, &o.PaidAt, &o.DoneAt, &terms, &o.DeliverError, &o.DeliverTries, &o.Currency)
 	if err == nil && terms != "" {
 		var t PlanTerms
 		if json.Unmarshal([]byte(terms), &t) == nil {
@@ -289,9 +304,9 @@ func (s *Store) CreateOrder(o *Order) error {
 		o.CreatedAt = time.Now().Unix()
 	}
 	res, err := s.DB.Exec(`INSERT INTO orders(code,token,kind,plan_id,plan_name,user_id,admin_id,amount,method,status,contact,tg_chat,
-		receipt,receipt_note,pay_ref,crypto_amount,note,created_at,paid_at,done_at,terms) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		receipt,receipt_note,pay_ref,crypto_amount,note,created_at,paid_at,done_at,terms,currency) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		o.Code, o.Token, o.Kind, o.PlanID, o.PlanName, o.UserID, o.AdminID, o.Amount, o.Method, o.Status, o.Contact, o.TGChat,
-		o.Receipt, o.ReceiptNote, o.PayRef, o.CryptoAmount, o.Note, o.CreatedAt, o.PaidAt, o.DoneAt, termsJSON(o.Terms))
+		o.Receipt, o.ReceiptNote, o.PayRef, o.CryptoAmount, o.Note, o.CreatedAt, o.PaidAt, o.DoneAt, termsJSON(o.Terms), o.Currency)
 	if err != nil {
 		return err
 	}
@@ -556,6 +571,17 @@ type OrderTotals struct {
 	Received    int64 `json:"received"`
 	FromWallets int64 `json:"fromWallets"`
 	Undelivered int   `json:"undelivered"` // paid but not in place yet
+	// ByCurrency splits the money by the currency it came in (the panel
+	// shows the shop's own in Received and the others beside it).
+	ByCurrency []CurrencyTotal `json:"byCurrency"`
+}
+
+// CurrencyTotal is the paid money of one currency.
+type CurrencyTotal struct {
+	Currency    string `json:"currency"`
+	Paid        int    `json:"paid"`
+	Received    int64  `json:"received"`
+	FromWallets int64  `json:"fromWallets"`
 }
 
 // OrderTotals sums the orders a filter selects (the cursor and limit are ignored).
@@ -568,7 +594,26 @@ func (s *Store) OrderTotals(f OrderFilter) (OrderTotals, error) {
 		COALESCE(SUM(amount) FILTER (WHERE status='paid' AND method='wallet'),0),
 		COUNT(*) FILTER (WHERE status='paid' AND done_at=0)
 		FROM orders`+where, args...).Scan(&t.Count, &t.Paid, &t.Received, &t.FromWallets, &t.Undelivered)
-	return t, err
+	if err != nil {
+		return t, err
+	}
+	rows, err := s.DB.Query(`SELECT currency, COUNT(*) FILTER (WHERE status='paid'),
+		COALESCE(SUM(amount) FILTER (WHERE status='paid' AND method<>'wallet'),0),
+		COALESCE(SUM(amount) FILTER (WHERE status='paid' AND method='wallet'),0)
+		FROM orders`+where+` GROUP BY currency ORDER BY currency`, args...)
+	if err != nil {
+		return t, err
+	}
+	defer rows.Close()
+	t.ByCurrency = []CurrencyTotal{}
+	for rows.Next() {
+		var c CurrencyTotal
+		if err := rows.Scan(&c.Currency, &c.Paid, &c.Received, &c.FromWallets); err != nil {
+			return t, err
+		}
+		t.ByCurrency = append(t.ByCurrency, c)
+	}
+	return t, rows.Err()
 }
 
 // CryptoAmountTaken reports whether a USDT order still waiting for its
@@ -589,9 +634,11 @@ func (s *Store) PayRefUsed(method, ref string) bool {
 	return n > 0
 }
 
-// OrderStats sums paid orders since a moment (for the panel).
-func (s *Store) OrderStats(since int64) (count int, total int64, open int) {
-	s.DB.QueryRow(`SELECT COUNT(*), COALESCE(SUM(amount),0) FROM orders WHERE status='paid' AND paid_at>=? AND kind<>'topup' AND method<>'wallet'`, since).Scan(&count, &total)
+// OrderStats sums paid orders since a moment in the shop's own currency
+// base (for the panel; an order from before currencies counts as base).
+func (s *Store) OrderStats(since int64, base string) (count int, total int64, open int) {
+	s.DB.QueryRow(`SELECT COUNT(*), COALESCE(SUM(amount),0) FROM orders WHERE status='paid' AND paid_at>=? AND kind<>'topup' AND method<>'wallet'
+		AND (currency=? OR currency='')`, since, base).Scan(&count, &total)
 	s.DB.QueryRow(`SELECT COUNT(*) FROM orders WHERE status='review'`).Scan(&open)
 	return
 }

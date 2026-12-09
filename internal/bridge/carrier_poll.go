@@ -7,7 +7,7 @@ package bridge
 // Iran's filter (arXiv 2507.14183) saw cut first. It works directly or through
 // a CDN; the address, the TLS name and the Host header are one domain.
 //
-// The relay inside Iran is the side that makes the requests, like any server
+// The relay inside the country is the side that makes the requests, like any server
 // there fetching from a site abroad, and the target abroad answers them. The
 // Bridge's roles stay as they are: the target still starts the handshake, so
 // its serving carrier can send before it knows its peer, to every client that
@@ -48,7 +48,7 @@ const (
 
 // ---------------------------------------------------------------- client
 
-// PollClient makes the requests (the relay inside Iran).
+// PollClient makes the requests (the relay inside the country).
 type PollClient struct {
 	name     string
 	url      string

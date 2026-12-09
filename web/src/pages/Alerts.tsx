@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { BellOff, CheckCheck } from "lucide-react";
 import { api, type Event } from "../lib/api";
-import { cx } from "../lib/format";
+import { cx, dtf } from "../lib/format";
 import { useI18n, type Key } from "../lib/i18n";
 import { usePrefs } from "../lib/prefs";
 import { Badge, Button, Empty, EventMsg, Panel, Segmented, Toggle } from "../components/ui";
@@ -32,19 +32,19 @@ export function AlertsPage() {
   const list = events.filter((e) => (kind === "all" || e.kind === kind) && (!unreadOnly || e.id > lastRead));
   const days = useMemo(() => {
     const m = new Map<string, Event[]>();
-    const fmt = new Intl.DateTimeFormat(lang === "fa" ? "fa-IR-u-ca-persian" : "en-GB", { weekday: "long", day: "numeric", month: "long" });
+    const fmt = dtf(lang, { weekday: "long", day: "numeric", month: "long" });
     for (const e of list) {
       const k = fmt.format(new Date(e.at * 1000));
       m.set(k, [...(m.get(k) ?? []), e]);
     }
     return [...m.entries()];
   }, [list, lang]);
-  const time = new Intl.DateTimeFormat(lang === "fa" ? "fa-IR" : "en-GB", { hour: "2-digit", minute: "2-digit" });
+  const time = dtf(lang, { hour: "2-digit", minute: "2-digit" });
   const unread = events.filter((e) => e.id > lastRead).length;
 
   return (
     <div>
-      <PageHead title={t("alerts")} sub={<span className="num">{n(unread)} {t("unread")}</span>}
+      <PageHead title={t("alerts")} sub={<span className="num">{n(unread)} {t("unread", unread)}</span>}
         action={<>
           <Toggle checked={prefs.quiet} onChange={(v) => set("quiet", v)} label={<span className="inline-flex items-center gap-1.5"><BellOff className="size-4" />{t("quietMode")}</span>} />
           <Button icon={<CheckCheck className="size-4" />} onClick={() => set("lastRead", events[0]?.id ?? lastRead)}>{t("markAllRead")}</Button>

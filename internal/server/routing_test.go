@@ -113,7 +113,8 @@ func TestRoutingPageAndWarp(t *testing.T) {
 	}
 }
 
-func TestIranianSitesDirectInSubscriptions(t *testing.T) {
+// A user in Iran (the panel's default country) gets Iran's own sites direct.
+func TestDomesticSitesDirectInSubscriptions(t *testing.T) {
 	dir := t.TempDir()
 	st, err := store.Open(pgtest.DSN(t))
 	if err != nil {
@@ -163,7 +164,7 @@ func TestIranianSitesDirectInSubscriptions(t *testing.T) {
 		t.Fatalf("%v\n%s", err, raw)
 	}
 	rules, _ := json.Marshal(sb.Route.Rules)
-	for _, want := range []string{`{"domain":["www.digikala.com"],"domain_suffix":["ir","aparat.com"],"outbound":"direct"}`, `{"ip_cidr":["2.144.0.0/14"],"outbound":"direct"}`} {
+	for _, want := range []string{`{"domain":["www.digikala.com"],"domain_suffix":["ir","xn--mgba3a4f16a","aparat.com"],"outbound":"direct"}`, `{"ip_cidr":["2.144.0.0/14"],"outbound":"direct"}`} {
 		if !strings.Contains(string(rules), want) {
 			t.Errorf("sing-box route lacks %s:\n%s", want, rules)
 		}
@@ -173,7 +174,7 @@ func TestIranianSitesDirectInSubscriptions(t *testing.T) {
 	}
 
 	// turned off: everything goes through the VPN again
-	routing.Save(st, routing.Settings{Iran: routing.IranDirect, Warp: routing.WarpOff, ClientIran: false})
+	routing.Save(st, routing.Settings{Domestic: routing.DomesticDirect, Warp: routing.WarpOff, ClientDomestic: false})
 	if c := get("clash.meta"); strings.Contains(c, "DOMAIN-SUFFIX,ir") || strings.Contains(c, "GEOIP,IR") {
 		t.Errorf("clash still sends Iran direct:\n%s", c)
 	}

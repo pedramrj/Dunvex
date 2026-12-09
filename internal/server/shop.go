@@ -10,11 +10,13 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/pedramrj/dunvex/internal/billing"
+	"github.com/pedramrj/dunvex/internal/i18n"
 	"github.com/pedramrj/dunvex/internal/store"
 	"github.com/pedramrj/dunvex/internal/util"
 )
@@ -84,18 +86,23 @@ type orderView struct {
 	Status, StatusText, StatusClass, Note       string
 	Cards                                       []billing.Card
 	CryptoAmount, Address                       string
+	CryptoTitle, AddressLabel                   string       // the coin and its network
+	PayLink                                     template.URL // a TON wallet's link that fills the transfer in
 	AddressQR, SubQR                            template.HTML
 	SubURL                                      string
 	ShowCards, ShowZarinpal, ShowUSDT, TG       bool
 }
 
 type shopPage struct {
-	L, Dir, OtherHref                               string // the page's language and the switch to the other one
+	L, Dir                                          string // the page's language
+	Langs                                           []langLink
 	T                                               map[string]string
 	lang                                            pageLang
 	Lead, Heading, CardLead                         string // sentences with names and amounts in them
 	Title, Currency, Support, FontBase, Brand, Base string
-	Version                                         string // the running build, at the foot of the page
+	Cur                                             string    // the currency the page sells in
+	Curs                                            []curLink // the switch between currencies, when there are several
+	Version                                         string    // the running build, at the foot of the page
 	Accent                                          template.CSS
 	Mode                                            string // plans | buy | order | closed
 	Renew, RenewToken                               string
@@ -153,7 +160,15 @@ func (s *Server) serveShop(w http.ResponseWriter, r *http.Request, rest string) 
 	set := billing.LoadSettings(s.St)
 	l := s.pageLangFor(w, r)
 	page := s.shopBase(set, l)
-	page.OtherHref = l.otherLangHref(r)
+	page.Langs = l.langLinks(r)
+	page.Cur = strings.ToUpper(strings.TrimSpace(r.FormValue("cur")))
+	if !slices.Contains(set.Currencies, page.Cur) {
+		page.Cur = set.CurrencyCode
+	}
+	page.Currency = billing.Label(set.Cur(page.Cur), l.code())
+	if len(set.Currencies) > 1 {
+		page.Curs = curLinks(r, set, page.Cur, l)
+	}
 	switch {
 	case rest == "" || rest == "buy" || rest == "order":
 		if !set.Shop {
@@ -220,7 +235,11 @@ func (s *Server) shopPlans(w http.ResponseWriter, r *http.Request, set billing.S
 	}
 	plans, _ := s.St.Plans(true)
 	for _, p := range plans {
-		page.Plans = append(page.Plans, l.plan(p))
+		price, ok := set.Price(p, page.Cur)
+		if !ok {
+			continue
+		}
+		page.Plans = append(page.Plans, l.plan(p, price, set.Cur(page.Cur)))
 	}
 	s.renderShop(w, 200, page)
 }
@@ -233,13 +252,18 @@ func (s *Server) shopBuy(w http.ResponseWriter, r *http.Request, set billing.Set
 		return
 	}
 	l := page.lang
-	page.Mode, page.Plan = "buy", l.plan(p)
+	price, ok := set.Price(p, page.Cur)
+	if !ok {
+		http.Redirect(w, r, s.ShopPath(), http.StatusSeeOther)
+		return
+	}
+	page.Mode, page.Plan = "buy", l.plan(p, price, set.Cur(page.Cur))
 	page.Heading = fmt.Sprintf(l.shop("buyPlan"), p.Name)
 	if u := s.renewTarget(r); u != nil {
 		page.Renew, page.RenewToken = u.Name, u.SubToken
 		page.Heading = fmt.Sprintf(l.shop("renewPlan"), p.Name)
 	}
-	for _, m := range set.Methods() {
+	for _, m := range set.MethodsFor(page.Cur) {
 		page.Methods = append(page.Methods, l.method(m))
 	}
 	if e := r.FormValue("e"); e != "" {
@@ -254,7 +278,7 @@ func (s *Server) shopOrder(w http.ResponseWriter, r *http.Request, set billing.S
 		return
 	}
 	back := func(msg string) {
-		q := url.Values{"plan": {r.FormValue("plan")}, "e": {msg}}
+		q := url.Values{"plan": {r.FormValue("plan")}, "e": {msg}, "cur": {page.Cur}}
 		if t := r.FormValue("renew"); t != "" {
 			q.Set("renew", t)
 		}
@@ -265,7 +289,7 @@ func (s *Server) shopOrder(w http.ResponseWriter, r *http.Request, set billing.S
 		return
 	}
 	id, _ := strconv.ParseInt(r.FormValue("plan"), 10, 64)
-	req := billing.Request{Kind: store.OrderNew, PlanID: id, Method: r.FormValue("method"), Contact: r.FormValue("contact")}
+	req := billing.Request{Kind: store.OrderNew, PlanID: id, Method: r.FormValue("method"), Contact: r.FormValue("contact"), Currency: page.Cur}
 	if t := r.FormValue("renew"); t != "" {
 		u := s.renewTarget(r)
 		if u == nil {
@@ -286,7 +310,9 @@ func (s *Server) orderPage(w http.ResponseWriter, r *http.Request, set billing.S
 	page.Mode = "order"
 	l := page.lang
 	text, class := l.orderStatus(o.Status)
-	v := &orderView{Code: o.Code, Token: o.Token, Kind: o.Kind, Amount: l.money(o.Amount), MethodName: l.method(o.Method).Name,
+	oc := set.Cur(o.Currency)
+	page.Cur, page.Curs, page.Currency = oc.Code, nil, billing.Label(oc, l.code())
+	v := &orderView{Code: o.Code, Token: o.Token, Kind: o.Kind, Amount: l.amount(o.Amount, oc), MethodName: l.method(o.Method).Name,
 		Status: o.Status, StatusText: text, StatusClass: class, TG: o.TGChat != 0}
 	switch o.Kind {
 	case store.OrderTopUp:
@@ -306,12 +332,21 @@ func (s *Server) orderPage(w http.ResponseWriter, r *http.Request, set billing.S
 	open := o.Status == store.OrderPending || o.Status == store.OrderRejected
 	switch o.Method {
 	case store.PayCard:
-		v.ShowCards, v.Cards = open, set.Cards
+		v.ShowCards, v.Cards = open, set.CardsFor(oc.Code)
 	case store.PayZarinpal:
 		v.ShowZarinpal = o.Status == store.OrderPending
 	case store.PayUSDT:
 		v.ShowUSDT = o.Status == store.OrderPending
 		v.CryptoAmount, v.Address, v.AddressQR = o.CryptoAmount, set.USDTAddress, template.HTML(QRSVG(set.USDTAddress))
+		v.CryptoTitle, v.AddressLabel = l.shop("usdtTitle"), l.shop("usdtAddress")
+	case store.PayTON, store.PayUSDTTON:
+		v.ShowUSDT = o.Status == store.OrderPending
+		link := billing.TONPayLink(set.TONAddress, o.Method, o.CryptoAmount, o.Code)
+		v.CryptoAmount, v.Address, v.AddressQR, v.PayLink = o.CryptoAmount, set.TONAddress, template.HTML(QRSVG(link)), template.URL(link)
+		v.CryptoTitle, v.AddressLabel = l.shop("tonTitle"), l.shop("tonAddress")
+		if o.Method == store.PayUSDTTON {
+			v.CryptoTitle = l.shop("usdtTonTitle")
+		}
 	}
 	if o.Status == store.OrderPaid && o.Kind != store.OrderTopUp {
 		if u, err := s.St.UserByID(o.UserID); err == nil {
@@ -320,7 +355,7 @@ func (s *Server) orderPage(w http.ResponseWriter, r *http.Request, set billing.S
 		}
 	}
 	page.Order = v
-	page.Poll = o.Status == store.OrderReview || (o.Status == store.OrderPending && o.Method == store.PayUSDT)
+	page.Poll = o.Status == store.OrderReview || (o.Status == store.OrderPending && billing.Crypto(o.Method))
 	page.Err, page.Msg = r.FormValue("e"), r.FormValue("m")
 	s.renderShop(w, 200, page)
 }
@@ -405,6 +440,7 @@ func (s *Server) shopZarinpalBack(w http.ResponseWriter, r *http.Request, o *sto
 
 var shopTmpl = template.Must(template.New("shop").Funcs(template.FuncMap{
 	"safeURL": func(s string) template.URL { return template.URL(s) },
+	"arabic":  i18n.ArabicScript,
 	// 16-digit card numbers read in fours; IBANs and the rest stay as given
 	"group": func(s string) string {
 		if len(s) != 16 || strings.Trim(s, "0123456789") != "" {

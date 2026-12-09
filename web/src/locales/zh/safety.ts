@@ -1,0 +1,28 @@
+import type { Dict } from "../../lib/i18n";
+
+export default {
+  connNoAnswer: "面板服务器没有响应：网络中断，或服务器正在重启。",
+  connDownTitle: "无法连接面板服务器",
+  connDownBody: "你仍处于登录状态；连接一恢复，面板就会打开。",
+  connRetryIn: "{n} 秒后重试",
+  connRetryNow: "立即重试",
+  connBanner: "与服务器的连接已断开，正在重新连接。你看到的是{ago}的数据。",
+  connRetry: "重试",
+  bkHidden: "已选中的项目中有 {n} 个被当前筛选条件隐藏",
+  bkClearHidden: "取消选择隐藏项",
+  bkConfirmTitle: "{action}：{n} 个用户",
+  bkConfirmBody: "此操作将应用于每个选中的用户：",
+  bkHiddenWarn: "其中 {n} 个在当前筛选条件下未显示。",
+  bkMore: "以及另外 {n} 个",
+  supportRole: "客服",
+  supportRoleHint: "客服收件箱和查看用户；不能更改用户、网络或设置",
+  financeRole: "财务",
+  financeRoleHint: "销售：订单、收据、代理商钱包和导出；查看用户",
+  suTitle: "确认你的密码",
+  suBody: "这是一项敏感操作：请再次输入密码以继续。10 分钟内不会再次询问。",
+  suPassword: "密码",
+  suCode: "身份验证器应用中的 6 位数代码",
+  suConfirm: "确认并继续",
+  spWeb: "订阅页面",
+  spWebHint: "此对话来自订阅页面；回复会显示在那里，无需 Telegram 机器人。",
+} satisfies Partial<Dict>;

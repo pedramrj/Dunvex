@@ -4,6 +4,7 @@
 import type { Line, Overview } from "../lib/api";
 import { bytes, cx, groups, speed } from "../lib/format";
 import { useI18n } from "../lib/i18n";
+import { isRTL } from "../lib/langs";
 import { Logo } from "./Logo";
 import { navigate } from "../App";
 
@@ -84,7 +85,7 @@ export function Rack({ d, server }: { d: Overview; server: string }) {
                 <span aria-hidden className="absolute inset-y-2.5 start-0 w-[3px] rounded-full" style={{ background: st === "off" ? "var(--border2)" : st === "nocore" || st === "err" ? "var(--bad)" : c }} />
                 <span className="flex items-center gap-2 min-w-0">
                   <span className={cx("led shrink-0", led[st])} />
-                  <span className="flex-1 min-w-0 truncate text-[13px] font-semibold" dir="ltr" style={{ textAlign: lang === "fa" ? "right" : "left" }}>{l.remark || l.name}</span>
+                  <span className="flex-1 min-w-0 truncate text-[13px] font-semibold" dir="ltr" style={{ textAlign: isRTL(lang) ? "right" : "left" }}>{l.remark || l.name}</span>
                   <span className="shrink-0 mono text-[11px] text-ink3" dir="ltr">:{l.port}</span>
                 </span>
                 <Cells lit={st === "off" || st === "nocore" ? 0 : Math.round((level(rate(l), max) * 16) / 12)} n={16} c={c} />
@@ -106,7 +107,7 @@ export function Rack({ d, server }: { d: Overview; server: string }) {
             <li key={l.id}>
               <button onClick={() => navigate("protocols", String(l.id))} className="w-full grid grid-cols-[10px_minmax(0,1fr)_92px] items-center gap-3 px-4 py-3 text-start">
                 <span className={cx("led", led[st])} />
-                <span className="min-w-0"><span className="block font-semibold truncate" dir="ltr" style={{ textAlign: lang === "fa" ? "right" : "left" }}>{l.remark || l.name}</span>
+                <span className="min-w-0"><span className="block font-semibold truncate" dir="ltr" style={{ textAlign: isRTL(lang) ? "right" : "left" }}>{l.remark || l.name}</span>
                   <span className="block text-[12px] text-ink3 truncate">{st === "nocore" ? <span className="text-bad">{t("rackNoCore")}</span> : st === "off" ? t("rackOff") : st === "live" ? speed(rate(l), lang) : bytes(l.up + l.down, lang)} · <span className="mono" dir="ltr">:{l.port}</span></span></span>
                 <Cells lit={st === "off" || st === "nocore" ? 0 : Math.round(level(rate(l), max) * 10 / 12)} n={10} c={c} />
               </button>

@@ -20,6 +20,7 @@ import (
 	"github.com/pedramrj/dunvex/internal/engine"
 	"github.com/pedramrj/dunvex/internal/node"
 	"github.com/pedramrj/dunvex/internal/protocol"
+	"github.com/pedramrj/dunvex/internal/regions"
 	"github.com/pedramrj/dunvex/internal/relay"
 	"github.com/pedramrj/dunvex/internal/routing"
 	"github.com/pedramrj/dunvex/internal/store"
@@ -52,7 +53,7 @@ type nodeLive struct {
 	pushedAt   int64
 	ack        int64
 	statsAt    int64
-	probeAt    int64 // a relay's last "seen from Iran" round kept
+	probeAt    int64 // a relay's last "seen from" round kept
 }
 
 const nodeOffline = 3 // failed rounds before a node counts as offline
@@ -92,6 +93,7 @@ func (s *Server) RunNodes(stop <-chan struct{}) {
 		s.applyTunnels() // this server's own links to reverse relays
 		h.round()
 		s.wearTick() // each server's address, for the IP wear
+		s.ooniTick() // OONI's view of the served countries, when on (ooni.go)
 		select {
 		case <-stop:
 			return
@@ -189,6 +191,7 @@ func (s *Server) desired(n *store.Node) node.State {
 	st := node.State{Inbounds: []*store.Inbound{}, Users: []node.User{}, Settings: map[string]string{
 		"block_torrent":           s.St.GetSetting("block_torrent", "true"),
 		"routing":                 s.routingFor(n.ID),                           // with its own WARP choice
+		regions.ServedKey:         s.St.GetSetting(regions.ServedKey, ""),       // whose own sites its domestic rule covers
 		engine.HealthKeySetting:   s.St.GetSetting(engine.HealthKeySetting, ""), // the config check's user
 		engine.NoticeBrandSetting: s.noticeBrandJSON(),                          // what the notice pages are signed with
 	}}
@@ -347,7 +350,7 @@ func (h *nodeHub) sync(n *store.Node) {
 	n.LastSeen = now
 	s.St.UpdateNode(n)
 
-	// a relay's last round of the check from Iran, once
+	// a relay's last round of the check from its country, once
 	h.mu.Lock()
 	probeAt := l.probeAt
 	h.mu.Unlock()
@@ -489,6 +492,9 @@ type nodeView struct {
 	// what each of its names' DNS says (the node's domain and its other names)
 	NameChecks map[string]*domains.Check `json:"nameChecks,omitempty"`
 	CC         string                    `json:"cc,omitempty"` // its country, from where its address is
+	// a relay: the country it stands in (the owner's, else from its address
+	// when the panel serves it, else the default; internal/server/regions.go)
+	Region string `json:"region,omitempty"`
 }
 
 func (s *Server) viewNode(n *store.Node, inbounds []*store.Inbound) nodeView {
@@ -497,6 +503,11 @@ func (s *Server) viewNode(n *store.Node, inbounds []*store.Inbound) nodeView {
 		Link: s.links().session(n.Fingerprint) != nil}
 	v.Online = liveOnline(n, l)
 	v.CC = s.ccOf(n.ID)
+	if n.IsRelay() {
+		if p := s.relayRegion(n); p != nil {
+			v.Region = p.Code
+		}
+	}
 	if l.Status != nil {
 		v.Update = s.updateFor(l.Status)
 	}
@@ -595,6 +606,7 @@ type nodeInput struct {
 	RelayPort   int                   `json:"relayPort"`
 	Bridge      *store.BridgeSettings `json:"bridge"`
 	Domain      string                `json:"domain"`
+	Country     string                `json:"country"` // a relay's country ("" = from its address)
 }
 
 // newNodeFrom checks in and makes the server it describes, without what its
@@ -609,6 +621,12 @@ func (s *Server) newNodeFrom(in nodeInput) (*store.Node, string) {
 		return nil, "give the server a name of up to 32 characters"
 	}
 	n := &store.Node{Name: name, Enabled: true, Role: store.RoleServer, Domain: domain}
+	if c := regions.Clean(in.Country); c != "" {
+		if !regions.Valid(c) {
+			return nil, "there is no profile for the country " + c
+		}
+		n.Country = c
+	}
 	if in.Role == store.RoleRelay {
 		if msg := s.checkRelayTarget(0, in.RelayTarget); msg != "" {
 			return nil, msg
@@ -693,12 +711,21 @@ func (s *Server) updateNode(w http.ResponseWriter, r *http.Request) {
 		RelayPort   *int                  `json:"relayPort"`
 		Bridge      *store.BridgeSettings `json:"bridge"`
 		Domain      *string               `json:"domain"`
+		Country     *string               `json:"country"`
 	}
 	if err := readJSON(r, &in); err != nil {
 		fail(w, 400, "bad request")
 		return
 	}
 	oldDomain := n.Domain
+	if in.Country != nil {
+		c := regions.Clean(*in.Country)
+		if c != "" && !regions.Valid(c) {
+			fail(w, 400, "there is no profile for the country "+c)
+			return
+		}
+		n.Country = c
+	}
 	if in.Name != nil {
 		name := strings.TrimSpace(*in.Name)
 		if name == "" || len([]rune(name)) > 32 {

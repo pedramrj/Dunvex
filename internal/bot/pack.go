@@ -37,13 +37,16 @@ func (b *Bot) sendPack(chat int64, u *store.User) {
 	if !wait {
 		b.packSent[chat] = time.Now()
 	}
-	en := b.lang == "en"
+	lang := b.lang
 	b.mu.Unlock()
+	if u != nil && u.Lang != "" {
+		lang = u.Lang // the language the user picked on their page
+	}
 	if wait {
 		b.send(chat, b.t("pack_wait"), nil)
 		return
 	}
-	name, data, ok := b.d.Emergency(u, en)
+	name, data, ok := b.d.Emergency(u, lang)
 	if !ok {
 		b.send(chat, b.t("pack_none"), nil)
 		return

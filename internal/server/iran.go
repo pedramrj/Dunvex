@@ -12,22 +12,28 @@ import (
 
 	"github.com/pedramrj/dunvex/internal/engine"
 	"github.com/pedramrj/dunvex/internal/protocol"
+	"github.com/pedramrj/dunvex/internal/regions"
 	"github.com/pedramrj/dunvex/internal/relay"
 	"github.com/pedramrj/dunvex/internal/store"
 )
 
-// Two signals for users in Iran (docs/IRAN-2026.md):
+// Two signals for users in the countries the panel serves (docs/COUNTRIES.md,
+// and docs/IRAN-2026.md for Iran):
 //
-// "Seen from Iran": every relay tries each config of the servers abroad from
-// its own network on a schedule (a TCP connection, and the TLS handshake with
-// the config's name for TLS and Reality) and reports what got through. The
-// relay gets addresses, ports and names only, never a user's keys. The panel
-// keeps the last result per relay and config, and logs a "health" event when
-// a config that got through is blocked (and when it is back).
+// "Seen from [country]": every relay tries each config of the servers abroad
+// from its own network on a schedule (a TCP connection, and the TLS handshake
+// with the config's name for TLS and Reality) and reports what got through;
+// its results are seen from the country it stands in (relayRegion). The relay
+// gets addresses, ports and names only, never a user's keys. The panel keeps
+// the last result per relay and config, and logs a "health" event when a
+// config that got through is blocked (and when it is back). OONI's public
+// measurements of the configs' names are a second view, when the owner turns
+// them on (ooni.go).
 //
 // IP wear: the traffic each server's address has carried since the address
-// last changed, against the ~50 GB / ~4 days after which an address carrying
-// Reality was reported blocked in Iran (net4people/bbs#628).
+// last changed, in all and for users in each country, against the ~50 GB /
+// ~4 days after which an address carrying Reality was reported blocked in
+// Iran (net4people/bbs#628), the one country such a figure was reported for.
 
 const (
 	iranEverySetting = "iran_probe_minutes" // minutes between rounds; 0 = off
@@ -242,14 +248,15 @@ func (s *Server) ingestProbe(n *store.Node, rep *relay.ProbeReport) {
 		return
 	}
 	wasCut, cut := cutOff(old), cutOff(rows)
+	where := s.relayRegion(n).Name
 	switch {
 	case cut && !wasCut:
-		s.St.Log("health", "seen from Iran: relay %s reaches none of the %d configs abroad, not even their port: its own way out is cut (whitelist mode?), so its results say nothing about the users' networks", n.Name, len(rows))
+		s.St.Log("health", "seen from %s: relay %s reaches none of the %d configs abroad, not even their port: its own way out is cut (whitelist mode?), so its results say nothing about the users' networks", where, n.Name, len(rows))
 		return
 	case cut:
 		return
 	case wasCut:
-		s.St.Log("health", "seen from Iran: relay %s reaches the configs abroad again", n.Name)
+		s.St.Log("health", "seen from %s: relay %s reaches the configs abroad again", where, n.Name)
 		back = nil // they were never blocked for the users
 	}
 	if len(broke) > 0 {
@@ -259,10 +266,10 @@ func (s *Server) ingestProbe(n *store.Node, rep *relay.ProbeReport) {
 				blocked++
 			}
 		}
-		s.St.Log("health", "seen from Iran (relay %s): %d of %d configs are blocked now: %s", n.Name, blocked, len(rows), joinFew(broke, 5))
+		s.St.Log("health", "seen from %s (relay %s): %d of %d configs are blocked now: %s", where, n.Name, blocked, len(rows), joinFew(broke, 5))
 	}
 	if len(back) > 0 {
-		s.St.Log("health", "seen from Iran (relay %s): reachable again: %s", n.Name, joinFew(back, 8))
+		s.St.Log("health", "seen from %s (relay %s): reachable again: %s", where, n.Name, joinFew(back, 8))
 	}
 }
 
@@ -368,6 +375,34 @@ type wearView struct {
 	Pct     int     `json:"pct"`     // the larger of the two
 	Level   string  `json:"level"`   // fresh, worn (from 75%) or past (from 100%)
 	Reality bool    `json:"reality"` // the server runs a Reality protocol (the reports are about Reality)
+	// ByCountry is what the address carried for users in each country since
+	// it was first seen (within the two weeks of usage the panel keeps): what
+	// each country's censor saw of it.
+	ByCountry map[string]int64 `json:"byCountry,omitempty"`
+}
+
+// wearByCountry is the bytes each server's protocols carried for users in
+// each country since the given day, by server (0 = this one).
+func (s *Server) wearByCountry(server int64, since int64, inbounds []*store.Inbound) map[string]int64 {
+	per, err := s.St.ISPBytesByCC(since)
+	if err != nil {
+		return nil
+	}
+	out := map[string]int64{}
+	for _, in := range inbounds {
+		if in.NodeID != server {
+			continue
+		}
+		for cc, b := range per[in.ID] {
+			if b > 0 {
+				out[cc] += b
+			}
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
 }
 
 func wearOf(w *store.Wear, gb, days int, now time.Time) wearView {
@@ -394,6 +429,7 @@ func wearOf(w *store.Wear, gb, days int, now time.Time) wearView {
 type iranRelay struct {
 	ID          int64  `json:"id"`
 	Name        string `json:"name"`
+	Country     string `json:"country"` // where its results are seen from (regions.go)
 	Online      bool   `json:"online"`
 	NeedsUpdate bool   `json:"needsUpdate"` // online, but reports no rounds (an older version)
 	At          int64  `json:"at"`          // its last round
@@ -406,28 +442,36 @@ type iranRelay struct {
 
 type iranResult struct {
 	store.ProbeRow
-	Relay  string `json:"relay"`
-	Server string `json:"server,omitempty"` // the node the config runs on ("" = this server)
-	Preset string `json:"preset"`
+	Relay   string `json:"relay"`
+	Country string `json:"country"`          // the relay's country
+	Server  string `json:"server,omitempty"` // the node the config runs on ("" = this server)
+	Preset  string `json:"preset"`
 }
 
 type iranView struct {
-	Every    int          `json:"every"` // minutes; 0 = off
-	Configs  int          `json:"configs"`
-	Relays   []iranRelay  `json:"relays"`
-	Results  []iranResult `json:"results"`
-	Wear     []wearView   `json:"wear"`
-	WearGB   int          `json:"wearGB"`
-	WearDays int          `json:"wearDays"`
+	Every     int          `json:"every"` // minutes; 0 = off
+	Configs   int          `json:"configs"`
+	Countries []string     `json:"countries"` // where the relays stand, in the profiles' order
+	Relays    []iranRelay  `json:"relays"`
+	Results   []iranResult `json:"results"`
+	Wear      []wearView   `json:"wear"`
+	WearGB    int          `json:"wearGB"`
+	WearDays  int          `json:"wearDays"`
+	Ooni      ooniView     `json:"ooni"`
 }
 
 func (s *Server) iranView() iranView {
-	v := iranView{Every: s.iranEvery(), Relays: []iranRelay{}, Results: []iranResult{}, Wear: []wearView{}, WearGB: s.wearGB(), WearDays: s.wearDays()}
+	v := iranView{Every: s.iranEvery(), Countries: []string{}, Relays: []iranRelay{}, Results: []iranResult{}, Wear: []wearView{},
+		WearGB: s.wearGB(), WearDays: s.wearDays(), Ooni: s.ooniView()}
 	nodes, _ := s.St.Nodes()
 	byID := map[int64]*store.Node{}
 	inbounds, _ := s.St.Inbounds()
+	country := map[int64]string{} // each relay's
 	for _, n := range nodes {
 		byID[n.ID] = n
+		if n.IsRelay() {
+			country[n.ID] = s.relayRegion(n).Code
+		}
 	}
 	ins := map[int64]*store.Inbound{}
 	for _, in := range inbounds {
@@ -443,19 +487,24 @@ func (s *Server) iranView() iranView {
 			continue
 		}
 		per[r.RelayID] = append(per[r.RelayID], r)
-		res := iranResult{ProbeRow: r, Relay: rn.Name, Preset: in.Preset}
+		res := iranResult{ProbeRow: r, Relay: rn.Name, Country: country[rn.ID], Preset: in.Preset}
 		if n := byID[in.NodeID]; in.NodeID != 0 && n != nil {
 			res.Server = n.Name
 		}
 		v.Results = append(v.Results, res)
 	}
 	now := time.Now()
+	where := map[string]bool{}
 	for _, n := range nodes {
 		if !n.IsRelay() {
 			continue
 		}
 		l := s.hub().snapshot(n.ID)
-		r := iranRelay{ID: n.ID, Name: n.Name}
+		r := iranRelay{ID: n.ID, Name: n.Name, Country: country[n.ID]}
+		if !where[r.Country] {
+			where[r.Country] = true
+			v.Countries = append(v.Countries, r.Country)
+		}
 		r.Online = n.Enabled && l.Status != nil && l.Fails < nodeOffline && now.Unix()-l.LastOK < 60
 		if l.Status != nil && l.Status.Probe != nil {
 			r.Running = l.Status.Probe.Running
@@ -489,6 +538,7 @@ func (s *Server) iranView() iranView {
 		if w := wears[id]; w != nil {
 			wv := wearOf(w, v.WearGB, v.WearDays, now)
 			wv.Server, wv.Reality = name, reality[id]
+			wv.ByCountry = s.wearByCountry(id, max(day(time.Unix(w.Since, 0)), day(now)-13), inbounds)
 			v.Wear = append(v.Wear, wv)
 		}
 	}
@@ -498,6 +548,7 @@ func (s *Server) iranView() iranView {
 			add(n.ID, n.Name)
 		}
 	}
+	regions.SortCodes(v.Countries)
 	sort.SliceStable(v.Results, func(i, j int) bool {
 		a, b := v.Results[i], v.Results[j]
 		if a.InboundID != b.InboundID {
@@ -510,12 +561,13 @@ func (s *Server) iranView() iranView {
 
 func (s *Server) getIran(w http.ResponseWriter, r *http.Request) { writeJSON(w, 200, s.iranView()) }
 
-// putIran changes the schedule and the wear threshold.
+// putIran changes the schedule, the wear threshold and OONI's view.
 func (s *Server) putIran(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Every    *int `json:"every"`
-		WearGB   *int `json:"wearGB"`
-		WearDays *int `json:"wearDays"`
+		Every    *int  `json:"every"`
+		WearGB   *int  `json:"wearGB"`
+		WearDays *int  `json:"wearDays"`
+		Ooni     *bool `json:"ooni"` // look the configs' names up in OONI's public data (ooni.go)
 	}
 	if err := readJSON(r, &in); err != nil {
 		fail(w, 400, "bad request")
@@ -543,19 +595,34 @@ func (s *Server) putIran(w http.ResponseWriter, r *http.Request) {
 	if in.WearDays != nil {
 		s.St.SetSetting(wearDaysSetting, strconv.Itoa(*in.WearDays))
 	}
-	s.St.Log("settings", "seen from Iran and IP wear settings changed")
+	if in.Ooni != nil && *in.Ooni != s.ooniOn() {
+		s.St.SetSetting(ooniOnSetting, strconv.FormatBool(*in.Ooni))
+		if *in.Ooni {
+			s.St.Log("settings", "OONI's public data: on (the configs' names are looked up at api.ooni.io)")
+			go s.ooniRefresh()
+		} else {
+			s.St.Log("settings", "OONI's public data: off")
+		}
+	}
+	s.St.Log("settings", "the checks from the relays' countries and IP wear settings changed")
 	writeJSON(w, 200, s.iranView())
 }
 
-// postIranCheck asks every relay for a round now.
+// postIranCheck asks every relay for a round now (and OONI, when on).
 func (s *Server) postIranCheck(w http.ResponseWriter, r *http.Request) {
-	if s.iranEvery() == 0 {
-		fail(w, 409, "the check from Iran is off: choose how often it runs first")
+	ooni := s.ooniOn() && s.ooniDue(10*time.Minute)
+	if s.iranEvery() == 0 && !ooni {
+		fail(w, 409, "the check from the relays is off: choose how often it runs first")
 		return
 	}
-	round, _ := strconv.ParseInt(s.St.GetSetting(iranRoundSetting, "0"), 10, 64)
-	s.St.SetSetting(iranRoundSetting, strconv.FormatInt(round+1, 10))
-	s.KickNodes()
+	if s.iranEvery() != 0 {
+		round, _ := strconv.ParseInt(s.St.GetSetting(iranRoundSetting, "0"), 10, 64)
+		s.St.SetSetting(iranRoundSetting, strconv.FormatInt(round+1, 10))
+		s.KickNodes()
+	}
+	if ooni {
+		go s.ooniRefresh()
+	}
 	writeJSON(w, 202, s.iranView())
 }
 
@@ -597,7 +664,7 @@ func (s *Server) iranMetrics(p *prom) {
 		if via == "" {
 			via = "direct"
 		}
-		up = append(up, gauge(b2f(r.Status == relay.ProbeOK), "relay", r.Relay, "id", strconv.FormatInt(r.InboundID, 10), "name", r.Name,
+		up = append(up, gauge(b2f(r.Status == relay.ProbeOK), "relay", r.Relay, "country", r.Country, "id", strconv.FormatInt(r.InboundID, 10), "name", r.Name,
 			"server", server, "via", via, "addr", r.Addr))
 	}
 	for _, w := range v.Wear {
@@ -607,6 +674,7 @@ func (s *Server) iranMetrics(p *prom) {
 		}
 		wear = append(wear, gauge(float64(w.Bytes), "server", server, "ip", w.IP))
 	}
-	p.family("dunvex_iran_config_reachable", "gauge", "Whether each config got through from each relay in its last round (the check from Iran).", up...)
+	// the name is older than the countries; the country label says where from
+	p.family("dunvex_iran_config_reachable", "gauge", "Whether each config got through from each relay in its last round (the check from the relay's country).", up...)
 	p.family("dunvex_ip_wear_bytes", "gauge", "Traffic each server's address has carried since it last changed.", wear...)
 }

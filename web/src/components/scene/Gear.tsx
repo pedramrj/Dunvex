@@ -7,6 +7,7 @@ import { useMemo, type CSSProperties } from "react";
 import { ArrowDown, ArrowUp } from "lucide-react";
 import { cx, regionName, speed } from "../../lib/format";
 import { useI18n } from "../../lib/i18n";
+import { isRTL } from "../../lib/langs";
 import { usePrefs } from "../../lib/prefs";
 import { Cells } from "../Rack";
 import { serverColor } from "../Earth";
@@ -51,7 +52,7 @@ export default function Gear() {
           const color = serverColor(servers, relay ? m.target ?? 0 : m.id, light);
           // the place as a reader writes it: Persian from the country in, English from the city out
           const region = m.cc ? regionName(m.cc, lang) : "";
-          const where = (lang === "fa" ? [region, m.city] : [m.city, region]).filter(Boolean).join(" · ");
+          const where = (isRTL(lang) ? [region, m.city] : [m.city, region]).filter(Boolean).join(" · ");
           const role = m.id === 0 ? t("gearDirect") : relay ? t("gearTrunk").replace("{name}", nameOf(m.target ?? 0)) : t("rsServer");
           return (
             <li key={m.id} className={cx("gear-slot", relay && "is-relay", relay && live && "is-flow")} style={{ "--c": color } as CSSProperties}>
