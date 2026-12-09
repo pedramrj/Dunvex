@@ -16,6 +16,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/pedramrj/dunvex/internal/clockkeeper"
 	"github.com/pedramrj/dunvex/internal/coremgr"
 	"github.com/pedramrj/dunvex/internal/engine"
 	"github.com/pedramrj/dunvex/internal/node"
@@ -251,11 +252,16 @@ func nodeServe(home string) error {
 	agent := &node.Agent{Version: Version, St: st, Mgr: mgr, Sys: sys, Env: env, Relay: rl, Tunnels: tunnels, Prober: prober, Net: netw, CertDir: certDir,
 		Restart: func() { restart = true; stop() }} // systemd starts the new binary (Restart=always)
 	agent.RestoreForwards()
+	// the server's clock, kept from HTTPS sites where NTP is blocked: as the
+	// panel said last until it calls (in a shutdown it may not)
+	agent.Clock = clockkeeper.New(clockkeeper.Options{})
+	agent.RestoreClock()
 
 	stopMgr := make(chan struct{})
 	mgrDone := make(chan struct{})
 	go func() { mgr.Run(stopMgr); close(mgrDone) }()
 	go agent.RunCerts(stopMgr)
+	go agent.Clock.Run(stopMgr)
 	go prober.Run(stopMgr)
 	go netw.Run(stopMgr, func(ctx context.Context, cfg relay.NetConfig) relay.Round {
 		return relay.ProbeRound(ctx, cfg, rl.BridgeHealth)

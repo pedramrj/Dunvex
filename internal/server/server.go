@@ -23,6 +23,7 @@ import (
 
 	"github.com/pedramrj/dunvex/internal/backup"
 	"github.com/pedramrj/dunvex/internal/billing"
+	"github.com/pedramrj/dunvex/internal/clockkeeper"
 	"github.com/pedramrj/dunvex/internal/domains"
 	"github.com/pedramrj/dunvex/internal/engine"
 	"github.com/pedramrj/dunvex/internal/geoip"
@@ -58,6 +59,10 @@ type Server struct {
 	edge    edgeRun      // the tunnel's cloudflared (entrycf.go)
 
 	Tunnels *relay.Tunnels // this server's links to reverse relays in front of it
+
+	// Clock keeps this server's clock where NTP cannot reach (RunClock runs
+	// it; nil: not kept, as in tests)
+	Clock *clockkeeper.Keeper
 
 	Bill     *billing.Service // the shop (made on first use when nil)
 	billOnce sync.Once

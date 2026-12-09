@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/pedramrj/dunvex/internal/clockkeeper"
 	"github.com/pedramrj/dunvex/internal/domains"
 	"github.com/pedramrj/dunvex/internal/engine"
 	"github.com/pedramrj/dunvex/internal/node"
@@ -198,6 +199,7 @@ func (s *Server) desired(n *store.Node) node.State {
 	// where its link goes, so the panel reaches it through any firewall (a
 	// relay too: one in a data centre that filters what comes in needs it most)
 	st.Link = s.panelLink()
+	st.Clock = s.clockConfig(n) // how it keeps its clock where NTP is blocked
 	if n.IsRelay() {
 		// a relay forwards ports; it needs no protocols, users, routing or domain
 		st.Settings["routing"] = ""
@@ -252,7 +254,7 @@ func (s *Server) desired(n *store.Node) node.State {
 
 func stateHash(st node.State) string {
 	// counters change all the time and say nothing about what to serve
-	clean := node.State{Users: st.Users, Settings: st.Settings, Forwards: st.Forwards, Tunnel: st.Tunnel, Tunnels: st.Tunnels, BridgeServer: st.BridgeServer, Bridges: st.Bridges, Domain: st.Domain, ACMEEmail: st.ACMEEmail, Probe: st.Probe, Link: st.Link, Net: st.Net, Emergency: st.Emergency}
+	clean := node.State{Users: st.Users, Settings: st.Settings, Forwards: st.Forwards, Tunnel: st.Tunnel, Tunnels: st.Tunnels, BridgeServer: st.BridgeServer, Bridges: st.Bridges, Domain: st.Domain, ACMEEmail: st.ACMEEmail, Probe: st.Probe, Link: st.Link, Net: st.Net, Emergency: st.Emergency, Clock: st.Clock}
 	for _, in := range st.Inbounds {
 		c := *in
 		c.Up, c.Down = 0, 0
@@ -363,11 +365,13 @@ func (h *nodeHub) sync(n *store.Node) {
 
 	h.mu.Lock()
 	var prevNet *relay.NetReport
+	var prevClock *clockkeeper.State
 	if l.Status != nil {
-		prevNet = l.Status.Net
+		prevNet, prevClock = l.Status.Net, l.Status.Clock
 	}
 	h.mu.Unlock()
-	s.noteNetState(n, prevNet, status.Net) // a relay's changes of network state, in the event log
+	s.noteNetState(n, prevNet, status.Net)       // a relay's changes of network state, in the event log
+	s.noteClock(n.Name, prevClock, status.Clock) // and every server's clock going wrong, corrected or right again
 
 	h.mu.Lock()
 	back := l.Fails >= nodeOffline

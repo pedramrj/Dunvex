@@ -190,6 +190,9 @@ it and what was tested are in [docs/PROTOCOLS.md](docs/PROTOCOLS.md).
 - **Updates that step back.** A release installs only when it matches its published SHA-256. The previous binary
   stays beside the new one, and a version that fails to come up three times in a row hands control back to it.
   Updating every server starts with one and moves on only once it answers. See [Updates](docs/UPDATES.md).
+- **Server clocks.** The panel, nodes and relays keep their own clocks right where NTP is blocked or a shutdown cuts it
+  off, from the time well-known HTTPS sites give (the country's own sites in a shutdown), and never against a working
+  NTP. The Servers page shows each server's clock and warns before connections start failing. See [Server clocks](docs/CLOCK.md).
 - **Webhooks and metrics.** Every event (users limited or expired, servers offline, core errors, sign-ins, orders)
   goes to your own endpoint as signed JSON, or to Slack and Discord, with retries and a delivery log. `/api/metrics`
   gives Prometheus users, traffic, protocol and core health, server resources, certificate expiry and relays, behind
@@ -230,7 +233,7 @@ translations beyond Persian and English still need a native speaker's review. Se
 
 | Connecting | Servers | Users and operations |
 | --- | --- | --- |
-| [Protocols](docs/PROTOCOLS.md)<br>[Anti-censorship](docs/ANTI-CENSORSHIP.md)<br>[Countries](docs/COUNTRIES.md)<br>[Filtering in Iran, late 2026](docs/IRAN-2026.md)<br>[Emergency pack for shutdowns](docs/EMERGENCY.md)<br>[DNS tunnels](docs/DNS-TUNNELS.md)<br>[xICMP ping tunnel](docs/XICMP.md)<br>[SSH proxy](docs/SSH.md)<br>[Xray JSON and TLS fragment](docs/XRAY-JSON.md)<br>[Routing and WARP](docs/ROUTING.md)<br>[Filtering and safety](docs/FILTERING.md) | [Servers (nodes)](docs/NODES.md)<br>[Relays and reverse tunnels](docs/RELAY.md)<br>[Bridge](docs/BRIDGE.md)<br>[Domains](docs/DOMAINS.md)<br>[CDN helper](docs/CDN.md)<br>[Config health](docs/CONFIG-HEALTH.md)<br>[Updates](docs/UPDATES.md)<br>[Backups](docs/BACKUP.md)<br>[Database](docs/DATABASE.md) | [Users and tags](docs/USERS.md)<br>[Sales and payments](docs/BILLING.md)<br>[Free trial](docs/TRIAL.md)<br>[Broadcast](docs/BROADCAST.md)<br>[App notifications](docs/NOTIFICATIONS.md)<br>[Support inbox](docs/SUPPORT.md)<br>[Webhooks and metrics](docs/INTEGRATIONS.md)<br>[API](docs/API.md)<br>[Audit trail](docs/AUDIT.md)<br>[Languages](docs/LANGUAGES.md)<br>[Roadmap](docs/ROADMAP.md) |
+| [Protocols](docs/PROTOCOLS.md)<br>[Anti-censorship](docs/ANTI-CENSORSHIP.md)<br>[Countries](docs/COUNTRIES.md)<br>[Filtering in Iran, late 2026](docs/IRAN-2026.md)<br>[Emergency pack for shutdowns](docs/EMERGENCY.md)<br>[DNS tunnels](docs/DNS-TUNNELS.md)<br>[xICMP ping tunnel](docs/XICMP.md)<br>[SSH proxy](docs/SSH.md)<br>[Xray JSON and TLS fragment](docs/XRAY-JSON.md)<br>[Routing and WARP](docs/ROUTING.md)<br>[Filtering and safety](docs/FILTERING.md) | [Servers (nodes)](docs/NODES.md)<br>[Relays and reverse tunnels](docs/RELAY.md)<br>[Bridge](docs/BRIDGE.md)<br>[Domains](docs/DOMAINS.md)<br>[CDN helper](docs/CDN.md)<br>[Config health](docs/CONFIG-HEALTH.md)<br>[Updates](docs/UPDATES.md)<br>[Server clocks](docs/CLOCK.md)<br>[Backups](docs/BACKUP.md)<br>[Database](docs/DATABASE.md) | [Users and tags](docs/USERS.md)<br>[Sales and payments](docs/BILLING.md)<br>[Free trial](docs/TRIAL.md)<br>[Broadcast](docs/BROADCAST.md)<br>[App notifications](docs/NOTIFICATIONS.md)<br>[Support inbox](docs/SUPPORT.md)<br>[Webhooks and metrics](docs/INTEGRATIONS.md)<br>[API](docs/API.md)<br>[Audit trail](docs/AUDIT.md)<br>[Languages](docs/LANGUAGES.md)<br>[Roadmap](docs/ROADMAP.md) |
 
 ### Build from source
 
@@ -421,6 +424,9 @@ amneziawg-go 3.1، mita 3.39 و TrustTunnel 1.3.
 - **به‌روزرسانی‌ای که برمی‌گردد.** نسخهٔ تازه فقط وقتی نصب می‌شود که با SHA-256 منتشرشده‌اش بخواند. نسخهٔ قبلی کنار
   نسخهٔ تازه می‌ماند و اگر نسخهٔ تازه سه بار پشت سر هم بالا نیاید، کار به نسخهٔ قبلی برمی‌گردد. «به‌روزرسانی همه» اول یک
   سرور را به‌روز می‌کند و فقط وقتی آن جواب داد سراغ بقیه می‌رود. راهنما: [به‌روزرسانی](docs/UPDATES.md)
+- **ساعت سرورها.** پنل، سرورها و رله‌ها جایی که NTP بسته است یا قطعی اینترنت آن را می‌بُرد، ساعت خودشان را از روی زمانی که
+  سایت‌های شناخته‌شدهٔ HTTPS می‌دهند درست نگه می‌دارند (در قطعی از سایت‌های داخل کشور) و هرگز در برابر NTPِ سالم کاری
+  نمی‌کنند. صفحهٔ سرورها ساعت هر سرور را نشان می‌دهد و پیش از آن‌که اتصال‌ها بیفتند هشدار می‌دهد. راهنما: [ساعت سرورها](docs/CLOCK.md)
 - **وب‌هوک و آمار.** هر رویداد (محدود یا منقضی شدن کاربران، قطع شدن سرورها، خطای هسته‌ها، ورودها، سفارش‌ها) با JSON
   امضاشده به برنامهٔ خودتان یا به Slack و Discord می‌رود، با تلاش دوباره و فهرست ارسال‌ها. مسیر ‎`/api/metrics`‎ برای
   Prometheus کاربران، ترافیک، سلامت پروتکل‌ها و هسته‌ها، منابع سرورها، انقضای گواهی‌ها و رله‌ها را با یک کلید API
@@ -462,7 +468,7 @@ Dunvex در همه‌جا فارسی، انگلیسی، چینی، روسی، ع
 
 | اتصال | سرورها | کاربران و نگهداری |
 | --- | --- | --- |
-| [پروتکل‌ها](docs/PROTOCOLS.md)<br>[ضدفیلتر](docs/ANTI-CENSORSHIP.md)<br>[کشورها](docs/COUNTRIES.md)<br>[فیلترینگ ایران، پاییز ۱۴۰۵](docs/IRAN-2026.md)<br>[بستهٔ اضطراری برای قطعی](docs/EMERGENCY.md)<br>[تونل‌های DNS](docs/DNS-TUNNELS.md)<br>[تونل پینگ xICMP](docs/XICMP.md)<br>[پراکسی SSH](docs/SSH.md)<br>[اشتراک Xray JSON و Fragment](docs/XRAY-JSON.md)<br>[مسیریابی و WARP](docs/ROUTING.md)<br>[فیلترینگ و امنیت](docs/FILTERING.md) | [سرورها](docs/NODES.md)<br>[رله و تونل معکوس](docs/RELAY.md)<br>[پل](docs/BRIDGE.md)<br>[دامنه‌ها](docs/DOMAINS.md)<br>[دستیار CDN](docs/CDN.md)<br>[سلامت کانفیگ‌ها](docs/CONFIG-HEALTH.md)<br>[به‌روزرسانی](docs/UPDATES.md)<br>[پشتیبان‌گیری](docs/BACKUP.md)<br>[دیتابیس](docs/DATABASE.md) | [کاربران و برچسب‌ها](docs/USERS.md)<br>[فروش و پرداخت](docs/BILLING.md)<br>[تست رایگان](docs/TRIAL.md)<br>[پیام همگانی](docs/BROADCAST.md)<br>[اعلان برنامه](docs/NOTIFICATIONS.md)<br>[صندوق پشتیبانی](docs/SUPPORT.md)<br>[وب‌هوک و آمار](docs/INTEGRATIONS.md)<br>[API](docs/API.md)<br>[گزارش کارهای ادمین‌ها](docs/AUDIT.md)<br>[زبان‌ها](docs/LANGUAGES.md)<br>[نقشهٔ راه](docs/ROADMAP.md) |
+| [پروتکل‌ها](docs/PROTOCOLS.md)<br>[ضدفیلتر](docs/ANTI-CENSORSHIP.md)<br>[کشورها](docs/COUNTRIES.md)<br>[فیلترینگ ایران، پاییز ۱۴۰۵](docs/IRAN-2026.md)<br>[بستهٔ اضطراری برای قطعی](docs/EMERGENCY.md)<br>[تونل‌های DNS](docs/DNS-TUNNELS.md)<br>[تونل پینگ xICMP](docs/XICMP.md)<br>[پراکسی SSH](docs/SSH.md)<br>[اشتراک Xray JSON و Fragment](docs/XRAY-JSON.md)<br>[مسیریابی و WARP](docs/ROUTING.md)<br>[فیلترینگ و امنیت](docs/FILTERING.md) | [سرورها](docs/NODES.md)<br>[رله و تونل معکوس](docs/RELAY.md)<br>[پل](docs/BRIDGE.md)<br>[دامنه‌ها](docs/DOMAINS.md)<br>[دستیار CDN](docs/CDN.md)<br>[سلامت کانفیگ‌ها](docs/CONFIG-HEALTH.md)<br>[به‌روزرسانی](docs/UPDATES.md)<br>[ساعت سرورها](docs/CLOCK.md)<br>[پشتیبان‌گیری](docs/BACKUP.md)<br>[دیتابیس](docs/DATABASE.md) | [کاربران و برچسب‌ها](docs/USERS.md)<br>[فروش و پرداخت](docs/BILLING.md)<br>[تست رایگان](docs/TRIAL.md)<br>[پیام همگانی](docs/BROADCAST.md)<br>[اعلان برنامه](docs/NOTIFICATIONS.md)<br>[صندوق پشتیبانی](docs/SUPPORT.md)<br>[وب‌هوک و آمار](docs/INTEGRATIONS.md)<br>[API](docs/API.md)<br>[گزارش کارهای ادمین‌ها](docs/AUDIT.md)<br>[زبان‌ها](docs/LANGUAGES.md)<br>[نقشهٔ راه](docs/ROADMAP.md) |
 
 </div>
 

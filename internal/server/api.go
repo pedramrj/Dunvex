@@ -417,8 +417,9 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
 		"inbounds":    len(inbounds),
 		"inboundsOn":  enabledIn,
 		"version":     s.Version,
-		"serverName":  s.serverName(), // the owner's name for this server ("": its host name)
-		"serverCC":    s.ccOf(0),      // its country, from where its address is
+		"serverName":  s.serverName(),  // the owner's name for this server ("": its host name)
+		"serverCC":    s.ccOf(0),       // its country, from where its address is
+		"clock":       s.Clock.State(), // its clock: where its time comes from, how far off it is
 	})
 }
 
@@ -1532,7 +1533,7 @@ var editableSettings = []string{"host", "domain", "sub_title", "sub_update_hours
 	"block_torrent", "panel_port", "panel_path", "sub_path", "cert_mode", "cert_file", "key_file", "acme_email",
 	"sub_info_entry", subFlagsSetting, "announce", "panel_tls", "ip_pause_minutes", "sub_accent", healthHoursSetting,
 	"tg_token", "tg_admins", "tg_lang", "tg_daily_hour", "tg_backup", "tg_user_bot", "tg_api", ispOrderSetting, emergencySetting,
-	store.SettingPanelLang, store.SettingUserLang, store.SettingDefaultTZ}
+	store.SettingPanelLang, store.SettingUserLang, store.SettingDefaultTZ, clockSetting}
 
 func init() { editableSettings = append(editableSettings, trickSettings...) } // the anti-censorship ones (tricks.go)
 
@@ -1545,7 +1546,7 @@ func (s *Server) getSettings(w http.ResponseWriter, r *http.Request) {
 	defaults := map[string]string{"sub_title": "Dunvex", "sub_update_hours": "12", "block_torrent": "true",
 		"cert_mode": "self", "panel_path": s.PanelPath(), "sub_path": s.SubPath(), "sub_info_entry": "true", subFlagsSetting: "true",
 		"ip_pause_minutes": "10", healthHoursSetting: healthDefaultHours, "tg_lang": "fa",
-		"tg_daily_hour": "9", "tg_backup": "true", "tg_user_bot": "true", emergencySetting: "true"}
+		"tg_daily_hour": "9", "tg_backup": "true", "tg_user_bot": "true", emergencySetting: "true", clockSetting: "true"}
 	for k, v := range trickDefaults {
 		defaults[k] = v
 	}
@@ -1642,6 +1643,10 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 		case "panel_tls":
 			if v != "true" {
 				v = "false"
+			}
+		case clockSetting:
+			if v != "false" {
+				v = "true"
 			}
 		case store.SettingPanelLang, store.SettingUserLang, "tg_lang":
 			l := i18n.Normalize(v)

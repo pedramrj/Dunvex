@@ -3,6 +3,7 @@
 // Not yet checked by a native speaker: see docs/LANGUAGES.md.
 import type { Dict } from "../../lib/i18n";
 import analytics from "./analytics";
+import clock from "./clock";
 import domains from "./domains";
 import entries from "./entries";
 import errors from "./errors";
@@ -28,6 +29,7 @@ import main6 from "./main-6";
 
 const ar: Dict = {
   ...analytics,
+  ...clock,
   ...domains,
   ...entries,
   ...errors,

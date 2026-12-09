@@ -424,6 +424,13 @@ box() { # box <title colour> <title> then "KEY|value" lines on stdin
 
 info_value() { sed -n "s/.*$1: *//p" "$HOME_DIR/install-info.txt" | head -n1 | tr -d ' '; }
 
+clock_note() { # NTP gets no answer here: say once that Dunvex keeps the clock (nothing is installed for it)
+  local note
+  note=$("$BIN" clock --install-note 2>/dev/null) || return 0
+  [ -n "$note" ] || return 0
+  printf '  %s⟩%s %s\n\n' "$C2" "$R" "$note"
+}
+
 finale_install() {
   local url user pass ready setup qr_target
   url=$(info_value Panel); user=$(info_value Username); pass=$(info_value Password); setup=$(info_value Setup)
@@ -455,6 +462,7 @@ finale_install() {
   printf '  %s%s%s manage from SSH:   %s%sdunvex menu%s\n' "$C2" "$AR" "$R" "$W" "$BD" "$R"
   printf '  %s%s%s login details:     %s%s/install-info.txt%s\n' "$C2" "$AR" "$R" "$GR" "$HOME_DIR" "$R"
   printf '  %s%s%s crafted by Pedram  %s·  github.com/%s%s\n\n' "$M" "$AR" "$R" "$DIM" "$REPO" "$R"
+  clock_note
 }
 
 # ================================================================= commands
@@ -535,6 +543,7 @@ finale_node() {
   printf '\n  %s%sTOKEN%s %s(copy all of it; it works once)%s\n\n%s\n\n' "$C3" "$BD" "$R" "$DIM" "$R" "$token"
   printf '  %s⟩%s show it again:     dunvex node token\n' "$C2" "$R"
   printf '  %s⟩%s crafted by Pedram  ·  github.com/%s\n\n' "$C2" "$R" "$REPO"
+  clock_note
 }
 
 # finale_join: a node that joins its panel by itself (install.sh node <join code>)
@@ -546,6 +555,7 @@ finale_join() {
     echo "VERSION|Dunvex $TAG"
   } | box "$G" "▓▓ NODE READY ▓▓  joining its panel"
   printf '\n  %s⟩%s crafted by Pedram  ·  github.com/%s\n\n' "$C2" "$R" "$REPO"
+  clock_note
 }
 
 do_node() { # a server that runs protocols for a panel elsewhere
