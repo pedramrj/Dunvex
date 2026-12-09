@@ -15,6 +15,7 @@ import { errorsEn, errorsFa } from "./i18n-errors";
 import { eventsEn, eventsFa } from "./i18n-events";
 import { moneyEn, moneyFa } from "./i18n-money";
 import { notifyEn, notifyFa } from "./i18n-notify";
+import { clockEn, clockFa } from "./i18n-clock";
 import { regionsEn, regionsFa } from "./i18n-regions";
 
 import { FALLBACK, browserLang, calendarFor, dateTag, factSep, isLang, langInfo, listComma, numberTag, type Calendar, type Lang } from "./langs";
@@ -39,6 +40,7 @@ const fa = {
   ...linesFa,
   ...reportFa,
   ...notifyFa,
+  ...clockFa,
   ...regionsFa,
   brand: "دانوکس",
   overview: "نمای کلی",
@@ -1576,6 +1578,7 @@ const en: Dict = {
   ...linesEn,
   ...reportEn,
   ...notifyEn,
+  ...clockEn,
   ...regionsEn,
   brand: "Dunvex",
   overview: "Overview",

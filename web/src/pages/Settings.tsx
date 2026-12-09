@@ -165,8 +165,9 @@ function OwnerSettings({ tab }: { tab: TabId }) {
                 options={[{ value: "0", label: t("healthOff") }, ...[1, 2, 3, 6, 12, 24].map((h) => ({ value: String(h), label: t("everyHours").replace("{h}", n(h)) }))]} />
               <span className="block mt-1.5 text-[12px] text-ink3 leading-relaxed">{t("healthEveryHint")}</span>
             </label>
+            <Toggle checked={s.clock_keeper !== "false"} onChange={(v) => set("clock_keeper", String(v))} label={t("clockKeep")} hint={t("clockKeepHint")} />
           </div>
-          <SaveBar keys={["host", "ip_pause_minutes", "health_hours"]} />
+          <SaveBar keys={["host", "ip_pause_minutes", "health_hours", "clock_keeper"]} />
         </Panel>
         <Panel icon={<ShieldCheck className="size-4" />} title={t("dmMovedTitle")}
           action={<Badge color={info.selfSigned ? "var(--color-ink2)" : "var(--color-online)"}>{info.selfSigned ? t("wSelfSigned") : "TLS ✓"}</Badge>}>

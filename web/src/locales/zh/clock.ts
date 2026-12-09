@@ -1,0 +1,25 @@
+import type { Dict } from "../../lib/i18n";
+
+export default {
+  clock: "时钟",
+  clockNtp: "由 NTP 保持准确",
+  clockHttps: "由 Dunvex 依据 HTTPS 网站保持准确",
+  clockHttpsHome: "由 Dunvex 依据本国网站保持准确",
+  clockWaiting: "正在等待 NTP",
+  clockUnkept: "没有任何程序保持其准确",
+  clockOffNote: "设置中已关闭时钟校准",
+  clockBehind: "慢 {t}",
+  clockAhead: "快 {t}",
+  clockOnTime: "准确",
+  clockFixed: "{ago}校正了 {d}",
+  clockPrTls: "偏差大到网站的 TLS 证书看起来已过期：请手动设置一次时间，此后由 Dunvex 保持准确",
+  clockPrUnreach: "没有任何时间网站响应",
+  clockPrFew: "响应的时间网站太少",
+  clockPrDisagree: "各时间网站给出的时间不一致",
+  clockPrPerm: "Dunvex 无权设置这台服务器的时钟",
+  clockPrKernel: "系统拒绝设置时钟",
+  clockWarnTitle: "这台服务器的时钟不准",
+  clockWarnHint: "时钟不准时连接会失败：证书看起来过期时 TLS 失败，偏差超过两分钟时 Dvx 和 Velox 失败，超过三十秒时 Shadowsocks 2022 失败，超过五秒时 MTProto 失败。",
+  clockKeep: "保持各服务器的时钟准确",
+  clockKeepHint: "在 NTP 被封锁的地方，Dunvex 依据大型 HTTPS 网站给出的时间设置每台服务器的时钟（断网期间依据本国网站）。由 NTP 保持的时钟它绝不触碰。",
+} satisfies Partial<Dict>;

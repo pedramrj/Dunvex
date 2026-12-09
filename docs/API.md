@@ -36,13 +36,13 @@ Role: **R** any admin (resellers see only their own users), **A** admin or owner
 
 | Method | Path | Role | What it does |
 |---|---|---|---|
-| GET | `/overview` | R | Dashboard numbers: users, traffic, devices, cores |
+| GET | `/overview` | R | Dashboard numbers: users, traffic, devices, cores, and this server's `clock` ([CLOCK.md](CLOCK.md)) |
 | GET | `/status` | R | Server load, live speed, core state |
 | GET | `/diagnostics` | R | What a problem report to the makers of Dunvex may carry: the version and newest release; for admins also the system, cores and protocols by catalog id with counts (no address, domain, port, name or error text) |
 | GET | `/events?limit=200` | A | Event log |
 | GET | `/network/geo` | A | The server's own location |
 | GET | `/network/clients` | A | Devices of the last 5 minutes by country (counts only, looked up offline) |
-| GET | `/nodes` | A | Other servers with their state; a relay also has `country` (the owner's choice, `""` = from its address) and `region` (the country it stands in) |
+| GET | `/nodes` | A | Other servers with their state; a relay also has `country` (the owner's choice, `""` = from its address) and `region` (the country it stands in); each server's status has its `clock` ([CLOCK.md](CLOCK.md)) |
 | POST | `/nodes` | O | Add a server: `{"name":"Frankfurt","token":"dvxnode1.…"}` (pairs at once); a relay adds `"role":"relay","relayTarget":0,"relayShift":0,"relayOnly":false` and may add `"country":"RU"` (see [RELAY.md](RELAY.md)) |
 | PUT | `/nodes/{id}` | O | Rename, change the address or the domain (`"domain":"de.example.com"`), set a relay's country (`"country":"RU"`, `""` = from its address), or turn a server off and on |
 | PUT | `/nodes/{id}/names` | O | A server's or relay's other names, configs through each (see [NODES.md](NODES.md)) |

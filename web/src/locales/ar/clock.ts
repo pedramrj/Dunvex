@@ -1,0 +1,25 @@
+import type { Dict } from "../../lib/i18n";
+
+export default {
+  clock: "الساعة",
+  clockNtp: "يُبقيها NTP صحيحة",
+  clockHttps: "يُبقيها Dunvex صحيحة من مواقع HTTPS",
+  clockHttpsHome: "يُبقيها Dunvex صحيحة من مواقع البلد نفسه",
+  clockWaiting: "بانتظار NTP",
+  clockUnkept: "لا شيء يُبقيها صحيحة",
+  clockOffNote: "ضبط الساعة متوقف في الإعدادات",
+  clockBehind: "متأخرة {t}",
+  clockAhead: "متقدمة {t}",
+  clockOnTime: "مضبوطة",
+  clockFixed: "صُحّحت بمقدار {d} {ago}",
+  clockPrTls: "منحرفة إلى حدّ أن شهادات TLS للمواقع تبدو منتهية: اضبط الوقت يدويًا مرة واحدة، وبعدها يُبقيه Dunvex صحيحًا",
+  clockPrUnreach: "لا يجيب أيّ من مواقع الوقت",
+  clockPrFew: "مواقع الوقت التي تجيب قليلة جدًا",
+  clockPrDisagree: "مواقع الوقت لا تتفق",
+  clockPrPerm: "لا يُسمح لـ Dunvex بضبط ساعة هذا الخادم",
+  clockPrKernel: "رفض النظام ضبط الساعة",
+  clockWarnTitle: "ساعة هذا الخادم غير مضبوطة",
+  clockWarnHint: "تفشل الاتصالات حين تكون الساعة غير مضبوطة: TLS حين تبدو الشهادات منتهية، وDvx وVelox بعد دقيقتين من الفرق، وShadowsocks 2022 بعد ثلاثين ثانية، وMTProto بعد خمس.",
+  clockKeep: "أبقِ ساعات الخوادم مضبوطة",
+  clockKeepHint: "حيث يُحجب NTP، يضبط Dunvex ساعة كل خادم من الوقت الذي تعطيه مواقع HTTPS الكبيرة (أثناء قطع الإنترنت، من مواقع البلد نفسه). ولا يلمس ساعة يُبقيها NTP صحيحة.",
+} satisfies Partial<Dict>;
