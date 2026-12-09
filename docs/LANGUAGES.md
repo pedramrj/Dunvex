@@ -170,8 +170,8 @@ For the reviewers:
   everywhere, so the checks list every language that needs the new text. A typo fix keeps its key.
 
 The checks run with `go test ./...`: `TestPanelTranslations` and `TestPanelForms` (the panel), `TestUserTextTranslations`
-(users' page, shop and pack), `TestBotTranslations`, `TestPresetTranslations` and `TestWebLanguagesAgree` (the two
-registries agree). Each translation must exist (for a complete language), keep the English sentence's values and
+(users' page, shop and pack), `TestBotTranslations`, `TestPresetTranslations`, `TestWebLanguagesAgree` (the two
+registries agree) and `TestWebListJoins` (the panel joins lists as the server does). Each translation must exist (for a complete language), keep the English sentence's values and
 markup (`%s`, `{n}`, `<b>`…), not be the English left as it was, and be written mostly in its own script.
 `TestTranslationChecksFail` proves the checks catch each of these. The TypeScript build rejects a key in a language
 file that the source dictionaries do not have.
@@ -181,7 +181,8 @@ file that the source dictionaries do not have.
 1. The registry: `internal/i18n/i18n.go` (`All`) and `web/src/lib/langs.ts`, with the code, the language's own name,
    direction, script, locale tag, digits and calendars. Start with `Complete` and `Reviewed` off.
 2. Its numbers and words: separators, byte and data units (`internal/i18n/numbers.go`), list joins and plural rules
-   (`text.go`, `check.go`), month and weekday names and "ago" (`dates.go`).
+   (`text.go`, `check.go`; the panel's copy of the joins is `listJoins` in `web/src/lib/langs.ts`), month and weekday
+   names and "ago" (`dates.go`), and every country's name (`internal/regions/names.go`).
 3. Its fonts, when its script is new: the stacks in `web/src/styles.css` and the pack's faces in
    `internal/server/emergency.go`.
 4. The emergency pack first (`internal/server/pack_<code>.go`): the build requires it.

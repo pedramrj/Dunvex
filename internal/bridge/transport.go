@@ -23,7 +23,7 @@ type role int
 
 const (
 	roleClient role = iota // the target abroad: dials carriers, sends Init
-	roleServer             // the relay in Iran: binds carriers, answers Init
+	roleServer             // the relay inside the country: binds carriers, answers Init
 )
 
 // inner frame types (inside the AEAD).

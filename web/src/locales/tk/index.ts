@@ -10,7 +10,9 @@ import events from "./events";
 import lines from "./lines";
 import migrate from "./migrate";
 import money from "./money";
+import notify from "./notify";
 import passkeys from "./passkeys";
+import regions from "./regions";
 import report from "./report";
 import safety from "./safety";
 import sales from "./sales";
@@ -34,7 +36,9 @@ const tk: Partial<Dict> = {
   ...lines,
   ...migrate,
   ...money,
+  ...notify,
   ...passkeys,
+  ...regions,
   ...report,
   ...safety,
   ...sales,

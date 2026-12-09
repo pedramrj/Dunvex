@@ -208,4 +208,10 @@ Dunvex is built and owned by **Pedram**. One binary, one database file, and one 
       (traffic per server address since it last changed, against ~50 GB / ~4 days, with the hint to move users)
 - [x] Versions on the Servers page: "not up to date" beside every server (this one too) against the newest release,
       a count in the menu, and one button that updates this server and then every other by itself (v1.40.1)
+- [x] Country profiles ([COUNTRIES.md](COUNTRIES.md)): Dunvex for every country with censorship, Iran one of nineteen
+      (China, Russia, Turkmenistan, Myanmar, Pakistan, Turkey, the UAE, Saudi Arabia, Qatar, Oman, Egypt, Belarus,
+      Vietnam, Uzbekistan, Kazakhstan, Venezuela, Cuba, Ethiopia), every finding dated and sourced. Each user and relay
+      stands in a country (set by the owner, by a tag, or from the address, looked up offline); subscriptions order the
+      configs, open the country's own sites directly and carry the emergency configs of that country's relays; relays
+      check "seen from" their country; the emergency pack gives the country's tips; OONI's public data on request
 - [ ] A Dunvex app (Android first): the Bridge carriers down to the phone, plus a whitelisted-WebRTC carrier

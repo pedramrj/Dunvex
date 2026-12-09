@@ -66,3 +66,30 @@ func TestWorldDefaults(t *testing.T) {
 		}
 	}
 }
+
+// A user's language, time zone and countries are saved, read back and edited
+// each in its own column; an owner's edit never touches the country the user
+// was last seen in (only SetUserRegionSeen writes it).
+func TestUserLanguageAndCountry(t *testing.T) {
+	st := openTest(t)
+	u := &User{Name: "a", UUID: "1", Password: "p", SubToken: "ta-0123456789", Enabled: true,
+		Lang: "ru", TZ: "Europe/Moscow", Region: "RU", RegionSeen: "IR"}
+	if err := st.CreateUser(u); err != nil {
+		t.Fatal(err)
+	}
+	got, err := st.UserByName("a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Lang != "ru" || got.TZ != "Europe/Moscow" || got.Region != "RU" || got.RegionSeen != "IR" {
+		t.Fatalf("saved: lang %q tz %q region %q seen %q", got.Lang, got.TZ, got.Region, got.RegionSeen)
+	}
+	got.Lang, got.TZ, got.Region, got.RegionSeen = "zh", "Asia/Shanghai", "CN", "TR"
+	if err := st.UpdateUser(got); err != nil {
+		t.Fatal(err)
+	}
+	again, _ := st.UserByName("a")
+	if again.Lang != "zh" || again.TZ != "Asia/Shanghai" || again.Region != "CN" || again.RegionSeen != "IR" {
+		t.Fatalf("edited: lang %q tz %q region %q seen %q", again.Lang, again.TZ, again.Region, again.RegionSeen)
+	}
+}

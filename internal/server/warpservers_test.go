@@ -117,13 +117,13 @@ func TestWarpPerServer(t *testing.T) {
 	if own := servers(out)[float64(fra.ID)]["own"].(map[string]any); own["warp"] != "all" || own["directDomains"].([]any)[0] != "mybank.com" {
 		t.Errorf("Frankfurt's own choice: %v", own)
 	}
-	if set := sentRouting(t, srv, fra); set.Warp != routing.WarpAll || set.Iran != routing.IranWarp || set.DirectDomains[0] != "mybank.com" {
+	if set := sentRouting(t, srv, fra); set.Warp != routing.WarpAll || set.Domestic != routing.DomesticWarp || set.DirectDomains[0] != "mybank.com" {
 		t.Errorf("Frankfurt is sent %+v", set)
 	}
-	if set := sentRouting(t, srv, hel); set.Warp != routing.WarpOff || set.Iran != routing.IranWarp {
+	if set := sentRouting(t, srv, hel); set.Warp != routing.WarpOff || set.Domestic != routing.DomesticWarp {
 		t.Errorf("Helsinki follows the shared choice: %+v", set)
 	}
-	if set := routing.For(st, 0); set.UsesWarp() || set.Iran != routing.IranDirect {
+	if set := routing.For(st, 0); set.UsesWarp() || set.Domestic != routing.DomesticDirect {
 		t.Errorf("WARP is off here, Iranian sites included: %+v", set)
 	}
 	// back on the shared choice, this server would send Iranian sites through

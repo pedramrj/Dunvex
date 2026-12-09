@@ -16,6 +16,16 @@ A tag is up to 24 characters; spaces inside it are kept, and a user carries at m
 `VIP` and `vip` are one tag, written the way it was first used.
 
 Tags are labels only: adding or removing one changes nothing for the user's connections, and no core is reloaded.
+The one exception is a tag given a country (**Settings › Countries › A country per tag**): its users are counted in
+that country unless the user has a country of their own, which decides the order of their configs, the sites that
+open directly on their devices and their emergency configs ([COUNTRIES.md](COUNTRIES.md)).
+
+## The user's country
+
+When the panel serves more than one country, a user's flag shows the country they are counted in, and hovering it
+says why: set on the user, by a tag, detected from where the subscription was fetched, last seen there, or the
+default. **Edit › User's country** sets it by hand; *Automatic* leaves it to the panel. The user's details show it
+too. See [COUNTRIES.md](COUNTRIES.md#a-users-country-a-relays-country).
 
 ## Filters
 

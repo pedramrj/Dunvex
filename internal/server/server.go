@@ -82,6 +82,8 @@ type Server struct {
 
 	rel releaseCheck // the newest Dunvex release (versions.go)
 
+	ntf notifyState // the Dunvex app's notifications (notify.go)
+
 	old oldLinks // another panel's subscription links, kept working (oldlinks.go)
 
 	nodeOnce sync.Once

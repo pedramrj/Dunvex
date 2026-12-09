@@ -157,3 +157,46 @@ func (s *Store) PruneISP(before int64) error {
 	_, err := s.DB.Exec(`DELETE FROM isp_usage WHERE day < ?`, before)
 	return err
 }
+
+// ISPBytesByCC is the bytes each protocol (inbound) carried for each country
+// since day since: what a censor in that country saw of it.
+func (s *Store) ISPBytesByCC(since int64) (map[int64]map[string]int64, error) {
+	rows, err := s.DB.Query(`SELECT inbound_id, cc, SUM(bytes) FROM isp_usage WHERE day >= ? AND cc <> '' GROUP BY inbound_id, cc`, since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int64]map[string]int64{}
+	for rows.Next() {
+		var in, b int64
+		var cc string
+		if err := rows.Scan(&in, &cc, &b); err != nil {
+			return nil, err
+		}
+		if out[in] == nil {
+			out[in] = map[string]int64{}
+		}
+		out[in][cc] += b
+	}
+	return out, rows.Err()
+}
+
+// ISPUsersByCC is how many users (by name) the protocol servers saw from each
+// country since day since.
+func (s *Store) ISPUsersByCC(since int64) (map[string]int, error) {
+	rows, err := s.DB.Query(`SELECT cc, COUNT(DISTINCT who) FROM isp_usage WHERE day >= ? AND cc <> '' AND who <> '' GROUP BY cc`, since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]int{}
+	for rows.Next() {
+		var cc string
+		var n int
+		if err := rows.Scan(&cc, &n); err != nil {
+			return nil, err
+		}
+		out[cc] = n
+	}
+	return out, rows.Err()
+}

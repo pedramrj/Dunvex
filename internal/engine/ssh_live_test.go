@@ -59,7 +59,7 @@ func TestSSHOnRealCores(t *testing.T) {
 	alice := sshUser(t, st, "alice", nil)
 	bob := sshUser(t, st, "bob", func(u *store.User) { u.Enabled = false })
 	EnsureHealthKey(st)
-	routing.Save(st, routing.Settings{BlockDomains: []string{"example.com"}, Iran: routing.IranDirect, Warp: routing.WarpOff})
+	routing.Save(st, routing.Settings{BlockDomains: []string{"example.com"}, Domestic: routing.DomesticDirect, Warp: routing.WarpOff})
 
 	p := protocol.Get("ssh")
 	port := nextFree(36600)

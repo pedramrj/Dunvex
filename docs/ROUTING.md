@@ -1,6 +1,6 @@
 # Routing and Cloudflare WARP (v1.14)
 
-**Routing** in the panel (owner only) decides what the server blocks, how Iranian sites open, and which traffic
+**Routing** in the panel (owner only) decides what the server blocks, how the served countries' own sites open, and which traffic
 leaves through Cloudflare WARP instead of the server's own address.
 
 The rules run in Xray and sing-box. Mieru and TrustTunnel send their traffic through a local Xray port whenever a
@@ -19,20 +19,26 @@ local proxy, the panel) through the VPN. That holds for a name that leads to one
 Xray checks every address its direct way out connects to, for TCP and UDP, and sing-box looks each name up before
 routing it. Without the site lists Dunvex uses its own list (loopback, private, link-local, CGNAT, multicast).
 
-## Iranian sites
+## The countries' own sites
 
-On the server, Iranian sites (the `category-ir` list, every `.ir` name and Iran's IP ranges) can be:
+**The countries' own sites** are the sites of every country the panel serves (Settings › Countries,
+[COUNTRIES.md](COUNTRIES.md)): its geosite lists, its own domains and its IP ranges. For Iran that is the
+`category-ir` list, every `.ir` and `.ایران` name and Iran's IP ranges; for China the `cn` list, `.cn`, `.中国`
+and China's ranges; and so on. A panel that serves Iran alone covers Iran's sites, as before. On the server they can
+be:
 
 | Choice | What happens |
 |---|---|
 | Direct | They open from the server's address (the usual way). |
-| Blocked | They do not open through the VPN, and Iranian sites never see the server's address. |
+| Blocked | They do not open through the VPN, and those sites never see the server's address. |
 | Through WARP | They open with a Cloudflare address; the server's address stays hidden. |
 
-**On users' devices** (on by default): the sing-box and Clash subscriptions send Iranian sites and addresses
-straight from the phone, outside the VPN, and resolve Iranian names with the phone's own DNS. Banks and sites that
-refuse foreign addresses work, and that traffic does not use the server. Apps that only take links (v2rayNG,
-Hiddify, Streisand…) have their own "bypass Iran" setting.
+**On users' devices** (on by default, *Each user's own country's sites open directly on their devices*): the
+sing-box, Clash and Xray JSON subscriptions send the sites and addresses of the user's own country (as the panel counts it,
+[COUNTRIES.md](COUNTRIES.md)) straight from the phone, outside the VPN, and resolve those names with the phone's own
+DNS; in China with AliDNS and DNSPod over HTTPS, and Clash sends Chinese addresses direct without resolving them.
+Banks and sites that refuse foreign addresses work, and that traffic does not use the server. Apps that only take
+links (v2rayNG, Hiddify, Streisand…) have their own per-country bypass setting (Hiddify's region, for example).
 
 ## Cloudflare WARP
 
@@ -42,8 +48,8 @@ WireGuard keys on the server. Then choose what goes through it:
 - **Chosen sites**: AI (ChatGPT, Gemini, Claude, Copilot), Google, YouTube, Netflix, Disney+, Spotify, Instagram /
   Facebook / WhatsApp, X and Grok, plus your own domains. Useful for sites that refuse data-centre addresses or keep
   showing captchas.
-- **Everything**: all traffic leaves with a Cloudflare address. Domains in "never through WARP" and Iranian sites set
-  to Direct still use the server's address.
+- **Everything**: all traffic leaves with a Cloudflare address. Domains in "never through WARP" and the countries' own
+  sites set to Direct still use the server's address.
 
 **Check the connection** loads Cloudflare's trace page through WARP and shows the address the internet sees.
 A **WARP+ key** from the 1.1.1.1 app can be added. **Remove WARP** turns its rules off and deletes the device at
@@ -65,7 +71,7 @@ two servers at once).
 With nodes, each server can have WARP of its own. **All servers** holds the shared choice, and every server without
 a choice of its own follows it. Picking a server shows its WARP device, or why it has none (offline, an older
 Dunvex, a registration that failed), and **Its own setting** gives it off, chosen sites or everything, with its own
-domains. A server whose own setting is off sends Iranian sites that would go through WARP straight instead; the
+domains. A server whose own setting is off sends the countries' own sites that would go through WARP straight instead; the
 other servers keep theirs. **Remove WARP** turns WARP off on this server only and deletes its device.
 
 From SSH: `dunvex warp` shows the device, `dunvex warp on` registers it, `dunvex warp check` shows the address seen
@@ -81,7 +87,7 @@ gets the same lists as rule-set files that Dunvex writes from them, so both core
 | Method | Path | Role | What it does |
 |---|---|---|---|
 | GET | `/routing` | O | The rules, this server's WARP device (without its keys), every server's WARP state and own choice (`servers`), and the site groups |
-| PUT | `/routing` | O | Save: `{"blockTorrent":true,"settings":{"blockAds":true,"iran":"block","clientIran":true,"warp":"sites","warpGroups":["ai"],"warpDomains":["grok.com"],"blockDomains":[],"directDomains":[]},"servers":{"0":{"warp":"off"},"2":{"warp":"all","directDomains":["mybank.com"]}}}`. `servers` lists the servers with a choice of their own (`0` is this one); the others follow `settings`. Leave it out to keep the choices as they are |
+| PUT | `/routing` | O | Save: `{"blockTorrent":true,"settings":{"blockAds":true,"domestic":"block","clientDomestic":true,"warp":"sites","warpGroups":["ai"],"warpDomains":["grok.com"],"blockDomains":[],"directDomains":[]},"servers":{"0":{"warp":"off"},"2":{"warp":"all","directDomains":["mybank.com"]}}}`. `servers` lists the servers with a choice of their own (`0` is this one); the others follow `settings`. `domestic` is the choice for the countries' own sites (`direct`, `block`, `warp`) and `clientDomestic` the device setting; GET also returns them under their older names `iran` and `clientIran`, and a PUT that has only the older names is still read, for agents and scripts written before. Leave it out to keep the choices as they are |
 | POST | `/routing/warp` | O | Register this server's WARP device |
 | DELETE | `/routing/warp` | O | Turn WARP off on this server and remove its device; the other servers keep theirs |
 | POST | `/routing/warp/license` | O | Add a WARP+ key: `{"license":"…"}` |

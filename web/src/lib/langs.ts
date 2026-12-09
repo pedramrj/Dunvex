@@ -121,6 +121,27 @@ export const factSep = (l: Lang) => (l === "fa" || l === "ar" || l === "ur" ? "�
 /** The comma between items of a list. */
 export const listComma = (l: Lang) => (l === "fa" || l === "ar" || l === "ur" ? "، " : l === "zh" ? "、" : ", ");
 
+/** A list's comma, and its "and" and "or" before the last item: joins in
+ * internal/i18n/text.go, which a Go test (TestWebListJoins) keeps this equal to. */
+const listJoins: Record<Lang, [string, string, string]> = {
+  en: [", ", " and ", " or "],
+  fa: ["، ", " و ", " یا "],
+  zh: ["、", "和", "或"],
+  ru: [", ", " и ", " или "],
+  ar: ["، ", " و", " أو "],
+  tr: [", ", " ve ", " veya "],
+  ur: ["، ", " اور ", " یا "],
+  my: ["၊ ", " နှင့် ", " သို့မဟုတ် "],
+  tk: [", ", " we ", " ýa-da "],
+};
+
+/** Names joined as a sentence does: "A, B and C", «الف، ب یا ج» (List in internal/i18n/text.go). */
+export function joinList(l: Lang, names: string[], or = false): string {
+  if (names.length < 2) return names.join("");
+  const [comma, and, either] = listJoins[l] ?? listJoins.en;
+  return names.slice(0, -1).join(comma) + (or ? either : and) + names[names.length - 1];
+}
+
 /** The weekday a week starts on (0 = Sunday): Saturday in Persian and Arabic, Sunday in Burmese, Monday elsewhere. */
 export const weekStart = (l: Lang) => (l === "fa" || l === "ar" ? 6 : l === "my" ? 0 : 1);
 

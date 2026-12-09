@@ -72,7 +72,6 @@ func init() {
 		"page.getPaid":       "Платно, в {s}",
 		"page.hide":          "Закрыть",
 		"page.inCountry":     "в вашей стране",
-		"page.inIran":        "в Иране",
 		"page.kindN":         "не поддерживается",
 		"page.kindQ":         "не подтверждено",
 		"page.kindY":         "поддерживается",
@@ -334,5 +333,6 @@ func init() {
 
 		"app.sing-box.note":     "На iPhone официальное приложение пока обновляется только через TestFlight.",
 		"app.v2rayng-xray.form": "Xray JSON, с маршрутизацией",
+		"page.inPlace":          "в стране «{country}»",
 	})
 }

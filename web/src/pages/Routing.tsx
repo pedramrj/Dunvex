@@ -7,6 +7,7 @@ import { listComma } from "../lib/langs";
 import { Badge, Button, ConfirmButton, Dialog, Dot, ErrorState, Input, KV, Label, Panel, Segmented, Skeleton, Textarea, Toggle, useToast } from "../components/ui";
 import { Flag } from "../components/Flag";
 import { PageHead } from "../App";
+import { useRegions } from "../lib/regions";
 
 type Mode = "off" | "sites" | "all";
 /** What one server sends through WARP. */
@@ -14,8 +15,8 @@ interface Choice { warp: Mode; warpGroups: string[] | null; warpDomains: string[
 interface RoutingSettings extends Choice {
   blockAds: boolean;
   blockAdult: boolean;
-  iran: "direct" | "block" | "warp";
-  clientIran: boolean;
+  domestic: "direct" | "block" | "warp"; // the served countries' own sites on the server
+  clientDomestic: boolean; // each user's own country's sites straight from the device
   blockDomains: string[] | null;
 }
 interface WarpInfo { transport: "masque" | "wireguard"; type: string; addressV4: string; addressV6: string; endpoint: string; created: number; license: boolean }
@@ -33,8 +34,10 @@ const draftOf = (c: Choice): Draft => ({ warp: c.warp, groups: c.warpGroups ?? [
 const choiceOf = (d: Draft): Choice => ({ warp: d.warp, warpGroups: d.groups, warpDomains: list(d.warpText), directDomains: list(d.directText) });
 const emptySites = (d: Draft) => d.warp === "sites" && d.groups.length === 0 && list(d.warpText).length === 0;
 const MODE: Record<Mode, Key> = { off: "warpModeOff", sites: "warpModeSites", all: "warpModeAll" };
+/** The settings to save: the names these choices had before the countries ("iran", "clientIran") are left out, so the new ones count. */
+const toSave = (s: RoutingSettings) => { const o: Record<string, unknown> = { ...s }; delete o.iran; delete o.clientIran; return o; };
 
-/** The server's routing: blocking, Iranian sites and Cloudflare WARP, per server or shared (owner only). */
+/** The server's routing: blocking, the served countries' own sites and Cloudflare WARP, per server or shared (owner only). */
 export function RoutingPage() {
   const { t, lang, n } = useI18n();
   const toast = useToast();
@@ -49,6 +52,7 @@ export function RoutingPage() {
   const [busy, setBusy] = useState("");
   const [trace, setTrace] = useState<{ warp: Trace; direct: Trace | null } | null>(null);
   const [license, setLicense] = useState<string | null>(null);
+  const regions = useRegions();
 
   const take = useCallback((x: RoutingState) => {
     setSt(x);
@@ -88,8 +92,8 @@ export function RoutingPage() {
 
   const isOwn = (id: number) => multi && !!ownOn[id] && !!own[id];
   const modeOf = (id: number): Mode => (isOwn(id) ? own[id].warp : shared.warp);
-  // this server sends something through WARP (Iranian sites too, unless WARP is off of its own here)
-  const hereUses = isOwn(0) ? own[0].warp !== "off" : shared.warp !== "off" || s.iran === "warp";
+  // this server sends something through WARP (the countries' own sites too, unless WARP is off of its own here)
+  const hereUses = isOwn(0) ? own[0].warp !== "off" : shared.warp !== "off" || s.domestic === "warp";
   const setOwnDraft = (id: number, d: Draft) => setOwn({ ...own, [id]: d });
   const switchOwn = (id: number, on: boolean) => {
     if (on && !own[id]) setOwn({ ...own, [id]: { ...shared } }); // starts from the shared choice
@@ -111,7 +115,7 @@ export function RoutingPage() {
     if (multi) for (const v of servers) choices[v.id] = isOwn(v.id) ? choiceOf(own[v.id]) : null;
     return run("save", api<RoutingState>("routing", { method: "PUT", body: {
       blockTorrent: torrent,
-      settings: { ...s, ...choiceOf(shared) },
+      settings: { ...toSave(s), ...choiceOf(shared) },
       servers: choices, // one server alone: no choice of its own, the shared one is its
     } }), t("saved"));
   };
@@ -130,7 +134,7 @@ export function RoutingPage() {
 
   return (
     <>
-      <PageHead title={t("routing")} sub={t("routingSub")} />
+      <PageHead title={t("routing")} sub={t("rgRoutingSub")} />
       {!st.geo && (
         <div className="flex gap-3 items-start rounded-2xl border border-warn/40 bg-warn/[.08] px-4 py-3 text-[13px] mb-[var(--gap)]">
           <TriangleAlert className="size-5 text-warn shrink-0" /><span>{t("routingNoGeo")}</span>
@@ -223,14 +227,15 @@ export function RoutingPage() {
         </Panel>
 
         <div className="flex flex-col gap-[var(--gap)]">
-          <Panel icon={<Globe className="size-4" />} title={t("iranSites")}>
+          <Panel icon={<Globe className="size-4" />} title={t("rgDomesticSites")}
+            sub={regions && regions.served.length > 0 ? <span className="inline-flex flex-wrap items-center gap-1.5">{regions.served.map((cc) => <Flag key={cc} cc={cc} />)}</span> : undefined}>
             <Label>{t("iranOnServer")}</Label>
-            <Segmented value={s.iran}
-              onChange={(v) => (v === "warp" && !w && !multi ? toast(t("warpNeedsOn"), "error") : set("iran", v))}
+            <Segmented value={s.domestic}
+              onChange={(v) => (v === "warp" && !w && !multi ? toast(t("warpNeedsOn"), "error") : set("domestic", v))}
               options={[{ value: "direct", label: t("iranDirect") }, { value: "block", label: t("iranBlock") }, { value: "warp", label: t("iranWarp") }]} />
-            <p className="text-[12.5px] text-ink3 mt-2">{t(({ direct: "iranDirectHint", block: "iranBlockHint", warp: "iranWarpHint" } as const)[s.iran])}</p>
-            {multi && s.iran === "warp" && <p className="text-[12.5px] text-ink3 mt-1.5">{t("iranWarpServers")}</p>}
-            <div className="mt-5"><Toggle checked={s.clientIran} onChange={(v) => set("clientIran", v)} label={t("clientIran")} hint={t("clientIranHint")} /></div>
+            <p className="text-[12.5px] text-ink3 mt-2">{t(({ direct: "iranDirectHint", block: "rgDomesticBlockHint", warp: "iranWarpHint" } as const)[s.domestic])}</p>
+            {multi && s.domestic === "warp" && <p className="text-[12.5px] text-ink3 mt-1.5">{t("rgDomesticWarpServers")}</p>}
+            <div className="mt-5"><Toggle checked={s.clientDomestic} onChange={(v) => set("clientDomestic", v)} label={t("rgClientDomestic")} hint={t("rgClientDomesticHint")} /></div>
           </Panel>
           <Panel icon={<Ban className="size-4" />} title={t("blocking")}>
             <div className="flex flex-col gap-4">
@@ -388,7 +393,7 @@ function WarpEditor({ d, onChange, groups }: { d: Draft; onChange: (d: Draft) =>
       )}
       {d.warp === "all" && (
         <>
-          <p className="text-[12.5px] text-ink3">{t("warpAllHint")}</p>
+          <p className="text-[12.5px] text-ink3">{t("rgWarpAllHint")}</p>
           <label><Label>{t("directDomainsField")}</Label>
             <Textarea dir="ltr" rows={3} className="mono text-[12.5px]" placeholder="mybank.com" value={d.directText} onChange={(e) => onChange({ ...d, directText: e.target.value })} /></label>
         </>

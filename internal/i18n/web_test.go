@@ -277,3 +277,33 @@ func TestTranslationChecksFail(t *testing.T) {
 		t.Error("a file without the English texts was read as if it had them")
 	}
 }
+
+// The panel joins lists as the server does (listJoins in langs.ts, joins in text.go).
+func TestWebListJoins(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join(webSrc, "lib", "langs.ts"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(b)
+	start := strings.Index(s, "const listJoins")
+	if start < 0 {
+		t.Fatal("langs.ts has no listJoins")
+	}
+	s = s[start:]
+	if end := strings.Index(s, "\n};"); end > 0 {
+		s = s[:end]
+	}
+	row := regexp.MustCompile(`(?m)^  (\w+): \["([^"]*)", "([^"]*)", "([^"]*)"\],$`)
+	got := map[string][3]string{}
+	for _, m := range row.FindAllStringSubmatch(s, -1) {
+		got[m[1]] = [3]string{m[2], m[3], m[4]}
+	}
+	if len(got) != len(All) {
+		t.Errorf("langs.ts joins lists in %d languages, i18n.All has %d", len(got), len(All))
+	}
+	for _, l := range All {
+		if got[l.Code] != joins[l.Code] {
+			t.Errorf("%s: langs.ts joins with %q, text.go with %q", l.Code, got[l.Code], joins[l.Code])
+		}
+	}
+}

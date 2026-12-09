@@ -2,8 +2,9 @@
 
 [فارسی در پایین ↓](#آمادگی-رله-برای-قطعی)
 
-A relay inside Iran in **Bridge** mode ([BRIDGE.md](BRIDGE.md)) gets ready for a shutdown while the internet is still
-open, and acts on its own when one comes, since the panel abroad cannot reach it then:
+A relay inside a censoring country (Iran, Russia, China…) in **Bridge** mode ([BRIDGE.md](BRIDGE.md)) gets ready for a
+shutdown while the internet is still open, and acts on its own when one comes, since the panel abroad cannot reach it
+then:
 
 - it watches its own network and tells five states apart;
 - carriers that would only draw attention on a normal day sleep until the network gets bad enough;
@@ -12,12 +13,13 @@ open, and acts on its own when one comes, since the panel abroad cannot reach it
 - every user already holds **emergency configs** for it, which answer only in a shutdown.
 
 All of it is in the relay's settings (**Servers › the relay › Relay settings › Ready for a shutdown**), and the relay's
-card shows its network live.
+card shows its network live. What it checks and how its configs are named follow the relay's country
+([RELAY.md](RELAY.md#the-relays-country), [COUNTRIES.md](COUNTRIES.md)); the measurements quoted here come from Iran.
 
 ## The relay watches its own network
 
 Once a minute the relay tries four well-known sites abroad (a TCP connection, then a TLS handshake), four sites inside
-Iran (TCP), pings three public resolvers abroad, looks up two names abroad, and checks whether its Bridge is up and over
+its country (TCP; both lists come from the country's profile), pings three public resolvers abroad, looks up two names abroad, and checks whether its Bridge is up and over
 which carriers. From that round it reads the network's state:
 
 | State | What the relay saw |
@@ -28,7 +30,7 @@ which carriers. From that round it reads the network's state:
 | **Ping only** | No TCP abroad, but pings abroad come back. |
 | **Full shutdown** | Nothing abroad answers, and the Bridge has at most its DNS carriers. |
 
-When the sites inside Iran do not answer either, the relay's own line is down and proves nothing, so the state stays as
+When the sites inside the country do not answer either, the relay's own line is down and proves nothing, so the state stays as
 it was; and one dead server abroad is never taken for a shutdown, since most of several have to fail. A new state counts
 only after it has held for three minutes, and going back toward normal takes six, so a bad minute flips nothing. The
 card on the Servers page shows the state and since when, what the last check saw, and the recent changes and why
@@ -57,7 +59,7 @@ carrier's zone.
 
 ## Several addresses abroad, each with a volume budget
 
-An address abroad that carried Reality was blocked after about 50 GB or 4 days, while moving to fresh addresses every
+In Iran, an address abroad that carried Reality was blocked after about 50 GB or 4 days, while moving to fresh addresses every
 ~50 GB kept working ([IRAN-2026.md](IRAN-2026.md)). List more addresses of the server abroad (each must reach the same
 server) and set the budget (default 50 GB per 4 days, over a rolling window). The UDP carrier gets one lane per address
 and the polling carrier one client per address; the scheduler sends over an address only while its budget has room and
@@ -66,8 +68,9 @@ stops is worse than an address over its budget.
 
 ## Through another relay
 
-When the server abroad can no longer reach this relay's address but another relay inside Iran is whitelisted (an
-allowlisted datacenter or a business line), choose that relay as the **hop**. The hop runs plain port forwards for this
+When the server abroad can no longer reach this relay's address but another relay inside the same country is
+whitelisted (an allowlisted datacenter or a business line), choose that relay as the **hop**; the panel refuses a hop
+in another country. The hop runs plain port forwards for this
 relay: the UDP and direct TLS carriers from abroad reach it through the hop, and its polling requests go out through
 it. The hop's own carriers and users are untouched, and the panel refuses a port the hop already uses.
 
@@ -75,10 +78,11 @@ it. The hop's own carriers and users are untouched, and the panel refuses a port
 
 For each relay with an emergency domain, every user gets configs that sleep until a shutdown:
 
-- **HTTPS**: VLESS over WebSocket inside TLS, on the relay's own `.ir` domain with a real Let's Encrypt certificate, so
-  the name and the address match as for any Iranian site. Opens in Hiddify, v2rayNG, Streisand and similar apps.
+- **HTTPS**: VLESS over WebSocket inside TLS, on the relay's own domain in its country (`.ir` in Iran, `.ru` in Russia,
+  `.cn` in China…) with a real Let's Encrypt certificate, so the name and the address match as for any site of that
+  country. Opens in Hiddify, v2rayNG, Streisand and similar apps.
 - **DNS** (optional): a dnstt tunnel whose zone is `t.<domain>`, so the path from the user to the relay never leaves
-  Iran. Opens in SlipNet.
+  the country. Opens in SlipNet.
 
 The relay ends the TLS (or the DNS tunnel) itself and hands each stream over the Bridge to the server abroad, where
 loopback inbounds serve it; users sign in as always (their UUID, or their name and password for the DNS one). Before a
@@ -87,15 +91,18 @@ reaches the level set (default *Whitelist or worse*) or when the admin wakes the
 Their keys (the WebSocket path and the dnstt key) are made once per relay and never rotate, so configs saved months
 earlier still work when the subscription cannot be refreshed.
 
-In the subscription they come last, named «🆘 قطعی · ‹relay› · HTTPS» and «🆘 قطعی · ‹relay› · DNS». The plain
-subscription carries the HTTPS one; the DNS one is a SlipNet profile on the user page and in the emergency pack, like
+In the subscription they come last, named «🆘 قطعی · ‹relay› · HTTPS» and «🆘 قطعی · ‹relay› · DNS» for a relay in Iran
+and «🆘 SOS · ‹relay› · HTTPS» and «🆘 SOS · ‹relay› · DNS» elsewhere. When the panel serves several countries, each
+user gets only those of the relays in the user's own country. The plain subscription carries the HTTPS one; the DNS one is a SlipNet profile on the user page and in the emergency pack, like
 every `slipnet://` profile. The emergency pack shows them as a group of their own, last ([EMERGENCY.md](EMERGENCY.md)).
 Only users whose subscription is live and who may use the server abroad get them.
 
 To set them up:
 
-1. Pick a `.ir` domain and host its DNS **inside Iran** (ArvanCloud, for example): DNS hosted abroad does not answer in a
-   shutdown.
+1. Pick a domain on the country's own domain (`.ir` in Iran) and host its DNS **inside the country** (ArvanCloud, for
+   example, in Iran): DNS hosted abroad does not answer in a shutdown. In mainland China a site needs an ICP filing, and
+   so does this domain ([Cloudflare's docs](https://developers.cloudflare.com/china-network/concepts/icp/)); the
+   relay's settings say so.
 2. Create the records the settings show: `A <domain>` → the relay's address, and with the DNS tunnel also
    `A ns.<domain>` → the relay's address and `NS t.<domain>` → `ns.<domain>`.
 3. Keep port 80 of the relay open: the relay gets the certificate itself (HTTP-01), renews it a month before it ends and
@@ -104,7 +111,7 @@ To set them up:
 4. The HTTPS port is chosen once (443 when the relay forwards nothing there, else 8443, 2053, 2083, 2087, 2096 or 9443)
    and kept, since saved configs carry it.
 5. The DNS config points straight at the relay on port 53 (the relay answers for `t.<domain>` itself); set a resolver
-   inside Iran instead if users can reach only that.
+   inside the country instead, with its port, if users can reach only that.
 6. Test before the day: **Wake them now** on the card wakes them whatever the network; turn it off afterwards.
 
 ## Design notes: not built
@@ -135,12 +142,13 @@ To set them up:
   Backhaul, Rathole and GOST (the reverse relay and the Bridge already cover them); XDRIVE (Google Drive was blocked in
   whitelist mode); Starlink.
 
-## What only a test inside Iran can show
+## What only a test inside the country can show
 
 The states were tested with simulated probe rounds, the new carriers over loopback, and the emergency configs from the
 user's TLS and DNS tunnel on the relay to the loopback port of the server abroad. Whether the checks read a real
-shutdown right, whether reverse DNS gets through Iranian resolvers, whether HTTPS polling survives a real blackout, and
-whether users reach the emergency configs during one can be seen only inside Iran.
+shutdown right, whether reverse DNS gets through the country's resolvers, whether HTTPS polling survives a real
+blackout, and whether users reach the emergency configs during one can be seen only inside the country. Only Iran has
+been measured so far; in the other countries the relay's checks use the profile's sites and nothing more is known yet.
 
 Tests: `internal/relay/netstate_test.go` (the states, the hold, the admin's override, sleeping carriers, the emergency
 configs asleep and awake), `internal/bridge/shutdown_carriers_test.go` (polling, reverse DNS, address lanes, budgets),
@@ -153,7 +161,7 @@ WebRTC transport carrier over an in-process stand-in).
 
 # آمادگی رله برای قطعی
 
-رلهٔ داخل ایران در حالت **پل** ([BRIDGE.md](BRIDGE.md)) پیش از قطعی، وقتی اینترنت هنوز باز است، آماده می‌شود و روز قطعی
+رلهٔ داخل کشوری با سانسور (ایران، روسیه، چین…) در حالت **پل** ([BRIDGE.md](BRIDGE.md)) پیش از قطعی، وقتی اینترنت هنوز باز است، آماده می‌شود و روز قطعی
 خودش تصمیم می‌گیرد، چون آن روز پنل خارج به آن نمی‌رسد:
 
 - شبکهٔ خودش را می‌پاید و پنج وضعیت را از هم تشخیص می‌دهد؛
@@ -163,12 +171,13 @@ WebRTC transport carrier over an in-process stand-in).
 - همهٔ کاربران از قبل **کانفیگ‌های اضطراری** این رله را دارند که فقط در قطعی جواب می‌دهند.
 
 همهٔ این‌ها در تنظیمات رله است (**سرورها › رله › تنظیمات رله › آمادگی برای قطعی**) و کارت رله وضعیت شبکه‌اش را زنده
-نشان می‌دهد.
+نشان می‌دهد. آن‌چه رله می‌سنجد و نام کانفیگ‌هایش از کشور رله پیروی می‌کند ([RELAY.md](RELAY.md#کشور-رله)،
+[COUNTRIES.md](COUNTRIES.md#پروفایل-کشورها))؛ سنجش‌هایی که این‌جا آمده از ایران است.
 
 ## رله شبکهٔ خودش را می‌پاید
 
-رله هر دقیقه چهار سایت شناخته‌شدهٔ خارجی را امتحان می‌کند (اتصال TCP و بعد دست‌دهی TLS)، چهار سایت داخل ایران را
-(TCP)، سه DNS عمومی خارجی را پینگ می‌کند، دو نام خارجی را می‌پرسد و می‌بیند پلش وصل است یا نه و با کدام حامل‌ها. از
+رله هر دقیقه چهار سایت شناخته‌شدهٔ خارجی را امتحان می‌کند (اتصال TCP و بعد دست‌دهی TLS)، چهار سایت داخل کشورش را
+(TCP؛ هر دو فهرست از پروفایل کشور می‌آید)، سه DNS عمومی خارجی را پینگ می‌کند، دو نام خارجی را می‌پرسد و می‌بیند پلش وصل است یا نه و با کدام حامل‌ها. از
 همین دور، وضعیت شبکه را می‌خواند:
 
 | وضعیت | آن‌چه رله دید |
@@ -179,7 +188,7 @@ WebRTC transport carrier over an in-process stand-in).
 | **فقط پینگ** | TCP به خارج نیست، ولی پینگ خارج جواب می‌دهد. |
 | **قطعی کامل** | هیچ چیز خارجی جواب نمی‌دهد و پل حداکثر حامل‌های DNS را دارد. |
 
-اگر سایت‌های داخل ایران هم جواب ندهند، خط خود رله قطع است و چیزی را ثابت نمی‌کند، پس وضعیت همان می‌ماند که بود؛ و
+اگر سایت‌های داخل کشور هم جواب ندهند، خط خود رله قطع است و چیزی را ثابت نمی‌کند، پس وضعیت همان می‌ماند که بود؛ و
 خراب شدن یک سرور خارجی هیچ‌وقت قطعی حساب نمی‌شود، چون باید بیشتر چند سرور با هم از دست بروند. وضعیت تازه فقط بعد از
 سه دقیقه ثبات حساب می‌شود و برگشت به سمت عادی شش دقیقه طول می‌کشد، پس یک دقیقهٔ بد چیزی را عوض نمی‌کند. کارت رله در
 صفحهٔ سرورها وضعیت و زمان شروعش، آخرین سنجش، و تغییرهای اخیر با دلیلشان (تشخیص خودکار، به دست مدیر، رها شد) را نشان
@@ -206,7 +215,7 @@ DNS معکوس زون خودش را لازم دارد که رکورد NS آن ب
 
 ## چند آدرس خارجی، هر کدام با سقف حجم
 
-آدرس خارجی‌ای که Reality می‌برد بعد از حدود ۵۰ گیگ یا ۴ روز بسته شد، ولی رفتن به آدرس تازه هر ~۵۰ گیگ جواب داد
+در ایران، آدرس خارجی‌ای که Reality می‌برد بعد از حدود ۵۰ گیگ یا ۴ روز بسته شد، ولی رفتن به آدرس تازه هر ~۵۰ گیگ جواب داد
 ([IRAN-2026.md](IRAN-2026.md)). آدرس‌های دیگر سرور خارج را بنویسید (همه باید به همان سرور برسند) و سقف را تعیین کنید
 (پیش‌فرض ۵۰ گیگ در ۴ روز، در پنجره‌ای غلتان). حامل UDP برای هر آدرس یک مسیر می‌گیرد و حامل پولینگ برای هر آدرس یک
 کلاینت؛ زمان‌بند فقط تا وقتی سقف یک آدرس جا دارد از آن می‌فرستد و ترافیک را میان آدرس‌های جادار پخش می‌کند. اگر سقف
@@ -214,8 +223,8 @@ DNS معکوس زون خودش را لازم دارد که رکورد NS آن ب
 
 ## گذر از رلهٔ دیگر
 
-اگر سرور خارج دیگر به آدرس این رله نمی‌رسد ولی رلهٔ دیگری در داخل ایران در لیست سفید است (دیتاسنتر مجاز یا خط
-تجاری)، آن رله را به‌عنوان **گذرگاه** انتخاب کنید. گذرگاه برای این رله فقط پورت فوروارد می‌کند: حامل‌های UDP و TLS
+اگر سرور خارج دیگر به آدرس این رله نمی‌رسد ولی رلهٔ دیگری در داخل همان کشور در لیست سفید است (دیتاسنتر مجاز یا
+خط تجاری)، آن رله را به‌عنوان **گذرگاه** انتخاب کنید؛ پنل گذرگاهی در کشور دیگر را نمی‌پذیرد. گذرگاه برای این رله فقط پورت فوروارد می‌کند: حامل‌های UDP و TLS
 مستقیم از خارج از راه گذرگاه به این رله می‌رسند و درخواست‌های پولینگ این رله از راه آن بیرون می‌روند. حامل‌ها و
 کاربران خود گذرگاه دست نمی‌خورند و پنل پورتی را که گذرگاه از قبل استفاده می‌کند نمی‌پذیرد.
 
@@ -223,9 +232,10 @@ DNS معکوس زون خودش را لازم دارد که رکورد NS آن ب
 
 برای هر رله‌ای که دامنهٔ اضطراری دارد، هر کاربر کانفیگ‌هایی می‌گیرد که تا قطعی خواب‌اند:
 
-- **HTTPS**: VLESS روی WebSocket داخل TLS، روی دامنهٔ ‎`.ir`‎ خود رله با گواهی واقعی Let's Encrypt، پس نام و آدرس مثل
-  هر سایت ایرانی با هم می‌خوانند. با Hiddify، v2rayNG، Streisand و اپ‌های مشابه باز می‌شود.
-- **DNS** (اختیاری): تونل dnstt با زون ‎`t.<domain>`‎، پس راه کاربر تا رله هیچ‌وقت از ایران بیرون نمی‌رود. با SlipNet باز
+- **HTTPS**: VLESS روی WebSocket داخل TLS، روی دامنهٔ خود رله در کشورش (‎`.ir`‎ در ایران، ‎`.ru`‎ در روسیه، ‎`.cn`‎ در
+  چین…) با گواهی واقعی Let's Encrypt، پس نام و آدرس مثل هر سایت همان کشور با هم می‌خوانند. با Hiddify، v2rayNG،
+  Streisand و اپ‌های مشابه باز می‌شود.
+- **DNS** (اختیاری): تونل dnstt با زون ‎`t.<domain>`‎، پس راه کاربر تا رله هیچ‌وقت از کشور بیرون نمی‌رود. با SlipNet باز
   می‌شود.
 
 رله خودش TLS (یا تونل DNS) را باز می‌کند و هر جریان را از راه پل به سرور خارج می‌دهد و آن‌جا ورودی‌های محلی
@@ -235,15 +245,17 @@ DNS معکوس زون خودش را لازم دارد که رکورد NS آن ب
 WebSocket و کلید dnstt) برای هر رله یک بار ساخته می‌شود و هیچ‌وقت عوض نمی‌شود، پس کانفیگی که ماه‌ها پیش ذخیره شده
 وقتی اشتراک به‌روز نمی‌شود هم کار می‌کند.
 
-در اشتراک آخر از همه می‌آیند، با نام «🆘 قطعی · ‹رله› · HTTPS» و «🆘 قطعی · ‹رله› · DNS». اشتراک ساده کانفیگ HTTPS را
-دارد؛ کانفیگ DNS پروفایل SlipNet است و مثل همهٔ پروفایل‌های ‎`slipnet://`‎ در صفحهٔ کاربر و بستهٔ اضطراری می‌آید.
+در اشتراک آخر از همه می‌آیند، با نام «🆘 قطعی · ‹رله› · HTTPS» و «🆘 قطعی · ‹رله› · DNS» برای رله‌ای در ایران و
+«🆘 SOS · ‹رله› · HTTPS» و «🆘 SOS · ‹رله› · DNS» در جاهای دیگر. وقتی پنل چند کشور را پوشش می‌دهد، هر کاربر فقط
+کانفیگ‌های رله‌های کشور خودش را می‌گیرد. اشتراک ساده کانفیگ HTTPS را دارد؛ کانفیگ DNS پروفایل SlipNet است و مثل همهٔ پروفایل‌های ‎`slipnet://`‎ در صفحهٔ کاربر و بستهٔ اضطراری می‌آید.
 بستهٔ اضطراری آن‌ها را در دستهٔ جدای خودشان، آخر از همه، نشان می‌دهد ([EMERGENCY.md](EMERGENCY.md)). فقط کاربرانی
 که اشتراکشان فعال است و اجازهٔ استفاده از سرور خارج را دارند آن‌ها را می‌گیرند.
 
 راه‌اندازی:
 
-۱. یک دامنهٔ ‎`.ir`‎ بگیرید و DNS آن را **داخل ایران** میزبانی کنید (مثلاً ابر آروان): DNS خارجی در قطعی جواب
-نمی‌دهد.
+۱. دامنه‌ای روی دامنهٔ خود کشور بگیرید (‎`.ir`‎ در ایران) و DNS آن را **داخل همان کشور** میزبانی کنید (در ایران مثلاً
+ابر آروان): DNS خارجی در قطعی جواب نمی‌دهد. در چین (به‌جز هنگ‌کنگ و ماکائو) سایت ثبت ICP می‌خواهد و این دامنه هم
+([مستندات Cloudflare](https://developers.cloudflare.com/china-network/concepts/icp/))؛ تنظیمات رله این را می‌گوید.
 
 ۲. رکوردهایی را که تنظیمات نشان می‌دهد بسازید: ‎`A <domain>`‎ به آدرس رله، و با تونل DNS همچنین ‎`A ns.<domain>`‎ به آدرس
 رله و ‎`NS t.<domain>`‎ به ‎`ns.<domain>`‎.
@@ -256,7 +268,7 @@ Encrypt نمی‌شود رسید، پس گواهی دست‌کم حدود یک �
 ۹۴۴۳) و می‌ماند، چون کانفیگ‌های ذخیره‌شده آن را دارند.
 
 ۵. کانفیگ DNS مستقیم به پورت ۵۳ رله اشاره می‌کند (رله خودش برای ‎`t.<domain>`‎ جواب می‌دهد)؛ اگر کاربران فقط به یک
-DNS داخلی می‌رسند، آن را به‌جایش بگذارید.
+DNS داخل کشور می‌رسند، آن را با پورتش به‌جایش بگذارید.
 
 ۶. پیش از روز قطعی امتحان کنید: **همین حالا بیدار شوند** روی کارت، بدون توجه به وضعیت شبکه بیدارشان می‌کند؛ بعد
 خاموشش کنید.
@@ -287,9 +299,10 @@ DNS داخلی می‌رسند، آن را به‌جایش بگذارید.
   قطع می‌شوند)؛ Backhaul، Rathole و GOST (رلهٔ معکوس و پل کارشان را می‌کنند)؛ XDRIVE (گوگل‌درایو در حالت لیست سفید بسته
   بود)؛ استارلینک.
 
-## آن‌چه فقط آزمایش داخل ایران نشان می‌دهد
+## آن‌چه فقط آزمایش داخل کشور نشان می‌دهد
 
 وضعیت‌ها با دورهای سنجش شبیه‌سازی‌شده آزموده شدند، حامل‌های تازه روی loopback، و کانفیگ‌های اضطراری از TLS و تونل DNS
-کاربر روی رله تا پورت محلی سرور خارج. این‌که سنجش‌ها یک قطعی واقعی را درست می‌خوانند، DNS معکوس از DNSهای ایران رد
+کاربر روی رله تا پورت محلی سرور خارج. این‌که سنجش‌ها یک قطعی واقعی را درست می‌خوانند، DNS معکوس از DNSهای کشور رد
 می‌شود، پولینگ HTTPS در یک خاموشی واقعی دوام می‌آورد و کاربران در آن روز به کانفیگ‌های اضطراری می‌رسند، فقط داخل
-ایران دیده می‌شود.
+خود کشور دیده می‌شود. تا امروز فقط ایران سنجیده شده است؛ در کشورهای دیگر سنجش‌های رله سایت‌های پروفایل را به کار
+می‌برند و بیش از این هنوز معلوم نیست.

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import {
-  ArrowDownUp, Bot, EyeOff, Info as InfoIcon, Layers, Palette, Sparkles, Cpu, Globe, HardDriveDownload, KeyRound, LayoutPanelLeft, Link2, Plus, RefreshCw, Scissors, ScrollText, Send, ShieldCheck, ShieldOff, Trash2,
+  ArrowDownUp, BellRing, Bot, EyeOff, Globe2, Info as InfoIcon, Layers, Palette, Sparkles, Cpu, Globe, HardDriveDownload, KeyRound, LayoutPanelLeft, Link2, Plus, RefreshCw, Scissors, ScrollText, Send, ShieldCheck, ShieldOff, Trash2,
   Languages, Search, UserCog, Users as UsersIcon, Waves, Webhook,
 } from "lucide-react";
 import { api, VERSION, type Admin, type CoreStatus, type Role } from "../lib/api";
@@ -19,7 +19,9 @@ import { SupportSettingsPanel } from "../components/SupportSettings";
 import { Logo } from "../components/Logo";
 import { IntegrationsTab } from "./Integrations";
 import { AboutTab } from "../components/About";
+import { NotifyTab } from "../components/NotifySettings";
 import { ErrText } from "../components/ErrText";
+import { CountriesTab } from "../components/Countries";
 
 type S = Record<string, string>;
 type Tricks = {
@@ -32,16 +34,19 @@ type Info = {
   telegram?: { running: boolean; configured: boolean; username: string; error: string; admins: number };
   tricks?: Tricks;
 };
-type TabId = "appearance" | "server" | "sub" | "brand" | "panel" | "security" | "admins" | "telegram" | "integrations" | "cores" | "backup" | "about";
+type TabId = "appearance" | "server" | "sub" | "countries" | "brand" | "panel" | "security" | "admins" | "telegram" | "notify" | "integrations" | "cores" | "backup" | "about";
 
 const tabs: { id: TabId; key: Key; icon: typeof Globe; need: Role }[] = [
   { id: "server", key: "serverAddress", icon: Globe, need: "owner" },
   { id: "sub", key: "subscription", icon: Link2, need: "owner" },
+  // the countries served, each user's and relay's (internal/regions)
+  { id: "countries", key: "rgTab", icon: Globe2, need: "owner" },
   { id: "brand", key: "brandStudio", icon: Sparkles, need: "owner" },
   { id: "panel", key: "panel", icon: LayoutPanelLeft, need: "owner" },
   { id: "security", key: "security", icon: ShieldCheck, need: "reseller" },
   { id: "admins", key: "admins", icon: UsersIcon, need: "owner" },
   { id: "telegram", key: "telegram", icon: Bot, need: "owner" },
+  { id: "notify", key: "ntTab", icon: BellRing, need: "owner" },
   { id: "integrations", key: "integrations", icon: Webhook, need: "owner" },
   { id: "cores", key: "cores", icon: Cpu, need: "admin" },
   { id: "backup", key: "backup", icon: HardDriveDownload, need: "owner" },
@@ -84,12 +89,14 @@ export function SettingsPage({ arg }: { arg?: string }) {
         <Tabs className="lg:hidden mb-5" value={tab} onChange={open} items={mine.map((x) => ({ id: x.id, label: t(x.key) }))} />
         <div className="min-w-0 max-w-4xl flex flex-col gap-4 rise" key={tab}>
           {owner && ["server", "sub", "panel", "telegram"].includes(tab) ? <OwnerSettings tab={tab} /> : null}
+          {tab === "countries" && <CountriesTab />}
           {tab === "appearance" && <AppearanceTab />}
           {tab === "brand" && <BrandTab />}
           {tab === "security" && <SecurityTab />}
           {tab === "admins" && <AdminsTab />}
           {tab === "cores" && <CoresPanel />}
           {tab === "backup" && <BackupsTab />}
+          {tab === "notify" && <NotifyTab />}
           {tab === "integrations" && <IntegrationsTab />}
           {tab === "about" && <AboutTab admin={can(role, "admin")} />}
         </div>

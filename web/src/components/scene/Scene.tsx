@@ -22,6 +22,7 @@ import { SceneProvider, selServer, useScene, type Machine, type Sel } from "./st
 import { FlowPanel } from "./Flow";
 import type { Overview } from "../../lib/api";
 import { Flag } from "../Flag";
+import { useCheckWords } from "../IranSignals";
 
 const Globe = lazy(() => import("./Globe"));
 const Gear = lazy(() => import("./Gear"));
@@ -277,10 +278,11 @@ function Split({ parts }: { parts: { n: number; color: string }[] }) {
   );
 }
 
-/** The quality from inside Iran and of the config check, for the selected server or all. */
+/** The quality from inside the served countries and of the config check, for the selected server or all. */
 export function Quality({ className }: { className?: string }) {
   const { iran, health, sel, machines, admin } = useScene();
   const { t, lang, n } = useI18n();
+  const words = useCheckWords(iran, !!admin);
   const [table, setTable] = useState(false);
   const sid = selServer(sel);
   const m = sid != null ? machines.find((x) => x.id === sid) : undefined;
@@ -303,9 +305,9 @@ export function Quality({ className }: { className?: string }) {
         <span className="text-[13px] text-ink3 ms-auto truncate"><bdi>{m ? t("qOnly").replace("{name}", m.name) : t("qAll")}</bdi></span>
       </header>
       <div className="min-w-0">
-        <div className="flex items-center gap-2 mb-1.5"><span className={cx("led", blocked ? "rd" : open ? "on" : "")} /><b className="font-semibold text-[14px]">{t("qIran")}</b></div>
+        <div className="flex items-center gap-2 mb-1.5"><span className={cx("led", blocked ? "rd" : open ? "on" : "")} /><b className="font-semibold text-[14px]">{words.inside}</b></div>
         {!iran || iran.relays.length === 0 ? (
-          <p className="text-[13px] text-ink3 leading-6">{t("qNoRelay")}</p>
+          <p className="text-[13px] text-ink3 leading-6">{words.noRelay}</p>
         ) : ir.length === 0 ? (
           <p className="text-[13px] text-ink3 leading-6">{t("qNoneHere")}</p>
         ) : (

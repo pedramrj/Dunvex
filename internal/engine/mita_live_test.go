@@ -59,7 +59,7 @@ func TestMieruOnRealMita(t *testing.T) {
 	routed := os.Getenv("DUNVEX_CORE_DIR") != ""
 	if routed {
 		copyCores(t, os.Getenv("DUNVEX_CORE_DIR"), bin)
-		if _, err := routing.Save(st, routing.Settings{BlockDomains: []string{"example.org"}, Iran: routing.IranDirect, Warp: routing.WarpOff}); err != nil {
+		if _, err := routing.Save(st, routing.Settings{BlockDomains: []string{"example.org"}, Domestic: routing.DomesticDirect, Warp: routing.WarpOff}); err != nil {
 			t.Fatal(err)
 		}
 	}
