@@ -52,9 +52,13 @@ type UserAuth func(key [UserKeyLen]byte) bool
 // goroutine. serve sets its own deadlines once it takes over.
 const authReadTimeout = 15 * time.Second
 
-// rejectDelay pauses before a silent reject. It is a package var so tests can
-// stub it; nothing else writes it.
-var rejectDelay = func() { time.Sleep(randDelay(50, 200)) }
+// rejectDelay is the default pause before a silent reject: a random 50-250 ms,
+// so the reject time never signals whether a key was close. It is a function,
+// not a rewritable package var — the inbound constructors take the pause as a
+// parameter (rejectWait) with this as the default, so a test injects its own on
+// its own inbound and no per-stream goroutine ever races a test rewriting a
+// global.
+func rejectDelay() { time.Sleep(randDelay(50, 200)) }
 
 // randDelay returns min + [0,span) milliseconds, drawn from crypto/rand so the
 // jitter needs no seeding and carries no predictable pattern. If the read ever
@@ -76,9 +80,16 @@ func randDelay(minMS, spanMS int) time.Duration {
 // rejected one) it pauses for a short random time and closes the stream, with
 // no reply; serve is never called and sees nothing.
 func UserInbound(auth UserAuth, serve func(net.Conn)) func(net.Conn) {
-	return UserInboundID(
+	return userInbound(auth, serve, rejectDelay)
+}
+
+// userInbound is UserInbound with the reject pause injected, so a test passes
+// its own rejectWait on its own inbound and rewrites no package state.
+func userInbound(auth UserAuth, serve func(net.Conn), rejectWait func()) func(net.Conn) {
+	return userInboundID(
 		func(key [UserKeyLen]byte) (int64, bool) { return 0, auth(key) },
 		func(c net.Conn, _ int64) { serve(c) },
+		rejectWait,
 	)
 }
 
@@ -96,18 +107,26 @@ type UserAuthID func(key [UserKeyLen]byte) (id int64, ok bool)
 // client still sends only the UserKeyLen-byte key, so attribution is a
 // server-side concern alone and needs no change from the app.
 func UserInboundID(auth UserAuthID, serve func(c net.Conn, id int64)) func(net.Conn) {
+	return userInboundID(auth, serve, rejectDelay)
+}
+
+// userInboundID is UserInboundID with the reject pause injected (rejectWait).
+// The returned per-stream handler reads rejectWait from this closure, never a
+// package var, so a bad-key reject in the goroutine dvx.Serve runs it in never
+// races a test — the test passes its own rejectWait and rewrites no global.
+func userInboundID(auth UserAuthID, serve func(c net.Conn, id int64), rejectWait func()) func(net.Conn) {
 	return func(c net.Conn) {
 		var key [UserKeyLen]byte
 		c.SetReadDeadline(time.Now().Add(authReadTimeout))
 		if _, err := io.ReadFull(c, key[:]); err != nil {
-			rejectDelay()
+			rejectWait()
 			c.Close()
 			return
 		}
 		c.SetReadDeadline(time.Time{}) // clear it; serve sets its own
 		id, ok := auth(key)
 		if !ok {
-			rejectDelay()
+			rejectWait()
 			c.Close()
 			return
 		}

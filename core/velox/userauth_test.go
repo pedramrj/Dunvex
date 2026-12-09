@@ -19,18 +19,19 @@ import (
 // rejection layer). These tests stub the delay so they neither sleep nor hide a
 // missing one.
 
-// stubRejectDelay replaces the silent-reject delay with one that only signals
-// it ran, and returns a restore func and the signal channel.
-func stubRejectDelay() (chan struct{}, func()) {
-	ran := make(chan struct{}, 1)
-	old := rejectDelay
-	rejectDelay = func() {
+// signalDelay is a reject pause for the tests: instead of sleeping it signals on
+// a channel that it ran, so a test both avoids the real delay and proves one was
+// taken. It is passed to the inbound constructor (userInbound/userInboundID), not
+// assigned to a package var, so nothing a per-stream goroutine reads is rewritten
+// while that goroutine runs.
+func signalDelay() (ran chan struct{}, wait func()) {
+	ran = make(chan struct{}, 1)
+	return ran, func() {
 		select {
 		case ran <- struct{}{}:
 		default:
 		}
 	}
-	return ran, func() { rejectDelay = old }
 }
 
 func TestUserInboundGoodKeyServes(t *testing.T) {
@@ -69,11 +70,11 @@ func TestUserInboundBadKeyRejectsSilently(t *testing.T) {
 	serveCalled := make(chan struct{}, 1)
 	serve := func(c net.Conn) { serveCalled <- struct{}{} }
 
-	delayed, restore := stubRejectDelay()
-	defer restore()
+	delayed, wait := signalDelay()
 
 	client, stream := net.Pipe()
-	go UserInbound(auth, serve)(stream)
+	done := make(chan struct{})
+	go func() { userInbound(auth, serve, wait)(stream); close(done) }()
 	go func() {
 		var bad [UserKeyLen]byte
 		client.Write(bad[:])
@@ -93,6 +94,7 @@ func TestUserInboundBadKeyRejectsSilently(t *testing.T) {
 	if _, err := client.Read(make([]byte, 1)); err == nil {
 		t.Fatal("the stream was left open after a bad key")
 	}
+	<-done // join the per-stream goroutine before returning
 }
 
 // UserInboundID is UserInbound with attribution: a good key reaches serve
@@ -141,11 +143,11 @@ func TestUserInboundIDBadKeyRejectsSilently(t *testing.T) {
 	serveCalled := make(chan struct{}, 1)
 	serve := func(c net.Conn, _ int64) { serveCalled <- struct{}{} }
 
-	delayed, restore := stubRejectDelay()
-	defer restore()
+	delayed, wait := signalDelay()
 
 	client, stream := net.Pipe()
-	go UserInboundID(auth, serve)(stream)
+	done := make(chan struct{})
+	go func() { userInboundID(auth, serve, wait)(stream); close(done) }()
 	go func() {
 		var bad [UserKeyLen]byte
 		client.Write(bad[:])
@@ -161,6 +163,7 @@ func TestUserInboundIDBadKeyRejectsSilently(t *testing.T) {
 		t.Fatal("serve was called for a bad key")
 	case <-time.After(100 * time.Millisecond):
 	}
+	<-done // join the per-stream goroutine before returning
 }
 
 func TestUserInboundShortKeyRejects(t *testing.T) {
@@ -169,11 +172,11 @@ func TestUserInboundShortKeyRejects(t *testing.T) {
 	serveCalled := make(chan struct{}, 1)
 	serve := func(c net.Conn) { serveCalled <- struct{}{} }
 
-	_, restore := stubRejectDelay()
-	defer restore()
+	_, wait := signalDelay()
 
 	client, stream := net.Pipe()
-	go UserInbound(auth, serve)(stream)
+	done := make(chan struct{})
+	go func() { userInbound(auth, serve, wait)(stream); close(done) }()
 	go func() {
 		client.Write(make([]byte, UserKeyLen/2)) // fewer bytes than a key, then EOF
 		client.Close()
@@ -187,4 +190,5 @@ func TestUserInboundShortKeyRejects(t *testing.T) {
 	case <-time.After(200 * time.Millisecond):
 		// neither fired: a truncated key is rejected before auth, as intended
 	}
+	<-done // join the per-stream goroutine before returning
 }
