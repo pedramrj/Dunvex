@@ -116,6 +116,11 @@ it and what was tested are in [docs/PROTOCOLS.md](docs/PROTOCOLS.md).
 - **Broadcast.** One message to everyone, the active users, those running out or ended, or users you pick, with each
   person's name, days and data filled in, a live preview, a test to yourself and progress you can stop. Resellers
   reach only their own users. See [Broadcast](docs/BROADCAST.md).
+- **App notifications.** The same audiences, through Telegram, the Dunvex app or both: a title and text in any of the
+  app's nine languages, what tapping it does, a priority, a send time and an end, delivered and read counts, and taking
+  it back. The panel delivers them itself, with no Google or other service, over the subscription's own addresses. Automatic
+  ones too: the subscription ending, data at 80% and 100%, a new app version, a relay in shutdown mode, a new server.
+  See [Notifications to the Dunvex app](docs/NOTIFICATIONS.md).
 - **Support inbox.** Users write to the bot's support line in text or pictures. Each person becomes one conversation
   on the Support page, beside their subscription; answers go back through the bot, receipts show when a message
   reached the team, was opened and was answered, and you can reply from Telegram too. See [Support](docs/SUPPORT.md).
@@ -216,7 +221,7 @@ included, at WCAG AA contrast. The map of where users connect from comes from an
 
 | Connecting | Servers | Users and operations |
 | --- | --- | --- |
-| [Protocols](docs/PROTOCOLS.md)<br>[Anti-censorship](docs/ANTI-CENSORSHIP.md)<br>[Countries](docs/COUNTRIES.md)<br>[Filtering in Iran, late 2026](docs/IRAN-2026.md)<br>[Emergency pack for shutdowns](docs/EMERGENCY.md)<br>[DNS tunnels](docs/DNS-TUNNELS.md)<br>[xICMP ping tunnel](docs/XICMP.md)<br>[SSH proxy](docs/SSH.md)<br>[Xray JSON and TLS fragment](docs/XRAY-JSON.md)<br>[Routing and WARP](docs/ROUTING.md)<br>[Filtering and safety](docs/FILTERING.md) | [Servers (nodes)](docs/NODES.md)<br>[Relays and reverse tunnels](docs/RELAY.md)<br>[Bridge](docs/BRIDGE.md)<br>[Domains](docs/DOMAINS.md)<br>[CDN helper](docs/CDN.md)<br>[Config health](docs/CONFIG-HEALTH.md)<br>[Updates](docs/UPDATES.md)<br>[Backups](docs/BACKUP.md)<br>[Database](docs/DATABASE.md) | [Users and tags](docs/USERS.md)<br>[Sales and payments](docs/BILLING.md)<br>[Free trial](docs/TRIAL.md)<br>[Broadcast](docs/BROADCAST.md)<br>[Support inbox](docs/SUPPORT.md)<br>[Webhooks and metrics](docs/INTEGRATIONS.md)<br>[API](docs/API.md)<br>[Audit trail](docs/AUDIT.md)<br>[Roadmap](docs/ROADMAP.md) |
+| [Protocols](docs/PROTOCOLS.md)<br>[Anti-censorship](docs/ANTI-CENSORSHIP.md)<br>[Countries](docs/COUNTRIES.md)<br>[Filtering in Iran, late 2026](docs/IRAN-2026.md)<br>[Emergency pack for shutdowns](docs/EMERGENCY.md)<br>[DNS tunnels](docs/DNS-TUNNELS.md)<br>[xICMP ping tunnel](docs/XICMP.md)<br>[SSH proxy](docs/SSH.md)<br>[Xray JSON and TLS fragment](docs/XRAY-JSON.md)<br>[Routing and WARP](docs/ROUTING.md)<br>[Filtering and safety](docs/FILTERING.md) | [Servers (nodes)](docs/NODES.md)<br>[Relays and reverse tunnels](docs/RELAY.md)<br>[Bridge](docs/BRIDGE.md)<br>[Domains](docs/DOMAINS.md)<br>[CDN helper](docs/CDN.md)<br>[Config health](docs/CONFIG-HEALTH.md)<br>[Updates](docs/UPDATES.md)<br>[Backups](docs/BACKUP.md)<br>[Database](docs/DATABASE.md) | [Users and tags](docs/USERS.md)<br>[Sales and payments](docs/BILLING.md)<br>[Free trial](docs/TRIAL.md)<br>[Broadcast](docs/BROADCAST.md)<br>[App notifications](docs/NOTIFICATIONS.md)<br>[Support inbox](docs/SUPPORT.md)<br>[Webhooks and metrics](docs/INTEGRATIONS.md)<br>[API](docs/API.md)<br>[Audit trail](docs/AUDIT.md)<br>[Roadmap](docs/ROADMAP.md) |
 
 ### Build from source
 
@@ -339,6 +344,10 @@ amneziawg-go 3.1، mita 3.39 و TrustTunnel 1.3.
 - **پیام همگانی.** یک پیام برای همه، کاربران فعال، کسانی که اشتراکشان رو به پایان یا تمام شده، یا کاربرانی که خودتان
   انتخاب می‌کنید؛ با نام، روز و حجم ماندهٔ هر نفر، پیش‌نمایش زنده، ارسال آزمایشی برای خودتان و نوار پیشرفت با دکمهٔ
   توقف. نماینده‌ها فقط به کاربران خودشان پیام می‌دهند. راهنما: [پیام همگانی](docs/BROADCAST.md)
+- **اعلان برنامه.** همان گروه‌ها، از راه تلگرام، برنامهٔ Dunvex یا هر دو: عنوان و متن به هر کدام از نه زبان برنامه،
+  کاری که لمسش می‌کند، اهمیت، زمان ارسال و پایان، شمار رسیده و خوانده، و پس گرفتن. خود پنل می‌رساندشان، بی گوگل یا سرویس
+  دیگر، از همان آدرس‌های اشتراک. خودکار هم: پایان نزدیک اشتراک، مصرف ۸۰ و ۱۰۰ درصد حجم، نسخهٔ تازهٔ برنامه، رفتن رله به
+  حالت قطعی و سرور تازه. راهنما: [اعلان برنامه](docs/NOTIFICATIONS.md)
 - **صندوق پشتیبانی.** کاربران در خط پشتیبانی ربات متن یا عکس می‌فرستند. هر نفر یک گفتگو در صفحهٔ پشتیبانی دارد، کنار
   مشخصات اشتراکش؛ جواب شما از راه ربات برمی‌گردد، رسیدها نشان می‌دهند پیام کی به تیم رسید، باز شد و جواب گرفت، و از خود
   تلگرام هم می‌شود جواب داد. راهنما: [پشتیبانی](docs/SUPPORT.md)
@@ -435,7 +444,7 @@ amneziawg-go 3.1، mita 3.39 و TrustTunnel 1.3.
 
 | اتصال | سرورها | کاربران و نگهداری |
 | --- | --- | --- |
-| [پروتکل‌ها](docs/PROTOCOLS.md)<br>[ضدفیلتر](docs/ANTI-CENSORSHIP.md)<br>[کشورها](docs/COUNTRIES.md)<br>[فیلترینگ ایران، پاییز ۱۴۰۵](docs/IRAN-2026.md)<br>[بستهٔ اضطراری برای قطعی](docs/EMERGENCY.md)<br>[تونل‌های DNS](docs/DNS-TUNNELS.md)<br>[تونل پینگ xICMP](docs/XICMP.md)<br>[پراکسی SSH](docs/SSH.md)<br>[اشتراک Xray JSON و Fragment](docs/XRAY-JSON.md)<br>[مسیریابی و WARP](docs/ROUTING.md)<br>[فیلترینگ و امنیت](docs/FILTERING.md) | [سرورها](docs/NODES.md)<br>[رله و تونل معکوس](docs/RELAY.md)<br>[پل](docs/BRIDGE.md)<br>[دامنه‌ها](docs/DOMAINS.md)<br>[دستیار CDN](docs/CDN.md)<br>[سلامت کانفیگ‌ها](docs/CONFIG-HEALTH.md)<br>[به‌روزرسانی](docs/UPDATES.md)<br>[پشتیبان‌گیری](docs/BACKUP.md)<br>[دیتابیس](docs/DATABASE.md) | [کاربران و برچسب‌ها](docs/USERS.md)<br>[فروش و پرداخت](docs/BILLING.md)<br>[تست رایگان](docs/TRIAL.md)<br>[پیام همگانی](docs/BROADCAST.md)<br>[صندوق پشتیبانی](docs/SUPPORT.md)<br>[وب‌هوک و آمار](docs/INTEGRATIONS.md)<br>[API](docs/API.md)<br>[گزارش کارهای ادمین‌ها](docs/AUDIT.md)<br>[نقشهٔ راه](docs/ROADMAP.md) |
+| [پروتکل‌ها](docs/PROTOCOLS.md)<br>[ضدفیلتر](docs/ANTI-CENSORSHIP.md)<br>[کشورها](docs/COUNTRIES.md)<br>[فیلترینگ ایران، پاییز ۱۴۰۵](docs/IRAN-2026.md)<br>[بستهٔ اضطراری برای قطعی](docs/EMERGENCY.md)<br>[تونل‌های DNS](docs/DNS-TUNNELS.md)<br>[تونل پینگ xICMP](docs/XICMP.md)<br>[پراکسی SSH](docs/SSH.md)<br>[اشتراک Xray JSON و Fragment](docs/XRAY-JSON.md)<br>[مسیریابی و WARP](docs/ROUTING.md)<br>[فیلترینگ و امنیت](docs/FILTERING.md) | [سرورها](docs/NODES.md)<br>[رله و تونل معکوس](docs/RELAY.md)<br>[پل](docs/BRIDGE.md)<br>[دامنه‌ها](docs/DOMAINS.md)<br>[دستیار CDN](docs/CDN.md)<br>[سلامت کانفیگ‌ها](docs/CONFIG-HEALTH.md)<br>[به‌روزرسانی](docs/UPDATES.md)<br>[پشتیبان‌گیری](docs/BACKUP.md)<br>[دیتابیس](docs/DATABASE.md) | [کاربران و برچسب‌ها](docs/USERS.md)<br>[فروش و پرداخت](docs/BILLING.md)<br>[تست رایگان](docs/TRIAL.md)<br>[پیام همگانی](docs/BROADCAST.md)<br>[اعلان برنامه](docs/NOTIFICATIONS.md)<br>[صندوق پشتیبانی](docs/SUPPORT.md)<br>[وب‌هوک و آمار](docs/INTEGRATIONS.md)<br>[API](docs/API.md)<br>[گزارش کارهای ادمین‌ها](docs/AUDIT.md)<br>[نقشهٔ راه](docs/ROADMAP.md) |
 
 </div>
 

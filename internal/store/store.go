@@ -152,7 +152,7 @@ var addedColumns = []struct{ table, column, def string }{
 // these lists; the importer and the backups pick it up from here too.
 func schema() []string {
 	var out []string
-	for _, l := range [][]string{migrations, accessTables, nodeTables, billingTables, trialTables, supportTables, passkeyTables, iranTables, auditTables, snapshotTables, aliasTables, entryTables} {
+	for _, l := range [][]string{migrations, accessTables, nodeTables, billingTables, trialTables, supportTables, passkeyTables, iranTables, auditTables, snapshotTables, aliasTables, entryTables, noticeTables} {
 		out = append(out, l...)
 	}
 	return out
