@@ -313,6 +313,13 @@ var presets = []*Preset{
 		Security: "none", Status: "ready", proto: "http",
 		Desc: "Plain HTTP proxy with auth (no encryption).", DescFa: "پروکسی HTTP ساده با احراز هویت (بدون رمزنگاری).",
 		Fields: []Field{}},
+
+	// ------------------------------------------------------------ Dunvex app
+	{ID: "velox", Name: "Velox · Dunvex app", Engine: "velox", Group: "dunvex", Network: "tcp", DefaultPort: 443,
+		Security: "none", Status: "beta", proto: "velox", alsoUDP: true,
+		Desc:   "The Dunvex app's own transport: a TLS-like TCP carrier that splices probes to a decoy site and UDP port-hopping, bonded under one session. Each user authenticates with their own key. The Dunvex app only.",
+		DescFa: "ترابری خودِ اپ Dunvex: یک حامل TCP شبیه TLS که کاوشگرها را به یک سایت پوششی می‌سپارد و پرش پورت UDP، همه زیر یک نشست باند می‌شوند. هر کاربر با کلید خودش احراز می‌شود. فقط برای اپ Dunvex.",
+		Fields: []Field{fSNI, fHop, fPub, fPriv}},
 }
 
 var byID = func() map[string]*Preset {
@@ -464,6 +471,17 @@ func Defaults(p *Preset, params map[string]any, domain string) map[string]any {
 	case "shadowtls":
 		set("handshake", DefaultReality)
 		set("ssKey", util.SSKey(16))
+	case "velox":
+		set("sni", DefaultReality) // the decoy the vtls carrier splices probes to
+		if s, _ := params["privateKey"].(string); s == "" {
+			priv, pub := util.X25519()
+			params["privateKey"], params["publicKey"] = priv, pub
+		} else if pub, err := util.X25519Public(s); err == nil {
+			params["publicKey"] = pub
+		}
+		if k, err := base64.StdEncoding.DecodeString(str(params["psk"])); err != nil || len(k) != 32 {
+			params["psk"] = util.SSKey(32) // 32-byte pre-shared key, std base64
+		}
 	case "wireguard":
 		set("mtu", 1420)
 		if s, _ := params["privateKey"].(string); s == "" {

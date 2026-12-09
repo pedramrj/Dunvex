@@ -29,6 +29,9 @@ func hostPort(host string, port int) string { return net.JoinHostPort(host, strc
 
 // Link returns the share URI of an inbound for one user ("" when the protocol has no standard URI).
 func Link(p *Preset, in *store.Inbound, u *store.User, env Env, remark string) string {
+	if IsVelox(p) {
+		return "" // the Dunvex app reads Velox from the entry-data, not a share link
+	}
 	host := LinkHost(in, env)
 	frag := "#" + url.PathEscape(remark)
 	q := url.Values{}

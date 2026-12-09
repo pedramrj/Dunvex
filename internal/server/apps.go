@@ -35,6 +35,7 @@ var configKinds = []string{
 	"hy2", "hy2gecko", "tuic", "wg", "anytls", "shadowtls", "naive", "ss2022", "ss",
 	"ssh", "mieru", "tt", "masque", "xdns", "xicmp", "socks", "http",
 	"mtproto", "dnstunnel", "awg", "ovpn",
+	"velox",
 }
 
 // ownKind: the kinds that take an app of their own (Telegram, SlipNet,
@@ -71,6 +72,7 @@ var kindLabel = map[string][2]string{
 	"dnstunnel":    {"تونل DNS", "DNS tunnel"},
 	"awg":          {"AmneziaWG", "AmneziaWG"},
 	"ovpn":         {"OpenVPN", "OpenVPN"},
+	"velox":        {"Velox", "Velox"},
 }
 
 // configKind is the kind of an inbound's configs as the apps tell them apart.
