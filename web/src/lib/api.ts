@@ -346,7 +346,11 @@ export interface PITRInfo {
   last?: { at: number; target: number; error?: string };
 }
 
-export type BroadcastAudience = "all" | "active" | "ending" | "ended" | "selected" | "tag";
+export type BroadcastAudience = "all" | "active" | "ending" | "ended" | "selected" | "tag" | "plan";
+/** How a broadcast travels: the Telegram bot, the Dunvex app or both. */
+export type BroadcastChannel = "telegram" | "app" | "both";
+/** An audience's size: its users, those the bot reaches, those with the app, and those with either. */
+export interface AudienceCount { users: number; linked: number; app: number; either: number }
 
 /** One message sent (or sending) to many users through the Telegram bot. */
 export interface BroadcastRun {
@@ -368,11 +372,68 @@ export interface BroadcastRun {
 }
 
 export interface BroadcastInfo {
-  counts: Record<"all" | "active" | "ending" | "ended", { users: number; linked: number }>;
-  tags?: { tag: string; users: number; linked: number }[]; // the audience of every tag
-  history: BroadcastRun[];
+  counts: Record<"all" | "active" | "ending" | "ended", AudienceCount>;
+  tags?: ({ tag: string } & AudienceCount)[]; // the audience of every tag
+  plans?: ({ id: number; name: string } & AudienceCount)[]; // users by their latest plan
+  history: BroadcastRun[]; // Telegram
+  notices: AppNotice[]; // the Dunvex app
+  app: { users: number; release: string }; // users whose app checked in lately; the build in the apps folder
   userBot: boolean;
-  bot?: { configured: boolean; running: boolean; username: string; admins: number };
+  bot?: { configured: boolean; running: boolean; username: string; admins: number; lang?: "fa" | "en" };
+}
+
+export type NoticePriority = "low" | "normal" | "high";
+/** What tapping a notification does in the app. */
+export type NoticeAction =
+  | { type: "link"; url: string }
+  | { type: "renew" }
+  | { type: "update"; version?: string }
+  | { type: "emergency"; relay?: string }
+  | { type: "server"; key?: string; country?: string; name?: string };
+
+/** The languages an app notification can be written in (internal/server/notify.go keeps the same list). */
+export type NoticeLang = "fa" | "en" | "zh" | "ru" | "ar" | "tr" | "ur" | "my" | "tk";
+/** One text in several languages, by language code. */
+export type Texts = Partial<Record<NoticeLang, string>>;
+
+/** A notification for the Dunvex app: written by an admin, or an automatic one (rule). */
+export interface AppNotice {
+  id: number;
+  createdAt: number;
+  by: string;
+  owner?: number;
+  channel: "app" | "both";
+  rule?: string; // "" = an admin wrote it
+  ruleKey?: string;
+  audience: BroadcastAudience;
+  tag?: string;
+  planId?: number;
+  days?: number;
+  title: Texts;
+  body: Texts;
+  action?: string; // NoticeAction as JSON
+  priority: NoticePriority;
+  startAt: number; // 0 = at once
+  expireAt: number; // 0 = it stays
+  startedAt: number; // 0 = not sent yet
+  canceledAt?: number;
+  canceledBy?: string;
+  telegram?: string; // a "both": {"button":…} until it goes, then {"id":…} or {"error":…}
+  total: number;
+  delivered: number;
+  read: number;
+}
+
+export type NoticeRuleName = "expiry" | "data80" | "data100" | "update" | "shutdown" | "server";
+/** An automatic notification's settings (a language without its own text keeps the default wording). */
+export interface NoticeRule { on: boolean; days?: number; priority?: NoticePriority | ""; title?: Texts; body?: Texts }
+export interface NotifySettings {
+  rules: Record<NoticeRuleName, NoticeRule>;
+  every: number; // minutes between the app's background checks
+  defaults: Record<NoticeRuleName, { priority: NoticePriority; days?: number; title: Texts; body: Texts; fields: string[] }>;
+  stats: Partial<Record<NoticeRuleName, { total: number; delivered: number; read: number }>>;
+  recent: Partial<Record<NoticeRuleName, AppNotice[]>>;
+  app: { users: number; platforms: Record<string, number>; versions: Record<string, number>; release: string };
 }
 
 /** One person's conversation with support through the Telegram bot. */

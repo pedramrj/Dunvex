@@ -1,14 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Bot, CircleAlert, CircleCheck, CircleSlash, Megaphone, Send, Square, Tags, TestTube2, UserRound, UserX, Users as UsersIcon } from "lucide-react";
-import { api, type BroadcastAudience, type BroadcastInfo, type BroadcastRun } from "../lib/api";
-import { ago, cx } from "../lib/format";
+import { Bot, CalendarClock, CircleAlert, CircleCheck, CircleSlash, Megaphone, Package, Send, Smartphone, Square, Tags, TestTube2, UserRound, UserX, Users as UsersIcon } from "lucide-react";
+import { api, type AppNotice, type AudienceCount, type BroadcastAudience, type BroadcastChannel, type BroadcastInfo, type BroadcastRun, type NoticeLang } from "../lib/api";
+import { ago, cx, dateTime } from "../lib/format";
 import { useI18n, type Key } from "../lib/i18n";
-import { Badge, Button, Empty, Input, Label, Meter, Panel, Skeleton, Textarea, Toggle, useConfirm, useToast } from "../components/ui";
+import { Badge, Button, Chip, Empty, Input, Label, Meter, Panel, Segmented, Skeleton, Textarea, Toggle, useConfirm, useToast } from "../components/ui";
 import { PageHead, can, navigate, useSession } from "../App";
 import { TagChip, sameTag } from "../components/Tags";
+import { AppCompose, AppPreview, NOTICE_LANGS, NoticeHistory, appMsgBody, appMsgOk, emptyAppMsg, startOf, useLines, type AppMsg } from "../components/AppNotify";
 
 const MAX = 3500;
-const audiences: { id: Exclude<BroadcastAudience, "selected" | "tag">; key: Key; hint: Key; icon: typeof UsersIcon; color: string }[] = [
+const audiences: { id: Exclude<BroadcastAudience, "selected" | "tag" | "plan">; key: Key; hint: Key; icon: typeof UsersIcon; color: string }[] = [
   { id: "all", key: "bcAll", hint: "bcAllHint", icon: UsersIcon, color: "var(--primary2)" },
   { id: "active", key: "bcActive", hint: "bcActiveHint", icon: CircleCheck, color: "var(--ok)" },
   { id: "ending", key: "bcEnding", hint: "bcEndingHint", icon: CircleAlert, color: "var(--warn)" },
@@ -16,9 +17,13 @@ const audiences: { id: Exclude<BroadcastAudience, "selected" | "tag">; key: Key;
 ];
 const placeholders = ["{name}", "{days}", "{data}", "{link}"] as const;
 
-/** Broadcast: one message to many users through the Telegram bot. */
+/** How many of an audience a channel reaches now. */
+const reachOf = (c: AudienceCount | null | undefined, ch: BroadcastChannel) =>
+  !c ? null : { users: c.users, reach: ch === "telegram" ? c.linked : ch === "app" ? c.app : c.either ?? c.linked };
+
+/** Broadcast: one message to many users, through the Telegram bot, the Dunvex app or both. */
 export function BroadcastPage({ arg }: { arg?: string }) {
-  const { t, n } = useI18n();
+  const { t, n, lang } = useI18n();
   const { me } = useSession();
   const toast = useToast();
   const confirm = useConfirm();
@@ -32,8 +37,12 @@ export function BroadcastPage({ arg }: { arg?: string }) {
   const [html, setHtml] = useState(false);
   const [button, setButton] = useState(true);
   const [busy, setBusy] = useState("");
-  const [sel, setSel] = useState<{ users: number; linked: number } | null>(null);
+  const [sel, setSel] = useState<AudienceCount | null>(null);
   const [tag, setTag] = useState("");
+  const [plan, setPlan] = useState(0);
+  const [ch, setCh] = useState<BroadcastChannel | "">("");
+  const [msg, setMsg] = useState<AppMsg>(emptyAppMsg);
+  const [edLang, setEdLang] = useState<NoticeLang>(lang);
   const area = useRef<HTMLTextAreaElement>(null);
 
   const load = useCallback(() => api<BroadcastInfo>(`broadcasts?days=${days}`).then((r) => { setInfo(r); setErr(""); }).catch((e) => setErr(e.message)), [days]);
@@ -46,7 +55,7 @@ export function BroadcastPage({ arg }: { arg?: string }) {
   }, [running, load]);
   useEffect(() => {
     if (!picked.length) return;
-    api<{ users: number; linked: number }>("broadcasts/count", { body: { userIds: picked } }).then(setSel).catch(() => {});
+    api<AudienceCount>("broadcasts/count", { body: { userIds: picked } }).then(setSel).catch(() => {});
   }, [picked]);
 
   // the tag audience starts on the most used tag
@@ -54,9 +63,22 @@ export function BroadcastPage({ arg }: { arg?: string }) {
     const tags = info?.tags ?? [];
     if (tags.length && !tags.some((x) => sameTag(x.tag, tag))) setTag(tags[0].tag);
   }, [info, tag]);
+  // the plan audience starts on the plan with the most users
+  useEffect(() => {
+    const plans = info?.plans ?? [];
+    if (plans.length && !plans.some((x) => x.id === plan)) setPlan([...plans].sort((a, b) => b.users - a.users)[0].id);
+  }, [info, plan]);
+  const configured = !!info?.bot?.configured;
+  // the channel: Telegram as before when the bot is set up, otherwise the app
+  useEffect(() => { if (info && !ch) setCh(configured ? "telegram" : "app"); }, [info, ch, configured]);
+  const channel: BroadcastChannel = configured ? ch || "telegram" : "app";
+  const app = channel !== "telegram";
+  const lines = useLines(app && msg.act === "server" && isAdmin);
   const tagCount = info?.tags?.find((x) => sameTag(x.tag, tag));
-  const count = aud === "selected" ? sel : aud === "tag" ? tagCount : info?.counts[aud];
-  const req = () => ({ text, html, audience: aud, userIds: aud === "selected" ? picked : [], tag: aud === "tag" ? tag : "", days, button });
+  const planCount = info?.plans?.find((x) => x.id === plan);
+  const count = aud === "selected" ? sel : aud === "tag" ? tagCount : aud === "plan" ? planCount : info?.counts[aud];
+  const req = () => ({ text, html, audience: aud, userIds: aud === "selected" ? picked : [], tag: aud === "tag" ? tag : "", plan: aud === "plan" ? plan : 0, days, button });
+  const appReq = () => ({ ...req(), text: "", html: false, channel, app: appMsgBody(msg, lines) });
   const insert = (p: string) => {
     const el = area.current;
     if (!el) return setText(text + p);
@@ -66,7 +88,7 @@ export function BroadcastPage({ arg }: { arg?: string }) {
   };
   const test = () => {
     setBusy("test");
-    api<{ sent: number }>("broadcasts", { body: { ...req(), test: true } })
+    api<{ sent: number }>("broadcasts", { body: { ...(app ? appReq() : req()), test: true } })
       .then((r) => toast(t("bcTestSent").replace("{n}", n(r.sent))))
       .catch((e) => toast(e.message, "error")).finally(() => setBusy(""));
   };
@@ -78,53 +100,82 @@ export function BroadcastPage({ arg }: { arg?: string }) {
       .then(() => { toast(t("bcStarted")); setText(""); load(); })
       .catch((e) => toast(e.message, "error")).finally(() => setBusy(""));
   };
+  const sendApp = async () => {
+    const start = startOf(msg);
+    const ok = start
+      ? await confirm({ title: t("ntConfirmLater").replace("{when}", dateTime(start, lang)), body: t("ntConfirmLaterBody"), confirmLabel: t("ntScheduleFor").replace("{n}", n(count?.users ?? 0)) })
+      : await confirm({ title: t("ntConfirmApp").replace("{n}", n(count?.users ?? 0)),
+          body: t("ntConfirmAppBody").replace("{app}", n(count?.app ?? 0)) + (channel === "both" ? " " + t("bcConfirmBody") : ""), confirmLabel: t("bcSendNow") });
+    if (!ok) return;
+    setBusy("send");
+    api<AppNotice>("broadcasts", { body: appReq() })
+      .then(() => { toast(t(start ? "ntScheduled" : "ntSent")); setMsg(emptyAppMsg()); load(); })
+      .catch((e) => toast(e.message, "error")).finally(() => setBusy(""));
+  };
   const stop = (id: number) => api(`broadcasts/${id}/cancel`, { method: "POST" }).then(load).catch((e) => toast(e.message, "error"));
 
   if (!info) return err ? <Empty icon={<Megaphone className="size-7" />} title={err} /> : <div className="grid gap-4"><Skeleton className="h-16" /><Skeleton className="h-96" /></div>;
-  const configured = !!info.bot?.configured;
   const linkedAll = info.counts.all.linked, usersAll = info.counts.all.users;
+  const appOk = appMsgOk(msg, lines);
+  const owner = can(me.admin.role, "owner");
 
   return (
     <div>
       <PageHead title={t("broadcast")}
-        sub={configured ? (
+        sub={
           <span className="inline-flex flex-wrap items-center gap-x-3 gap-y-1">
-            {info.bot?.username && <span className="inline-flex items-center gap-1.5"><Bot className="size-3.5 text-ink3" /><bdi dir="ltr">@{info.bot.username}</bdi></span>}
-            <span>{t("bcReach").replace("{linked}", n(linkedAll)).replace("{users}", n(usersAll))}</span>
+            {configured && info.bot?.username && <span className="inline-flex items-center gap-1.5"><Bot className="size-3.5 text-ink3" /><bdi dir="ltr">@{info.bot.username}</bdi></span>}
+            {configured && <span>{t("bcReach").replace("{linked}", n(linkedAll)).replace("{users}", n(usersAll))}</span>}
+            <span className="inline-flex items-center gap-1.5"><Smartphone className="size-3.5 text-ink3" />{t("ntReachApp").replace("{app}", n(info.counts.all.app ?? 0)).replace("{users}", n(usersAll))}</span>
           </span>
-        ) : undefined} />
+        } />
 
-      {!configured ? (
-        <div className="glass rounded-[20px]">
-          <Empty icon={<Bot className="size-7" />} title={t("bcNoBot")} hint={t("bcNoBotHint")}
-            action={can(me.admin.role, "owner") && <Button variant="primary" onClick={() => navigate("settings", "telegram")}>{t("bcSetUpBot")}</Button>} />
-        </div>
-      ) : (
         <div className="flex flex-col gap-[var(--gap)]">
           {running && <Progress run={running} onStop={() => stop(running.id)} />}
 
           <div className="grid gap-[var(--gap)] xl:grid-cols-12 items-start">
             <Panel className="xl:col-span-7" icon={<Megaphone className="size-4" />} title={t("bcCompose")}>
+              <Label>{t("ntChannel")}</Label>
+              <Segmented value={channel} onChange={(v) => setCh(v)}
+                options={(configured ? (["telegram", "app", "both"] as const) : (["app"] as const)).map((c) => ({
+                  value: c, label: <span className="inline-flex items-center gap-1.5">{c === "telegram" ? <Send className="size-3.5" /> : c === "app" ? <Smartphone className="size-3.5" /> : <Megaphone className="size-3.5" />}{t(c === "telegram" ? "ntChTelegram" : c === "app" ? "ntChApp" : "ntChBoth")}</span>,
+                }))} />
+              <p className="mt-2 mb-5 text-[12px] text-ink3 leading-relaxed">
+                {t(channel === "telegram" ? "ntChTelegramHint" : channel === "app" ? "ntChAppHint" : "ntChBothHint")}
+                {!configured && <> {t("ntNoBotChannel")}{owner && <> <button type="button" className="text-primary2 hover:underline" onClick={() => navigate("settings", "telegram")}>{t("bcSetUpBot")}</button></>}</>}
+              </p>
+
               <Label>{t("bcWho")}</Label>
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                 {picked.length > 0 && (
                   <AudienceCard on={aud === "selected"} onClick={() => setAud("selected")} icon={<UserRound className="size-4" />} color="var(--color-cyan)"
-                    label={t("bcSelected")} count={sel} className="col-span-2 sm:col-span-4" />
+                    label={t("bcSelected")} count={reachOf(sel, channel)} className="col-span-2 sm:col-span-4" />
                 )}
                 {audiences.map((a) => (
                   <AudienceCard key={a.id} on={aud === a.id} onClick={() => setAud(a.id)} icon={<a.icon className="size-4" />} color={a.color}
-                    label={t(a.key)} count={info.counts[a.id]} title={t(a.hint)} />
+                    label={t(a.key)} count={reachOf(info.counts[a.id], channel)} title={t(a.hint)} />
                 ))}
                 {(info.tags?.length ?? 0) > 0 && (
                   <AudienceCard on={aud === "tag"} onClick={() => setAud("tag")} icon={<Tags className="size-4" />} color="var(--cyan)"
-                    label={aud === "tag" && tag ? <>{t("bcByTag")} · <bdi className="chip-tag">#{tag}</bdi></> : t("bcByTag")} count={tagCount ?? null} title={t("bcTagHint")} className="col-span-2 sm:col-span-4" />
+                    label={aud === "tag" && tag ? <>{t("bcByTag")} · <bdi className="chip-tag">#{tag}</bdi></> : t("bcByTag")} count={reachOf(tagCount, channel)} title={t("bcTagHint")} className="col-span-2 sm:col-span-4" />
+                )}
+                {(info.plans?.length ?? 0) > 0 && (
+                  <AudienceCard on={aud === "plan"} onClick={() => setAud("plan")} icon={<Package className="size-4" />} color="var(--primary2)"
+                    label={aud === "plan" && planCount ? <>{t("ntByPlan")} · <bdi>{planCount.name}</bdi></> : t("ntByPlan")} count={reachOf(planCount, channel)} title={t("ntPlanHint")} className="col-span-2 sm:col-span-4" />
                 )}
               </div>
               {aud === "tag" && (info.tags?.length ?? 0) > 0 && (
                 <div className="mt-2.5 flex flex-wrap gap-1.5" role="group" aria-label={t("bcByTag")}>
                   {info.tags!.map((x) => (
-                    <TagChip key={x.tag} tag={x.tag} count={x.linked} active={sameTag(x.tag, tag)} onClick={() => setTag(x.tag)}
-                      title={t("bcTagReach").replace("{linked}", n(x.linked)).replace("{users}", n(x.users))} />
+                    <TagChip key={x.tag} tag={x.tag} count={reachOf(x, channel)?.reach} active={sameTag(x.tag, tag)} onClick={() => setTag(x.tag)}
+                      title={channel === "telegram" ? t("bcTagReach").replace("{linked}", n(x.linked)).replace("{users}", n(x.users)) : t("ntReachApp").replace("{app}", n(x.app ?? 0)).replace("{users}", n(x.users))} />
+                  ))}
+                </div>
+              )}
+              {aud === "plan" && (info.plans?.length ?? 0) > 0 && (
+                <div className="mt-2.5 flex flex-wrap gap-1.5" role="group" aria-label={t("ntByPlan")}>
+                  {info.plans!.map((x) => (
+                    <Chip key={x.id} active={x.id === plan} onClick={() => setPlan(x.id)} count={reachOf(x, channel)?.reach}><bdi className="truncate">{x.name}</bdi></Chip>
                   ))}
                 </div>
               )}
@@ -136,10 +187,21 @@ export function BroadcastPage({ arg }: { arg?: string }) {
                       <Input type="number" min={1} max={60} value={days} onChange={(e) => setDays(Math.max(1, Math.min(60, +e.target.value || 7)))} className="num !h-8 !w-16 text-center" />
                       {t("days")}</span>
                   </span>
-                ) : aud === "selected" ? t("bcSelectedHint") : aud === "tag" ? t("bcTagHint") : t(audiences.find((a) => a.id === aud)!.hint)}
-                {" "}{t("bcOnlyLinked")}
+                ) : aud === "selected" ? t("bcSelectedHint") : aud === "tag" ? t("bcTagHint") : aud === "plan" ? t("ntPlanHint") : t(audiences.find((a) => a.id === aud)!.hint)}
+                {" "}{t(channel === "telegram" ? "bcOnlyLinked" : channel === "app" ? "ntOnlyApp" : "ntOnlyEither")}
               </p>
 
+              {app ? (
+                <div className="mt-5">
+                  <AppCompose m={msg} set={setMsg} lang={edLang} setLang={setEdLang} release={info.app?.release ?? ""} servers={lines} canPickServer={isAdmin} />
+                  {channel === "both" && (
+                    <div className="mt-5 flex flex-col gap-3">
+                      <Toggle checked={button} onChange={setButton} label={t("bcButton")} hint={t("bcButtonHint")} />
+                      <p className="text-[12px] text-ink3">{t("ntBothTelegram")}</p>
+                    </div>
+                  )}
+                </div>
+              ) : (<>
               <div className="mt-5">
                 <Label hint={<span className={cx("num", text.length > MAX && "text-bad")}>{n(text.length)} / {n(MAX)}</span>}>{t("bcMessage")}</Label>
                 <Textarea ref={area} dir="auto" rows={8} value={text} onChange={(e) => setText(e.target.value)} placeholder={t("bcPlaceholder")} className="leading-relaxed" />
@@ -156,34 +218,51 @@ export function BroadcastPage({ arg }: { arg?: string }) {
                 <Toggle checked={html} onChange={setHtml} label={t("bcHtml")} hint={t("bcHtmlHint")} />
                 <Toggle checked={button} onChange={setButton} label={t("bcButton")} hint={t("bcButtonHint")} />
               </div>
+              </>)}
 
               <div className="mt-6 pt-4 border-t border-hair flex flex-wrap items-center justify-end gap-2">
-                {isAdmin && <Button icon={<TestTube2 className="size-4" />} loading={busy === "test"} disabled={!text.trim() || !!busy} onClick={test}>{t("bcTest")}</Button>}
-                <Button variant="primary" icon={<Send className="size-4" />} loading={busy === "send"}
-                  disabled={!text.trim() || text.length > MAX || !count?.linked || !!running || !!busy} onClick={send}>
-                  {t("bcSendTo").replace("{n}", n(count?.linked ?? 0))}
-                </Button>
+                {isAdmin && channel !== "app" && (
+                  <Button icon={<TestTube2 className="size-4" />} loading={busy === "test"} title={channel === "both" ? t("ntTestBoth") : undefined}
+                    disabled={(channel === "both" ? !appOk : !text.trim()) || !!busy} onClick={test}>{t("bcTest")}</Button>
+                )}
+                {app ? (
+                  <Button variant="primary" icon={msg.later ? <CalendarClock className="size-4" /> : <Send className="size-4" />} loading={busy === "send"}
+                    disabled={!appOk || !count?.users || !!busy} onClick={sendApp}>
+                    {t(msg.later ? "ntScheduleFor" : "bcSendTo").replace("{n}", n(count?.users ?? 0))}
+                  </Button>
+                ) : (
+                  <Button variant="primary" icon={<Send className="size-4" />} loading={busy === "send"}
+                    disabled={!text.trim() || text.length > MAX || !count?.linked || !!running || !!busy} onClick={send}>
+                    {t("bcSendTo").replace("{n}", n(count?.linked ?? 0))}
+                  </Button>
+                )}
               </div>
-              {!info.userBot && <p className="mt-3 text-[12px] text-warn">{t("bcUserBotOff")}</p>}
+              {channel !== "app" && !info.userBot && <p className="mt-3 text-[12px] text-warn">{t("bcUserBotOff")}</p>}
             </Panel>
 
             {/* the panel itself is position:relative, so the sticky part is its wrapper */}
             <div className="xl:col-span-5 xl:sticky xl:top-24">
               <Panel title={t("bcPreview")} sub={t("bcPreviewSub")}>
-                <TelegramPreview text={text} html={html} button={button} />
+                {app ? <AppPreview m={msg} lang={edLang} /> : <TelegramPreview text={text} html={html} button={button} />}
+                {channel === "both" && (
+                  <div className="mt-4">
+                    <div className="text-[11.5px] text-ink3 mb-1.5 inline-flex items-center gap-1.5"><Send className="size-3.5" />{t("ntChTelegram")}</div>
+                    <TelegramPreview text={bothText(msg, info.bot?.lang === "en" ? "en" : "fa")} html button={button} />
+                  </div>
+                )}
               </Panel>
             </div>
           </div>
 
-          <History list={info.history} />
+          {(app || info.notices.length > 0) && <NoticeHistory list={info.notices} onChange={load} plans={info.plans} />}
+          {configured && <History list={info.history} />}
         </div>
-      )}
     </div>
   );
 }
 
 function AudienceCard({ on, onClick, icon, color, label, count, title, className }: {
-  on: boolean; onClick: () => void; icon: ReactNode; color: string; label: ReactNode; count?: { users: number; linked: number } | null; title?: string; className?: string;
+  on: boolean; onClick: () => void; icon: ReactNode; color: string; label: ReactNode; count?: { users: number; reach: number } | null; title?: string; className?: string;
 }) {
   const { n } = useI18n();
   return (
@@ -194,7 +273,7 @@ function AudienceCard({ on, onClick, icon, color, label, count, title, className
         <span className="grid place-items-center size-7 rounded-lg shrink-0" style={{ color, background: `color-mix(in oklab, ${color} 14%, transparent)` }}>{icon}</span>
         <span className="leading-snug line-clamp-2">{label}</span>
       </div>
-      <div className="mt-2 num text-[20px] font-bold leading-none">{count ? n(count.linked) : "—"}
+      <div className="mt-2 num text-[20px] font-bold leading-none">{count ? n(count.reach) : "—"}
         <span className="text-[12px] font-normal text-ink3"> / {count ? n(count.users) : "—"}</span>
       </div>
     </button>
@@ -203,7 +282,16 @@ function AudienceCard({ on, onClick, icon, color, label, count, title, className
 
 // ---------------------------------------------------------------- preview
 
-const SAMPLE: Record<string, string> = { "{name}": "ali", "{days}": "12", "{data}": "23.4 GiB", "{link}": "https://example.com/sub/a1b2c3" };
+const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+/** A "both" as Telegram gets it: the title in bold, then the text, in the bot's language, else English, else the
+ * first language written (pairIn and telegramText on the server). */
+const bothText = (m: AppMsg, lang: NoticeLang) => {
+  const l = [lang, "en" as const, ...NOTICE_LANGS.map((x) => x.code)].find((c) => (m.title[c] ?? "").trim() || (m.body[c] ?? "").trim());
+  const title = l ? (m.title[l] ?? "").trim() : "", body = l ? (m.body[l] ?? "").trim() : "";
+  return ((title ? "<b>" + esc(title) + "</b>\n\n" : "") + esc(body)).trim();
+};
+
+const SAMPLE: Record<string, string> = { "{name}": "ali", "{days}": "12", "{data}": "23.40 GiB", "{link}": "https://example.com/sub/a1b2c3" };
 
 /** The message as a user's Telegram shows it: Telegram's HTML tags drawn, the rest as text. */
 function TelegramPreview({ text, html, button }: { text: string; html: boolean; button: boolean }) {
