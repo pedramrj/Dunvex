@@ -121,6 +121,7 @@ var addedColumns = []struct{ table, column, def string }{
 	{"users", "tg_chat", "BIGINT NOT NULL DEFAULT 0"},
 	{"users", "notified", "TEXT NOT NULL DEFAULT ''"},
 	{"users", "tags", "TEXT NOT NULL DEFAULT '[]'"},
+	{"users", "user_key", "TEXT NOT NULL DEFAULT ''"}, // per-user Velox/Nox stream key
 	{"admins", "role", "TEXT NOT NULL DEFAULT 'owner'"},
 	{"admins", "totp_secret", "TEXT NOT NULL DEFAULT ''"},
 	{"admins", "max_users", "BIGINT NOT NULL DEFAULT 0"},
@@ -437,6 +438,7 @@ type User struct {
 	TGChat       int64    `json:"-"`           // Telegram chat bound to this user
 	Notified     string   `json:"-"`           // warnings already sent (comma list)
 	Tags         []string `json:"tags"`        // the owner's labels: "vip", "family", "trial"…
+	UserKey      string   `json:"userKey"`     // per-user Velox/Nox stream key (std base64 of 32 bytes)
 
 	// ResetUsage makes the next UpdateUser zero the period counters. Without
 	// it UpdateUser leaves them alone, so traffic counted meanwhile is kept.
@@ -500,7 +502,7 @@ func (u *User) AllowsInbound(id int64) bool {
 
 const userCols = `id,name,uuid,password,sub_token,enabled,data_limit,used_up,used_down,lifetime_used,expire_at,duration_days,
 	first_use_at,reset_period,last_reset_at,inbound_ids,note,wg_private,wg_public,wg_index,created_at,last_online_at,
-	ip_limit,paused_until,owner_id,tg_chat,notified,tags`
+	ip_limit,paused_until,owner_id,tg_chat,notified,tags,user_key`
 
 type scanner interface{ Scan(dest ...any) error }
 
@@ -511,7 +513,7 @@ func scanUser(r scanner) (*User, error) {
 	err := r.Scan(&u.ID, &u.Name, &u.UUID, &u.Password, &u.SubToken, &enabled, &u.DataLimit, &u.UsedUp, &u.UsedDown,
 		&u.LifetimeUsed, &u.ExpireAt, &u.DurationDays, &u.FirstUseAt, &u.ResetPeriod, &u.LastResetAt, &ids, &u.Note,
 		&u.WGPrivate, &u.WGPublic, &u.WGIndex, &u.CreatedAt, &u.LastOnlineAt,
-		&u.IPLimit, &u.PausedUntil, &u.OwnerID, &u.TGChat, &u.Notified, &tags)
+		&u.IPLimit, &u.PausedUntil, &u.OwnerID, &u.TGChat, &u.Notified, &tags, &u.UserKey)
 	if err != nil {
 		return nil, err
 	}
@@ -615,12 +617,12 @@ func createUser(q execer, u *User) error {
 	}
 	res, err := q.Exec(`INSERT INTO users(name,uuid,password,sub_token,enabled,data_limit,used_up,used_down,lifetime_used,
 		expire_at,duration_days,first_use_at,reset_period,last_reset_at,inbound_ids,note,wg_private,wg_public,wg_index,created_at,last_online_at,
-		ip_limit,paused_until,owner_id,tg_chat,notified,tags)
-		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		ip_limit,paused_until,owner_id,tg_chat,notified,tags,user_key)
+		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		u.Name, u.UUID, u.Password, u.SubToken, b2i(u.Enabled), u.DataLimit, u.UsedUp, u.UsedDown, u.LifetimeUsed,
 		u.ExpireAt, u.DurationDays, u.FirstUseAt, u.ResetPeriod, u.LastResetAt, string(ids), u.Note,
 		u.WGPrivate, u.WGPublic, u.WGIndex, u.CreatedAt, u.LastOnlineAt,
-		u.IPLimit, u.PausedUntil, u.OwnerID, u.TGChat, u.Notified, string(tags))
+		u.IPLimit, u.PausedUntil, u.OwnerID, u.TGChat, u.Notified, string(tags), u.UserKey)
 	if err != nil {
 		if isDuplicate(err) {
 			return fmt.Errorf("a user named %q already exists", u.Name)
@@ -647,10 +649,10 @@ func updateUser(q execer, u *User) error {
 	_, err := q.Exec(`UPDATE users SET name=?,uuid=?,password=?,sub_token=?,enabled=?,data_limit=?,
 		used_up=CASE WHEN ?=1 THEN 0 ELSE used_up END, used_down=CASE WHEN ?=1 THEN 0 ELSE used_down END,
 		expire_at=?,duration_days=?,first_use_at=?,reset_period=?,last_reset_at=?,inbound_ids=?,note=?,
-		ip_limit=?,paused_until=?,owner_id=?,tg_chat=?,notified=?,tags=? WHERE id=?`,
+		ip_limit=?,paused_until=?,owner_id=?,tg_chat=?,notified=?,tags=?,user_key=? WHERE id=?`,
 		u.Name, u.UUID, u.Password, u.SubToken, b2i(u.Enabled), u.DataLimit, reset, reset,
 		u.ExpireAt, u.DurationDays, u.FirstUseAt, u.ResetPeriod, u.LastResetAt, string(ids), u.Note,
-		u.IPLimit, u.PausedUntil, u.OwnerID, u.TGChat, u.Notified, string(tags), u.ID)
+		u.IPLimit, u.PausedUntil, u.OwnerID, u.TGChat, u.Notified, string(tags), u.UserKey, u.ID)
 	if err != nil && isDuplicate(err) {
 		return fmt.Errorf("a user named %q already exists", u.Name)
 	}
