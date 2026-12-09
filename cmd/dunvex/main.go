@@ -397,6 +397,7 @@ func serve(home string) error {
 		go srv.RunISP(stopMgr)          // what each operator's traffic rides on, for the subscriptions' order
 		go srv.RunBackups(stopMgr)      // automatic backups, kept here and sent off the server
 		go srv.RunSeries(stopMgr)       // the analytics series' minutes
+		go srv.RunNotices(stopMgr)      // the app notifications' schedule and automatic notices
 	}
 
 	srv.ApplyOldLinks() // the ports another panel's old subscription links come to

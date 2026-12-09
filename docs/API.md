@@ -77,9 +77,11 @@ Role: **R** any admin (resellers see only their own users), **A** admin or owner
 | POST | `/cores/{name}/install` | O | Install or update a core |
 | GET / PUT | `/settings` | O | Read or change settings |
 | GET | `/broadcasts` | R | Broadcast audiences, the bot's state and the history; see [BROADCAST.md](BROADCAST.md) |
-| POST | `/broadcasts` | R | Send a message to users through the Telegram bot (or a test to the bot's admins); `"audience":"tag","tag":"vip"` reaches one tag |
+| POST | `/broadcasts` | R | Send a message to users through the Telegram bot (or a test to the bot's admins); `"audience":"tag","tag":"vip"` reaches one tag; `"channel":"app"` or `"both"` sends to the Dunvex app |
 | POST | `/broadcasts/count` | R | How many of the picked users the bot can reach |
 | POST | `/broadcasts/{id}/cancel` | R | Stop the running broadcast |
+| POST | `/broadcasts/app/{id}/cancel` | R | Take back a notification to the Dunvex app; see [NOTIFICATIONS.md](NOTIFICATIONS.md) |
+| GET / PUT | `/notify/settings` | O | The app's automatic notifications and how often it checks |
 | GET | `/backups` | O | Backup settings, the backups on the server and recent runs; see [BACKUP.md](BACKUP.md) |
 | PUT | `/backups/settings` | O | Schedule, rotation, Telegram, passphrase, S3 bucket |
 | POST | `/backups` | O | Make a backup now (`{"offsite": true}` sends it to Telegram and the bucket) |

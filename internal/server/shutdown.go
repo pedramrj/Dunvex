@@ -520,6 +520,7 @@ func (s *Server) noteNetState(n *store.Node, prev, now *relay.NetReport) {
 	for _, c := range now.History {
 		if c.At > last {
 			s.St.Log("node", "relay %s: network %s → %s (%s)", n.Name, c.From, c.To, c.Why)
+			s.noticeNetState(n, c.From, c.To) // the app's shutdown notice (notify_rules.go)
 		}
 	}
 }
