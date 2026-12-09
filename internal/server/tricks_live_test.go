@@ -121,7 +121,7 @@ func TestTricksOnRealCores(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	srv := &Server{Home: dir, Version: "test", St: st, Sys: sysinfo.NewSampler(),
+	srv := &Server{Home: dir, Version: "test", St: st, Sys: sysinfo.NewOfflineSampler(),
 		HealthRunner: &health.Runner{BinDir: bin, Parallel: 4, Timeout: 30 * time.Second}}
 	srv.Mgr = engine.NewManager(st, bin, filepath.Join(dir, "run"), func() protocol.Env { return srv.Env() })
 	srv.Mgr.Xray.APIPort, srv.Mgr.SingBox.APIPort = livePort(t), livePort(t)
@@ -248,7 +248,7 @@ func TestWireGuardNoiseOnRealXray(t *testing.T) {
 	if err := st.CreateInbound(in); err != nil {
 		t.Fatal(err)
 	}
-	srv := &Server{Home: dir, Version: "test", St: st, Sys: sysinfo.NewSampler(), HealthRunner: &health.Runner{BinDir: bin, Timeout: 30 * time.Second}}
+	srv := &Server{Home: dir, Version: "test", St: st, Sys: sysinfo.NewOfflineSampler(), HealthRunner: &health.Runner{BinDir: bin, Timeout: 30 * time.Second}}
 	srv.Mgr = engine.NewManager(st, bin, filepath.Join(dir, "run"), func() protocol.Env { return srv.Env() })
 	srv.Mgr.Xray.APIPort = livePort(t)
 	defer srv.Mgr.Xray.Stop()
@@ -379,7 +379,7 @@ func TestXHTTPSplitOnRealXray(t *testing.T) {
 	if err := st.CreateInbound(in); err != nil {
 		t.Fatal(err)
 	}
-	srv := &Server{Home: dir, Version: "test", St: st, Sys: sysinfo.NewSampler(), HealthRunner: &health.Runner{BinDir: bin, Timeout: 30 * time.Second}}
+	srv := &Server{Home: dir, Version: "test", St: st, Sys: sysinfo.NewOfflineSampler(), HealthRunner: &health.Runner{BinDir: bin, Timeout: 30 * time.Second}}
 	srv.Mgr = engine.NewManager(st, bin, filepath.Join(dir, "run"), func() protocol.Env { return srv.Env() })
 	srv.Mgr.Xray.APIPort = livePort(t)
 	defer srv.Mgr.Xray.Stop()

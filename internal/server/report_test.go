@@ -31,7 +31,7 @@ func TestDiagnostics(t *testing.T) {
 	st.CreateAdmin(&store.Admin{Username: "seller", PasswordHash: rhash, Role: store.RoleReseller, Enabled: true, MaxUsers: 10})
 	shash, _ := HashPassword("helper-pass-1")
 	st.CreateAdmin(&store.Admin{Username: "helper", PasswordHash: shash, Role: store.RoleSupport, Enabled: true})
-	srv := &Server{Home: dir, Version: "test", St: st, Sys: sysinfo.NewSampler()}
+	srv := &Server{Home: dir, Version: "test", St: st, Sys: sysinfo.NewOfflineSampler()}
 	srv.Mgr = engine.NewManager(st, filepath.Join(dir, "bin"), filepath.Join(dir, "run"), func() protocol.Env { return srv.Env() })
 	ts := httptest.NewServer(srv.Handler())
 	defer ts.Close()

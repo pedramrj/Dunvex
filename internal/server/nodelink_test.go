@@ -85,7 +85,7 @@ func joiningNode(t *testing.T, j node.Join, host string) (fp string, st *store.S
 // linkNode joins a node made in dir with j and keeps its link to the panel.
 func linkNode(t *testing.T, nst *store.Store, dir string, j node.Join, host string) (fp string, stop func()) {
 	t.Helper()
-	agent := &node.Agent{Version: "test", St: nst, Sys: sysinfo.NewSampler(), Env: func() protocol.Env { return protocol.Env{Host: host} }}
+	agent := &node.Agent{Version: "test", St: nst, Sys: sysinfo.NewOfflineSampler(), Env: func() protocol.Env { return protocol.Env{Host: host} }}
 	agent.Mgr = engine.NewManager(nst, filepath.Join(dir, "bin"), filepath.Join(dir, "run"), agent.Env)
 	if err := node.JoinWith(nst, j); err != nil {
 		t.Fatal(err)

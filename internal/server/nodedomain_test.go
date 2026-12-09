@@ -60,7 +60,7 @@ func TestNodeDomainAndUpdate(t *testing.T) {
 	os.WriteFile(exe, []byte("Dunvex v1.0.0"), 0o755)
 	var restarts atomic.Int32
 	issue := make(chan struct{})
-	agent := &node.Agent{Version: "v1.0.0", St: nst, Sys: sysinfo.NewSampler(), CertDir: certDir, Executable: exe,
+	agent := &node.Agent{Version: "v1.0.0", St: nst, Sys: sysinfo.NewOfflineSampler(), CertDir: certDir, Executable: exe,
 		Env: func() protocol.Env { return node.EnvFor(nst, certDir, "127.0.0.1", "") },
 		Obtain: func(dir, domain, email string) (string, string, bool, error) {
 			<-issue
@@ -92,7 +92,7 @@ func TestNodeDomainAndUpdate(t *testing.T) {
 	st.UpsertAdmin("boss", hash)
 	st.SetSetting("host", "127.0.0.1")
 	st.SetSetting("acme_email", "owner@example.com")
-	srv := &Server{Home: dir, Version: "v1.1.0", St: st, Sys: sysinfo.NewSampler(),
+	srv := &Server{Home: dir, Version: "v1.1.0", St: st, Sys: sysinfo.NewOfflineSampler(),
 		SelfBinary: func() ([]byte, error) { return []byte("Dunvex v1.1.0"), nil }}
 	srv.Mgr = engine.NewManager(st, dir, filepath.Join(dir, "run"), func() protocol.Env { return srv.Env() })
 	ts := httptest.NewServer(srv.Handler())

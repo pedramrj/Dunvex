@@ -36,7 +36,7 @@ func TestPebbleDomainsCertificate(t *testing.T) {
 	st.CreateInbound(&store.Inbound{Preset: tp.ID, Port: tp.DefaultPort, Enabled: true, Params: protocol.Defaults(tp, nil, "vpn.dunvex.test")})
 	st.CreateUser(&store.User{Name: "sara", UUID: util.UUID(), Password: "sara-pass-0123456789", SubToken: "sara-token-0123456789", Enabled: true, ResetPeriod: "none"})
 
-	srv := &Server{Home: dir, Version: "test", St: st, Sys: sysinfo.NewSampler()}
+	srv := &Server{Home: dir, Version: "test", St: st, Sys: sysinfo.NewOfflineSampler()}
 	srv.Mgr = engine.NewManager(st, dir, filepath.Join(dir, "run"), func() protocol.Env { return srv.Env() })
 	srv.dom.acmeDir, srv.dom.acmeHTTP, srv.dom.httpAddr, srv.dom.noKick = p.Dir, p.HTTP, p.HTTP01, true
 	srv.InitDomains()

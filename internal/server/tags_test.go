@@ -24,7 +24,7 @@ func TestUserTags(t *testing.T) {
 	rhash, _ := HashPassword("seller-pass-1")
 	seller := &store.Admin{Username: "seller", PasswordHash: rhash, Role: store.RoleReseller, Enabled: true, MaxUsers: 10}
 	st.CreateAdmin(seller)
-	srv := &Server{Home: dir, Version: "test", St: st, Sys: sysinfo.NewSampler()}
+	srv := &Server{Home: dir, Version: "test", St: st, Sys: sysinfo.NewOfflineSampler()}
 	srv.Mgr = engine.NewManager(st, dir, filepath.Join(dir, "run"), func() protocol.Env { return srv.Env() })
 	ts := httptest.NewServer(srv.Handler())
 	defer ts.Close()

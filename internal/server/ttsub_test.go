@@ -29,7 +29,7 @@ func TestTrustTunnelSubscription(t *testing.T) {
 	defer st.Close()
 	hash, _ := HashPassword("owner-pass-1")
 	st.UpsertAdmin("boss", hash)
-	srv := &Server{Home: dir, Version: "test", St: st, Sys: sysinfo.NewSampler()}
+	srv := &Server{Home: dir, Version: "test", St: st, Sys: sysinfo.NewOfflineSampler()}
 	srv.Mgr = engine.NewManager(st, filepath.Join(dir, "bin"), filepath.Join(dir, "run"), func() protocol.Env { return srv.Env() })
 	os.MkdirAll(filepath.Join(dir, "bin"), 0o755)
 	os.WriteFile(srv.Mgr.TT.Bin(), []byte("stand-in"), 0o755) // present, so nothing is downloaded

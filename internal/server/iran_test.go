@@ -32,7 +32,7 @@ func iranServer(t *testing.T) (*Server, *store.Store) {
 	hash, _ := HashPassword("owner-pass-1")
 	st.UpsertAdmin("boss", hash)
 	engine.EnsureHealthKey(st)
-	srv := &Server{Home: dir, Version: "test", St: st, Sys: sysinfo.NewSampler()}
+	srv := &Server{Home: dir, Version: "test", St: st, Sys: sysinfo.NewOfflineSampler()}
 	srv.Mgr = engine.NewManager(st, dir, filepath.Join(dir, "run"), func() protocol.Env { return srv.Env() })
 	return srv, st
 }

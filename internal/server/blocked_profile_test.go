@@ -30,7 +30,7 @@ func TestBlockedProfilesRefuseTraffic(t *testing.T) {
 	}
 	defer st.Close()
 	st.SetSetting("sub_base_url", "https://sub.example.com:2096")
-	srv := &Server{Home: dir, Version: "test", St: st, Sys: sysinfo.NewSampler()}
+	srv := &Server{Home: dir, Version: "test", St: st, Sys: sysinfo.NewOfflineSampler()}
 	srv.Mgr = engine.NewManager(st, filepath.Join(dir, "bin"), filepath.Join(dir, "run"), func() protocol.Env { return srv.Env() })
 	st.CreateInbound(&store.Inbound{Preset: "vless-reality-universal", Port: 443, Enabled: true, Params: protocol.Defaults(protocol.Get("vless-reality-universal"), nil, "")})
 	now := time.Now().Unix()

@@ -16,7 +16,7 @@ func veloxTestServer(t *testing.T) (*Server, *store.Store) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { st.Close() })
-	return &Server{Home: t.TempDir(), Version: "test", St: st, Sys: sysinfo.NewSampler()}, st
+	return &Server{Home: t.TempDir(), Version: "test", St: st, Sys: sysinfo.NewOfflineSampler()}, st
 }
 
 // veloxEntryFor builds the app entry-data for one Velox user inbound, reached

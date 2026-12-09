@@ -65,7 +65,7 @@ func TestWebhooksAndMetrics(t *testing.T) {
 	st.CreateAdmin(&store.Admin{Username: "helper", PasswordHash: ahash, Role: store.RoleAdmin, Enabled: true})
 	st.SetSetting("host", "127.0.0.1")
 	st.SetSetting("sub_title", "Test Panel")
-	srv := &Server{Home: dir, Version: "v1.19.0", St: st, Sys: sysinfo.NewSampler()}
+	srv := &Server{Home: dir, Version: "v1.19.0", St: st, Sys: sysinfo.NewOfflineSampler()}
 	srv.Mgr = engine.NewManager(st, dir, filepath.Join(dir, "run"), func() protocol.Env { return srv.Env() })
 	srv.Hooks = &webhook.Sender{St: st, Version: srv.Version, Panel: func() string { return st.GetSetting("sub_title", "") }, Backoff: []time.Duration{}}
 	st.OnLog = srv.OnEvent

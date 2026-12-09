@@ -24,7 +24,7 @@ func TestSendFileToAdmins(t *testing.T) {
 	}
 	defer st.Close()
 	mgr := engine.NewManager(st, dir, filepath.Join(dir, "run"), func() protocol.Env { return protocol.Env{} })
-	b := New(Deps{St: st, Mgr: mgr, Sys: sysinfo.NewSampler(), Version: "test"})
+	b := New(Deps{St: st, Mgr: mgr, Sys: sysinfo.NewOfflineSampler(), Version: "test"})
 	if _, err := b.SendFileToAdmins("x.db.gz", []byte("x"), "c"); !errors.Is(err, backup.ErrNoTelegram) {
 		t.Fatalf("no bot: %v", err)
 	}

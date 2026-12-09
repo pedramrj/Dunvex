@@ -101,7 +101,7 @@ func TestSupportAPI(t *testing.T) {
 	os.MkdirAll(filepath.Join(dir, "support"), 0o700)
 	os.WriteFile(filepath.Join(dir, "support", "sam.jpg"), []byte{0xFF, 0xD8, 0xFF, 0xE0, 1, 2, 3}, 0o600)
 
-	srv := &Server{Home: dir, Version: "test", St: st, Sys: sysinfo.NewSampler()}
+	srv := &Server{Home: dir, Version: "test", St: st, Sys: sysinfo.NewOfflineSampler()}
 	srv.Mgr = engine.NewManager(st, dir, filepath.Join(dir, "run"), func() protocol.Env { return srv.Env() })
 	ts := httptest.NewServer(srv.Handler())
 	defer ts.Close()

@@ -21,7 +21,7 @@ func TestRelayPortClash(t *testing.T) {
 	}
 	defer st.Close()
 	st.SetSetting("host", "198.51.100.1") // the target's address, without detecting one
-	srv := &Server{St: st, Sys: sysinfo.NewSampler()}
+	srv := &Server{St: st, Sys: sysinfo.NewOfflineSampler()}
 
 	add := func(preset string, port int) *store.Inbound {
 		p := protocol.Get(preset)

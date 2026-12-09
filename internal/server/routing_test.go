@@ -31,7 +31,7 @@ func TestRoutingPageAndWarp(t *testing.T) {
 	st.UpsertAdmin("boss", hash)
 	adminHash, _ := HashPassword("admin-pass-1")
 	st.CreateAdmin(&store.Admin{Username: "helper", PasswordHash: adminHash, Role: store.RoleAdmin, Enabled: true})
-	srv := &Server{Home: dir, Version: "test", St: st, Sys: sysinfo.NewSampler()}
+	srv := &Server{Home: dir, Version: "test", St: st, Sys: sysinfo.NewOfflineSampler()}
 	srv.Mgr = engine.NewManager(st, filepath.Join(dir, "bin"), filepath.Join(dir, "run"), func() protocol.Env { return srv.Env() })
 	// a stand-in Cloudflare
 	deleted := false
@@ -126,7 +126,7 @@ func TestDomesticSitesDirectInSubscriptions(t *testing.T) {
 	geodata.WriteSite(filepath.Join(bin, "geosite.dat"), map[string][]geodata.Domain{
 		"category-ir": {{Kind: geodata.Suffix, Value: "aparat.com"}, {Kind: geodata.Full, Value: "www.digikala.com"}}})
 	geodata.WriteIP(filepath.Join(bin, "geoip.dat"), map[string][]string{"ir": {"2.144.0.0/14", "2a01:5ec0::/29"}})
-	srv := &Server{Home: dir, Version: "test", St: st, Sys: sysinfo.NewSampler()}
+	srv := &Server{Home: dir, Version: "test", St: st, Sys: sysinfo.NewOfflineSampler()}
 	srv.Mgr = engine.NewManager(st, bin, filepath.Join(dir, "run"), func() protocol.Env { return srv.Env() })
 	p := protocol.Get("vless-reality-vision")
 	st.CreateInbound(&store.Inbound{Preset: p.ID, Port: 8443, Enabled: true, Params: protocol.Defaults(p, nil, "")})

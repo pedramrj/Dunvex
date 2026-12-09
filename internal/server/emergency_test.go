@@ -53,7 +53,7 @@ func TestEmergencyPack(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer st.Close()
-	srv := &Server{Home: dir, Version: "test", St: st, Sys: sysinfo.NewSampler()}
+	srv := &Server{Home: dir, Version: "test", St: st, Sys: sysinfo.NewOfflineSampler()}
 	st.SetSetting(store.SettingUserLang, "fa") // a panel that speaks Persian to its users (as older panels do)
 	srv.Mgr = engine.NewManager(st, dir, filepath.Join(dir, "run"), func() protocol.Env { return protocol.Env{Host: "203.0.113.10"} })
 	ts := httptest.NewServer(srv.Handler())
@@ -537,7 +537,7 @@ func TestPackEntryNetworks(t *testing.T) {
 	st.SetSetting("cert_file", cert)
 	st.SetSetting("key_file", key)
 	st.SetSetting("cert_mode", "manual")
-	srv := &Server{Home: dir, Version: "test", St: st, Sys: sysinfo.NewSampler()}
+	srv := &Server{Home: dir, Version: "test", St: st, Sys: sysinfo.NewOfflineSampler()}
 	srv.Mgr = engine.NewManager(st, filepath.Join(dir, "bin"), filepath.Join(dir, "run"), func() protocol.Env { return srv.Env() })
 	domains.Save(st, domains.List{Domains: []domains.Domain{{Name: "vpn.example.com", Role: domains.Direct, Configs: true}, {Name: "cdn.example.net", Role: domains.CDN, Configs: true}}})
 	var universal *store.Inbound // the one straight line Hiddify can chain: Reality on sing-box

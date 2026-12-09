@@ -58,7 +58,7 @@ func TestSupportInbox(t *testing.T) {
 	ali := &store.User{Name: "ali", UUID: util.UUID(), Password: "p", SubToken: "ali-token-0123456789", Enabled: true, TGChat: 77, OwnerID: 5}
 	st.CreateUser(ali)
 	mgr := engine.NewManager(st, dir, filepath.Join(dir, "run"), func() protocol.Env { return protocol.Env{} })
-	b := New(Deps{St: st, Mgr: mgr, Sys: sysinfo.NewSampler(), Version: "test", SupportDir: filepath.Join(dir, "support"),
+	b := New(Deps{St: st, Mgr: mgr, Sys: sysinfo.NewOfflineSampler(), Version: "test", SupportDir: filepath.Join(dir, "support"),
 		NewUser: func(name string) *store.User {
 			return &store.User{Name: name, UUID: util.UUID(), SubToken: util.RandomString(20), Enabled: true}
 		},

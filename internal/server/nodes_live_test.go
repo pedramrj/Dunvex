@@ -72,7 +72,7 @@ func TestNodeWithRealXray(t *testing.T) {
 	defer nst.Close()
 	ip := localIP()
 	nenv := protocol.Env{Host: ip}
-	agent := &node.Agent{Version: "test", St: nst, Sys: sysinfo.NewSampler(), Env: func() protocol.Env { return nenv }}
+	agent := &node.Agent{Version: "test", St: nst, Sys: sysinfo.NewOfflineSampler(), Env: func() protocol.Env { return nenv }}
 	agent.Mgr = engine.NewManager(nst, filepath.Join(ndir, "bin"), filepath.Join(ndir, "run"), agent.Env)
 	agent.Mgr.Xray.APIPort = freePort(33100)
 	stop := make(chan struct{})
@@ -93,7 +93,7 @@ func TestNodeWithRealXray(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer st.Close()
-	srv := &Server{Home: dir, Version: "test", St: st, Sys: sysinfo.NewSampler()}
+	srv := &Server{Home: dir, Version: "test", St: st, Sys: sysinfo.NewOfflineSampler()}
 	srv.Mgr = engine.NewManager(st, dir, filepath.Join(dir, "run"), func() protocol.Env { return srv.Env() })
 	host, port, _ := net.SplitHostPort(tok.Addr)
 	var agentPort int

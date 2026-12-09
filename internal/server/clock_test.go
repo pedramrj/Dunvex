@@ -24,7 +24,7 @@ func TestClockConfig(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer st.Close()
-	srv := &Server{Home: t.TempDir(), Version: "test", St: st, Sys: sysinfo.NewSampler()}
+	srv := &Server{Home: t.TempDir(), Version: "test", St: st, Sys: sysinfo.NewOfflineSampler()}
 
 	relay := &store.Node{Name: "tehran", Role: store.RoleRelay, Address: "198.51.100.7", Country: "IR"}
 	abroad := &store.Node{Name: "frankfurt", Address: "203.0.113.20:62050"}
@@ -66,7 +66,7 @@ func TestNoteClock(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer st.Close()
-	srv := &Server{Home: t.TempDir(), Version: "test", St: st, Sys: sysinfo.NewSampler()}
+	srv := &Server{Home: t.TempDir(), Version: "test", St: st, Sys: sysinfo.NewOfflineSampler()}
 
 	ntp := &clockkeeper.State{Source: clockkeeper.SourceNTP, Known: true}
 	unkept := &clockkeeper.State{Source: clockkeeper.SourceUnsynced, Level: "warn"}

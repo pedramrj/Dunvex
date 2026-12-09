@@ -37,7 +37,7 @@ func TestOpenVPNWhereItRuns(t *testing.T) {
 	hash, _ := HashPassword("owner-pass-1")
 	st.UpsertAdmin("boss", hash)
 	st.SetSetting("host", "203.0.113.7")
-	srv := &Server{Home: dir, Version: "test", St: st, Sys: sysinfo.NewSampler()}
+	srv := &Server{Home: dir, Version: "test", St: st, Sys: sysinfo.NewOfflineSampler()}
 	srv.Mgr = engine.NewManager(st, filepath.Join(dir, "bin"), filepath.Join(dir, "run"), func() protocol.Env { return srv.Env() })
 	cores := func(singbox string) []engine.Status {
 		return []engine.Status{{Name: "xray", Version: "26.11.9", Installed: true}, {Name: "sing-box", Version: singbox, Installed: true}}

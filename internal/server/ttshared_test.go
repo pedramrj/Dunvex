@@ -28,7 +28,7 @@ func TestTrustTunnelOnThePanelPort(t *testing.T) {
 	st.UpsertAdmin("boss", hash)
 	st.SetSetting("host", "127.0.0.1")
 	st.SetSetting("panel_port", "443")
-	srv := &Server{Home: dir, Version: "test", St: st, Sys: sysinfo.NewSampler()}
+	srv := &Server{Home: dir, Version: "test", St: st, Sys: sysinfo.NewOfflineSampler()}
 	bin := filepath.Join(dir, "bin")
 	srv.Mgr = engine.NewManager(st, bin, filepath.Join(dir, "run"), func() protocol.Env { return srv.Env() })
 	// the endpoint counts as installed, so nothing is downloaded
