@@ -44,7 +44,7 @@ func SameMarks(src, tr string) bool {
 // (docs/LANGUAGES.md). letters takes the longer names out first, so a name
 // inside another ("Cloudflare" in "Cloudflare Tunnel") goes with it.
 var Untranslatable = []string{
-	"Dunvex", "VLESS", "VMess", "Trojan", "Shadowsocks", "ShadowTLS", "Reality", "Hysteria2", "Hysteria", "TUIC",
+	"Dunvex", "Velox", "VLESS", "VMess", "Trojan", "Shadowsocks", "ShadowTLS", "Reality", "Hysteria2", "Hysteria", "TUIC",
 	"WireGuard", "AmneziaWG", "Amnezia", "OpenVPN Connect", "OpenVPN", "Xray-core", "Xray", "sing-box", "Psiphon", "Tor Browser", "Tor",
 	"Hiddify", "v2rayNG", "v2rayN", "V2Box", "Happ", "Streisand", "NekoBox", "Karing", "Clash Meta", "Clash", "Mihomo", "FlClash",
 	"Shadowrocket", "Stash", "Loon", "Surge", "Quantumult X", "Exclave", "Mierus", "Mieru", "NaiveProxy", "Naive", "Juicity",
