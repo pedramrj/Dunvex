@@ -53,6 +53,11 @@ type Node struct {
 	// its configs through each one too; with NamesOnly, only through them.
 	Names     []NodeName `json:"names"`
 	NamesOnly bool       `json:"namesOnly"`
+
+	// Country is the country a relay is in, as the owner set it ("" = from
+	// its address): its checks are "seen from" there and its emergency
+	// configs follow that country's profile (internal/regions).
+	Country string `json:"country"`
 }
 
 // NodeName is one more name of a server or relay.
@@ -202,7 +207,7 @@ var nodeTables = []string{
 	)`,
 }
 
-const nodeCols = `id,name,address,agent_port,fingerprint,secret,enabled,cert_sha256,stats_seq,epoch,last_seen,created_at,role,relay_target,relay_only,relay_shift,relay_mode,relay_port,relay_secret,domain,cert_real,bridge_json,bridge_priv,bridge_dns_priv,names_json,names_only`
+const nodeCols = `id,name,address,agent_port,fingerprint,secret,enabled,cert_sha256,stats_seq,epoch,last_seen,created_at,role,relay_target,relay_only,relay_shift,relay_mode,relay_port,relay_secret,domain,cert_real,bridge_json,bridge_priv,bridge_dns_priv,names_json,names_only,country`
 
 func scanNode(r scanner) (*Node, error) {
 	n := &Node{}
@@ -210,7 +215,7 @@ func scanNode(r scanner) (*Node, error) {
 	var names string
 	err := r.Scan(&n.ID, &n.Name, &n.Address, &n.AgentPort, &n.Fingerprint, &n.Secret, &en, &n.CertSHA256, &n.StatsSeq, &n.Epoch, &n.LastSeen, &n.CreatedAt,
 		&n.Role, &n.RelayTarget, &only, &n.RelayShift, &n.RelayMode, &n.RelayPort, &n.RelaySecret, &n.Domain, &real, &n.BridgeJSON, &n.BridgePriv, &n.BridgeDNSPriv,
-		&names, &namesOnly)
+		&names, &namesOnly, &n.Country)
 	n.Enabled, n.RelayOnly, n.RealCert, n.NamesOnly = en == 1, only == 1, real == 1, namesOnly == 1
 	n.Names = []NodeName{}
 	if names != "" {
@@ -256,9 +261,9 @@ func (s *Store) CreateNode(n *Node) error {
 	if n.Role == "" {
 		n.Role = RoleServer
 	}
-	res, err := s.DB.Exec(`INSERT INTO nodes(name,address,agent_port,fingerprint,secret,enabled,cert_sha256,created_at,role,relay_target,relay_only,relay_shift,relay_mode,relay_port,relay_secret,domain,cert_real,bridge_json,bridge_priv,bridge_dns_priv,names_json,names_only) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+	res, err := s.DB.Exec(`INSERT INTO nodes(name,address,agent_port,fingerprint,secret,enabled,cert_sha256,created_at,role,relay_target,relay_only,relay_shift,relay_mode,relay_port,relay_secret,domain,cert_real,bridge_json,bridge_priv,bridge_dns_priv,names_json,names_only,country) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		n.Name, n.Address, n.AgentPort, n.Fingerprint, n.Secret, b2i(n.Enabled), n.CertSHA256, n.CreatedAt, n.Role, n.RelayTarget, b2i(n.RelayOnly), n.RelayShift,
-		or(n.RelayMode, RelayForward), n.RelayPort, n.RelaySecret, n.Domain, b2i(n.RealCert), n.BridgeJSON, n.BridgePriv, n.BridgeDNSPriv, namesJSON(n.Names), b2i(n.NamesOnly))
+		or(n.RelayMode, RelayForward), n.RelayPort, n.RelaySecret, n.Domain, b2i(n.RealCert), n.BridgeJSON, n.BridgePriv, n.BridgeDNSPriv, namesJSON(n.Names), b2i(n.NamesOnly), n.Country)
 	if err != nil {
 		if isDuplicate(err) {
 			return fmt.Errorf("a server named %q already exists", n.Name)
@@ -276,9 +281,9 @@ func (s *Store) UpdateNode(n *Node) error {
 	if n.Role == "" {
 		n.Role = RoleServer
 	}
-	_, err := s.DB.Exec(`UPDATE nodes SET name=?,address=?,agent_port=?,fingerprint=?,secret=?,enabled=?,cert_sha256=?,last_seen=?,role=?,relay_target=?,relay_only=?,relay_shift=?,relay_mode=?,relay_port=?,relay_secret=?,domain=?,cert_real=?,bridge_json=?,bridge_priv=?,bridge_dns_priv=?,names_json=?,names_only=? WHERE id=?`,
+	_, err := s.DB.Exec(`UPDATE nodes SET name=?,address=?,agent_port=?,fingerprint=?,secret=?,enabled=?,cert_sha256=?,last_seen=?,role=?,relay_target=?,relay_only=?,relay_shift=?,relay_mode=?,relay_port=?,relay_secret=?,domain=?,cert_real=?,bridge_json=?,bridge_priv=?,bridge_dns_priv=?,names_json=?,names_only=?,country=? WHERE id=?`,
 		n.Name, n.Address, n.AgentPort, n.Fingerprint, n.Secret, b2i(n.Enabled), n.CertSHA256, n.LastSeen, n.Role, n.RelayTarget, b2i(n.RelayOnly), n.RelayShift,
-		or(n.RelayMode, RelayForward), n.RelayPort, n.RelaySecret, n.Domain, b2i(n.RealCert), n.BridgeJSON, n.BridgePriv, n.BridgeDNSPriv, namesJSON(n.Names), b2i(n.NamesOnly), n.ID)
+		or(n.RelayMode, RelayForward), n.RelayPort, n.RelaySecret, n.Domain, b2i(n.RealCert), n.BridgeJSON, n.BridgePriv, n.BridgeDNSPriv, namesJSON(n.Names), b2i(n.NamesOnly), n.Country, n.ID)
 	if err != nil && isDuplicate(err) {
 		return fmt.Errorf("a server named %q already exists", n.Name)
 	}

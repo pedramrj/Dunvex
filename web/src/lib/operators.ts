@@ -20,7 +20,7 @@ const OPS: Record<number, [string, string]> = {
 };
 
 /** A network's everyday name, or its registry name shortened. */
-export function operatorName(asn: number | undefined, org: string | undefined, lang: "fa" | "en"): string {
+export function operatorName(asn: number | undefined, org: string | undefined, lang: string): string {
   const k = asn ? OPS[asn] : undefined;
   if (k) return lang === "fa" ? k[0] : k[1];
   if (!org) return "";

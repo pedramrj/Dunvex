@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { ArrowRightLeft, CircleArrowUp, Cpu, Globe, HardDrive, LayoutGrid, Link2, List, MemoryStick, Network, Pencil, Plus, Power, RefreshCw, Server, Settings2, ShieldCheck, Trash2, TriangleAlert, Users as UsersIcon } from "lucide-react";
 import { api, type BridgeCarrierPref, type BridgeSettings, type CarrierStat, type ECHStatus, type Geo, type NodeView, type Overview, type RelayStat, type ServerVersion, type Versions } from "../lib/api";
-import { ago, bytes, cx, date, duration, speed } from "../lib/format";
+import { ago, bytes, cx, date, duration, speed, dtf } from "../lib/format";
 import { useI18n } from "../lib/i18n";
 import { Badge, Button, ConfirmButton, CopyField, Dialog, Dot, ErrorState, IconButton, Input, KV, Label, Panel, Segmented, Select, Skeleton, Textarea, Toggle, useToast } from "../components/ui";
 import { Spark } from "../components/charts";
@@ -14,11 +14,20 @@ import { Cells } from "../components/Rack";
 import { BlockedFromIran, IranPanel, WearBox } from "../components/IranSignals";
 import { useIran } from "../lib/iran";
 import { CarrierWhen, NetWatchSection, ShutdownFields } from "../components/Shutdown";
+import { RelayCountryField } from "../components/Countries";
+import { countryName, useRegions, type RegionsView } from "../lib/regions";
 import type { IranView } from "../lib/api";
 
 const INSTALL_NODE = "bash <(curl -Ls https://raw.githubusercontent.com/pedramrj/Dunvex/main/install.sh) node";
 /** The node installer with the agent on a port Iranian datacenters let in from abroad. */
 const INSTALL_NODE_IRAN = "DUNVEX_NODE_PORT=2096 " + INSTALL_NODE;
+/** A city to name a relay after in the country it stands in, for the name field's placeholder. */
+const RELAY_CITY: Record<string, string> = {
+  IR: "Tehran", CN: "Shanghai", RU: "Moscow", TM: "Ashgabat", MM: "Yangon", PK: "Karachi", TR: "Istanbul", AE: "Dubai", SA: "Riyadh",
+  QA: "Doha", OM: "Muscat", EG: "Cairo", BY: "Minsk", VN: "Hanoi", UZ: "Tashkent", KZ: "Almaty", VE: "Caracas", CU: "Havana", ET: "Addis Ababa",
+};
+/** The country a relay form stands for: the one chosen, else the relay's own, else the panel's default. */
+const formCountry = (f: { country: string }, region: string | undefined, regions: RegionsView | null) => f.country || region || regions?.default || "";
 
 /** This server and every node it runs protocols on, with their real state. */
 export function NodesPage() {
@@ -119,7 +128,7 @@ export function NodesPage() {
         <KV label={t("netNow")}><span className="num flex flex-wrap gap-x-2 whitespace-normal"><span>↓ {speed(s.netDown, lang)}</span><span>↑ {speed(s.netUp, lang)}</span></span></KV>
         <KV label={t("today")}>{bytes(d.today.down + d.today.up, lang)}</KV>
         <KV label={t("thisMonth")}>{bytes(d.month.down + d.month.up, lang)}</KV>
-        <KV label={t("users")}><span className="inline-flex items-center gap-1"><UsersIcon className="size-3.5 text-ink3" /><span className="num">{n(d.users)}{sep}{n(d.online)} {t("online")}</span></span></KV>
+        <KV label={t("users")}><span className="inline-flex items-center gap-1"><UsersIcon className="size-3.5 text-ink3" /><span className="num">{n(d.users)}{sep}{n(d.online)} {t("online", d.online)}</span></span></KV>
         <KV label={t("protocols")}><span className="inline-flex items-center gap-1"><Network className="size-3.5 text-ink3" /><span className="num">{n(d.inboundsOn)} / {n(d.inbounds)}</span></span></KV>
       </div>
       <div className="grid sm:grid-cols-2 gap-4">
@@ -278,6 +287,7 @@ function NodeCard({ node: x, ver, latest, servers, owner, onChange, iran, onRese
   const [relaySet, setRelaySet] = useState(false);
   const [domainSet, setDomainSet] = useState(false);
   const isRelay = x.role === "relay";
+  const regions = useRegions(isRelay);
   const up = x.update;
   const ns = x.status;
   const pct = (a: number, b: number) => (b ? (a / b) * 100 : 0);
@@ -301,6 +311,9 @@ function NodeCard({ node: x, ver, latest, servers, owner, onChange, iran, onRese
           <div className="text-[12.5px] text-ink3"><span className="mono sensitive" dir="ltr">{x.address}</span>{x.domain ? <> · <span className="mono" dir="ltr">{x.domain}</span></> : null}{ns ? <> · <span dir="ltr">Dunvex {ns.version}</span> {ver && <VersionBadge v={ver} latest={latest} />}</> : null}</div>
         </div>
         <div className="ms-auto flex flex-wrap items-center gap-1.5">
+          {isRelay && x.region && regions && (regions.served.length > 1 || (x.cc && x.cc !== x.region)) && (
+            <span title={t("rgRelayCountry")}><Badge color="var(--color-violet)"><Flag cc={x.region} className="me-0" />{countryName(x.region, lang, regions)}</Badge></span>
+          )}
           {isRelay && <Badge color="var(--color-violet)">{t("relayTo")} <bdi dir="ltr">{x.relayTarget ? x.targetName : t("thisServer")}</bdi>{x.relayMode === "reverse" ? ` · ${t("relayModeReverse")}` : x.relayMode === "bridge" ? ` · ${t("relayModeBridge")}` : ""}</Badge>}
           <Badge color={st.c}><Dot color={st.c} size={6} pulse={x.online} />{t(st.k)}</Badge>
           {x.link && <span title={t("nodeLinkedHint")}><Badge color="var(--color-cyan)" icon={<Link2 className="size-3.5" />}>{t("nodeLinked")}</Badge></span>}
@@ -360,7 +373,7 @@ function NodeCard({ node: x, ver, latest, servers, owner, onChange, iran, onRese
       )}
       {iran && !isRelay && <BlockedFromIran results={iran.results} server={x.name} />}
       {iran && !isRelay && <WearBox w={iran.wear.find((w) => w.serverId === x.id)} gb={iran.wearGB} days={iran.wearDays} owner={owner} onReset={onResetWear} />}
-      {iran && isRelay && <RelayIranLine iran={iran} id={x.id} />}
+      {iran && isRelay && <RelayIranLine iran={iran} id={x.id} cc={x.region} />}
       {ns ? (
         <>
           <Rings cpu={ns.cpu} mem={pct(ns.memUsed, ns.memTotal)} disk={pct(ns.diskUsed, ns.diskTotal)} />
@@ -426,19 +439,22 @@ function NodeCard({ node: x, ver, latest, servers, owner, onChange, iran, onRese
   );
 }
 
-/** A relay's last round of the check from Iran, in one line. */
-function RelayIranLine({ iran, id }: { iran: IranView; id: number }) {
+/** A relay's last round of the check from its country, in one line. */
+function RelayIranLine({ iran, id, cc }: { iran: IranView; id: number; cc?: string }) {
   const { t, lang, n, sep } = useI18n();
+  const regions = useRegions();
   const r = iran.relays.find((x) => x.id === id);
   if (!r || iran.every === 0) return null;
+  const where = r.country || cc;
+  const country = countryName(where, lang, regions);
   return (
     <div className={cx("mb-4 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-xl border px-3 py-2 text-[12.5px]", r.cut || r.needsUpdate ? "border-warn/40 bg-warn/[.07]" : "border-hair bg-fg/[.02]")}>
       <ShieldCheck className="size-4 text-primary2 shrink-0" />
-      <span className="font-semibold">{t("iranTitle")}</span>
+      <span className="font-semibold">{where ? t("rgSeenFrom").replace("{country}", country) : t("rgSeenFromMany")}</span>
       {r.needsUpdate ? <span className="text-warn">{t("iranNeedsUpdate")}</span>
         : r.cut ? <span className="text-warn basis-full">{t("iranCut")}</span>
         : r.at ? <span className="text-ink2">{t("iranRelayLine").replace("{ok}", n(r.ok)).replace("{n}", n(r.tested))}{sep}{t("iranLast").replace("{ago}", ago(r.at, lang))}</span>
-        : <span className="text-ink3">{t("iranNotYet")}</span>}
+        : <span className="text-ink3">{where ? t("rgNotYet").replace("{country}", country) : t("iranNotYet")}</span>}
     </div>
   );
 }
@@ -460,7 +476,7 @@ function BridgeSection({ x }: { x: NodeView }) {
         <Network className={cx("size-4 shrink-0", links > 0 ? "text-online" : "text-warn")} />
         <span className="font-semibold">{t("bridge")}</span>
         {links > 0
-          ? <span className="num">{n(links)} {t("bridgeUp")}{since ? <span className="text-ink3"> · {ago(since, lang)}</span> : null}</span>
+          ? <span className="num">{n(links)} {t("bridgeUp", links)}{since ? <span className="text-ink3"> · {ago(since, lang)}</span> : null}</span>
           : <span className="text-warn">{t("bridgeDown")}</span>}
         {err && links === 0 && <bdi dir="ltr" className="basis-full text-[12px] text-bad break-words">{err}</bdi>}
       </div>
@@ -505,7 +521,7 @@ function TunnelState({ x }: { x: NodeView }) {
       <span className="font-semibold">{t("relayTunnel")}</span>
       <span className="text-ink3 num" dir="ltr">:{tun?.port ?? x.relayPort}</span>
       {links > 0
-        ? <span className="num">{n(links)} {t("relayTunnelLinks")} <bdi dir="ltr" className="mono sensitive">{tun?.peer}</bdi>{tun?.since ? <span className="text-ink3"> · {ago(tun.since, lang)}</span> : null}</span>
+        ? <span className="num">{n(links)} {t("relayTunnelLinks", links)} <bdi dir="ltr" className="mono sensitive">{tun?.peer}</bdi>{tun?.since ? <span className="text-ink3"> · {ago(tun.since, lang)}</span> : null}</span>
         : <span className="text-warn">{t("relayTunnelDown")}</span>}
       {err && <bdi dir="ltr" className="basis-full text-[12px] text-bad break-words">{err}</bdi>}
     </div>
@@ -584,13 +600,13 @@ function RelaySettings({ open, node: x, servers, onClose, onDone }: { open: bool
   return (
     <Dialog open={open} onClose={onClose} title={<>{t("relaySettings")} · <bdi dir="ltr">{x.name}</bdi></>}
       footer={<><Button variant="quiet" onClick={onClose}>{t("cancel")}</Button><Button variant="primary" loading={busy} onClick={save}>{t("save")}</Button></>}>
-      <RelayFields servers={servers} f={f} set={setF} />
+      <RelayFields servers={servers} f={f} set={setF} region={x.region} />
     </Dialog>
   );
 }
 
 /** What a relay form edits. */
-interface RelayForm { target: string; shift: string; only: boolean; mode: "forward" | "reverse" | "bridge"; port: string; bridge: BridgeSettings }
+interface RelayForm { target: string; shift: string; only: boolean; mode: "forward" | "reverse" | "bridge"; port: string; bridge: BridgeSettings; country: string }
 
 const defaultBridge = (): BridgeSettings => ({
   carriers: [
@@ -609,31 +625,35 @@ const relayForm = (x?: NodeView): RelayForm => ({
   mode: x?.relayMode === "reverse" ? "reverse" : x?.relayMode === "bridge" ? "bridge" : "forward",
   port: x?.relayPort ? String(x.relayPort) : "8443",
   bridge: x?.bridge && x.bridge.carriers?.length ? x.bridge : defaultBridge(),
+  country: x?.country ?? "", // "": from its address
 });
 
 const relayBody = (f: RelayForm) => ({
-  relayTarget: Number(f.target), relayShift: Number(f.shift) || 0, relayOnly: f.only, relayMode: f.mode,
+  relayTarget: Number(f.target), relayShift: Number(f.shift) || 0, relayOnly: f.only, relayMode: f.mode, country: f.country,
   ...(f.mode === "reverse" ? { relayPort: Number(f.port) || 0 } : {}),
   ...(f.mode === "bridge" ? { bridge: f.bridge } : {}),
 });
 
-function RelayFields({ servers, f, set }: { servers: NodeView[]; f: RelayForm; set: (f: RelayForm) => void }) {
+/** A relay's target, mode, country and the rest; region is the country it stands in now (an existing relay). */
+function RelayFields({ servers, f, set, region }: { servers: NodeView[]; f: RelayForm; set: (f: RelayForm) => void; region?: string }) {
   const { t } = useI18n();
+  const regions = useRegions();
   const up = <K extends keyof RelayForm>(k: K, v: RelayForm[K]) => set({ ...f, [k]: v });
   return (
     <div className="flex flex-col gap-4">
       <label><Label>{t("relayTarget")}</Label>
         <Select value={f.target} onChange={(v) => up("target", v)} options={[{ value: "0", label: t("thisServer") }, ...servers.map((s) => ({ value: String(s.id), label: s.name }))]} /></label>
+      {regions && <RelayCountryField value={f.country} onChange={(v) => up("country", v)} region={region} regions={regions} />}
       <div>
         <Label>{t("relayMode")}</Label>
         <Segmented value={f.mode} onChange={(v) => up("mode", v)} options={[{ value: "forward", label: t("relayModeForward") }, { value: "reverse", label: t("relayModeReverse") }, { value: "bridge", label: t("relayModeBridge") }]} />
-        <p className="text-[12.5px] text-ink3 mt-2">{f.mode === "reverse" ? t("relayModeReverseHint") : f.mode === "bridge" ? t("relayModeBridgeHint") : t("relayModeForwardHint")}</p>
+        <p className="text-[12.5px] text-ink3 mt-2">{f.mode === "reverse" ? t("rgRelayModeReverseHint") : f.mode === "bridge" ? t("relayModeBridgeHint") : t("relayModeForwardHint")}</p>
       </div>
       {f.mode === "reverse" && (
         <label><Label hint={t("relayTunnelPortHint")}>{t("relayTunnelPort")}</Label>
           <Input type="number" min={1} max={65535} dir="ltr" className="num max-w-40" value={f.port} onChange={(e) => up("port", e.target.value)} /></label>
       )}
-      {f.mode === "bridge" && <BridgeFields bridge={f.bridge} set={(b) => up("bridge", b)} servers={servers} />}
+      {f.mode === "bridge" && <BridgeFields bridge={f.bridge} set={(b) => up("bridge", b)} servers={servers} country={formCountry(f, region, regions)} />}
       <label><Label hint={t("relayShiftHint")}>{t("relayShift")}</Label>
         <Input type="number" min={-60000} max={60000} dir="ltr" className="num max-w-40" value={f.shift} onChange={(e) => up("shift", e.target.value)} /></label>
       <Toggle checked={f.only} onChange={(v) => up("only", v)} label={t("relayOnlyLabel")} hint={t("relayOnlyHint")} />
@@ -659,7 +679,7 @@ const carrierMeta: Record<string, { label: () => string; port?: boolean; cap?: b
 };
 
 /** Which Bridge carriers are on, their priorities and caps, and the CDN/DNS names. */
-function BridgeFields({ bridge, set, servers }: { bridge: BridgeSettings; set: (b: BridgeSettings) => void; servers: NodeView[] }) {
+function BridgeFields({ bridge, set, servers, country }: { bridge: BridgeSettings; set: (b: BridgeSettings) => void; servers: NodeView[]; country: string }) {
   const { t } = useI18n();
   const upCarrier = (i: number, patch: Partial<BridgeCarrierPref>) => {
     const carriers = bridge.carriers.map((c, j) => (j === i ? { ...c, ...patch } : c));
@@ -668,7 +688,7 @@ function BridgeFields({ bridge, set, servers }: { bridge: BridgeSettings; set: (
   const label = (kind: string) => t(carrierLabelKey(kind) as never) || kind;
   return (
     <div className="flex flex-col gap-3">
-      <Label hint={t("bridgeNote")}>{t("bridgeCarriers")}</Label>
+      <Label hint={t("rgBridgeNote")}>{t("bridgeCarriers")}</Label>
       <div className="flex flex-col gap-2">
         {bridge.carriers.map((c, i) => {
           const m = carrierMeta[c.kind] ?? {};
@@ -683,7 +703,7 @@ function BridgeFields({ bridge, set, servers }: { bridge: BridgeSettings; set: (
                 <label className="flex items-center gap-1.5 text-[12.5px] text-ink2">{t("bridgeCap")}
                   <Input type="number" min={0} max={1000} dir="ltr" className="num w-20 h-8" value={String(c.capMBps ?? 0)} onChange={(e) => upCarrier(i, { capMBps: Number(e.target.value) || 0 })} /><span className="text-ink3">MB/s</span></label>
               )}
-              {m.icmp && <Toggle checked={!!c.serverRequests} onChange={(v) => upCarrier(i, { serverRequests: v })} label={t("bridgeIcmpServerReq")} hint={t("bridgeIcmpServerReqHint")} />}
+              {m.icmp && <Toggle checked={!!c.serverRequests} onChange={(v) => upCarrier(i, { serverRequests: v })} label={t("bridgeIcmpServerReq")} hint={t("rgBridgeIcmpServerReqHint")} />}
               <CarrierWhen value={c.when ?? 0} onChange={(v) => upCarrier(i, { when: v })} />
             </div>
           );
@@ -694,7 +714,7 @@ function BridgeFields({ bridge, set, servers }: { bridge: BridgeSettings; set: (
       <BridgeEchFields bridge={bridge} set={set} />
       <label><Label hint={t("bridgeDnsZoneHint")}>{t("bridgeDnsZone")}</Label>
         <Input dir="ltr" className="mono" value={bridge.dnsZone ?? ""} placeholder="t.example.com" onChange={(e) => set({ ...bridge, dnsZone: e.target.value })} /></label>
-      <ShutdownFields bridge={bridge} set={set} servers={servers} />
+      <ShutdownFields bridge={bridge} set={set} servers={servers} country={country} />
     </div>
   );
 }
@@ -774,6 +794,10 @@ function AddServerDialog({ open, servers, onClose, onDone }: { open: boolean; se
   const [busy, setBusy] = useState(false);
   const [join, setJoin] = useState<NodeJoin | null>(null);
   const [state, setState] = useState<"waiting" | "joined" | "expired">("waiting");
+  const regions = useRegions(open);
+  const relayCC = formCountry(rf, undefined, regions);
+  // most Iranian datacenters let in only a few ports from abroad: the agent goes on one of them
+  const iranRelay = role === "relay" && (rf.country === "IR" || (!rf.country && (!regions || regions.served.includes("IR"))));
   useEffect(() => { if (open) { setMode("join"); setName(""); setToken(""); setRole("server"); setRf(relayForm()); setDomain(""); setJoin(null); setState("waiting"); } }, [open]);
   // while the command waits for its server, ask how it goes
   useEffect(() => {
@@ -806,7 +830,7 @@ function AddServerDialog({ open, servers, onClose, onDone }: { open: boolean; se
     if (join && state === "waiting") api(`nodes/joins/${join.id}`, { method: "DELETE" }).catch(() => {});
     onClose();
   };
-  const until = join ? new Intl.DateTimeFormat(lang === "fa" ? "fa-IR" : "en-GB", { hour: "2-digit", minute: "2-digit", day: "numeric", month: "short" }).format(new Date(join.expires * 1000)) : "";
+  const until = join ? dtf(lang, { hour: "2-digit", minute: "2-digit", day: "numeric", month: "short" }).format(new Date(join.expires * 1000)) : "";
   const footer = mode === "token"
     ? <><Button variant="quiet" onClick={close}>{t("cancel")}</Button>
       <Button variant="primary" icon={<Plus className="size-4" />} loading={busy} disabled={!name.trim() || !token.trim().startsWith("dvxnode1.")} onClick={add}>{t("addServer")}</Button></>
@@ -821,10 +845,10 @@ function AddServerDialog({ open, servers, onClose, onDone }: { open: boolean; se
         {/* what the server will be: asked first, fixed once its command is made */}
         {!join && (
           <>
-            <label><Label>{t("serverName")}</Label><Input value={name} maxLength={32} placeholder={role === "relay" ? "Tehran" : "Frankfurt"} onChange={(e) => setName(e.target.value)} dir="auto" /></label>
+            <label><Label>{t("serverName")}</Label><Input value={name} maxLength={32} placeholder={role === "relay" ? RELAY_CITY[relayCC] ?? "Relay" : "Frankfurt"} onChange={(e) => setName(e.target.value)} dir="auto" /></label>
             <div>
               <Segmented value={role} onChange={setRole} options={[{ value: "server", label: t("roleServer") }, { value: "relay", label: t("roleRelay") }]} />
-              <p className="text-[12.5px] text-ink3 mt-2">{role === "relay" ? t("roleRelayHint") : t("roleServerHint")}</p>
+              <p className="text-[12.5px] text-ink3 mt-2">{role === "relay" ? t("rgRoleRelayHint") : t("roleServerHint")}</p>
             </div>
             {role === "relay" && <RelayFields servers={servers} f={rf} set={setRf} />}
             {role === "server" && (
@@ -841,7 +865,7 @@ function AddServerDialog({ open, servers, onClose, onDone }: { open: boolean; se
           <div className="flex flex-col gap-3">
             <p className="text-[13.5px] leading-7 text-ink2"><bdi>{name.trim()}</bdi> · {t("joinIntro")}</p>
             <CopyField value={join.command} sensitive />
-            {role === "relay" && <>
+            {iranRelay && <>
               <p className="text-[12.5px] text-ink3 leading-6">{t("addServerIranRelay")}</p>
               <CopyField value={join.commandIran} sensitive />
             </>}
@@ -856,7 +880,7 @@ function AddServerDialog({ open, servers, onClose, onDone }: { open: boolean; se
             <div>
               <Label>1 · {t("addServerStep1")}</Label>
               <CopyField value={INSTALL_NODE} sensitive={false} />
-              {role === "relay" && <>
+              {iranRelay && <>
                 <p className="text-[12.5px] text-ink3 leading-6 mt-2 mb-1.5">{t("addServerIranRelay")}</p>
                 <CopyField value={INSTALL_NODE_IRAN} sensitive={false} />
               </>}

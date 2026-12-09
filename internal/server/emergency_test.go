@@ -54,6 +54,7 @@ func TestEmergencyPack(t *testing.T) {
 	}
 	defer st.Close()
 	srv := &Server{Home: dir, Version: "test", St: st, Sys: sysinfo.NewSampler()}
+	st.SetSetting(store.SettingUserLang, "fa") // a panel that speaks Persian to its users (as older panels do)
 	srv.Mgr = engine.NewManager(st, dir, filepath.Join(dir, "run"), func() protocol.Env { return protocol.Env{Host: "203.0.113.10"} })
 	ts := httptest.NewServer(srv.Handler())
 	defer ts.Close()
@@ -120,7 +121,7 @@ func TestEmergencyPack(t *testing.T) {
 	if strings.ContainsAny(body, "يك") {
 		t.Fatal("Arabic ي or ك in the Persian pack")
 	}
-	if strings.Contains(body, string(packTexts(pageLang{})["noRoutes"])) {
+	if strings.Contains(body, string(packTexts(pageLang{c: "fa"})["noRoutes"])) {
 		t.Fatal("says there are no shutdown routes, with two")
 	}
 	for _, want := range []string{"SlipNet", "v2rayNG", "Psiphon", "@GetBridgesBot", "get@psiphon3.com"} {
@@ -176,7 +177,7 @@ func TestEmergencyPack(t *testing.T) {
 	if _, page := packGet(t, ts, path+"?lang=en"); !strings.Contains(page, path+"/emergency?lang=en") {
 		t.Fatal("the user page does not offer the pack")
 	}
-	if name, file, ok := srv.EmergencyPack(sara, false); !ok || !strings.HasSuffix(name, ".html") || !strings.Contains(string(file), "slipnet://") {
+	if name, file, ok := srv.EmergencyPack(sara, "fa"); !ok || !strings.HasSuffix(name, ".html") || !strings.Contains(string(file), "slipnet://") {
 		t.Fatalf("the bot's pack: %q %v", name, ok)
 	}
 
@@ -184,7 +185,8 @@ func TestEmergencyPack(t *testing.T) {
 	dnstt.Enabled, xdns.Enabled = false, false
 	st.UpdateInbound(dnstt)
 	st.UpdateInbound(xdns)
-	if _, body := packGet(t, ts, path+"/emergency"); !strings.Contains(body, string(packTexts(pageLang{})["noRoutes"])) {
+	// (?lang=en above saved English as her choice, so ask for Persian)
+	if _, body := packGet(t, ts, path+"/emergency?lang=fa"); !strings.Contains(body, string(packTexts(pageLang{c: "fa"})["noRoutes"])) {
 		t.Fatal("no word that there are no shutdown routes")
 	}
 
@@ -200,7 +202,7 @@ func TestEmergencyPack(t *testing.T) {
 	if _, page := packGet(t, ts, "/sub/omid-token-0123456789"); strings.Contains(page, "/emergency") {
 		t.Fatal("a cut user is offered the pack")
 	}
-	if _, _, ok := srv.EmergencyPack(omid, false); ok {
+	if _, _, ok := srv.EmergencyPack(omid, "fa"); ok {
 		t.Fatal("the bot would send a cut user a pack")
 	}
 
@@ -316,7 +318,7 @@ func TestPackKindAndName(t *testing.T) {
 // is left. Each says what it opens, each line names the ones that open it,
 // and a kind with an app of its own gets that app.
 func TestPackDevices(t *testing.T) {
-	en := pageLang{en: true}
+	en := pageLang{c: "en"}
 	T := packTexts(en)
 	names := func(d packDevice) []string {
 		var out []string
@@ -580,7 +582,11 @@ func TestPackEntryNetworks(t *testing.T) {
 
 	pack := func(en bool) string {
 		t.Helper()
-		_, page, ok := srv.EmergencyPack(sara, en)
+		lang := "fa"
+		if en {
+			lang = "en"
+		}
+		_, page, ok := srv.EmergencyPack(sara, lang)
 		if !ok {
 			t.Fatal("no pack")
 		}
@@ -602,7 +608,7 @@ func TestPackEntryNetworks(t *testing.T) {
 		}
 		return strings.Join(out, "\n")
 	}
-	T := packTexts(pageLang{en: true})
+	T := packTextsFor(pageLang{c: "en"}, nil)
 	has := func(page string, keys ...string) {
 		t.Helper()
 		for _, k := range keys {
@@ -669,7 +675,7 @@ func TestPackEntryNetworks(t *testing.T) {
 	}
 	// part 1 and the questions say what to do now
 	has(en, "readyVia", "readySub", "fHiddifyVia", "q7", "a7", "q8", "a8", "a6via")
-	l := pageLang{en: true}
+	l := pageLang{c: "en"}
 	for _, want := range []template.HTML{packFill(T["readyLocal"], l, "", 0, "Orbot"), packFill(T["a6local"], l, "", 0, "Orbot")} {
 		if !strings.Contains(en, string(want)) {
 			t.Errorf("no %q", want)

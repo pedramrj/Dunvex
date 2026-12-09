@@ -112,6 +112,8 @@ h3.sub{margin:28px 0 12px;font:600 16.5px/1.45 var(--ui);color:var(--head)}
 .steps li::before{content:counter(st);position:absolute;inset-inline-start:0;top:12px;width:30px;height:30px;border-radius:50%;display:grid;place-items:center;
   background:#17191d;border:1px solid #2d3138;box-shadow:inset 0 1px 0 rgba(255,255,255,.06);font:500 14px/1 var(--disp);color:var(--plat)}
 html[lang=fa] .steps li::before{content:counter(st,persian)}
+html[lang=ar] .steps li::before{content:counter(st,arabic-indic)}
+html[lang=my] .steps li::before{content:counter(st,myanmar)}
 .steps li:not(:last-child)::after{content:"";position:absolute;inset-inline-start:15px;top:46px;bottom:-10px;width:1px;background:linear-gradient(#2d3138,rgba(45,49,56,0))}
 .import .im{display:grid;grid-template-columns:auto minmax(0,1fr);gap:12px;padding:12px 0;border-top:1px solid var(--hair)}
 .import h3 + .im{border-top:0}
@@ -140,6 +142,9 @@ html[lang=fa] .steps li::before{content:counter(st,persian)}
 
 /* part 2: during */
 .during{display:grid;gap:12px}
+.ctry{margin-bottom:12px}
+.ct{display:flex;gap:12px;align-items:baseline;padding:10px 0;border-top:1px solid var(--hair);font-size:14px;line-height:1.85;color:var(--ink2)}
+.ctry h3 + .ct{border-top:0}
 .ladder ol{list-style:none;margin:4px 0 0;padding:0}
 .rg{display:grid;grid-template-columns:30px minmax(0,1fr) auto;gap:4px 14px;align-items:start;padding:14px 0;border-top:1px solid var(--hair)}
 .rg:first-child{border-top:0}
@@ -294,7 +299,7 @@ pre{margin:6px 0 0;padding:10px 12px;border-radius:10px;background:#0a0b0d;borde
   .kd i,.cells i{box-shadow:none!important;border:1px solid #999;background:#fff!important}
   .kd.in i,.cells i.l{background:#111!important}
   .part{margin-top:22px}
-  details.ln,.import,.app,.dnote,.tool,.qa,.rule,.rg,.pr{break-inside:avoid}
+  details.ln,.import,.app,.dnote,.tool,.qa,.rule,.rg,.pr,.ct{break-inside:avoid}
   .ph,.gh,h3.sub,.dev h4{break-inside:avoid;break-after:avoid}
   .devs{grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}
   .lb{grid-template-columns:minmax(0,1fr) auto;align-items:start}

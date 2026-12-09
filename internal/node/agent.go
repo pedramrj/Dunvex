@@ -18,6 +18,7 @@ import (
 	"github.com/pedramrj/dunvex/internal/coremgr"
 	"github.com/pedramrj/dunvex/internal/engine"
 	"github.com/pedramrj/dunvex/internal/protocol"
+	"github.com/pedramrj/dunvex/internal/regions"
 	"github.com/pedramrj/dunvex/internal/relay"
 	"github.com/pedramrj/dunvex/internal/routing"
 	"github.com/pedramrj/dunvex/internal/store"
@@ -44,7 +45,7 @@ type Agent struct {
 	Env     func() protocol.Env
 	Relay   *relay.Relay   // forwards to another server when this node is a relay
 	Tunnels *relay.Tunnels // links this node keeps to reverse relays in front of it
-	Prober  *relay.Prober  // a relay tries the configs abroad from its own network ("seen from Iran")
+	Prober  *relay.Prober  // a relay tries the configs abroad from its own network ("seen from" its country)
 
 	// a relay watches its own network and wakes what waits for a shutdown
 	// (its emergency configs get their own certificate: ecert)
@@ -317,7 +318,7 @@ func (a *Agent) Apply(s State) error {
 	if err := a.St.SyncUsers(users); err != nil {
 		return err
 	}
-	for _, k := range []string{"block_torrent", "routing", engine.HealthKeySetting, engine.NoticeBrandSetting} {
+	for _, k := range []string{"block_torrent", "routing", regions.ServedKey, engine.HealthKeySetting, engine.NoticeBrandSetting} {
 		if v, ok := s.Settings[k]; ok {
 			a.St.SetSetting(k, v)
 		}

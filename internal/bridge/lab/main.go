@@ -2,7 +2,7 @@
 
 // Command bridgelab drives one side of a Dunvex Bridge for the hostile-network
 // test. It is built only with -tags bridgelab (never shipped). The relay side
-// (inside Iran) opens a smux stream and reads a bulk download the target abroad
+// (inside the filtered country) opens a smux stream and reads a bulk download the target abroad
 // pushes into it — the easy, client->server direction — and prints, every
 // second, the throughput and every carrier's live state, so the test script
 // can read failover time and per-scenario throughput off the log.
@@ -24,7 +24,7 @@ import (
 )
 
 func main() {
-	role := flag.String("role", "", "server (Iran relay) or client (target abroad)")
+	role := flag.String("role", "", "server (the relay inside the filtered country) or client (the target abroad)")
 	psk := flag.String("psk", "bridge-lab-shared-key-0123456789ab", "pre-shared key")
 	priv := flag.String("priv", "", "server: static X25519 private key (base64)")
 	pub := flag.String("pub", "", "client: the relay's static public key (base64)")

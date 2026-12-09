@@ -1,6 +1,6 @@
 package relay
 
-// "Seen from Iran": a relay inside Iran tries the configs of the servers
+// "Seen from [country]": a relay inside a served country tries the configs of the servers
 // abroad from its own network, the way a user's app would start them, and
 // reports which ones the filter lets through. It needs no account: a TCP
 // connection and, for TLS and Reality, a TLS handshake with the config's

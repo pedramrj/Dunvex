@@ -114,7 +114,7 @@ func TestRoutingOnRealCores(t *testing.T) {
 			AddressV6: "2606:4700:110:8a36::1", Endpoint: "162.159.192.1:2408", Reserved: []int{1, 2, 3}, Type: "free"}
 	}
 	routing.SaveAccount(st, acct)
-	set := routing.Settings{BlockAds: true, BlockDomains: []string{"example.org"}, Iran: routing.IranBlock, ClientIran: true,
+	set := routing.Settings{BlockAds: true, BlockDomains: []string{"example.org"}, Domestic: routing.DomesticBlock, ClientDomestic: true,
 		Warp: routing.WarpSites, WarpGroups: []string{"ai"}, WarpDomains: []string{"cloudflare.com"}}
 	if _, err := routing.Save(st, set); err != nil {
 		t.Fatal(err)

@@ -1,5 +1,10 @@
 package bot
 
+import (
+	"github.com/pedramrj/dunvex/internal/billing"
+	"github.com/pedramrj/dunvex/internal/i18n"
+)
+
 var texts = map[string]map[string]string{
 	"fa": {
 		"hello":        "🚇 <b>Dunvex</b>\nمدیریت سرور از تلگرام. یکی را انتخاب کنید:",
@@ -114,6 +119,9 @@ var texts = map[string]map[string]string{
 		"send_receipt":       "📸 بعد از واریز، <b>عکس رسید</b> (یا شمارهٔ پیگیری) را همین‌جا بفرستید.",
 		"pay_zp_text":        "دکمهٔ زیر را بزنید و در درگاه پرداخت کنید. بعد از پرداخت، اشتراک همین‌جا برایتان فرستاده می‌شود.",
 		"pay_usdt_text":      "دقیقاً <code>%s</code> USDT را روی شبکهٔ <b>TRC20</b> به این آدرس بفرستید:\n<code>%s</code>\n\nسه رقم آخر مقدار، سفارش شما را مشخص می‌کند؛ تا دو ساعت پرداخت خودکار تأیید می‌شود.",
+		"pay_ton":            "💎 تون‌کوین (TON)",
+		"pay_usdt_ton":       "🪙 تتر (USDT روی TON)",
+		"pay_ton_text":       "دقیقاً <code>%s</code> %s را روی شبکهٔ <b>TON</b> به این آدرس بفرستید:\n<code>%s</code>\n\nسه رقم آخر مقدار، سفارش شما را مشخص می‌کند؛ تا دو ساعت پرداخت خودکار تأیید می‌شود. کد QR را با کیف پول TON (مثل Tonkeeper) اسکن کنید تا همه‌چیز خودش پر شود.",
 		"receipt_ok":         "✅ رسید سفارش <code>%s</code> رسید. بعد از تأیید، اشتراک همین‌جا فرستاده می‌شود.",
 		"cancelled":          "سفارش <code>%s</code> لغو شد.",
 		"paid_new":           "🎉 سفارش <code>%s</code> پرداخت شد. اشتراک شما:",
@@ -164,6 +172,11 @@ var texts = map[string]map[string]string{
 		"sp_none":        "رشتهٔ بازی نیست.",
 		"sp_ask_answer":  "⚡ جواب شما به <b>%s</b>: متن یا عکس.",
 		"sp_sent":        "✓ به %s رسید.",
+		"ago_now":        "همین الان",
+		"ago_min":        "%d دقیقه پیش",
+		"ago_h":          "%d ساعت پیش",
+		"ago_d":          "%d روز پیش",
+		"dur":            "%d روز و %d ساعت",
 	},
 	"en": {
 		"hello":        "🚇 <b>Dunvex</b>\nYour server from Telegram. Pick one:",
@@ -278,6 +291,9 @@ var texts = map[string]map[string]string{
 		"send_receipt":       "📸 Then send a <b>photo of the receipt</b> (or its tracking number) here.",
 		"pay_zp_text":        "Tap the button and pay on the gateway. Your subscription arrives here once it is paid.",
 		"pay_usdt_text":      "Send exactly <code>%s</code> USDT on <b>TRC20</b> to:\n<code>%s</code>\n\nThe last three digits identify your order; payments within two hours are confirmed automatically.",
+		"pay_ton":            "💎 Toncoin (TON)",
+		"pay_usdt_ton":       "🪙 USDT (TON)",
+		"pay_ton_text":       "Send exactly <code>%s</code> %s on the <b>TON</b> network to:\n<code>%s</code>\n\nThe last three digits identify your order; payments within two hours are confirmed automatically. Scan the QR code with a TON wallet (such as Tonkeeper) and it fills everything in.",
 		"receipt_ok":         "✅ Got the receipt for order <code>%s</code>. Your subscription arrives here once it is approved.",
 		"cancelled":          "Order <code>%s</code> was cancelled.",
 		"paid_new":           "🎉 Order <code>%s</code> is paid. Your subscription:",
@@ -328,6 +344,11 @@ var texts = map[string]map[string]string{
 		"sp_none":        "No open threads.",
 		"sp_ask_answer":  "⚡ Your answer to <b>%s</b>: text or a picture.",
 		"sp_sent":        "✓ Delivered to %s.",
+		"ago_now":        "just now",
+		"ago_min":        "%d min ago",
+		"ago_h":          "%d h ago",
+		"ago_d":          "%d days ago",
+		"dur":            "%dd %dh",
 	},
 }
 
@@ -335,12 +356,27 @@ func (b *Bot) t(key string) string {
 	b.mu.Lock()
 	lang := b.lang
 	b.mu.Unlock()
+	return tl(lang, key)
+}
+
+// tl is key's text in lang (a code of i18n.All), else in English. The
+// languages beyond Persian and English are in texts_<code>.go.
+func tl(lang, key string) string {
 	if m, ok := texts[lang]; ok {
 		if v, ok := m[key]; ok {
 			return v
 		}
 	}
 	return texts["en"][key]
+}
+
+// dataText is a plan's amount of data in lang ("50 GB", «۵۰ گیگ»).
+func dataText(b int64, lang string) string {
+	switch lang {
+	case "fa", "en":
+		return billing.DataText(b, lang == "fa")
+	}
+	return i18n.MustGet(lang).Data(b)
 }
 
 func (b *Bot) language() string {

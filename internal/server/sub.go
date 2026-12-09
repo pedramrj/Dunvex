@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/pedramrj/dunvex/internal/billing"
+	"github.com/pedramrj/dunvex/internal/i18n"
 	"github.com/pedramrj/dunvex/internal/protocol"
 	"github.com/pedramrj/dunvex/internal/store"
 	"github.com/pedramrj/dunvex/internal/util"
@@ -31,6 +32,10 @@ func (s *Server) serveSub(w http.ResponseWriter, r *http.Request, rest string) {
 			return
 		}
 		decoy(w)
+		return
+	}
+	if isNotifyPath(format) { // the Dunvex app's notifications, after any of its addresses (notify.go)
+		s.serveNotify(w, r, u)
 		return
 	}
 	s.serveSubUser(w, r, u, format)
@@ -65,6 +70,7 @@ func (s *Server) serveSubUser(w http.ResponseWriter, r *http.Request, u *store.U
 			format = "links"
 		}
 	}
+	s.noteRegion(r, u) // where the user fetches from, for a later fetch through the VPN (regions.go)
 	now := time.Now().Unix()
 	title := s.St.GetSetting("sub_title", "Dunvex")
 	w.Header().Set("Subscription-Userinfo", fmt.Sprintf("upload=%d; download=%d; total=%d; expire=%d", u.UsedUp, u.UsedDown, u.DataLimit, u.ExpireAt))
@@ -307,9 +313,10 @@ func (s *Server) clashProfile(r *http.Request, u *store.User, now int64) []byte 
 			proxies = append(proxies, outs...) // the first hops, in no group
 		}
 	}
+	region, _ := s.userRegion(r, u)
 	var b bytes.Buffer
 	b.WriteString("mixed-port: 7890\nallow-lan: false\nmode: rule\nlog-level: warning\nipv6: true\n")
-	b.WriteString("dns:\n  enable: true\n  enhanced-mode: fake-ip\n  nameserver: [https://1.1.1.1/dns-query, https://8.8.8.8/dns-query]\n")
+	b.WriteString("dns:\n  enable: true\n  enhanced-mode: fake-ip\n  nameserver: [" + strings.Join(clashDNS(region), ", ") + "]\n")
 	b.WriteString("proxies:\n")
 	for _, p := range proxies {
 		j, _ := json.Marshal(p)
@@ -338,10 +345,12 @@ func (s *Server) clashProfile(r *http.Request, u *store.User, now int64) []byte 
 	if host := s.subHost(r); host != "" && len(names) == 0 {
 		b.WriteString("  - DOMAIN," + host + ",DIRECT\n") // the renewal page stays reachable
 	}
-	if ir := s.iranDirect(); ir != nil {
-		// Iranian sites go straight from the device
-		for _, r := range ir.clashRules() {
-			b.WriteString("  - " + r + "\n")
+	if dl := s.domesticDirect(region); dl != nil {
+		// the country's own sites go straight from the device; where its own
+		// resolvers answer the names, the address rule looks nothing up, so the
+		// names a user visits abroad are never sent to them
+		for _, line := range dl.clashRules(len(region.DNS) > 0) {
+			b.WriteString("  - " + line + "\n")
 		}
 	}
 	b.WriteString("  - MATCH,🚀 Dunvex\n")
@@ -350,14 +359,16 @@ func (s *Server) clashProfile(r *http.Request, u *store.User, now int64) []byte 
 
 // xrayProfile is the Xray JSON subscription: one whole Xray config per config
 // of the user, for v2rayNG, v2rayN and Streisand. Unlike plain links it
-// carries the routing (local networks and, when on, Iranian sites direct),
+// carries the routing (local networks and, when on, the user's country's own
+// sites direct),
 // the TLS fragment for every TCP config with TLS or Reality, VMess included,
 // and Mux.Cool when multiplexing is on.
 // Configs Xray cannot open (TUIC, AnyTLS, Mieru, AmneziaWG…) are left out.
 func (s *Server) xrayProfile(r *http.Request, u *store.User, now int64) []byte {
 	var domains, ips []string
-	if ir := s.iranDirect(); ir != nil {
-		domains, ips = ir.xrayDomains(), ir.cidr4
+	region, _ := s.userRegion(r, u)
+	if dl := s.domesticDirect(region); dl != nil {
+		domains, ips = dl.xrayDomains(), dl.cidr4
 	}
 	out := []map[string]any{}
 	placeholder := func(name string) {
@@ -452,17 +463,18 @@ func (s *Server) singboxProfile(r *http.Request, u *store.User, now int64) []byt
 		{"protocol": "dns", "action": "hijack-dns"},
 		{"ip_is_private": true, "outbound": "direct"},
 	}
-	if ir := s.iranDirect(); ir != nil {
-		// Iranian sites go straight from the device and are resolved by its own DNS,
-		// so Iranian CDNs answer with their Iranian addresses
-		dr := ir.singboxDomains()
+	region, _ := s.userRegion(r, u)
+	if dl := s.domesticDirect(region); dl != nil {
+		// the country's own sites go straight from the device and are resolved by
+		// its own DNS, so the country's CDNs answer with their addresses there
+		dr := dl.singboxDomains()
 		dr["server"] = "local"
 		dns["rules"] = []obj{dr}
-		r := ir.singboxDomains()
-		r["outbound"] = "direct"
-		rules = append(rules, r)
-		if len(ir.cidr4) > 0 {
-			rules = append(rules, obj{"ip_cidr": ir.cidr4, "outbound": "direct"})
+		rr := dl.singboxDomains()
+		rr["outbound"] = "direct"
+		rules = append(rules, rr)
+		if len(dl.cidr4) > 0 {
+			rules = append(rules, obj{"ip_cidr": dl.cidr4, "outbound": "direct"})
 		}
 	}
 	final := "proxy"
@@ -473,7 +485,7 @@ func (s *Server) singboxProfile(r *http.Request, u *store.User, now int64) []byt
 		rules = append(rules, obj{"network": []string{"tcp", "udp"}, "action": "reject"})
 		final = "direct" // never reached: the rule above refuses everything else
 		// no proxy to send DNS through: the device's own resolver, for the exceptions above
-		// (its rules, such as Iranian names on the device, use that resolver already)
+		// (its rules, such as the country's own names on the device, use that resolver already)
 		nd := obj{"servers": []obj{{"type": "local", "tag": "local"}}, "final": "local"}
 		if dr, ok := dns["rules"]; ok {
 			nd["rules"] = dr
@@ -562,7 +574,7 @@ func (s *Server) subPage(w http.ResponseWriter, r *http.Request, u *store.User) 
 	now := time.Now().Unix()
 	sub := s.SubURL(r, u)
 	title := s.St.GetSetting("sub_title", "Dunvex")
-	l := s.pageLangFor(w, r)
+	l := s.pageLangUser(w, r, u)
 	v := s.view(r, u, s.Mgr.OnlineUsers(60))
 	pct := 0.0
 	if u.DataLimit > 0 {
@@ -624,10 +636,11 @@ func (s *Server) subPage(w http.ResponseWriter, r *http.Request, u *store.User) 
 		"Days": daysText(v.DaysLeft), "Pending": v.Status == store.StatusPending,
 		"FontBase": s.SubPath() + "_font/", "RingColor": template.CSS(ringColor(pct)), "PctCSS": template.CSS(fmt.Sprintf("%.1f", pct)),
 		"Brand": s.SubPath() + "_brand/", "Paused": "", "DevLimit": "", "Bot": "", "Renew": "", "WebSupport": s.webSupportFor(),
-		"L": l.code(), "Dir": l.dir(), "T": l.texts(), "Accent": template.CSS(accentOr(s.St.GetSetting("sub_accent", ""))),
+		"L": l.code(), "Dir": l.dir(), "Intl": l.intl(), "TZ": l.zone(), "Digits": l.info().DigitSet(), "Dec": l.info().Decimal(),
+		"Units": l.info().ByteUnits(), "T": l.texts(), "Langs": l.langLinks(r), "Accent": template.CSS(accentOr(s.St.GetSetting("sub_accent", ""))),
 	}
 	if u.PausedUntil > now {
-		data["Paused"] = l.num(time.Unix(u.PausedUntil, 0).Format("15:04"))
+		data["Paused"] = l.num(l.at(time.Unix(u.PausedUntil, 0)).Format("15:04"))
 	}
 	s.pageFacts(data, u, time.Unix(now, 0), l)
 	routes, srvIdx := s.pageRoutes(data["views"].([]deviceView), want, l, "")
@@ -642,7 +655,7 @@ func (s *Server) subPage(w http.ResponseWriter, r *http.Request, u *store.User) 
 	data["Own"] = s.pageOwnApps(sub, kinds, entries, l)
 	data["State"] = s.pageStateOf(u, v, now, l)
 	data["Plate"] = s.pagePlateFor(u, v, l)
-	data["Chart"] = s.pageChartFor(u, time.Unix(now, 0))
+	data["Chart"] = s.pageChartFor(u, l.at(time.Unix(now, 0)))
 	data["Orders"] = s.pageOrders(r, u, l)
 	if billing.LoadSettings(s.St).Shop {
 		if plans, _ := s.St.Plans(true); len(plans) > 0 {
@@ -714,6 +727,7 @@ func daysText(d *int) string {
 
 var subTmpl = template.Must(template.New("sub").Funcs(template.FuncMap{
 	"safeURL": func(s string) template.URL { return template.URL(s) },
+	"arabic":  i18n.ArabicScript,
 }).Parse(subHTML))
 
 //go:embed userpage.html

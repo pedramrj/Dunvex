@@ -5,7 +5,7 @@ import "github.com/pedramrj/dunvex/internal/store"
 // ProbeSpec is how a user's app starts a connection for an inbound: where it
 // dials and the TLS name (SNI) its first packet carries. It holds no keys or
 // accounts, so another server can try the start of a config without being
-// able to use it ("seen from Iran", docs/IRAN-2026.md).
+// able to use it ("seen from" a relay's country, docs/COUNTRIES.md).
 type ProbeSpec struct {
 	Network string // tcp, udp or tcp+udp
 	Host    string

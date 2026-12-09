@@ -1,0 +1,27 @@
+import type { Dict } from "../../lib/i18n";
+
+export default {
+  pcOffTitle: "尚未添加",
+  pcOffHint: "勾选一项即可按默认设置添加，或点击其名称先进行设置。",
+  pcAddAria: "添加 {name}",
+  pcSetUpAria: "设置并添加 {name}",
+  pcOnOffAria: "开启或关闭 {name}",
+  pcAdded: "已在端口 {port} 上添加 {name}",
+  pcAddedNoPort: "已添加 {name}",
+  pcNeedsTunnel: "需要隧道域名",
+  pcDomainFirst: "请先为服务器设置域名",
+  lineWhy_reality: "无需域名，在审查者看来就像在访问一个真实网站：大多数用户的首选。",
+  lineWhy_cdn: "通过 Cloudflare 或其他 CDN 到达服务器，因此服务器的 IP 保持隐藏，即使该 IP 被封锁也能继续使用。需要域名。",
+  lineWhy_udp: "基于 UDP 和 QUIC：在丢包严重的网络上也很快。用于断网的 DNS 隧道和 Ping 隧道也在这里。",
+  lineWhy_classic: "面向特定应用（Telegram、TrustTunnel、OpenVPN、SSH 和 Mieru）以及旧版应用的协议。",
+  asAdded: "已添加",
+  asAddedN: "已添加 {n} 个",
+  asOneTaken: "此服务器上已有；每台服务器只能有一个",
+  asPortAuto: "留空：Dunvex 会选择一个空闲端口，{port} 空闲时就用它。",
+  asPortRandom: "留空：Dunvex 会选择一个空闲端口。",
+  asPortNone: "xICMP 不开放端口；这个数字只出现在链接中。",
+  asNameHint: "用户在应用中看到的名称；留空则使用协议名称。",
+  asRequired: "必填",
+  asFillFirst: "请先填写“{field}”",
+  asNoDomain: "此协议需要服务器的域名，而这台服务器还没有域名。",
+} satisfies Partial<Dict>;

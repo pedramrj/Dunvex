@@ -2,7 +2,7 @@ package relay
 
 // The Bridge mode wires the internal/bridge multi-carrier tunnel in as a third
 // relay mode beside forward and reverse. It keeps the reverse tunnel's exact
-// shape — the relay inside Iran opens smux streams for the forwarded ports, the
+// shape — the relay inside the country opens smux streams for the forwarded ports, the
 // target abroad accepts them and connects them to its protocols — but the one
 // pinned-TLS link is replaced by a Bridge session that spreads the bytes across
 // ICMP, fake-TCP, UDP, a CDN and DNS, probing and failing over on its own.
@@ -63,7 +63,7 @@ type BridgeCarrierSpec struct {
 	Name      string   `json:"name,omitempty"`      // the name it reports, when not its kind
 }
 
-// BridgeServerConfig is what the relay inside Iran listens with.
+// BridgeServerConfig is what the relay inside the country listens with.
 type BridgeServerConfig struct {
 	PSK        string              `json:"psk"`
 	StaticPriv string              `json:"staticPriv"` // base64 32-byte X25519 private key

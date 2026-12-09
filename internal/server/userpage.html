@@ -35,6 +35,7 @@ a{color:inherit}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 /* printed label: Latin capitals only (Persian is never letter-spaced) */
 .ss{font:500 11px/1.3 var(--mono);letter-spacing:.14em;text-transform:uppercase;color:var(--ink3);direction:ltr;unicode-bidi:isolate}
+.ss.ar{font:500 13px/1.3 var(--ui);letter-spacing:0;text-transform:none;direction:rtl}
 h2{margin:0;font:600 16.5px/1.45 var(--ui)}
 .hint{color:var(--ink3);font-size:13px;line-height:1.85;margin:8px 0 0}
 
@@ -44,6 +45,10 @@ h2{margin:0;font:600 16.5px/1.45 var(--ui)}
 .bar b{font:600 16px/1 var(--ui)}
 .lang{font:600 13px/1 var(--ui);color:var(--ink2);text-decoration:none;border:1px solid var(--line2);border-radius:10px;padding:7px 10px;min-width:34px;text-align:center;transition:color .15s,border-color .15s}
 .lang:hover{color:var(--ink);border-color:#3a3e46}
+.langs{position:relative}.langs>summary{list-style:none;cursor:pointer;text-transform:uppercase}.langs>summary::-webkit-details-marker{display:none}
+.langs-menu{position:absolute;inset-inline-end:0;top:calc(100% + 6px);z-index:40;min-width:170px;padding:6px;display:grid;gap:2px;border:1px solid var(--line2);border-radius:12px;background:#121317;box-shadow:0 14px 36px rgba(0,0,0,.5)}
+.langs-menu a{padding:9px 11px;border-radius:8px;color:var(--ink2);text-decoration:none;font:500 14.5px/1.35 system-ui,sans-serif;text-align:start}
+.langs-menu a:hover,.langs-menu a[aria-current]{color:var(--ink);background:rgba(255,255,255,.06)}
 
 /* a machined module: two-stop body, the platinum light along its top, one soft offset shadow */
 .mach{position:relative;background:linear-gradient(180deg,#15161a,#0f1013);border:1px solid #1f2126;border-radius:16px;padding:18px;
@@ -105,7 +110,7 @@ html.mo .led.live{animation:pulse 2.4s ease-in-out infinite}
 .pl-top .em{height:34px}
 .pl-state{font-size:14px;color:var(--ink2)}
 .pl-name{margin-top:16px;font:600 22px/1.3 var(--disp);letter-spacing:-.005em;color:#d9d6ce;overflow-wrap:anywhere}
-.pl-name:lang(fa){letter-spacing:0}
+.pl-name.ar{letter-spacing:0}
 .figs{display:flex;align-items:center;gap:16px;margin-top:12px}
 .fig{min-width:0}
 .fig b{display:flex;align-items:baseline;gap:8px;font:400 56px/1 var(--disp);letter-spacing:-.02em;white-space:nowrap}
@@ -274,7 +279,7 @@ textarea.copy{display:block;height:auto;padding:10px 12px;resize:vertical;white-
 .lproto{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--ink2)}
 .lproto > span:first-child{direction:ltr;unicode-bidi:isolate}
 .fam{margin-inline-start:auto;font:500 11px/1 var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--fc);border:1px solid color-mix(in oklab,var(--fc) 45%,transparent);border-radius:999px;padding:4px 8px;direction:ltr;white-space:nowrap}
-.fam.fa{font:500 13px/1 var(--ui);letter-spacing:0;text-transform:none}
+.fam.word{font:500 13px/1 var(--ui);letter-spacing:0;text-transform:none}
 .ls{font-size:14px;color:var(--ink)}
 .ls .cc{color:var(--ink3)}
 .fl{display:inline-block;width:16px;height:12px;border-radius:2px;vertical-align:-1px;object-fit:cover;margin-inline-end:6px;outline:1px solid color-mix(in srgb,currentColor 16%,transparent);outline-offset:-1px}
@@ -461,7 +466,9 @@ html.mo .wel[open]::backdrop{animation:welFade .34s var(--ease)}
 .wel-steps li{counter-increment:ws;position:relative;margin-top:8px;padding-inline-start:36px;font-size:14px;line-height:1.85}
 .wel-steps li::before{content:counter(ws);position:absolute;inset-inline-start:0;top:1px;width:24px;height:24px;border-radius:50%;display:grid;place-items:center;background:#1c1f24;color:var(--ink2);font:600 12.5px/1 var(--ui)}
 html[lang=fa] .wel-steps li::before{content:counter(ws,persian)}
-.wel-steps.alt li::before,html[lang=fa] .wel-steps.alt li::before{content:"";top:.72em;width:7px;height:7px;inset-inline-start:9px;background:color-mix(in oklab,var(--acc) 80%,#fff)}
+html[lang=ar] .wel-steps li::before{content:counter(ws,arabic-indic)}
+html[lang=my] .wel-steps li::before{content:counter(ws,myanmar)}
+.wel-steps.alt li::before,html[lang] .wel-steps.alt li::before{content:"";top:.72em;width:7px;height:7px;inset-inline-start:9px;background:color-mix(in oklab,var(--acc) 80%,#fff)}
 .wel-list{margin:8px 0 0;padding:0;list-style:none}
 .wel-list li{position:relative;margin-top:6px;padding-inline-start:18px;font-size:14px;line-height:1.9;color:var(--ink2)}
 .wel-list li::before{content:"";position:absolute;inset-inline-start:2px;top:.82em;width:6px;height:6px;border-radius:50%;background:var(--acc)}
@@ -537,7 +544,7 @@ html.mo .led.live.boot{animation:boot .7s steps(1,end) .38s both,pulse 2.4s ease
   <symbol id="i-kq" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.5" stroke-dasharray="2.2 2.1"/><path d="M9.8 9.9a2.25 2.25 0 1 1 3.2 2c-.66.33-1 .8-1 1.45v.35" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/><circle cx="12" cy="16.7" r="1.15" fill="currentColor"/></symbol>
 </svg>
 <div class="page">
-<header class="bar"><div class="em" role="img" aria-label="Dunvex"></div><b>{{.Title}}</b><span class="sp"></span><button class="lang hb" type="button" id="welOpen" aria-haspopup="dialog" aria-controls="welcome" aria-label="{{.T.welOpen}}" title="{{.T.welOpen}}"><svg aria-hidden="true"><use href="#i-help"/></svg></button><a class="lang" href="{{.T.otherHref}}" title="{{.T.otherName}}" lang="{{if eq .L "fa"}}en{{else}}fa{{end}}">{{.T.otherLang}}</a></header>
+<header class="bar"><div class="em" role="img" aria-label="Dunvex"></div><b>{{.Title}}</b><span class="sp"></span><button class="lang hb" type="button" id="welOpen" aria-haspopup="dialog" aria-controls="welcome" aria-label="{{.T.welOpen}}" title="{{.T.welOpen}}"><svg aria-hidden="true"><use href="#i-help"/></svg></button><details class="langs"><summary class="lang" title="{{.T.langMenu}}" aria-label="{{.T.langMenu}}">{{.L}}</summary><div class="langs-menu" role="menu">{{range .Langs}}<a role="menuitem" href="{{.Href}}" lang="{{.Code}}" dir="{{.Dir}}"{{if .On}} aria-current="true"{{end}}>{{.Name}}</a>{{end}}</div></details></header>
 
 {{if .Announce}}<div class="alert note"><span class="led bl"></span><div>{{.Announce}}</div></div>{{end}}
 {{if .Reason}}<div class="alert bad"><span class="led rd"></span><div><b>{{.Reason}}</b> {{if .Renew}}{{.T.renewNow}}{{else}}{{.T.renewSupport}}{{end}}</div></div>{{end}}
@@ -547,8 +554,8 @@ html.mo .led.live.boot{animation:boot .7s steps(1,end) .38s both,pulse 2.4s ease
   <div class="platecol">
     <section class="plate rise" style="--i:0" id="plate" data-state="{{.State.Code}}" aria-labelledby="plateH">
       <h2 class="sr" id="plateH">{{.T.myPlate}}</h2>
-      <div class="pl-top"><div class="em" role="img" aria-label="Dunvex"></div><span class="ss">{{.Title}}</span><span class="sp"></span><span class="led {{.State.LED}} boot" id="stLed"></span><span class="pl-state" id="stText">{{.State.Text}}</span></div>
-      <div class="pl-name"><bdi>{{.User.Name}}</bdi></div>
+      <div class="pl-top"><div class="em" role="img" aria-label="Dunvex"></div><span class="ss{{if arabic .Title}} ar{{end}}">{{.Title}}</span><span class="sp"></span><span class="led {{.State.LED}} boot" id="stLed"></span><span class="pl-state" id="stText">{{.State.Text}}</span></div>
+      <div class="pl-name{{if arabic .User.Name}} ar{{end}}"><bdi>{{.User.Name}}</bdi></div>
       <div class="figs">
         <div class="fig{{if not .LeftUnit}} word{{end}}"><b><span data-count id="fLeft">{{.LeftNum}}</span>{{if .LeftUnit}}<small id="fLeftU">{{.LeftUnit}}</small>{{end}}</b><span>{{.T.remaining}}</span></div>
         <div class="dial{{if and (ge .Plate.TimePct 0) (le .Plate.TimePct 10)}} warn{{end}}{{if and (lt .Plate.TimePct 0) (ne .DaysTx "∞")}} unk{{end}}" id="dial" data-pct="{{if ge .Plate.TimePct 0}}{{.Plate.TimePct}}{{else}}100{{end}}" role="img" aria-label="{{.T.timeLabel}}: {{.DaysTx}} {{.T.days}}">
@@ -614,7 +621,7 @@ html.mo .led.live.boot{animation:boot .7s steps(1,end) .38s both,pulse 2.4s ease
       <article class="line" data-i="{{.I}}" data-g="{{.Group}}" data-path="{{if .Relay}}relay{{else}}direct{{end}}" data-cc="{{.CC}}" data-srv="{{.Srv}}" data-rly="{{.Rly}}" data-q="{{.Name}} {{.Proto}} {{.Server}} {{.Relay}} {{.Tag}}">
         <button class="lsel" type="button" aria-pressed="false">
           <span class="lt"><b><bdi>{{.NameWrap}}</bdi></b>{{if .Tag}}<span class="ltag">{{.Tag}}</span>{{end}}</span>
-          <span class="lproto"><span>{{.Proto}}{{if .Net}} · {{.Net}}{{end}}</span>{{if .Group}}<span class="fam{{if eq .Group "classic"}}{{if eq $.L "fa"}} fa{{end}}{{end}}">{{index $.T (printf "fam_%s" .Group)}}</span>{{end}}</span>
+          <span class="lproto"><span>{{.Proto}}{{if .Net}} · {{.Net}}{{end}}</span>{{if .Group}}<span class="fam{{if eq .Group "classic"}}{{if ne $.L "en"}} word{{end}}{{end}}">{{index $.T (printf "fam_%s" .Group)}}</span>{{end}}</span>
           <span class="ls">{{if .Flag}}<img class="fl" src="{{.Flag}}" alt="" width="16" height="12">{{end}}<bdi>{{if .Server}}{{.Server}}{{else}}{{$.Title}}{{end}}</bdi> <span class="cc" data-cc="{{.CC}}"></span></span>
           <span class="lp">{{if .Relay}}{{$.T.viaRelay}} <bdi>{{.Relay}}</bdi>{{else if .CDN}}{{$.T.viaCDN}}{{else}}{{$.T.direct}}{{end}}</span>
           {{if .Why}}<span class="rank {{.Rank}}"><span class="led {{if eq .Rank "good"}}on{{else}}am{{end}}"></span><span>{{.Why}}</span></span>{{end}}
@@ -757,7 +764,7 @@ html.mo .led.live.boot{animation:boot .7s steps(1,end) .38s both,pulse 2.4s ease
 
 <dialog class="wel" id="welcome" aria-labelledby="welH">
   <div class="wel-in">
-    <div class="wel-top"><div class="em" role="img" aria-label="Dunvex"></div><span class="ss">{{.Title}}</span><span class="sp"></span><button class="wel-x" type="button" data-wel-close autofocus aria-label="{{.T.hide}}"><svg aria-hidden="true"><use href="#i-x"/></svg></button></div>
+    <div class="wel-top"><div class="em" role="img" aria-label="Dunvex"></div><span class="ss{{if arabic .Title}} ar{{end}}">{{.Title}}</span><span class="sp"></span><button class="wel-x" type="button" data-wel-close autofocus aria-label="{{.T.hide}}"><svg aria-hidden="true"><use href="#i-x"/></svg></button></div>
     <h2 id="welH">{{.T.welA}} <bdi>{{.User.Name}}</bdi></h2>
     <p class="wel-sub">{{.T.welSub}}</p>
     <div class="wel-s"><span class="wi"><svg aria-hidden="true"><use href="#i-w-gauge"/></svg></span><div><h3>{{.T.welWhatT}}</h3><p>{{.T.welWhat}}</p></div></div>
@@ -784,16 +791,17 @@ html.mo .led.live.boot{animation:boot .7s steps(1,end) .38s both,pulse 2.4s ease
 </dialog>
 </div>
 <script>
-var L={{.L}},FA=L==='fa',R={{.Routes}},C={{.Chart}},DEV={{.Devices}};
+var L={{.L}},RTL={{.Dir}}==='rtl',LOC={{.Intl}},TZ={{.TZ}},R={{.Routes}},C={{.Chart}},DEV={{.Devices}};
 var TX={copy:{{.T.copy}},copied:{{.T.copied}},hide:{{.T.hide}},qrFail:{{.T.qrFail}},all:{{.T.all}},direct:{{.T.direct}},relay:{{.T.pathRelay}},cdn:{{.T.pathCDN}},
   country:{{.T.country}},find:{{.T.findLine}},showAll:{{.T.showAll}},of:{{.T.shownOf}},upd:{{.T.upd}},stale:{{.T.stale}},avg:{{.T.avgDay}},timeEnds:{{.T.timeEnds}},dataEnds:{{.T.dataEnds}},
   dataLasts:{{.T.dataLasts}},used:{{.T.used}},none:{{.T.connsNone}},server:{{.T.server}},unknown:{{.T.unknownPlace}},hourly:{{.T.usageHourly}},noRange:{{.T.noUseRange}},
   runsOut:{{.T.rwShort}},fcast:{{.T.fcast}},pace:{{.T.paceLbl}},dataOut:{{.T.dataOut}},
   fam:{reality:{{.T.fam_reality}},cdn:{{.T.fam_cdn}},udp:{{.T.fam_udp}},classic:{{.T.fam_classic}}}};
-var MO=document.documentElement.className.indexOf('mo')>=0,FAD='۰۱۲۳۴۵۶۷۸۹';
-var dg=function(s){s=String(s);return FA?s.replace(/[0-9]/g,function(d){return FAD[d]}).replace('.','٫'):s};
+var MO=document.documentElement.className.indexOf('mo')>=0,FAD={{.Digits}},DEC={{.Dec}},UNITS={{.Units}},ND=FAD.replace(/[0-9]/g,'');
+// a number in the page's own digits and decimal sign, as the server writes them
+var dg=function(s){s=String(s).replace('.',DEC);return ND?s.replace(/[0-9]/g,function(d){return FAD[d]}):s};
 // bytes as the server writes them: one decimal below 100, none above
-function fb(b){var u=FA?['بایت','کیلوبایت','مگابایت','گیگ','ترابایت']:['B','KB','MB','GB','TB'],v=b,i=0;while(v>=1024&&i<u.length-1){v/=1024;i++}
+function fb(b){var u=UNITS,v=b,i=0;while(v>=1024&&i<u.length-1){v/=1024;i++}
   var s=(v>=100||i===0)?v.toFixed(0):v.toFixed(1);s=s.replace(/\.0$/,'');return dg(s)+' '+u[i]}
 function copyTo(text,btn){var done=function(){var sp=btn.querySelector('span');if(!sp)return;var t=sp.textContent;sp.textContent=TX.copied;btn.classList.add('ok');setTimeout(function(){sp.textContent=t;btn.classList.remove('ok')},1400)};
   if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(text).then(done,function(){legacy()});else legacy();
@@ -817,11 +825,11 @@ var SEL=null,listeners=[];function select(s){SEL=s;listeners.forEach(function(f)
   if(MO&&pl&&matchMedia('(hover:hover) and (pointer:fine)').matches)pl.addEventListener('pointermove',function(e){var r=pl.getBoundingClientRect(),x=e.clientX,y=e.clientY;if(raf)return;
     raf=requestAnimationFrame(function(){raf=0;pl.style.setProperty('--mx',((x-r.left)/r.width*100).toFixed(1)+'%');pl.style.setProperty('--my',((y-r.top)/r.height*100).toFixed(1)+'%')})});
 })();
-function countUp(el){var txt=el.textContent,m=/[0-9۰-۹]+([.٫][0-9۰-۹]+)?/.exec(txt);if(!MO||!m)return;
-  var fa=/[۰-۹]/.test(m[0]),dec=m[1]?m[1].length-1:0,target=parseFloat(m[0].replace(/[۰-۹]/g,function(d){return FAD.indexOf(d)}).replace('٫','.')),pre=txt.slice(0,m.index),post=txt.slice(m.index+m[0].length);
+function countUp(el){var txt=el.textContent,dc='[0-9'+ND+']',m=new RegExp(dc+'+(['+DEC+']'+dc+'+)?').exec(txt);if(!MO||!m)return;
+  var nat=!!ND&&new RegExp('['+ND+']').test(m[0]),dec=m[1]?m[1].length-1:0,target=parseFloat((nat?m[0].replace(new RegExp('['+ND+']','g'),function(d){return FAD.indexOf(d)}):m[0]).replace(DEC,'.')),pre=txt.slice(0,m.index),post=txt.slice(m.index+m[0].length);
   var sr=document.createElement('span');sr.className='sr';sr.textContent=txt;el.parentNode.insertBefore(sr,el);el.setAttribute('aria-hidden','true');
   el.style.minWidth=el.getBoundingClientRect().width+'px';
-  function fmt(v){var s=v.toFixed(dec);if(fa)s=s.replace(/[0-9]/g,function(d){return FAD[d]}).replace('.','٫');return pre+s+post}
+  function fmt(v){var s=v.toFixed(dec);return pre+(nat?dg(s):s.replace('.',DEC))+post}
   if(document.hidden)return;
   el.textContent=fmt(0);
   setTimeout(function(){var s0=performance.now();(function st(now){var p=Math.min(1,(now-s0)/1000);el.textContent=fmt(target*ease(p));if(p<1)requestAnimationFrame(st);else{el.textContent=txt;sr.textContent=txt}})(s0)},320);
@@ -899,7 +907,9 @@ document.addEventListener('click',function(e){var t=e.target;if(!t||!t.closest)r
 (function(){
   var svg=document.getElementById('chartSvg'),tip=document.getElementById('tip'),box=document.getElementById('chart'),uf=document.getElementById('ufacts'),rw=document.getElementById('runway');
   var range=7,NS='http://www.w3.org/2000/svg',drawn={},swept=false;
-  var dfm=function(o){try{return new Intl.DateTimeFormat(FA?'fa-IR-u-ca-persian':'en-GB',o)}catch(_){return new Intl.DateTimeFormat('en-GB',o)}};
+  // dates in the page's language, calendar and digits, in the user's time zone (the one the server counted the days in)
+  var dfm=function(o){var a={};for(var k in o)a[k]=o[k];if(TZ)a.timeZone=TZ;
+    try{return new Intl.DateTimeFormat(LOC,a)}catch(_){try{return new Intl.DateTimeFormat('en-GB',a)}catch(_){return new Intl.DateTimeFormat('en-GB',o)}}};
   var fDay=dfm({day:'numeric',month:'short'}),fWd=dfm({weekday:'short'}),fWn=dfm({weekday:'narrow'}),fHr=dfm({hour:'2-digit',minute:'2-digit'});
   function data(){var out=[];if(range===24){for(var i=0;i<24;i++)out.push({v:C.h[i],t:C.hs+i*3600,lab:fHr.format(new Date((C.hs+i*3600)*1e3)),ax:i%6===0})}
     else{var n=range,st=30-n;for(var j=st;j<30;j++){var t=C.ds+j*86400,d=new Date(t*1e3);out.push({v:C.d[j],t:t,lab:fDay.format(d),ax:n===7?true:(j-st)%5===0,axl:n===7?((box.clientWidth||600)<560?fWn:fWd).format(d):fDay.format(d)})}}return out}
@@ -907,8 +917,8 @@ document.addEventListener('click',function(e){var t=e.target;if(!t||!t.closest)r
   // a drawn element's box in the chart's own units (nothing while the chart is not laid out)
   function bbox(e){if(!e)return null;try{var b=e.getBBox();return b.width?b:null}catch(_){return null}}
   var ever=C.d.some(function(v){return v>0})||C.h.some(function(v){return v>0});
-  // text in the chart, set right to left on the Persian page so a figure and its unit keep their order
-  function tx(x,y,str,cls,anchor){var t=el('text',{x:x,y:y,'text-anchor':anchor||'middle','class':cls});if(FA)t.setAttribute('direction','rtl');t.textContent=str;svg.appendChild(t);return t}
+  // text in the chart, set right to left on a right-to-left page so a figure and its unit keep their order
+  function tx(x,y,str,cls,anchor){var t=el('text',{x:x,y:y,'text-anchor':anchor||'middle','class':cls});if(RTL)t.setAttribute('direction','rtl');t.textContent=str;svg.appendChild(t);return t}
   function draw(){var pts=data(),W=box.clientWidth||600,H=box.clientHeight||220,pb=28,pt=26,max=0,now=Date.now()/1e3;
     pts.forEach(function(p){max=Math.max(max,p.v)});
     var nu=document.getElementById('noUse');nu.hidden=max>0;nu.querySelector('span').textContent=ever?TX.noRange:TX.hourly;
@@ -920,7 +930,7 @@ document.addEventListener('click',function(e){var t=e.target;if(!t||!t.closest)r
     svg.setAttribute('viewBox','0 0 '+W+' '+H);svg.textContent='';
     // the hairline grid; with nothing recorded only its floor, so the note reads clean
     var ch=H-pb-pt,g=el('g');(max>0?[0,.5,1]:[0]).forEach(function(f){g.appendChild(el('line',{x1:0,x2:W,y1:pt+ch*(1-f)+.5,y2:pt+ch*(1-f)+.5,'class':'grid'}))});svg.appendChild(g);
-    var rtl=FA,n=all.length,gap=n>24?3:n>8?6:10,sw=Math.max(2,(W-gap*(n-1))/n),bw=Math.max(3,Math.min(sw*.55,n<=14?12:n<=24?8:6));
+    var rtl=RTL,n=all.length,gap=n>24?3:n>8?6:10,sw=Math.max(2,(W-gap*(n-1))/n),bw=Math.max(3,Math.min(sw*.55,n<=14?12:n<=24?8:6));
     var xOf=function(i){return(rtl?W-(i+1)*sw-i*gap:i*(sw+gap))+(sw-bw)/2};
     var cap=max>0?tx(rtl?W-2:2,pt-10,fb(max),'cap','start'):null,fig=null;
     // the pace: the average day of the last week, carried across
@@ -1141,7 +1151,7 @@ listeners.unshift(function(s){if(s&&s.dev!=null&&mapApi){var d=(window.__lastDev
 /* ---------- live: the page stays current while it is open ---------- */
 (function(){
   var base=(function(){var p=location.pathname;try{p=new URL({{.Sub}}).pathname}catch(_){}return p.replace(/\/+$/,'')+'/'})();
-  var upd=document.getElementById('upd'),lastOk=Date.now(),fail=false,rtf=null;try{rtf=new Intl.RelativeTimeFormat(L,{numeric:'auto'})}catch(_){}
+  var upd=document.getElementById('upd'),lastOk=Date.now(),fail=false,rtf=null;try{rtf=new Intl.RelativeTimeFormat(LOC,{numeric:'auto'})}catch(_){try{rtf=new Intl.RelativeTimeFormat(L,{numeric:'auto'})}catch(_){}}
   function ago(ms){var s=Math.round((Date.now()-ms)/1000);if(!rtf)return'';return s<60?rtf.format(-s,'second'):rtf.format(-Math.round(s/60),'minute')}
   function tick(){upd.textContent=(fail?TX.stale:TX.upd)+' · '+ago(lastOk);upd.classList.toggle('stale',fail)}
   function setText(id,v){var e=document.getElementById(id);if(e&&v!=null&&e.textContent!==v)e.textContent=v}
@@ -1161,7 +1171,7 @@ listeners.unshift(function(s){if(s&&s.dev!=null&&mapApi){var d=(window.__lastDev
   var T={you:{{.T.supYou}},staff:{{.T.supStaff}},seen:{{.T.supSeen}},sent:{{.T.supSent}},rate:{{.T.supRate}},long:{{.T.supLong}},fail:{{.T.supFail}}};
   // the subscription's own address (the page may have been opened as …/html)
   var base=(function(){var p=location.pathname;try{p=new URL({{.Sub}}).pathname}catch(_){}return p.replace(/\/+$/,'')+'/'})(),last=-1,busy=false;
-  function when(at){try{return new Intl.DateTimeFormat(L==='fa'?'fa-IR':'en-GB',{hour:'2-digit',minute:'2-digit',day:'numeric',month:'short'}).format(new Date(at*1000))}catch(_){return''}}
+  function when(at){try{return new Intl.DateTimeFormat(LOC,{hour:'2-digit',minute:'2-digit',day:'numeric',month:'short',timeZone:TZ||undefined}).format(new Date(at*1000))}catch(_){return''}}
   function draw(list){
     if(list.length&&list[list.length-1].id===last)return;
     last=list.length?list[list.length-1].id:0;

@@ -8,9 +8,10 @@ import {
   HardDriveDownload,
   RadioTower,
 } from "lucide-react";
-import { api, ApiError, setUnauthorizedHandler, VERSION_LABEL, type Event, type Me, type Role, type StatusInfo, type User } from "./lib/api";
+import { api, ApiError, setUnauthorizedHandler, VERSION_LABEL, type Event, type AdminPrefs, type Me, type Role, type StatusInfo, type User } from "./lib/api";
 import { ago, cx } from "./lib/format";
 import { useI18n, type Key } from "./lib/i18n";
+import { LangButton, langCommands } from "./components/LangPicker";
 import { usePrefs, useHotkey, type Theme } from "./lib/prefs";
 import { Avatar, Button, ConfirmProvider, Dot, EventMsg, Kbd, Menu, RingDefs, Spinner, useEscape, useToast } from "./components/ui";
 import { eventText } from "./lib/events";
@@ -102,9 +103,16 @@ export default function App() {
   const [auth, setAuth] = useState<"loading" | "in" | "out" | "down">("loading");
   const [me, setMe] = useState<Me | null>(null);
   const [intro, setIntro] = useState(() => introDue(prefs.intro));
+  const { applyAccount, onPick } = useI18n();
 
   const check = useCallback(() => {
-    api<Me>("me").then((r) => { setMe(r); setAuth("in"); }).catch((e) => {
+    api<Me>("me").then((r) => {
+      setMe(r);
+      setAuth("in");
+      // the language, calendar and time zone follow the account to every browser
+      const back = applyAccount(r.admin.prefs);
+      if (back) savePrefs(back);
+    }).catch((e) => {
       // only a refused session signs out: no answer, or a server error, is not one
       if (e instanceof ApiError && e.status === 401) setAuth("out");
       else setAuth((cur) => (cur === "in" ? "in" : "down"));
@@ -114,6 +122,9 @@ export default function App() {
     setUnauthorizedHandler(() => setAuth("out"));
     check();
   }, [check]);
+  useEffect(() => {
+    onPick(auth === "in" ? savePrefs : null);
+  }, [auth, onPick]);
 
   // one listener feeds the cursor light of every .spot card
   useEffect(() => {
@@ -371,7 +382,7 @@ function Sidebar({ items, page, me, status, unread, supportUnread, onLogout }: {
             className={cx("tip tip-side flex items-center gap-2.5 rounded-xl px-3 h-10 text-[12.5px] border", healthy === false ? "border-bad/30 bg-bad/[.06]" : "border-hair bg-fg/[.025]", collapsed && "justify-center px-0")}>
             <Dot color={healthy === null ? "var(--text3)" : healthy ? "var(--ok)" : "var(--bad)"} pulse={!!healthy} />
             {!collapsed && <span className="flex-1 truncate">{healthy === null ? "…" : healthy ? t("allGood") : t("issues")}</span>}
-            {!collapsed && status && <span className="num text-ink3">{n(status.online)} {t("online")}</span>}
+            {!collapsed && status && <span className="num text-ink3">{n(status.online)} {t("online", status.online)}</span>}
           </a>
           <div className={cx("flex items-center gap-2.5 rounded-2xl bg-fg/[.025] border border-hair", collapsed ? "flex-col p-2" : "p-2.5")}>
             <Avatar name={me.admin.username} size={34} />
@@ -419,12 +430,17 @@ function MobileNav({ items, page, supportUnread, onClose, onPalette }: { items: 
   );
 }
 
+/** Keeps the admin's language, calendar or time zone on the account. */
+function savePrefs(p: AdminPrefs) {
+  api("account/prefs", { method: "PUT", body: p }).catch(() => {});
+}
+
 // ================================================================= top bar
 
 function Topbar({ page, arg, me, status, events, unread, markRead, onPalette, onLogout, onMenu }: {
   page: Page; arg?: string; me: Me; status: StatusInfo | null; events: Event[]; unread: number; markRead: () => void; onPalette: () => void; onLogout: () => void; onMenu: () => void;
 }) {
-  const { t, lang, setLang, n } = useI18n();
+  const { t, n } = useI18n();
   const { prefs, set, resolvedTheme } = usePrefs();
   const isAdmin = can(me.admin.role, "admin");
   const item = navItems.find((x) => x.page === page);
@@ -478,9 +494,7 @@ function Topbar({ page, arg, me, status, events, unread, markRead, onPalette, on
           <Menu align="end" trigger={(open) => (
             <button onClick={open} data-tip={t("theme")} aria-label={t("theme")} className="tip grid place-items-center size-9 rounded-xl text-ink2 hover:text-ink hover:bg-fg/[.06]"><ThemeIcon className="size-[18px]" /></button>
           )} items={themes.map((x) => ({ label: t(x.key) + (prefs.theme === x.id ? "  ✓" : ""), icon: x.id === "light" ? <Sun /> : x.id === "oled" ? <Moon /> : x.id === "system" ? <Monitor /> : <Zap />, onClick: () => set("theme", x.id) }))} />
-          <button onClick={() => setLang(lang === "fa" ? "en" : "fa")} data-tip={t("language")} aria-label={t("language")} className="tip hidden sm:grid place-items-center h-9 px-2.5 rounded-xl text-ink2 hover:text-ink hover:bg-fg/[.06] text-[12.5px] font-semibold">
-            {lang === "fa" ? "EN" : "فا"}
-          </button>
+          <LangButton />
           <Menu align="end" trigger={(open) => (
             <button onClick={open} aria-label={t("account")} className="flex items-center gap-2 h-9 ps-1 pe-2 rounded-xl hover:bg-fg/[.06]">
               <Avatar name={me.admin.username} size={28} />
@@ -491,7 +505,7 @@ function Topbar({ page, arg, me, status, events, unread, markRead, onPalette, on
             { label: prefs.present ? t("presentOff") : t("presentOn"), icon: prefs.present ? <EyeOff /> : <Eye />, onClick: () => set("present", !prefs.present) },
             { label: t("focusMode"), icon: <Focus />, hint: "Ctrl J", onClick: () => set("focus", true) },
             { label: prefs.quiet ? t("quietOff") : t("quietOn"), icon: prefs.quiet ? <Bell /> : <BellOff />, onClick: () => set("quiet", !prefs.quiet) },
-            { label: lang === "fa" ? "English" : "فارسی", icon: <Languages />, onClick: () => setLang(lang === "fa" ? "en" : "fa") },
+            { label: t("language"), icon: <Languages />, onClick: () => navigate("settings", "appearance") },
             { divider: true, label: "" },
             { label: t("logout"), icon: <LogOut />, danger: true, onClick: onLogout },
           ]} />
@@ -576,7 +590,7 @@ function CommandPalette({ items, onClose, onLogout }: { items: NavItem[]; onClos
     out.push(
       { id: "a-theme", label: t("theme") + ": " + (prefs.theme === "light" ? t("themeNavy") : t("themeLight")), icon: <Sun className="size-4" />, group: t("actionsGroup"), run: () => set("theme", prefs.theme === "light" ? "navy" : "light") },
       { id: "a-oled", label: t("themeOled"), icon: <Moon className="size-4" />, group: t("actionsGroup"), run: () => set("theme", "oled") },
-      { id: "a-lang", label: lang === "fa" ? "English" : "فارسی", icon: <Globe2 className="size-4" />, group: t("actionsGroup"), run: () => setLang(lang === "fa" ? "en" : "fa") },
+      ...langCommands(t, lang, setLang, t("actionsGroup")).map((c) => ({ ...c, icon: <Globe2 className="size-4" /> })),
       { id: "a-focus", label: t("focusMode"), icon: <Focus className="size-4" />, hint: "Ctrl J", group: t("actionsGroup"), run: () => set("focus", !prefs.focus) },
       { id: "a-present", label: prefs.present ? t("presentOff") : t("presentOn"), icon: <Eye className="size-4" />, group: t("actionsGroup"), run: () => set("present", !prefs.present) },
       { id: "a-side", label: t("collapse"), icon: <ChevronsLeft className="size-4" />, hint: "Ctrl B", group: t("actionsGroup"), run: () => set("collapsed", !prefs.collapsed) },

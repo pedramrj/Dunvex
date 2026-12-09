@@ -51,6 +51,10 @@ var shopText = map[string][2]string{
 	"usdtLead":      {"دقیقاً همین مقدار را بفرستید؛ سه رقم آخر سفارش شما را مشخص می‌کند. تا دو ساعت منتظر می‌مانیم و پرداخت خودکار تأیید می‌شود.", "Send exactly this amount: its last three digits tell us it is your order. We wait up to two hours and confirm the payment by ourselves."},
 	"usdtAmount":    {"مقدار", "Amount"},
 	"usdtAddress":   {"آدرس (فقط TRC20)", "Address (TRC20 only)"},
+	"tonTitle":      {"تون‌کوین روی شبکهٔ TON", "Toncoin on TON"},
+	"usdtTonTitle":  {"USDT روی شبکهٔ TON", "USDT on TON"},
+	"tonAddress":    {"آدرس (فقط شبکهٔ TON)", "Address (TON network only)"},
+	"openWallet":    {"باز کردن در کیف پول", "Open in a wallet"},
 	"paidTitle":     {"پرداخت تأیید شد.", "Payment confirmed."},
 	"renewed":       {"اشتراک تمدید شد.", "Your subscription is renewed."},
 	"ready":         {"اشتراک شما آماده است؛ لینک را در برنامه وارد کنید.", "Your subscription is ready: add the link to your app."},
@@ -71,8 +75,6 @@ var shopText = map[string][2]string{
 	"copied":        {"کپی شد", "Copied"},
 	"choosePhoto":   {"انتخاب عکس", "Choose a photo"},
 	"noPhoto":       {"هنوز عکسی انتخاب نشده", "No photo chosen yet"},
-	"otherLang":     {"EN", "فا"},
-	"otherName":     {"English", "فارسی"},
 	"unlimited":     {"نامحدود", "Unlimited"},
 	"noTimeLimit":   {"بدون محدودیت زمانی", "No time limit"},
 	"nDays":         {"%s روز", "%s days"},
@@ -91,43 +93,67 @@ var shopText = map[string][2]string{
 	"e_tries":    {"تلاش‌های زیادی شد؛ کمی بعد دوباره امتحان کنید.", "Too many tries; try again a little later."},
 	"e_gateway":  {"درگاه در دسترس نیست: ", "The payment gateway is not available: "},
 	"e_notPaid":  {"پرداخت انجام نشد: ", "The payment did not go through: "},
+	"langMenu":   {"زبان", "Language"},
+	"curMenu":    {"واحد پول", "Currency"},
 }
 
 // shop is one of the shop's sentences in the page's language.
-func (l pageLang) shop(key string) string {
-	if l.en {
-		return shopText[key][1]
-	}
-	return shopText[key][0]
-}
+func (l pageLang) shop(key string) string { return l.from("shop", shopText, key) }
 
 func (l pageLang) shopTexts() map[string]string {
 	out := make(map[string]string, len(shopText))
 	for k := range shopText {
-		out[k] = l.shop(k)
+		out[k] = l.onPage("shop", shopText, k)
 	}
 	return out
 }
 
 // money writes an amount: "150,000", or "۱۵۰٬۰۰۰" in Persian.
 func (l pageLang) money(v int64) string {
-	if l.en {
+	switch l.code() {
+	case "fa":
+		return faMoney(v)
+	case "en":
 		return Money(v)
 	}
-	return faMoney(v)
+	return l.info().Int(v)
 }
 
-// otherLangHref is this page's address in the other language, keeping its query (?renew=, ?plan=).
-func (l pageLang) otherLangHref(r *http.Request) string {
-	q := r.URL.Query()
-	q.Del("e")
-	q.Del("m")
-	if l.en {
-		q.Set("lang", "fa")
-	} else {
-		q.Set("lang", "en")
+// amount writes a sum in currency c: "150,000", «۱۵۰٬۰۰۰», "5.50".
+func (l pageLang) amount(v int64, c billing.Currency) string {
+	if l.fa() && c.Decimals == 0 {
+		return faMoney(v)
 	}
-	return "?" + q.Encode()
+	return billing.AmountText(v, c, l.code())
+}
+
+// curLink is one currency in the shop's currency switch.
+type curLink struct {
+	Code, Label, Href string
+	On                bool
+}
+
+// curLinks are this page in each of the shop's currencies.
+func curLinks(r *http.Request, set billing.Settings, cur string, l pageLang) []curLink {
+	var out []curLink
+	for _, c := range set.Currencies {
+		q := r.URL.Query()
+		q.Del("e")
+		q.Set("cur", c)
+		out = append(out, curLink{Code: c, Label: billing.Label(set.Cur(c), l.code()), Href: "?" + q.Encode(), On: c == cur})
+	}
+	return out
+}
+
+// data is an amount of data on sale ("50 GB", «۵۰ گیگ»).
+func (l pageLang) data(b int64) string {
+	switch l.code() {
+	case "fa":
+		return l.num(billing.DataText(b, true))
+	case "en":
+		return billing.DataText(b, false)
+	}
+	return l.info().Data(b)
 }
 
 var methodText = map[string][2]methodView{
@@ -140,16 +166,29 @@ var methodText = map[string][2]methodView{
 	store.PayUSDT: {
 		{store.PayUSDT, "تتر (USDT روی ترون)", "انتقال از کیف پول یا صرافی؛ خودکار تأیید می‌شود."},
 		{store.PayUSDT, "Tether (USDT on Tron)", "Send from a wallet or an exchange; it is confirmed by itself."}},
+	store.PayUSDTTON: {
+		{store.PayUSDTTON, "تتر (USDT روی TON)", "انتقال از کیف پول یا صرافی؛ خودکار تأیید می‌شود."},
+		{store.PayUSDTTON, "Tether (USDT on TON)", "Send from a wallet or an exchange; it is confirmed by itself."}},
+	store.PayTON: {
+		{store.PayTON, "تون‌کوین (TON)", "انتقال از کیف پول یا صرافی؛ خودکار تأیید می‌شود."},
+		{store.PayTON, "Toncoin (TON)", "Send from a wallet or an exchange; it is confirmed by itself."}},
 	store.PayWallet: {{store.PayWallet, "کیف پول نماینده", ""}, {store.PayWallet, "Reseller wallet", ""}},
 	store.PayManual: {{store.PayManual, "ثبت دستی", ""}, {store.PayManual, "Recorded by hand", ""}},
 }
 
 func (l pageLang) method(m string) methodView {
 	v := methodText[m]
-	if l.en {
-		return v[1]
+	if l.fa() {
+		return v[0]
 	}
-	return v[0]
+	w := v[1]
+	if !l.isEn() {
+		w.Name = l.pick("method", m+".name", "", w.Name)
+		if w.Note != "" {
+			w.Note = l.pick("method", m+".note", "", w.Note)
+		}
+	}
+	return w
 }
 
 var statusText = map[string][3]string{ // Persian, English, the chip's class
@@ -163,17 +202,14 @@ var statusText = map[string][3]string{ // Persian, English, the chip's class
 
 func (l pageLang) orderStatus(status string) (text, class string) {
 	v := statusText[status]
-	if l.en {
-		return v[1], v[2]
-	}
-	return v[0], v[2]
+	return l.pick("status", status, v[0], v[1]), v[2]
 }
 
-func (l pageLang) plan(p *store.Plan) planView {
-	v := planView{ID: p.ID, Name: p.Name, Note: p.Note, Price: l.money(p.Price), Data: l.shop("unlimited"), Days: l.shop("noTimeLimit"),
+func (l pageLang) plan(p *store.Plan, price int64, c billing.Currency) planView {
+	v := planView{ID: p.ID, Name: p.Name, Note: p.Note, Price: l.amount(price, c), Data: l.shop("unlimited"), Days: l.shop("noTimeLimit"),
 		Start: p.StartOnFirst && p.Days > 0}
 	if p.DataLimit > 0 {
-		v.Data = l.num(billing.DataText(p.DataLimit, !l.en))
+		v.Data = l.data(p.DataLimit)
 	}
 	if p.Days > 0 {
 		v.Days = fmt.Sprintf(l.shop("nDays"), l.num(strconv.Itoa(p.Days)))

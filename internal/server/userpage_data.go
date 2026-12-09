@@ -213,7 +213,7 @@ func devCountLabel(n, limit int, l pageLang) string {
 	if limit > 0 {
 		return l.num(n) + " " + l.t("of") + " " + l.num(limit) + " " + l.t("devUnit")
 	}
-	if l.en && n == 1 {
+	if l.isEn() && n == 1 {
 		return "1 device"
 	}
 	return l.num(n) + " " + l.t("devUnit")

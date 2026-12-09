@@ -10,6 +10,7 @@ import (
 	"github.com/pedramrj/dunvex/internal/dnstt"
 	"github.com/pedramrj/dunvex/internal/pgtest"
 	"github.com/pedramrj/dunvex/internal/protocol"
+	"github.com/pedramrj/dunvex/internal/regions"
 	"github.com/pedramrj/dunvex/internal/relay"
 	"github.com/pedramrj/dunvex/internal/store"
 	"github.com/pedramrj/dunvex/internal/sysinfo"
@@ -248,19 +249,19 @@ func TestEmergencyConfigsComeLast(t *testing.T) {
 	// in the emergency pack: a group of their own, last, that says when they
 	// wake and which app opens each, and the rule for a cut-off internet
 	// sends the user to them
-	for _, l := range []pageLang{{}, {en: true}} {
+	for _, l := range []pageLang{{}, {c: "en"}} {
 		page, err := srv.renderPack(nil, alice, l, time.Now())
 		if err != nil {
 			t.Fatal(err)
 		}
-		body, T := string(page), packTexts(l)
+		body, T := string(page), packTextsFor(l, regions.Get("IR"))
 		sos := strings.Index(body, `<section class="grp" id="g-sos"`)
 		if sos < 0 || strings.LastIndex(body, `<section class="grp"`) != sos || strings.Index(body, `id="g-relay"`) > sos {
-			t.Fatalf("en %v: the emergency group is not the last", l.en)
+			t.Fatalf("en %v: the emergency group is not the last", l.isEn())
 		}
 		for _, want := range []string{EmergencyPrefix + "Tehran · HTTPS", EmergencyPrefix + "Tehran · DNS", string(T["d_sos"]), "SlipNet"} {
 			if !strings.Contains(body[sos:], want) {
-				t.Errorf("en %v: the emergency group lacks %q", l.en, want)
+				t.Errorf("en %v: the emergency group lacks %q", l.isEn(), want)
 			}
 		}
 		// the HTTPS one names the apps that open it, as every line does, though
@@ -270,13 +271,13 @@ func TestEmergencyConfigsComeLast(t *testing.T) {
 			line = line[at:end]
 		}
 		if !strings.Contains(line, "v2rayNG") || strings.Contains(line, string(T["aLink"])) {
-			t.Errorf("en %v: the HTTPS emergency line does not name its apps", l.en)
+			t.Errorf("en %v: the HTTPS emergency line does not name its apps", l.isEn())
 		}
 		if !strings.Contains(body, string(T["rule2sos"])) {
-			t.Errorf("en %v: the rules do not point to the emergency configs", l.en)
+			t.Errorf("en %v: the rules do not point to the emergency configs", l.isEn())
 		}
 		if strings.Contains(body[:sos], EmergencyPrefix) {
-			t.Errorf("en %v: an emergency config outside its group", l.en)
+			t.Errorf("en %v: an emergency config outside its group", l.isEn())
 		}
 		packOffline(t, body)
 	}
@@ -330,6 +331,15 @@ func TestShutdownHopChain(t *testing.T) {
 	b.SetBridge(bs)
 	if msg := srv.settleShutdown(b); !strings.Contains(msg, "already uses UDP port 3478") {
 		t.Errorf("clash on the hop: %q", msg)
+	}
+
+	// a hop the owner put in another country than the relay is refused
+	hop.Country, b.Country = "RU", "IR"
+	if err := st.UpdateNode(hop); err != nil {
+		t.Fatal(err)
+	}
+	if msg := srv.settleShutdown(b); msg != "the hop Whitelisted stands in Russia and this relay in Iran: a hop is a relay inside the same country" {
+		t.Errorf("hop in another country: %q", msg)
 	}
 }
 

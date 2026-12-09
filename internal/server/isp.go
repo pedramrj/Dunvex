@@ -20,6 +20,7 @@ import (
 	"github.com/pedramrj/dunvex/internal/cdn"
 	"github.com/pedramrj/dunvex/internal/engine"
 	"github.com/pedramrj/dunvex/internal/protocol"
+	"github.com/pedramrj/dunvex/internal/regions"
 	"github.com/pedramrj/dunvex/internal/store"
 )
 
@@ -270,11 +271,24 @@ func (s *Server) clientNetName(r *http.Request, u *store.User) (uint32, string, 
 // ones that carry traffic there first (best first), then those nothing is
 // known about (in the panel's order), then the ones that barely move.
 func ispOrder(n int, key func(i int) pathKey, ranks map[pathKey]pathRank) []int {
+	return orderFor(n, key, ranks, nil, nil, nil)
+}
+
+// orderFor is ispOrder with the user's country's profile as well: among the
+// configs nothing is known about on the operator, those through a relay in
+// another country come after the rest, the ones the country's profile prefers
+// first and the ones reported detected there last (regions.go). preset says
+// each config's preset and its group; away, whether it goes through a relay
+// in another country (nil: none does).
+func orderFor(n int, key func(i int) pathKey, ranks map[pathKey]pathRank, p *regions.Profile, preset func(i int) (string, string), away func(i int) bool) []int {
 	idx := make([]int, n)
 	for i := range idx {
 		idx[i] = i
 	}
-	if len(ranks) == 0 {
+	if preset == nil || (p != nil && len(p.Prefer)+len(p.Avoid) == 0) {
+		p = nil // nothing to order by
+	}
+	if len(ranks) == 0 && p == nil && away == nil {
 		return idx
 	}
 	tier := func(i int) (int, float64) {
@@ -289,15 +303,20 @@ func ispOrder(n int, key func(i int) pathKey, ranks map[pathKey]pathRank) []int 
 		}
 		return 1, 0
 	}
-	sort.SliceStable(idx, func(a, b int) bool {
-		ta, sa := tier(idx[a])
-		tb, sb := tier(idx[b])
-		if ta != tb {
-			return ta < tb
-		}
-		return sa > sb
-	})
+	if p == nil {
+		preset = func(int) (string, string) { return "", "" }
+	}
+	regionOrder(idx, tier, p, preset, away)
 	return idx
+}
+
+// awayFunc is whether the config at position i goes through one of the
+// relays in away (nil when there are none).
+func awayFunc(away map[int64]bool, relay func(i int) int64) func(i int) bool {
+	if len(away) == 0 {
+		return nil
+	}
+	return func(i int) bool { return away[relay(i)] }
 }
 
 // ranksFor is the ranking a request's configs are ordered by (nil: as is).
@@ -313,14 +332,34 @@ func (s *Server) ranksFor(r *http.Request, u *store.User) map[pathKey]pathRank {
 	return ranks
 }
 
-// orderedConfigs is configsFor, best for the user's operator first.
+// orderRegion is the country whose profile orders a request's configs (nil:
+// the order is off, as the operator's ranking is).
+func (s *Server) orderRegion(r *http.Request, u *store.User) *regions.Profile {
+	if s.St.GetSetting(ispOrderSetting, "true") != "true" {
+		return nil
+	}
+	p, _ := s.userRegion(r, u)
+	return p
+}
+
+// presetGroup is a preset's id and group ("" for an unknown one).
+func presetGroup(id string) (string, string) {
+	if p := protocol.Get(id); p != nil {
+		return p.ID, p.Group
+	}
+	return id, ""
+}
+
+// orderedConfigs is configsFor, best for the user's operator and country first.
 func (s *Server) orderedConfigs(r *http.Request, u *store.User) []ConfigEntry {
 	list := s.configsFor(u)
-	ranks := s.ranksFor(r, u)
-	if len(ranks) == 0 {
+	ranks, region := s.ranksFor(r, u), s.orderRegion(r, u)
+	if len(ranks) == 0 && region == nil {
 		return append(list, s.emergencyConfigs(u)...) // the emergency configs always come last
 	}
-	idx := ispOrder(len(list), func(i int) pathKey { return pathKey{list[i].InboundID, list[i].RelayID} }, ranks)
+	idx := orderFor(len(list), func(i int) pathKey { return pathKey{list[i].InboundID, list[i].RelayID} }, ranks,
+		region, func(i int) (string, string) { return presetGroup(list[i].Preset) },
+		awayFunc(s.awayRelays(region), func(i int) int64 { return list[i].RelayID }))
 	out := make([]ConfigEntry, len(list))
 	for i, j := range idx {
 		out[i] = list[j]
@@ -328,14 +367,20 @@ func (s *Server) orderedConfigs(r *http.Request, u *store.User) []ConfigEntry {
 	return append(out, s.emergencyConfigs(u)...)
 }
 
-// orderedItems is items, best for the user's operator first.
+// orderedItems is items, best for the user's operator and country first.
 func (s *Server) orderedItems(r *http.Request, u *store.User) []profileItem {
 	list := s.items(u)
-	ranks := s.ranksFor(r, u)
-	if len(ranks) == 0 {
+	ranks, region := s.ranksFor(r, u), s.orderRegion(r, u)
+	if len(ranks) == 0 && region == nil {
 		return append(list, s.emergencyItems(u)...) // the emergency configs always come last
 	}
-	idx := ispOrder(len(list), func(i int) pathKey { return pathKey{list[i].in.ID, list[i].relay} }, ranks)
+	idx := orderFor(len(list), func(i int) pathKey { return pathKey{list[i].in.ID, list[i].relay} }, ranks,
+		region, func(i int) (string, string) {
+			if p := list[i].p; p != nil {
+				return p.ID, p.Group
+			}
+			return "", ""
+		}, awayFunc(s.awayRelays(region), func(i int) int64 { return list[i].relay }))
 	out := make([]profileItem, len(list))
 	for i, j := range idx {
 		out[i] = list[j]

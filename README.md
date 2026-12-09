@@ -103,10 +103,11 @@ it and what was tested are in [docs/PROTOCOLS.md](docs/PROTOCOLS.md).
 
 ### Sales and support
 
-- **Sales.** Plans sold in a web shop, through the Renew button on every user page and in the Telegram bot. Payment
-  by card to card (a receipt photo approved in one tap), ZarinPal (verified online, with a test mode) or USDT on TRON
-  (found on the chain automatically). Resellers top up a wallet and pay for each user from it at their own discount.
-  See [Sales](docs/BILLING.md).
+- **Sales.** Plans sold in a web shop, through the Renew button on every user page and in the Telegram bot, in one
+  currency or several (Toman, Rial, dollars, USDT, rubles, yuan, lira, dirhams, rupees or your own), with a price per
+  plan in each. Payment by card to card (a receipt photo approved in one tap), ZarinPal (verified online, with a test
+  mode), USDT on TRON or TON, or Toncoin (found on the chain automatically, with no account or API key). Resellers top
+  up a wallet and pay for each user from it at their own discount. See [Sales](docs/BILLING.md).
 - **Telegram bot.** Status, users, a one-line new user, renewals, backups, alerts and a daily report; users receive
   usage warnings.
 - **Free trial.** Someone new to the bot gets a short subscription in one tap, with the data, hours, devices and
@@ -116,6 +117,11 @@ it and what was tested are in [docs/PROTOCOLS.md](docs/PROTOCOLS.md).
 - **Broadcast.** One message to everyone, the active users, those running out or ended, or users you pick, with each
   person's name, days and data filled in, a live preview, a test to yourself and progress you can stop. Resellers
   reach only their own users. See [Broadcast](docs/BROADCAST.md).
+- **App notifications.** The same audiences, through Telegram, the Dunvex app or both: a title and text in any of the
+  app's nine languages, what tapping it does, a priority, a send time and an end, delivered and read counts, and taking
+  it back. The panel delivers them itself, with no Google or other service, over the subscription's own addresses. Automatic
+  ones too: the subscription ending, data at 80% and 100%, a new app version, a relay in shutdown mode, a new server.
+  See [Notifications to the Dunvex app](docs/NOTIFICATIONS.md).
 - **Support inbox.** Users write to the bot's support line in text or pictures. Each person becomes one conversation
   on the Support page, beside their subscription; answers go back through the bot, receipts show when a message
   reached the team, was opened and was answered, and you can reply from Telegram too. See [Support](docs/SUPPORT.md).
@@ -127,16 +133,16 @@ it and what was tested are in [docs/PROTOCOLS.md](docs/PROTOCOLS.md).
   their usage, devices and limits are counted in one place. Panel and nodes talk over mutual TLS with pinned
   certificates; a node can have its own domain and Let's Encrypt certificate, so NaiveProxy and the CDN protocols run
   there too, and nodes update to the panel's version in one click, even without GitHub. See [Servers](docs/NODES.md).
-- **Relays.** A server in Iran in front of one abroad forwards every protocol unchanged, TCP and UDP, encrypted end to
+- **Relays.** A server inside a censoring country (Iran, China, Russia…) in front of one abroad forwards every protocol unchanged, TCP and UDP, encrypted end to
   end. Users get an extra config through it, or only through it, and the Servers page shows each relayed port with
   its traffic and delay. In reverse mode the server abroad connects to the relay over pinned TLS links, so nothing has
-  to connect out of Iran. Reverse relays and the Bridge carry each user's own address, so devices, limits and the live
+  to connect out of the country. Reverse relays and the Bridge carry each user's own address, so devices, limits and the live
   map see the real user. See [Relays](docs/RELAY.md).
-- **Bridge.** An encrypted tunnel between a relay in Iran and the server abroad that runs over several carriers at
+- **Bridge.** An encrypted tunnel between a relay inside the country and the server abroad that runs over several carriers at
   once (ICMP, fake TCP, UDP, TLS through a CDN, and DNS) and fails over to whichever is getting through.
   See [Bridge](docs/BRIDGE.md).
 - **Shutdown-ready relays.** A Bridge relay watches its own network and, when a shutdown comes, wakes the carriers
-  and the emergency configs (on its own `.ir` domain) that wait for one; it spreads its link over several addresses
+  and the emergency configs (on its own domain in that country, `.ir` in Iran) that wait for one; it spreads its link over several addresses
   abroad and can go through a whitelisted relay. See [Shutdown-ready relays](docs/SHUTDOWN-RELAYS.md).
 - **Domains.** Every name of the panel on one page: direct names, CDN names and subscription-only names. Each name's
   DNS is checked, with a one-click fix through Cloudflare; one Let's Encrypt certificate covers them all, validated
@@ -149,8 +155,14 @@ it and what was tested are in [docs/PROTOCOLS.md](docs/PROTOCOLS.md).
 
 ### Routing and anti-censorship
 
-- **Routing and WARP.** Block ads, adult sites, torrents or your own domains. Send Iranian sites direct, block them or
-  route them through WARP on the server, or keep them off the VPN on the phone in sing-box and Clash subscriptions.
+- **Countries.** A profile for each country that censors: Iran, China, Russia, Turkmenistan, Myanmar, Pakistan,
+  Turkey, the Gulf states, Egypt, Belarus, Vietnam, Uzbekistan, Kazakhstan, Venezuela, Cuba and Ethiopia. Each user's
+  and relay's country, set by you or found from their address on the server itself, decides the order of their
+  configs, the sites that open directly, the emergency configs they get and what the panel advises, with every
+  finding dated and sourced. See [Countries](docs/COUNTRIES.md).
+- **Routing and WARP.** Block ads, adult sites, torrents or your own domains. Send the served countries' own sites
+  direct, block them or route them through WARP on the server, or keep each user's country's sites off the VPN on the
+  phone in sing-box and Clash subscriptions.
   One click registers a free Cloudflare WARP device for chosen sites (AI, Google, Netflix) or for everything, for all
   servers at once or for each server on its own. See [Routing](docs/ROUTING.md).
 - **Filtering and safety.** Site lists, domains and IPs blocked for everyone behind a branded "not available" page; a
@@ -162,8 +174,8 @@ it and what was tested are in [docs/PROTOCOLS.md](docs/PROTOCOLS.md).
   and download on separate paths through the CDN; and the TLS fragment for every TLS and Reality config. Each reaches
   only the apps that read it. See [Anti-censorship](docs/ANTI-CENSORSHIP.md).
 - **Config health.** Every config users receive, on every server and in every CDN and relay copy, is tried from the
-  server with the same cores the apps use, every few hours and on demand. Relays inside Iran run a check of their
-  own, so you also see each config the way a network in Iran does. A config that stops working, or works again,
+  server with the same cores the apps use, every few hours and on demand. Relays inside a country run a check of
+  their own, so you also see each config the way a network there does. A config that stops working, or works again,
   reaches Telegram, webhooks and Prometheus. See [Config health](docs/CONFIG-HEALTH.md).
 
 ### Operations
@@ -202,15 +214,23 @@ it and what was tested are in [docs/PROTOCOLS.md](docs/PROTOCOLS.md).
 A control-room interface: KPI cards with live sparklines, a live network scene on a map, a globe or an equipment
 rack, server resources, config quality, zoomable analytics with CSV export, live logs, an alert centre, a security
 page and a full-screen mission wall. `Ctrl/Cmd+K` opens a command palette. Navy, OLED and Light themes, density and
-Persian font choices, and a presentation mode that blurs every secret. Persian (right to left) and English, phones
-included, at WCAG AA contrast. The map of where users connect from comes from an offline lookup on the server itself
-(DB-IP country data, CC BY 4.0); addresses are never sent anywhere.
+font choices, and a presentation mode that blurs every secret, on phones too, at WCAG AA contrast. The map of where
+users connect from comes from an offline lookup on the server itself (DB-IP country data, CC BY 4.0); addresses are
+never sent anywhere.
+
+### Languages and time zones
+
+Dunvex speaks Persian, English, Chinese, Russian, Arabic and Turkish on every surface: the panel, users' pages, the
+shop, the emergency pack and the bot. Urdu, Burmese and Turkmen have the emergency pack so far, and English for the
+rest. Each admin picks a language, a calendar (Persian, Gregorian, or Hijri in Arabic) and a time zone; each user
+reads their page in their own language, digits and time zone. Arabic, Persian and Urdu are set right to left. The
+translations beyond Persian and English still need a native speaker's review. See [Languages](docs/LANGUAGES.md).
 
 ### Documentation
 
 | Connecting | Servers | Users and operations |
 | --- | --- | --- |
-| [Protocols](docs/PROTOCOLS.md)<br>[Anti-censorship](docs/ANTI-CENSORSHIP.md)<br>[Filtering in Iran, late 2026](docs/IRAN-2026.md)<br>[Emergency pack for shutdowns](docs/EMERGENCY.md)<br>[DNS tunnels](docs/DNS-TUNNELS.md)<br>[xICMP ping tunnel](docs/XICMP.md)<br>[SSH proxy](docs/SSH.md)<br>[Xray JSON and TLS fragment](docs/XRAY-JSON.md)<br>[Routing and WARP](docs/ROUTING.md)<br>[Filtering and safety](docs/FILTERING.md) | [Servers (nodes)](docs/NODES.md)<br>[Relays and reverse tunnels](docs/RELAY.md)<br>[Bridge](docs/BRIDGE.md)<br>[Domains](docs/DOMAINS.md)<br>[CDN helper](docs/CDN.md)<br>[Config health](docs/CONFIG-HEALTH.md)<br>[Updates](docs/UPDATES.md)<br>[Backups](docs/BACKUP.md)<br>[Database](docs/DATABASE.md) | [Users and tags](docs/USERS.md)<br>[Sales and payments](docs/BILLING.md)<br>[Free trial](docs/TRIAL.md)<br>[Broadcast](docs/BROADCAST.md)<br>[Support inbox](docs/SUPPORT.md)<br>[Webhooks and metrics](docs/INTEGRATIONS.md)<br>[API](docs/API.md)<br>[Audit trail](docs/AUDIT.md)<br>[Roadmap](docs/ROADMAP.md) |
+| [Protocols](docs/PROTOCOLS.md)<br>[Anti-censorship](docs/ANTI-CENSORSHIP.md)<br>[Countries](docs/COUNTRIES.md)<br>[Filtering in Iran, late 2026](docs/IRAN-2026.md)<br>[Emergency pack for shutdowns](docs/EMERGENCY.md)<br>[DNS tunnels](docs/DNS-TUNNELS.md)<br>[xICMP ping tunnel](docs/XICMP.md)<br>[SSH proxy](docs/SSH.md)<br>[Xray JSON and TLS fragment](docs/XRAY-JSON.md)<br>[Routing and WARP](docs/ROUTING.md)<br>[Filtering and safety](docs/FILTERING.md) | [Servers (nodes)](docs/NODES.md)<br>[Relays and reverse tunnels](docs/RELAY.md)<br>[Bridge](docs/BRIDGE.md)<br>[Domains](docs/DOMAINS.md)<br>[CDN helper](docs/CDN.md)<br>[Config health](docs/CONFIG-HEALTH.md)<br>[Updates](docs/UPDATES.md)<br>[Backups](docs/BACKUP.md)<br>[Database](docs/DATABASE.md) | [Users and tags](docs/USERS.md)<br>[Sales and payments](docs/BILLING.md)<br>[Free trial](docs/TRIAL.md)<br>[Broadcast](docs/BROADCAST.md)<br>[App notifications](docs/NOTIFICATIONS.md)<br>[Support inbox](docs/SUPPORT.md)<br>[Webhooks and metrics](docs/INTEGRATIONS.md)<br>[API](docs/API.md)<br>[Audit trail](docs/AUDIT.md)<br>[Languages](docs/LANGUAGES.md)<br>[Roadmap](docs/ROADMAP.md) |
 
 ### Build from source
 
@@ -321,10 +341,11 @@ amneziawg-go 3.1، mita 3.39 و TrustTunnel 1.3.
 
 ### فروش و پشتیبانی
 
-- **فروش.** فروش پلن در فروشگاه وب، با دکمهٔ «تمدید» روی صفحهٔ هر کاربر و داخل ربات تلگرام. پرداخت کارت‌به‌کارت (عکس
-  رسید و تأیید با یک لمس)، زرین‌پال (تأیید آنلاین، با حالت آزمایشی) یا تتر روی شبکهٔ ترون (پیدا شدن خودکار روی
-  بلاک‌چین). نماینده‌ها کیف پولشان را شارژ می‌کنند و هزینهٔ هر کاربر با تخفیف خودشان از آن کم می‌شود.
-  راهنما: [فروش](docs/BILLING.md)
+- **فروش.** فروش پلن در فروشگاه وب، با دکمهٔ «تمدید» روی صفحهٔ هر کاربر و داخل ربات تلگرام، با یک ارز یا چند ارز
+  (تومان، ریال، دلار، تتر، روبل، یوآن، لیر، درهم، روپیه یا ارز دلخواه) و قیمت جدا برای هر پلن در هر ارز. پرداخت
+  کارت‌به‌کارت (عکس رسید و تأیید با یک لمس)، زرین‌پال (تأیید آنلاین، با حالت آزمایشی)، تتر روی شبکهٔ ترون یا TON، یا
+  تون‌کوین (پیدا شدن خودکار روی بلاک‌چین، بی حساب کاربری و کلید API). نماینده‌ها کیف پولشان را شارژ می‌کنند و هزینهٔ
+  هر کاربر با تخفیف خودشان از آن کم می‌شود. راهنما: [فروش](docs/BILLING.md)
 - **ربات تلگرام.** وضعیت، کاربران، ساخت کاربر با یک خط، تمدید، پشتیبان، هشدار و گزارش روزانه؛ کاربران هم هشدار مصرف
   می‌گیرند.
 - **تست رایگان.** کسی که تازه به ربات می‌آید با یک لمس اشتراکی کوتاه می‌گیرد (حجم، ساعت، دستگاه و پروتکل‌ها به انتخاب
@@ -333,6 +354,10 @@ amneziawg-go 3.1، mita 3.39 و TrustTunnel 1.3.
 - **پیام همگانی.** یک پیام برای همه، کاربران فعال، کسانی که اشتراکشان رو به پایان یا تمام شده، یا کاربرانی که خودتان
   انتخاب می‌کنید؛ با نام، روز و حجم ماندهٔ هر نفر، پیش‌نمایش زنده، ارسال آزمایشی برای خودتان و نوار پیشرفت با دکمهٔ
   توقف. نماینده‌ها فقط به کاربران خودشان پیام می‌دهند. راهنما: [پیام همگانی](docs/BROADCAST.md)
+- **اعلان برنامه.** همان گروه‌ها، از راه تلگرام، برنامهٔ Dunvex یا هر دو: عنوان و متن به هر کدام از نه زبان برنامه،
+  کاری که لمسش می‌کند، اهمیت، زمان ارسال و پایان، شمار رسیده و خوانده، و پس گرفتن. خود پنل می‌رساندشان، بی گوگل یا سرویس
+  دیگر، از همان آدرس‌های اشتراک. خودکار هم: پایان نزدیک اشتراک، مصرف ۸۰ و ۱۰۰ درصد حجم، نسخهٔ تازهٔ برنامه، رفتن رله به
+  حالت قطعی و سرور تازه. راهنما: [اعلان برنامه](docs/NOTIFICATIONS.md)
 - **صندوق پشتیبانی.** کاربران در خط پشتیبانی ربات متن یا عکس می‌فرستند. هر نفر یک گفتگو در صفحهٔ پشتیبانی دارد، کنار
   مشخصات اشتراکش؛ جواب شما از راه ربات برمی‌گردد، رسیدها نشان می‌دهند پیام کی به تیم رسید، باز شد و جواب گرفت، و از خود
   تلگرام هم می‌شود جواب داد. راهنما: [پشتیبانی](docs/SUPPORT.md)
@@ -344,15 +369,15 @@ amneziawg-go 3.1، mita 3.39 و TrustTunnel 1.3.
   شمرده می‌شود. پنل و سرورها با TLS دوطرفه و گواهی‌های سنجاق‌شده با هم حرف می‌زنند؛ هر سرور می‌تواند دامنه و گواهی
   Let's Encrypt خودش را داشته باشد تا NaiveProxy و پروتکل‌های CDN هم رویش اجرا شوند، و سرورها با یک کلیک به نسخهٔ پنل
   به‌روز می‌شوند، حتی بدون دسترسی به گیت‌هاب. راهنما: [سرورها](docs/NODES.md)
-- **رله.** یک سرور ایران جلوی سرور خارج همهٔ پروتکل‌ها را بدون تغییر رد می‌کند (TCP و UDP، با رمزگذاری از گوشی تا
+- **رله.** یک سرور داخل کشوری که فیلتر می‌کند (ایران، چین، روسیه…) جلوی سرور خارج همهٔ پروتکل‌ها را بدون تغییر رد می‌کند (TCP و UDP، با رمزگذاری از گوشی تا
   سرور مقصد). کاربران یک کانفیگ اضافه از راه رله می‌گیرند (یا فقط از راه رله) و صفحهٔ سرورها هر پورت رله را با ترافیک
-  و تأخیرش نشان می‌دهد. در حالت معکوس سرور خارج با لینک‌های TLS سنجاق‌شده به رله وصل می‌شود و هیچ اتصالی از ایران به
+  و تأخیرش نشان می‌دهد. در حالت معکوس سرور خارج با لینک‌های TLS سنجاق‌شده به رله وصل می‌شود و هیچ اتصالی از داخل کشور به
   خارج لازم نیست. رلهٔ معکوس و پل آدرس خود کاربر را می‌رسانند، پس دستگاه‌ها، محدودیت‌ها و نقشهٔ زنده کاربر واقعی را
   می‌بینند. راهنما: [رله](docs/RELAY.md)
-- **پل (Bridge).** تونلی رمزگذاری‌شده بین رلهٔ ایران و سرور خارج که هم‌زمان روی چند حامل (ICMP، TCP ساختگی، UDP، TLS
+- **پل (Bridge).** تونلی رمزگذاری‌شده بین رلهٔ داخل کشور و سرور خارج که هم‌زمان روی چند حامل (ICMP، TCP ساختگی، UDP، TLS
   از راه CDN و DNS) کار می‌کند و خودش به حاملی می‌رود که در آن لحظه رد می‌شود. راهنما: [پل](docs/BRIDGE.md)
-- **آمادگی رله برای قطعی.** رلهٔ پل شبکهٔ خودش را می‌پاید و روز قطعی حامل‌ها و کانفیگ‌های اضطراری (روی دامنهٔ ‎`.ir`‎
-  خودش) را که منتظر قطعی‌اند بیدار می‌کند؛ لینکش را میان چند آدرس خارجی پخش می‌کند و می‌تواند از رلهٔ مجاز دیگری بگذرد.
+- **آمادگی رله برای قطعی.** رلهٔ پل شبکهٔ خودش را می‌پاید و روز قطعی حامل‌ها و کانفیگ‌های اضطراری (روی دامنهٔ خودش
+  در همان کشور، ‎`.ir`‎ در ایران) را که منتظر قطعی‌اند بیدار می‌کند؛ لینکش را میان چند آدرس خارجی پخش می‌کند و می‌تواند از رلهٔ مجاز دیگری بگذرد.
   راهنما: [آمادگی رله برای قطعی](docs/SHUTDOWN-RELAYS.md)
 - **دامنه‌ها.** همهٔ نام‌های پنل در یک صفحه: نام‌های مستقیم، نام‌های CDN و نام‌های فقط اشتراک. DNS هر نام بررسی و با
   یک کلیک از راه کلادفلر درست می‌شود؛ یک گواهی Let's Encrypt همه را پوشش می‌دهد، با تأیید HTTP یا DNS کلادفلر و تمدید
@@ -363,8 +388,13 @@ amneziawg-go 3.1، mita 3.39 و TrustTunnel 1.3.
 
 ### مسیریابی و ضدفیلتر
 
-- **مسیریابی و WARP.** مسدود کردن تبلیغات، سایت‌های بزرگسال، تورنت یا دامنه‌های دلخواه. سایت‌های ایرانی روی سرور
-  مستقیم، مسدود یا از WARP، یا روی گوشی بیرون از VPN (در اشتراک sing-box و Clash). ثبت دستگاه رایگان WARP کلادفلر با
+- **کشورها.** یک پروفایل برای هر کشوری که فیلتر می‌کند: ایران، چین، روسیه، ترکمنستان، میانمار، پاکستان، ترکیه،
+  کشورهای خلیج فارس، مصر، بلاروس، ویتنام، ازبکستان، قزاقستان، ونزوئلا، کوبا و اتیوپی. کشور هر کاربر و هر رله، که شما
+  تعیین می‌کنید یا خود سرور از روی نشانی‌اش پیدا می‌کند، ترتیب کانفیگ‌ها، سایت‌هایی که مستقیم باز می‌شوند، کانفیگ‌های
+  اضطراری و توصیه‌های پنل را تعیین می‌کند؛ هر یافته تاریخ و منبع دارد. راهنما: [کشورها](docs/COUNTRIES.md)
+- **مسیریابی و WARP.** مسدود کردن تبلیغات، سایت‌های بزرگسال، تورنت یا دامنه‌های دلخواه. سایت‌های داخلی کشورهای
+  سرویس‌گرفته روی سرور مستقیم، مسدود یا از WARP، یا سایت‌های کشور هر کاربر روی گوشی بیرون از VPN (در اشتراک sing-box
+  و Clash). ثبت دستگاه رایگان WARP کلادفلر با
   یک کلیک برای سایت‌های انتخابی (هوش مصنوعی، گوگل، نتفلیکس) یا همهٔ ترافیک، برای همهٔ سرورها با هم یا هر سرور جدا.
   راهنما: [مسیریابی](docs/ROUTING.md)
 - **فیلترینگ و امنیت.** مسدود کردن دسته‌ای سایت‌ها، دامنه‌ها و IPها برای همه با صفحهٔ «دسترسی ممکن نیست» با نام و
@@ -376,8 +406,8 @@ amneziawg-go 3.1، mita 3.39 و TrustTunnel 1.3.
   دانلود از دو راه جدا از راه CDN، و Fragment برای همهٔ کانفیگ‌های TLS و Reality. هرکدام فقط به برنامه‌هایی می‌رسد که
   آن را می‌خوانند. راهنما: [ضدفیلتر](docs/ANTI-CENSORSHIP.md)
 - **سلامت کانفیگ‌ها.** هر کانفیگی که کاربران می‌گیرند، روی هر سرور و در هر نسخهٔ CDN و رله، از خود سرور با همان
-  هسته‌هایی که برنامه‌ها به کار می‌برند امتحان می‌شود؛ هر چند ساعت یک بار و هر وقت بخواهید. رله‌های داخل ایران هم آزمون
-  خودشان را دارند تا هر کانفیگ را همان‌طور ببینید که شبکه‌ای در ایران می‌بیند. کانفیگی که از کار بیفتد یا دوباره درست
+  هسته‌هایی که برنامه‌ها به کار می‌برند امتحان می‌شود؛ هر چند ساعت یک بار و هر وقت بخواهید. رله‌های داخل هر کشور هم آزمون
+  خودشان را دارند تا هر کانفیگ را همان‌طور ببینید که شبکه‌ای در آن کشور می‌بیند. کانفیگی که از کار بیفتد یا دوباره درست
   شود به تلگرام، وب‌هوک‌ها و Prometheus خبر داده می‌شود. راهنما: [سلامت کانفیگ‌ها](docs/CONFIG-HEALTH.md)
 
 ### نگهداری
@@ -414,9 +444,17 @@ amneziawg-go 3.1، mita 3.39 و TrustTunnel 1.3.
 
 رابطی به سبک اتاق کنترل: کارت‌های آماری با نمودار زنده، صحنهٔ زندهٔ شبکه روی نقشه، کره یا رک تجهیزات، منابع سرور،
 کیفیت کانفیگ‌ها، تحلیل ترافیک با زوم و خروجی CSV، لاگ زنده، مرکز اعلان‌ها، صفحهٔ امنیت و حالت دیوار نمایش. پالت فرمان
-با `Ctrl/Cmd+K`؛ پوستهٔ سرمه‌ای، OLED و روشن؛ انتخاب تراکم و فونت فارسی؛ و حالت ارائه که همهٔ اطلاعات حساس را محو
-می‌کند. فارسی (راست‌به‌چپ) و انگلیسی، روی گوشی هم، با کنتراست WCAG AA. نقشهٔ محل اتصال کاربران با جستجوی آفلاین روی
+با `Ctrl/Cmd+K`؛ پوستهٔ سرمه‌ای، OLED و روشن؛ انتخاب تراکم و فونت؛ و حالت ارائه که همهٔ اطلاعات حساس را محو
+می‌کند؛ روی گوشی هم، با کنتراست WCAG AA. نقشهٔ محل اتصال کاربران با جستجوی آفلاین روی
 خود سرور کشیده می‌شود (دادهٔ کشورهای DB-IP با مجوز CC BY 4.0) و هیچ آدرسی به جایی فرستاده نمی‌شود.
+
+### زبان‌ها و منطقهٔ زمانی
+
+Dunvex در همه‌جا فارسی، انگلیسی، چینی، روسی، عربی و ترکی حرف می‌زند: پنل، صفحهٔ کاربران، فروشگاه، بستهٔ اضطراری و ربات.
+اردو، برمه‌ای و ترکمنی فعلاً بستهٔ اضطراری را دارند و بقیه به انگلیسی است. هر ادمین زبان، تقویم (شمسی، میلادی، یا
+قمری در عربی) و منطقهٔ زمانی خودش را انتخاب می‌کند و هر کاربر صفحه‌اش را به زبان، ارقام و ساعت خودش می‌بیند. فارسی،
+عربی و اردو راست‌به‌چپ‌اند. ترجمه‌های غیر از فارسی و انگلیسی هنوز بازبینی گویشور بومی لازم دارند. راهنما:
+[زبان‌ها](docs/LANGUAGES.md)
 
 ### راهنماها
 
@@ -424,7 +462,7 @@ amneziawg-go 3.1، mita 3.39 و TrustTunnel 1.3.
 
 | اتصال | سرورها | کاربران و نگهداری |
 | --- | --- | --- |
-| [پروتکل‌ها](docs/PROTOCOLS.md)<br>[ضدفیلتر](docs/ANTI-CENSORSHIP.md)<br>[فیلترینگ ایران، پاییز ۱۴۰۵](docs/IRAN-2026.md)<br>[بستهٔ اضطراری برای قطعی](docs/EMERGENCY.md)<br>[تونل‌های DNS](docs/DNS-TUNNELS.md)<br>[تونل پینگ xICMP](docs/XICMP.md)<br>[پراکسی SSH](docs/SSH.md)<br>[اشتراک Xray JSON و Fragment](docs/XRAY-JSON.md)<br>[مسیریابی و WARP](docs/ROUTING.md)<br>[فیلترینگ و امنیت](docs/FILTERING.md) | [سرورها](docs/NODES.md)<br>[رله و تونل معکوس](docs/RELAY.md)<br>[پل](docs/BRIDGE.md)<br>[دامنه‌ها](docs/DOMAINS.md)<br>[دستیار CDN](docs/CDN.md)<br>[سلامت کانفیگ‌ها](docs/CONFIG-HEALTH.md)<br>[به‌روزرسانی](docs/UPDATES.md)<br>[پشتیبان‌گیری](docs/BACKUP.md)<br>[دیتابیس](docs/DATABASE.md) | [کاربران و برچسب‌ها](docs/USERS.md)<br>[فروش و پرداخت](docs/BILLING.md)<br>[تست رایگان](docs/TRIAL.md)<br>[پیام همگانی](docs/BROADCAST.md)<br>[صندوق پشتیبانی](docs/SUPPORT.md)<br>[وب‌هوک و آمار](docs/INTEGRATIONS.md)<br>[API](docs/API.md)<br>[گزارش کارهای ادمین‌ها](docs/AUDIT.md)<br>[نقشهٔ راه](docs/ROADMAP.md) |
+| [پروتکل‌ها](docs/PROTOCOLS.md)<br>[ضدفیلتر](docs/ANTI-CENSORSHIP.md)<br>[کشورها](docs/COUNTRIES.md)<br>[فیلترینگ ایران، پاییز ۱۴۰۵](docs/IRAN-2026.md)<br>[بستهٔ اضطراری برای قطعی](docs/EMERGENCY.md)<br>[تونل‌های DNS](docs/DNS-TUNNELS.md)<br>[تونل پینگ xICMP](docs/XICMP.md)<br>[پراکسی SSH](docs/SSH.md)<br>[اشتراک Xray JSON و Fragment](docs/XRAY-JSON.md)<br>[مسیریابی و WARP](docs/ROUTING.md)<br>[فیلترینگ و امنیت](docs/FILTERING.md) | [سرورها](docs/NODES.md)<br>[رله و تونل معکوس](docs/RELAY.md)<br>[پل](docs/BRIDGE.md)<br>[دامنه‌ها](docs/DOMAINS.md)<br>[دستیار CDN](docs/CDN.md)<br>[سلامت کانفیگ‌ها](docs/CONFIG-HEALTH.md)<br>[به‌روزرسانی](docs/UPDATES.md)<br>[پشتیبان‌گیری](docs/BACKUP.md)<br>[دیتابیس](docs/DATABASE.md) | [کاربران و برچسب‌ها](docs/USERS.md)<br>[فروش و پرداخت](docs/BILLING.md)<br>[تست رایگان](docs/TRIAL.md)<br>[پیام همگانی](docs/BROADCAST.md)<br>[اعلان برنامه](docs/NOTIFICATIONS.md)<br>[صندوق پشتیبانی](docs/SUPPORT.md)<br>[وب‌هوک و آمار](docs/INTEGRATIONS.md)<br>[API](docs/API.md)<br>[گزارش کارهای ادمین‌ها](docs/AUDIT.md)<br>[زبان‌ها](docs/LANGUAGES.md)<br>[نقشهٔ راه](docs/ROADMAP.md) |
 
 </div>
 

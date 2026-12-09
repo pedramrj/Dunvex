@@ -81,7 +81,7 @@ export function FlowPanel({ className }: { className?: string }) {
                 <button className={cx("row-btn w-full !py-2 gap-3", isOn(p) && "on")} onClick={() => pick(p)} disabled={p.key === "rest"} aria-pressed={isOn(p)}>
                   <i className="size-2.5 rounded-[3px] shrink-0" style={{ background: color(i) }} aria-hidden />
                   <span className="flex items-center min-w-0 flex-1 font-medium text-[13.5px]"><Flag cc={p.cc} /><bdi className="name-cut min-w-0">{p.label}</bdi></span>
-                  <span className="num text-[13px] text-ink3 shrink-0">{n(p.users)} {t("mapStatUsers")}</span>
+                  <span className="num text-[13px] text-ink3 shrink-0">{n(p.users)} {t("mapStatUsers", p.users)}</span>
                   <span className="num text-[13px] text-ink2 shrink-0 w-[5.5em] text-end">{bytes(p.bytes, lang)}</span>
                   <span className="lux-figure !text-[17px] shrink-0 w-[3.6em] text-end">{pc((p.bytes / total) * 100, 0)}</span>
                 </button>

@@ -106,7 +106,26 @@ func (s *Store) ImportSQLite(path string, wipe bool) (ImportResult, error) {
 	if err := fixSequences(ctx, tx, Tables()...); err != nil {
 		return res, err
 	}
+	if olderFile(have["admins"]) { // a panel from before currencies and languages
+		if err := worldDefaultsTx(ctx, tx); err != nil {
+			return res, err
+		}
+	}
 	return res, tx.Commit()
+}
+
+// olderFile reports whether an SQLite file's admins table is from before
+// admins had their own language (every SQLite Dunvex is).
+func olderFile(admins []column) bool {
+	if len(admins) == 0 {
+		return false
+	}
+	for _, c := range admins {
+		if strings.EqualFold(c.name, "prefs") {
+			return false
+		}
+	}
+	return true
 }
 
 type column struct {

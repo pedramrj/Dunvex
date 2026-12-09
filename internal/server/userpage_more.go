@@ -22,6 +22,7 @@ import (
 
 	"github.com/pedramrj/dunvex/internal/billing"
 	"github.com/pedramrj/dunvex/internal/protocol"
+	"github.com/pedramrj/dunvex/internal/regions"
 	"github.com/pedramrj/dunvex/internal/store"
 )
 
@@ -233,10 +234,7 @@ func (s *Server) pageLines(r *http.Request, u *store.User, entries []ConfigEntry
 		ln := pageLine{I: i, Name: c.Name, NameWrap: nameParts(c.Name, flagBase), Link: c.Link, Note: c.Note, CDN: c.Via != "", Srv: -1, Rly: -1}
 		if p := protocol.Get(c.Preset); p != nil {
 			ln.Proto, ln.Group, ln.Net = p.Name, p.Group, strings.ToUpper(p.Network)
-			ln.Desc = p.Desc
-			if !l.en && p.DescFa != "" {
-				ln.Desc = p.DescFa
-			}
+			ln.Desc = p.DescIn(l.code())
 		}
 		nid := node[c.InboundID]
 		ln.Server, ln.CC = names[nid], ccs[nid]
@@ -374,8 +372,8 @@ func (s *Server) rankReasons(r *http.Request, u *store.User, l pageLang) (map[pa
 		where = l.t("onNet") + " " + where
 	case "country":
 		where = l.t("inCountry")
-		if cc == "IR" {
-			where = l.t("inIran")
+		if p := regions.Get(cc); p != nil {
+			where = strings.ReplaceAll(l.t("inPlace"), "{country}", p.NameIn(l.code()))
 		}
 	}
 	return ranks, func(rk pathRank) string {
@@ -409,10 +407,10 @@ var orgSuffix = regexp.MustCompile(`(?i)\b(private joint stock|public joint stoc
 // Stock)" is "Noyan Abr Arvan").
 func operatorName(asn uint32, org string, l pageLang) string {
 	if n, ok := operatorNames[asn]; ok {
-		if l.en {
-			return n[1]
+		if l.fa() {
+			return n[0]
 		}
-		return n[0]
+		return n[1]
 	}
 	s := orgSuffix.ReplaceAllString(org, "")
 	s = strings.NewReplacer("()", "", "( )", "", "(  )", "").Replace(strings.Join(strings.Fields(s), " "))
@@ -469,7 +467,7 @@ func (s *Server) pageOrders(r *http.Request, u *store.User, l pageLang) []pageOr
 	if err != nil {
 		return nil
 	}
-	cur := billing.LoadSettings(s.St).Currency
+	set := billing.LoadSettings(s.St)
 	out := []pageOrder{}
 	for _, o := range list {
 		if o.Status == store.OrderCancelled || o.Status == store.OrderExpired {
@@ -484,7 +482,7 @@ func (s *Server) pageOrders(r *http.Request, u *store.User, l pageLang) []pageOr
 		if o.Terms != nil && o.Terms.Name != "" {
 			plan = o.Terms.Name
 		}
-		out = append(out, pageOrder{Code: o.Code, When: l.date(time.Unix(at, 0)), Plan: plan, Amount: l.money(o.Amount) + " " + cur,
+		out = append(out, pageOrder{Code: o.Code, When: l.date(time.Unix(at, 0)), Plan: plan, Amount: l.amount(o.Amount, set.Cur(o.Currency)) + " " + billing.Label(set.Cur(o.Currency), l.code()),
 			Status: text, Class: class, Page: s.ShopURL(r) + "o/" + o.Token})
 		if len(out) == 5 {
 			break

@@ -16,7 +16,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/pedramrj/dunvex/internal/i18n"
 	"github.com/pedramrj/dunvex/internal/protocol"
+	"github.com/pedramrj/dunvex/internal/regions"
 	"github.com/pedramrj/dunvex/internal/store"
 )
 
@@ -235,12 +237,13 @@ func (s *Server) packFace(l pageLang) (css string, emblem, metal bool) {
 	}
 	// Persian text in Vazirmatn, titles and figures in Estedad; English in
 	// Geist. Links and file configs keep the system's monospace.
-	if l.en {
-		font("DVX Geist", "Geist-Variable")
-	} else {
+	switch l.info().Script {
+	case "Arab": // Persian, Arabic and Urdu
 		font("DVX Vazirmatn", "Vazirmatn-Variable")
 		font("DVX Estedad", "Estedad-Variable")
-	}
+	case "Latn", "Cyrl":
+		font("DVX Geist", "Geist-Variable")
+	} // Chinese and Burmese: the device's own fonts
 	fmt.Fprintf(&b, ":root{--acc:%s", accentOr(s.St.GetSetting("sub_accent", "")))
 	if d := read("brand/dunvex-emblem.webp"); d != "" {
 		emblem = true
@@ -278,13 +281,13 @@ func (s *Server) emergencyPage(w http.ResponseWriter, r *http.Request, u *store.
 		http.NotFound(w, r)
 		return
 	}
-	l := pageLang{}
-	switch q := r.URL.Query().Get("lang"); q {
-	case "en", "fa":
-		l.en = q == "en" // no cookie is set: the download changes nothing on the page
-	default:
-		if c, err := r.Cookie(pageLangCookie); err == nil {
-			l.en = c.Value == "en"
+	// no cookie is set: the download changes nothing on the page
+	l := s.withZone(pageLang{c: s.userLang(u, r.Header.Get("Accept-Language"))}, u)
+	if q := i18n.Normalize(r.URL.Query().Get("lang")); q != "" {
+		l.c = q
+	} else if c, err := r.Cookie(pageLangCookie); err == nil {
+		if v := i18n.Normalize(c.Value); v != "" {
+			l.c = v
 		}
 	}
 	now := time.Now()
@@ -312,15 +315,19 @@ func (s *Server) emergencyPage(w http.ResponseWriter, r *http.Request, u *store.
 	w.Write(page)
 }
 
-// EmergencyPack is u's pack for the Telegram bot, in English when en: its
-// file name and the file. ok is false when the pack is off or u's
-// subscription is not live.
-func (s *Server) EmergencyPack(u *store.User, en bool) (name string, page []byte, ok bool) {
+// EmergencyPack is u's pack for the Telegram bot, in the language lang (a
+// code of i18n.All; "" for u's own): its file name and the file. ok is false
+// when the pack is off or u's subscription is not live.
+func (s *Server) EmergencyPack(u *store.User, lang string) (name string, page []byte, ok bool) {
 	now := time.Now()
 	if u == nil || !s.emergencyOn() || blockedReason(u, now.Unix()) != "" {
 		return "", nil, false
 	}
-	page, err := s.renderPack(nil, u, pageLang{en: en}, now)
+	l := s.withZone(pageLang{c: i18n.Normalize(lang)}, u)
+	if l.c == "" {
+		l.c = s.userLang(u, "")
+	}
+	page, err := s.renderPack(nil, u, l, now)
 	if err != nil {
 		return "", nil, false
 	}
@@ -330,7 +337,8 @@ func (s *Server) EmergencyPack(u *store.User, en bool) (name string, page []byte
 // renderPack draws u's pack in l. r is the visit it is for, or nil (the bot):
 // the lines are then ranked by the network of the user's newest device.
 func (s *Server) renderPack(r *http.Request, u *store.User, l pageLang, now time.Time) ([]byte, error) {
-	T := packTexts(l)
+	region, _ := s.userRegion(r, u)
+	T := packTextsFor(l, region)
 	ranks, why := s.rankReasons(r, u, l)
 	nets := s.entryNets()
 	byKind := map[string][]packLine{}
@@ -501,6 +509,10 @@ func (s *Server) renderPack(r *http.Request, u *store.User, l pageLang, now time
 			}
 		case "via":
 			g.Tag, g.Warn = T["t_via"], true
+		case "cf":
+			if region != nil && region.Code == "IR" {
+				g.Desc += " " + T["d_cfIR"]
+			}
 		}
 		groups = append(groups, g)
 	}
@@ -590,6 +602,7 @@ func (s *Server) renderPack(r *http.Request, u *store.User, l pageLang, now time
 		"Devices": devices,
 		"Imports": imports,
 		"Rules":   rows("r1T", "rule1", "r2T", rule2, "r3T", "rule3", "r4T", "rule4", "r5T", "rule5"),
+		"Country": packTips(T, region),
 		"Psiphon": []template.HTML{T["psi1"], T["psi2"], T["psi3"]},
 		"Tor":     []template.HTML{T["tor1"], T["tor2"], T["tor3"], T["tor4"]},
 		"FAQ":     faq,
@@ -609,12 +622,14 @@ func (s *Server) renderPack(r *http.Request, u *store.User, l pageLang, now time
 // packCount is "۲ خط" or "2 lines".
 func packCount(l pageLang, n int) string {
 	switch {
-	case !l.en:
+	case l.fa():
 		return l.num(n) + " خط"
-	case n == 1:
+	case l.isEn() && n == 1:
 		return "1 line"
+	case l.isEn():
+		return fmt.Sprintf("%d lines", n)
 	}
-	return fmt.Sprintf("%d lines", n)
+	return strings.Replace(l.packN("nLines", n), "{n}", l.num(n), 1)
 }
 
 // packVia is what a line that first connects to another network says: only
@@ -691,10 +706,6 @@ func packDevices(need packNeeds, T map[string]template.HTML, l pageLang) (device
 		}
 		return []packLink{{label, raw}}
 	}
-	lx := 0
-	if l.en {
-		lx = 1
-	}
 	opens := func(a *subApp, k string) bool {
 		st, _ := a.opens(k)
 		return st == "y"
@@ -711,10 +722,10 @@ func packDevices(need packNeeds, T map[string]template.HTML, l pageLang) (device
 		switch {
 		case a == "":
 			return b
-		case l.en:
-			return a + "; " + b
+		case l.fa():
+			return a + "؛ " + b
 		}
-		return a + "؛ " + b
+		return a + template.HTML(l.info().Semicolon()) + b
 	}
 
 	// the VPN apps, chosen for the kinds that have no app of their own
@@ -784,8 +795,8 @@ func packDevices(need packNeeds, T map[string]template.HTML, l pageLang) (device
 		for _, k := range need.kinds {
 			if st, since := a.opens(k); st == "y" {
 				label := k
-				if v, ok := kindLabel[k]; ok {
-					label = v[lx]
+				if _, ok := kindLabel[k]; ok {
+					label = l.from("kind", kindLabel, k)
 				}
 				ks = append(ks, named(label, since))
 			}
@@ -927,21 +938,7 @@ func packLineApps(ln packLine, openIn func(string) []string, T map[string]templa
 
 // packList joins names as a sentence does: "A, B or C" (or "and"), in
 // Persian «الف، ب یا ج».
-func packList(l pageLang, names []string, or bool) string {
-	if len(names) < 2 {
-		return strings.Join(names, "")
-	}
-	sep, last := ", ", " and "
-	switch {
-	case !l.en && or:
-		sep, last = "، ", " یا "
-	case !l.en:
-		sep, last = "، ", " و "
-	case or:
-		last = " or "
-	}
-	return strings.Join(names[:len(names)-1], sep) + last + names[len(names)-1]
-}
+func packList(l pageLang, names []string, or bool) string { return l.list(names, or) }
 
 // packEsc is text made safe for the pack's HTML.
 func packEsc(s string) template.HTML { return template.HTML(template.HTMLEscapeString(s)) }
@@ -990,25 +987,69 @@ func packA(href, label string) string {
 	return `<a href="` + href + `" rel="noreferrer noopener" target="_blank"><bdi dir="ltr">` + label + `</bdi></a>`
 }
 
+// packTextsFor is packTexts with the user's country named where the texts
+// say {country} and its domain where they say {tld} (p nil: the default).
+func packTextsFor(l pageLang, p *regions.Profile) map[string]template.HTML {
+	T := packTexts(l)
+	if p == nil {
+		p = regions.Get(regions.Default)
+	}
+	name := p.NameIn(l.code())
+	r := strings.NewReplacer("{country}", template.HTMLEscapeString(name), "{tld}", `<bdi dir="ltr">.`+template.HTMLEscapeString(p.TLD)+`</bdi>`)
+	for k, v := range T {
+		T[k] = template.HTML(r.Replace(string(v)))
+	}
+	return T
+}
+
+// packTips are what the user's country's profile says about its shutdowns
+// and filtering, as tips for the day (at most four).
+func packTips(T map[string]template.HTML, p *regions.Profile) []template.HTML {
+	if p == nil {
+		return nil
+	}
+	has := func(list []string, x string) bool { return slices.Contains(list, x) }
+	var out []template.HTML
+	add := func(ok bool, key string) {
+		if ok && len(out) < 4 {
+			out = append(out, T[key])
+		}
+	}
+	add(has(p.Shutdowns, regions.TechShutdown), "tipShutdown")
+	add(has(p.Shutdowns, regions.TechWhitelist) || has(p.Techniques, regions.TechWhitelist), "tipWhitelist")
+	add(has(p.Shutdowns, regions.TechMobile), "tipMobile")
+	add(p.CDN == regions.CDNPoor, "tipCDN")
+	add(has(p.Techniques, regions.TechQUIC), "tipQUIC")
+	return out
+}
+
 // packTexts is the pack's texts in l, escaped, with their links in place.
 func packTexts(l pageLang) map[string]template.HTML {
-	i := 0
-	if l.en {
-		i = 1
-	}
 	out := make(map[string]template.HTML, len(packText))
-	for k, v := range packText {
-		out[k] = template.HTML(packTokens.Replace(template.HTMLEscapeString(v[i])))
+	for k := range packText {
+		out[k] = template.HTML(packTokens.Replace(template.HTMLEscapeString(l.from("pack", packText, k))))
 	}
 	return out
+}
+
+// packN is a pack sentence with a count in it, in the plural form the
+// language uses for n when it has one ("nLines_few"…).
+func (l pageLang) packN(key string, n int) string {
+	if v, ok := moreText[l.code()]["pack."+key+"_"+l.info().Plural(int64(n))]; ok {
+		return v
+	}
+	return l.from("pack", packText, key)
 }
 
 // packText is the pack's own texts: {Persian, English}.
 var packText = map[string][2]string{
 	// the cover
-	"title":       {"بستهٔ اضطراری", "Emergency pack"},
-	"subtitle":    {"راه‌های اتصال شما برای روزی که اینترنت قطع شود، در یک فایل که بدون اینترنت باز می‌شود.", "Your ways to connect for the day the internet is cut, in one file that opens with no internet at all."},
-	"offline":     {"بدون اینترنت کار می‌کند", "Works offline"},
+	"title":    {"بستهٔ اضطراری", "Emergency pack"},
+	"subtitle": {"راه‌های اتصال شما برای روزی که اینترنت قطع شود، در یک فایل که بدون اینترنت باز می‌شود.", "Your ways to connect for the day the internet is cut, in one file that opens with no internet at all."},
+	"offline":  {"بدون اینترنت کار می‌کند", "Works offline"},
+	// the lines' count in a language beyond Persian and English, which has a
+	// form for each plural category (pack.nLines_one, pack.nLines_few…)
+	"nLines":      {"{n} خط", "{n} lines"},
 	"skip":        {"رفتن به خط‌ها", "Skip to the lines"},
 	"forShutdown": {"برای قطعی", "for a shutdown"},
 	"stNone":      {"بدون مسیر مخصوص قطعی", "No shutdown routes"},
@@ -1089,7 +1130,7 @@ var packText = map[string][2]string{
 	"w_via":       {"وقتی راه‌های بالا بسته‌اند؛ فقط با Hiddify", "When the routes above are blocked; Hiddify only"},
 	"w_dns":       {"در قطعی، تا وقتی DNS هنوز جواب می‌دهد", "In a shutdown, while DNS still answers"},
 	"w_ping":      {"وقتی فقط پینگ کار می‌کند", "When only ping still works"},
-	"w_sos":       {"فقط در قطعی، وقتی سرور داخل ایران روشنشان کند", "Only in a shutdown, once the server inside Iran turns them on"},
+	"w_sos":       {"فقط در قطعی، وقتی سرور داخل {country} روشنشان کند", "Only in a shutdown, once the server inside {country} turns them on"},
 	"sp_day":      {"سریع‌ترین", "Fastest"},
 	"sp_relay":    {"سریع", "Fast"},
 	"sp_cdn":      {"سریع", "Fast"},
@@ -1141,15 +1182,16 @@ var packText = map[string][2]string{
 	"g_ping":  {"تونل پینگ", "Ping tunnel"},
 	"d_ping":  {"برای وقتی که فقط پینگ کار می‌کند. کندترین راه است و روی گوشی هنوز کامل آزموده نشده.", "For when only ping still works. The slowest route, and not yet fully tested on phones."},
 	"g_cf":    {"از راه تونل کلادفلر", "Through Cloudflare's tunnel"},
-	"d_cf": {"از شبکهٔ کلادفلر به سرور می‌رسد و هیچ‌وقت به نشانی خود سرور وصل نمی‌شود؛ پس اگر آن نشانی بسته شود هم کار می‌کند. در فیلترینگ شدید اغلب جواب می‌دهد؛ در قطعی کامل معمولاً نه. خط‌هایی که نشانی‌شان به workers.dev ختم می‌شود در ایران زیاد فیلتر می‌شوند.",
-		"Reaches the server through Cloudflare's network and never connects to the server's own address, so it works even if that address is blocked. It often works under heavy filtering; usually not in a full shutdown. Lines whose address ends in workers.dev are often filtered in Iran."},
-	"g_via": {"از راه شبکهٔ دیگر", "Through another network"},
-	"t_via": {"فقط Hiddify", "Hiddify only"},
+	"d_cf": {"از شبکهٔ کلادفلر به سرور می‌رسد و هیچ‌وقت به نشانی خود سرور وصل نمی‌شود؛ پس اگر آن نشانی بسته شود هم کار می‌کند. در فیلترینگ شدید اغلب جواب می‌دهد؛ در قطعی کامل معمولاً نه.",
+		"Reaches the server through Cloudflare's network and never connects to the server's own address, so it works even if that address is blocked. It often works under heavy filtering; usually not in a full shutdown."},
+	"d_cfIR": {"خط‌هایی که نشانی‌شان به workers.dev ختم می‌شود در ایران زیاد فیلتر می‌شوند.", "Lines whose address ends in workers.dev are often filtered in Iran."},
+	"g_via":  {"از راه شبکهٔ دیگر", "Through another network"},
+	"t_via":  {"فقط Hiddify", "Hiddify only"},
 	"d_via": {"اول به WARP کلادفلر، Psiphon یا برنامهٔ دیگری روی همین دستگاه وصل می‌شود و از آنجا به سرور می‌رسد. فقط Hiddify این خط‌ها را باز می‌کند. WARP فقط تا وقتی کار می‌کند که نشانی‌های WARP کلادفلر باز باشند؛ Psiphon راه‌های خودش را برای دور زدن فیلتر دارد و ارزش امتحان دارد.",
 		"Connects first to Cloudflare WARP, to Psiphon or to another app on this device, and reaches the server from there. Only Hiddify opens these lines. WARP works only while Cloudflare's WARP addresses stay open; Psiphon has its own ways around blocking and is worth a try."},
 	"g_sos": {"کانفیگ‌های اضطراری", "Emergency configs"},
-	"d_sos": {"فقط برای قطعی ساخته شده‌اند و تا آن روز خاموش‌اند و جواب نمی‌دهند؛ وقتی سرور ما در داخل ایران قطعی را تشخیص دهد، خودش روشنشان می‌کند. روی دامنهٔ ‎.ir‎ همان سرور کار می‌کنند، پس راهشان تا آن‌جا از ایران بیرون نمی‌رود. کلیدشان هیچ‌وقت عوض نمی‌شود، پس همین که حالا دارید روز قطعی هم کار می‌کند. اگر جواب ندادند، هنوز روشن نشده‌اند: دسته‌های دیگر را امتحان کنید و بعد دوباره سراغشان بیایید.",
-		"Made only for a shutdown: until then they are off and do not answer. When our server inside Iran detects a shutdown, it turns them on by itself. They run on that server's own .ir domain, so the way to it never leaves Iran. Their keys never change, so what you have now still works on the day of a shutdown. If they do not answer, they are not on yet: try the other groups and come back to them later."},
+	"d_sos": {"فقط برای قطعی ساخته شده‌اند و تا آن روز خاموش‌اند و جواب نمی‌دهند؛ وقتی سرور ما در داخل {country} قطعی را تشخیص دهد، خودش روشنشان می‌کند. روی دامنهٔ {tld} همان سرور کار می‌کنند، پس راهشان تا آن‌جا از {country} بیرون نمی‌رود. کلیدشان هیچ‌وقت عوض نمی‌شود، پس همین که حالا دارید روز قطعی هم کار می‌کند. اگر جواب ندادند، هنوز روشن نشده‌اند: دسته‌های دیگر را امتحان کنید و بعد دوباره سراغشان بیایید.",
+		"Made only for a shutdown: until then they are off and do not answer. When our server inside {country} detects a shutdown, it turns them on by itself. They run on that server's own {tld} domain, so the way to it never leaves {country}. Their keys never change, so what you have now still works on the day of a shutdown. If they do not answer, they are not on yet: try the other groups and come back to them later."},
 
 	"aIn":      {"در {apps}: لینک را وارد کنید یا کد QR را اسکن کنید.", "In {apps}: import the link or scan the QR code."},
 	"aSshHand": {"در NetMod، HTTP Injector و برنامه‌های دیگر SSH، مشخصات زیر را دستی وارد کنید.", "In NetMod, HTTP Injector and other SSH apps, type the details below in by hand."},
@@ -1227,8 +1269,20 @@ var packText = map[string][2]string{
 	"a7": {"این خط‌ها اول به شبکهٔ دیگری (WARP، Psiphon یا برنامه‌ای روی دستگاه خودتان) وصل می‌شوند و بعد به سرور. از برنامه‌هایی که خط را به‌صورت لینک می‌خوانند فقط Hiddify این کار را بلد است و بقیه این خط‌ها را نادیده می‌گیرند. Clash و sing-box همین مسیرها را فقط از راه اشتراک می‌گیرند، که در قطعی به‌روز نمی‌شود.",
 		"These lines first connect to another network (WARP, Psiphon or an app on your own device), then to the server. Of the apps that read lines as links, only Hiddify can do that; the others skip these lines. Clash and sing-box get the same routes only through the subscription, which does not update during a shutdown."},
 	"q8": {"چرا خطی از تونل سریع یا از Tor در این بسته نیست؟", "Why is there no quick-tunnel or Tor line in this pack?"},
-	"a8": {"نشانی تونل سریع (trycloudflare.com) هر بار که سرور دوباره روشن شود عوض می‌شود، پس نسخهٔ ذخیره‌شده از کار می‌افتد؛ آن را از صفحهٔ اشتراک بگیرید. Tor داخل Hiddify پل ندارد و در ایران بدون پل وصل نمی‌شود؛ برای Tor از Orbot یا Tor Browser با پل استفاده کنید (بخش ۴).",
-		"A quick tunnel's address (trycloudflare.com) changes each time the server restarts, so a saved copy stops working; take it from your subscription page instead. Hiddify's Tor has no bridges, and in Iran Tor does not connect without one; for Tor use Orbot or Tor Browser with a bridge (part 4)."},
+	"a8": {"نشانی تونل سریع (trycloudflare.com) هر بار که سرور دوباره روشن شود عوض می‌شود، پس نسخهٔ ذخیره‌شده از کار می‌افتد؛ آن را از صفحهٔ اشتراک بگیرید. Tor داخل Hiddify پل ندارد و جایی که خود Tor بسته است (مثل ایران) بدون پل وصل نمی‌شود؛ برای Tor از Orbot یا Tor Browser با پل استفاده کنید (بخش ۴).",
+		"A quick tunnel's address (trycloudflare.com) changes each time the server restarts, so a saved copy stops working; take it from your subscription page instead. Hiddify's Tor has no bridges, and where Tor itself is blocked (as in Iran) it does not connect without one; for Tor use Orbot or Tor Browser with a bridge (part 4)."},
+	// what is known of the user's country (internal/regions), in the pack's second part
+	"ctryTitle": {"در {country}", "In {country}"},
+	"tipShutdown": {"{country} پیش‌تر اینترنت را کامل قطع کرده است. این فایل را همین حالا ذخیره کنید و برنامه‌ها را نصب کنید؛ در قطعی نه دانلود ممکن است نه به‌روزکردن اشتراک.",
+		"{country} has cut the internet off entirely before. Save this file and install the apps now: in a shutdown you can neither download them nor update your subscription."},
+	"tipWhitelist": {"در {country} اینترنت گاهی به فهرست سفیدی از سایت‌های داخلی محدود شده است؛ آن روزها خط‌های رلهٔ داخل کشور و کانفیگ‌های اضطراری بیشترین شانس را دارند.",
+		"In {country} the internet has at times been cut down to a whitelist of domestic sites; on those days the lines through the relay inside the country and the emergency configs have the best chance."},
+	"tipMobile": {"در {country} اینترنت همراه معمولاً زودتر و سخت‌تر از اینترنت خانگی قطع می‌شود؛ اگر می‌توانید با وای‌فای خانه یا محل کار امتحان کنید.",
+		"In {country} mobile data is usually cut sooner and harder than home internet; if you can, try from home or office Wi-Fi."},
+	"tipCDN": {"در {country} خط‌هایی که از کلادفلر می‌گذرند زیاد بسته یا کند می‌شوند؛ اول خط‌های رله را امتحان کنید.",
+		"In {country} lines through Cloudflare are often blocked or slowed down; try the relay lines first."},
+	"tipQUIC": {"در {country} ترافیک UDP و QUIC گاهی بسته می‌شود؛ اگر خط‌های Hysteria یا TUIC وصل نشدند، سراغ خط‌های دیگر بروید.",
+		"In {country} UDP and QUIC traffic is sometimes blocked; if the Hysteria or TUIC lines do not connect, move on to the others."},
 
 	// part 6: privacy
 	"privTitle": {"حریم خصوصی و پاک کردن", "Privacy and removal"},

@@ -1,4 +1,5 @@
-import type { Lang } from "./i18n";
+import { currentCalendar } from "./format";
+import { calendarFor, dateTag, type Lang } from "./langs";
 
 /** A stretch of time to look at: all of it, today, the last 7 or 30 days, or
  * one calendar month (0 = this month, -1 = the one before …). */
@@ -7,10 +8,16 @@ export interface Period {
   month: number;
 }
 
-const persianDay = new Intl.DateTimeFormat("en-u-ca-persian-nu-latn", { day: "numeric" });
+const dayFormats = new Map<string, Intl.DateTimeFormat>();
 
-/** The day of the month in the calendar the reader uses (Persian months in Persian). */
-const dayOfMonth = (d: Date, lang: Lang) => (lang === "fa" ? Number(persianDay.format(d)) : d.getDate());
+/** The day of the month in the calendar the reader uses (Persian months in Persian, Hijri ones in Arabic if chosen). */
+function dayOfMonth(d: Date, lang: Lang): number {
+  const cal = calendarFor(lang, currentCalendar());
+  if (cal === "gregory") return d.getDate();
+  let f = dayFormats.get(cal);
+  if (!f) dayFormats.set(cal, (f = new Intl.DateTimeFormat("en-u-ca-" + cal + "-nu-latn", { day: "numeric" })));
+  return Number(f.format(d));
+}
 
 /** Local midnight of the first day of d's month. */
 function monthStart(d: Date, lang: Lang): Date {
@@ -39,7 +46,8 @@ export function monthRange(offset: number, lang: Lang): { from: Date; to: Date }
 
 /** "آبان ۱۴۰۵" / "November 2026" */
 export function monthLabel(d: Date, lang: Lang): string {
-  return new Intl.DateTimeFormat(lang === "fa" ? "fa-IR-u-ca-persian" : "en-GB", { year: "numeric", month: "long" }).format(d);
+  // the periods run on this device's clock, so their names do too
+  return new Intl.DateTimeFormat(dateTag(lang, currentCalendar()), { year: "numeric", month: "long" }).format(d);
 }
 
 /** The Unix-second bounds of a period (none for all of time). */

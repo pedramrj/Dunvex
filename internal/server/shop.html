@@ -28,16 +28,24 @@ body{margin:0;min-height:100vh;color:var(--ink);font:15px/1.8 var(--ui);-webkit-
 .row{display:flex;align-items:center;gap:10px}
 .ltr{direction:ltr;unicode-bidi:isolate}
 .ss{font:500 11px/1.3 var(--mono);letter-spacing:.14em;text-transform:uppercase;color:var(--ink3);direction:ltr;unicode-bidi:isolate}
+.ss.ar{font:500 13px/1.3 var(--ui);letter-spacing:0;text-transform:none;direction:rtl}
 .bar{display:flex;align-items:center;gap:12px;padding:4px 2px 18px}
 .brand{display:flex;align-items:center;gap:12px;text-decoration:none;color:var(--ink)}
 .em{height:30px;aspect-ratio:1.454;background:url("{{.Brand}}dunvex-emblem.webp") center/contain no-repeat;flex:none}
 .brand b{font:600 16px/1 var(--ui)}
 .lang{font:600 12.5px/1 var(--ui);color:var(--ink2);text-decoration:none;border:1px solid var(--line2);border-radius:8px;padding:7px 10px;min-width:34px;text-align:center;transition:color .15s,border-color .15s}
 .lang:hover{color:var(--ink);border-color:#3a3e46}
+.langs{position:relative}.langs>summary{list-style:none;cursor:pointer;text-transform:uppercase}.langs>summary::-webkit-details-marker{display:none}
+.langs-menu{position:absolute;inset-inline-end:0;top:calc(100% + 6px);z-index:40;min-width:170px;padding:6px;display:grid;gap:2px;border:1px solid var(--line2);border-radius:12px;background:#121317;box-shadow:0 14px 36px rgba(0,0,0,.5)}
+.langs-menu a{padding:9px 11px;border-radius:8px;color:var(--ink2);text-decoration:none;font:500 14.5px/1.35 system-ui,sans-serif;text-align:start}
+.langs-menu a:hover,.langs-menu a[aria-current]{color:var(--ink);background:rgba(255,255,255,.06)}
 h1{margin:6px 0 6px;font:600 30px/1.35 var(--disp);letter-spacing:-.01em;text-wrap:balance}
-h1:lang(fa){letter-spacing:0}
+h1:is(:lang(fa),:lang(ar),:lang(ur)){letter-spacing:0}
 h2{margin:0;font:600 16.5px/1.45 var(--ui)}
 .lead{color:var(--ink2);margin:0 0 22px;font-size:15px;max-width:62ch}
+.curs{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:-8px 0 22px;font-size:14px}.curs>span{color:var(--ink3);margin-inline-end:2px}
+.curs a{color:var(--ink2);text-decoration:none;border:1px solid var(--line2);border-radius:999px;padding:3px 12px;line-height:1.7;background:#0d0e11;transition:color .15s,border-color .15s}
+.curs a:hover{color:var(--ink)}.curs a[aria-current]{color:var(--ink);border-color:var(--acc);background:color-mix(in oklab,var(--acc) 12%,#0d0e11)}
 .muted{color:var(--ink3);font-size:13.5px}
 /* a machined module */
 .mach{position:relative;background:linear-gradient(180deg,#15161a,#0f1013);border:1px solid #1f2126;border-radius:18px;padding:18px;
@@ -138,11 +146,12 @@ footer{text-align:center;margin-top:32px}
 <script>try{if(!matchMedia('(prefers-reduced-motion: reduce)').matches)document.documentElement.className='mo'}catch(_){}</script>
 </head>
 <body><div class="page">
-<header class="bar"><a class="brand" href="{{.Base}}"><div class="em" role="img" aria-label="Dunvex"></div><b>{{.Title}}</b></a><span class="sp"></span><span class="ss">STORE</span><a class="lang" href="{{.OtherHref}}" title="{{.T.otherName}}" lang="{{if eq .L "fa"}}en{{else}}fa{{end}}">{{.T.otherLang}}</a></header>
+<header class="bar"><a class="brand" href="{{.Base}}"><div class="em" role="img" aria-label="Dunvex"></div><b>{{.Title}}</b></a><span class="sp"></span><span class="ss">STORE</span><details class="langs"><summary class="lang" title="{{.T.langMenu}}" aria-label="{{.T.langMenu}}">{{.L}}</summary><div class="langs-menu" role="menu">{{range .Langs}}<a role="menuitem" href="{{.Href}}" lang="{{.Code}}" dir="{{.Dir}}"{{if .On}} aria-current="true"{{end}}>{{.Name}}</a>{{end}}</div></details></header>
 
 {{if eq .Mode "plans"}}
 <h1>{{.Heading}}</h1>
 <p class="lead">{{.Lead}}</p>
+{{if .Curs}}<nav class="curs" aria-label="{{.T.curMenu}}"><span>{{.T.curMenu}}</span>{{range .Curs}}<a href="{{.Href}}" dir="auto"{{if .On}} aria-current="true"{{end}}>{{.Label}}</a>{{end}}</nav>{{end}}
 {{if .Err}}<div class="alert bad"><i></i><div>{{.Err}}</div></div>{{end}}
 {{if .Plans}}
 <div class="plans">
@@ -167,7 +176,7 @@ footer{text-align:center;margin-top:32px}
 {{if .Err}}<div class="alert bad"><i></i><div>{{.Err}}</div></div>{{end}}
 <div class="split">
   <aside class="plate" aria-label="{{.T.summary}}">
-    <div class="row"><div class="em" role="img" aria-label="Dunvex"></div><span class="sp"></span><span class="ss">{{.Title}}</span></div>
+    <div class="row"><div class="em" role="img" aria-label="Dunvex"></div><span class="sp"></span><span class="ss{{if arabic .Title}} ar{{end}}">{{.Title}}</span></div>
     <div class="price"><span class="ltr">{{.Plan.Price}}</span><small>{{.Currency}}</small></div>
     <dl class="kv">
       <dt>{{.T.data}}</dt><dd>{{.Plan.Data}}</dd>
@@ -179,7 +188,7 @@ footer{text-align:center;margin-top:32px}
   </aside>
   <form class="mach" method="post" action="{{.Base}}order">
     <h2>{{.T.payMethod}}</h2>
-    <input type="hidden" name="plan" value="{{.Plan.ID}}">
+    <input type="hidden" name="plan" value="{{.Plan.ID}}"><input type="hidden" name="cur" value="{{$.Cur}}">
     {{if .RenewToken}}<input type="hidden" name="renew" value="{{.RenewToken}}">{{end}}
     <div class="methods">
     {{range $i, $m := .Methods}}<label class="method"><input type="radio" name="method" value="{{$m.ID}}" {{if eq $i 0}}checked{{end}} required><div><b>{{$m.Name}}</b><span>{{$m.Note}}</span></div></label>{{end}}
@@ -246,11 +255,12 @@ footer{text-align:center;margin-top:32px}
 
   {{if .ShowUSDT}}
   <section class="mach">
-    <h2>{{$.T.usdtTitle}}</h2>
+    <h2>{{.CryptoTitle}}</h2>
     <p class="muted" style="margin:6px 0 0">{{$.T.usdtLead}}</p>
     <div class="field"><label>{{$.T.usdtAmount}}</label><div class="cp"><input class="copy big" id="amt" readonly value="{{.CryptoAmount}}"><button class="btn" type="button" onclick="cp('amt',this)">{{$.T.copy}}</button></div></div>
-    <div class="field"><label>{{$.T.usdtAddress}}</label><div class="cp"><input class="copy" id="addr" readonly value="{{.Address}}"><button class="btn" type="button" onclick="cp('addr',this)">{{$.T.copy}}</button></div></div>
+    <div class="field"><label>{{.AddressLabel}}</label><div class="cp"><input class="copy" id="addr" readonly value="{{.Address}}"><button class="btn" type="button" onclick="cp('addr',this)">{{$.T.copy}}</button></div></div>
     <div class="qr" aria-label="QR">{{.AddressQR}}</div>
+    {{if .PayLink}}<a class="btn p wide" href="{{.PayLink}}">{{$.T.openWallet}}</a>{{end}}
   </section>
   {{end}}
 

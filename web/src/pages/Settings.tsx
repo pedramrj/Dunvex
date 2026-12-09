@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useState } from "react";
 import {
-  ArrowDownUp, Bot, EyeOff, Info as InfoIcon, Layers, Palette, Sparkles, Cpu, Globe, HardDriveDownload, KeyRound, LayoutPanelLeft, Link2, Plus, RefreshCw, Scissors, ScrollText, Send, ShieldCheck, ShieldOff, Trash2,
-  Search, UserCog, Users as UsersIcon, Waves, Webhook,
+  ArrowDownUp, BellRing, Bot, EyeOff, Globe2, Info as InfoIcon, Layers, Palette, Sparkles, Cpu, Globe, HardDriveDownload, KeyRound, LayoutPanelLeft, Link2, Plus, RefreshCw, Scissors, ScrollText, Send, ShieldCheck, ShieldOff, Trash2,
+  Languages, Search, UserCog, Users as UsersIcon, Waves, Webhook,
 } from "lucide-react";
 import { api, VERSION, type Admin, type CoreStatus, type Role } from "../lib/api";
 import { GB, bytes, cx, date, duration } from "../lib/format";
-import { useI18n, type Key } from "../lib/i18n";
+import { useI18n, type Calendar, type Key, type Lang } from "../lib/i18n";
+import { langInfo } from "../lib/langs";
+import { LangSelect, ZoneSelect } from "../components/LangPicker";
 import {
   Avatar, Badge, Button, ConfirmButton, Dot, Empty, IconButton, Input, Label, Panel, Segmented, Select, Sheet, Skeleton, Tabs, Toggle, useToast,
 } from "../components/ui";
@@ -17,7 +19,9 @@ import { SupportSettingsPanel } from "../components/SupportSettings";
 import { Logo } from "../components/Logo";
 import { IntegrationsTab } from "./Integrations";
 import { AboutTab } from "../components/About";
+import { NotifyTab } from "../components/NotifySettings";
 import { ErrText } from "../components/ErrText";
+import { CountriesTab } from "../components/Countries";
 
 type S = Record<string, string>;
 type Tricks = {
@@ -30,16 +34,19 @@ type Info = {
   telegram?: { running: boolean; configured: boolean; username: string; error: string; admins: number };
   tricks?: Tricks;
 };
-type TabId = "appearance" | "server" | "sub" | "brand" | "panel" | "security" | "admins" | "telegram" | "integrations" | "cores" | "backup" | "about";
+type TabId = "appearance" | "server" | "sub" | "countries" | "brand" | "panel" | "security" | "admins" | "telegram" | "notify" | "integrations" | "cores" | "backup" | "about";
 
 const tabs: { id: TabId; key: Key; icon: typeof Globe; need: Role }[] = [
   { id: "server", key: "serverAddress", icon: Globe, need: "owner" },
   { id: "sub", key: "subscription", icon: Link2, need: "owner" },
+  // the countries served, each user's and relay's (internal/regions)
+  { id: "countries", key: "rgTab", icon: Globe2, need: "owner" },
   { id: "brand", key: "brandStudio", icon: Sparkles, need: "owner" },
   { id: "panel", key: "panel", icon: LayoutPanelLeft, need: "owner" },
   { id: "security", key: "security", icon: ShieldCheck, need: "reseller" },
   { id: "admins", key: "admins", icon: UsersIcon, need: "owner" },
   { id: "telegram", key: "telegram", icon: Bot, need: "owner" },
+  { id: "notify", key: "ntTab", icon: BellRing, need: "owner" },
   { id: "integrations", key: "integrations", icon: Webhook, need: "owner" },
   { id: "cores", key: "cores", icon: Cpu, need: "admin" },
   { id: "backup", key: "backup", icon: HardDriveDownload, need: "owner" },
@@ -82,12 +89,14 @@ export function SettingsPage({ arg }: { arg?: string }) {
         <Tabs className="lg:hidden mb-5" value={tab} onChange={open} items={mine.map((x) => ({ id: x.id, label: t(x.key) }))} />
         <div className="min-w-0 max-w-4xl flex flex-col gap-4 rise" key={tab}>
           {owner && ["server", "sub", "panel", "telegram"].includes(tab) ? <OwnerSettings tab={tab} /> : null}
+          {tab === "countries" && <CountriesTab />}
           {tab === "appearance" && <AppearanceTab />}
           {tab === "brand" && <BrandTab />}
           {tab === "security" && <SecurityTab />}
           {tab === "admins" && <AdminsTab />}
           {tab === "cores" && <CoresPanel />}
           {tab === "backup" && <BackupsTab />}
+          {tab === "notify" && <NotifyTab />}
           {tab === "integrations" && <IntegrationsTab />}
           {tab === "about" && <AboutTab admin={can(role, "admin")} />}
         </div>
@@ -160,7 +169,7 @@ function OwnerSettings({ tab }: { tab: TabId }) {
           <SaveBar keys={["host", "ip_pause_minutes", "health_hours"]} />
         </Panel>
         <Panel icon={<ShieldCheck className="size-4" />} title={t("dmMovedTitle")}
-          action={<Badge color={info.selfSigned ? "var(--color-ink2)" : "var(--color-online)"}>{info.selfSigned ? (lang === "fa" ? "خودامضا" : "Self-signed") : "TLS ✓"}</Badge>}>
+          action={<Badge color={info.selfSigned ? "var(--color-ink2)" : "var(--color-online)"}>{info.selfSigned ? t("wSelfSigned") : "TLS ✓"}</Badge>}>
           <p className="text-[13.5px] text-ink2 mb-4">
             {t("dmMovedBody")}
             {info.certExpiry ? <>{sep}<span className="num">{date(info.certExpiry, lang)}</span></> : null}
@@ -219,8 +228,14 @@ function OwnerSettings({ tab }: { tab: TabId }) {
           <label><Label>{t("subPath")}</Label><Input dir="ltr" className="mono" value={s.sub_path ?? ""} onChange={(e) => set("sub_path", e.target.value)} /></label>
         </div>
         <p className="mt-3 text-[12.5px] text-ink3 leading-relaxed">{t("panelPortShared")}</p>
-        <div className="mt-5"><Toggle checked={s.panel_tls === "true"} onChange={(v) => set("panel_tls", String(v))} label={lang === "fa" ? "پنل روی HTTPS (با همان گواهی TLS)" : "Serve the panel over HTTPS (same TLS certificate)"} /></div>
-        <SaveBar keys={["panel_port", "panel_path", "sub_path", "panel_tls"]} />
+        <div className="mt-5"><Toggle checked={s.panel_tls === "true"} onChange={(v) => set("panel_tls", String(v))} label={t("wPanelTls")} /></div>
+        <div className="mt-5 grid sm:grid-cols-3 gap-4">
+          <label><Label>{t("panelLang")}</Label><LangSelect value={(s.panel_lang || "") as Lang} onChange={(v) => set("panel_lang", v)} empty={t("panelLangAuto")} /></label>
+          <label><Label hint={t("userLangHint")}>{t("usersLang")}</Label><LangSelect value={(s.user_lang || "") as Lang} onChange={(v) => set("user_lang", v)} empty={t("userLangAuto")} /></label>
+          <label><Label>{t("defaultTz")}</Label><ZoneSelect value={s.default_tz || ""} onChange={(v) => set("default_tz", v)} empty="UTC" /></label>
+        </div>
+        <p className="mt-2 text-[12px] text-ink3 leading-relaxed max-w-[70ch]">{t("defaultTzHint")}</p>
+        <SaveBar keys={["panel_port", "panel_path", "sub_path", "panel_tls", "panel_lang", "user_lang", "default_tz"]} />
       </Panel>
     );
 
@@ -235,7 +250,7 @@ function OwnerSettings({ tab }: { tab: TabId }) {
         <label className="sm:col-span-2"><Label hint={t("botTokenHint")}>{t("botToken")}</Label><Input dir="ltr" className="mono text-[12.5px]" value={s.tg_token ?? ""} placeholder="123456789:AA…" onChange={(e) => set("tg_token", e.target.value)} autoComplete="off" /></label>
         <label className="sm:col-span-2"><Label>{t("adminIds")}</Label><Input dir="ltr" className="mono" value={s.tg_admins ?? ""} placeholder="123456789, 987654321" onChange={(e) => set("tg_admins", e.target.value)} />
           <span className="block text-[12px] text-ink3 mt-1.5">{t("adminIdsHint")}</span></label>
-        <label><Label>{t("botLang")}</Label><Select value={s.tg_lang || "fa"} onChange={(v) => set("tg_lang", v)} options={[{ value: "fa", label: "فارسی" }, { value: "en", label: "English" }]} /></label>
+        <label><Label>{t("botLang")}</Label><LangSelect value={(s.tg_lang || "fa") as Lang} onChange={(v) => set("tg_lang", v)} /></label>
         <label><Label>{t("dailyHour")}</Label><Input type="number" min={0} max={23} className="num" value={s.tg_daily_hour ?? "9"} onChange={(e) => set("tg_daily_hour", e.target.value)} /></label>
         <label className="sm:col-span-2"><Label>{t("apiBase")}</Label><Input dir="ltr" className="mono text-[12.5px]" value={s.tg_api ?? ""} placeholder="https://api.telegram.org" onChange={(e) => set("tg_api", e.target.value)} /></label>
       </div>
@@ -335,11 +350,11 @@ function AdminsTab() {
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-2 font-semibold">
                   <span dir="ltr" className="truncate">{a.username}</span>
-                  {a.id === me.admin.id && <span className="text-[11px] text-ink3">({lang === "fa" ? "شما" : "you"})</span>}
+                  {a.id === me.admin.id && <span className="text-[11px] text-ink3">({t("wYou")})</span>}
                   {a.totp && <ShieldCheck className="size-4 text-online" aria-label={t("twoFactor")} />}
                 </div>
                 <div className="text-[12px] text-ink3 num">
-                  {n(a.userCount ?? 0)} {t("users2")}
+                  {n(a.userCount ?? 0)} {t("users2", a.userCount ?? 0)}
                   {a.role === "reseller" && <>{sep}{bytes(a.allocated ?? 0, lang)} / {a.maxData ? bytes(a.maxData, lang) : "∞"}</>}
                 </div>
               </div>
@@ -488,8 +503,27 @@ function CoresPanel() {
 
 // ---------------------------------------------------------------- appearance (this browser)
 
+/** The admin's language, calendar and time zone (kept on the account). */
+function LanguagePanel() {
+  const { t, lang, calendar, setCalendar, tz, setTz } = useI18n();
+  const cals = langInfo(lang).calendars;
+  const calKey: Record<Calendar, Key> = { persian: "calPersian", gregory: "calGregory", "islamic-civil": "calHijri" };
+  return (
+    <Panel icon={<Languages className="size-4" />} title={t("langPick")} sub={t("langPickHint")}>
+      <div className="grid sm:grid-cols-3 gap-4">
+        <label><Label>{t("language")}</Label><LangSelect /></label>
+        {cals.length > 1 && (
+          <div><Label>{t("calendar")}</Label>
+            <Segmented value={calendar} onChange={(v) => setCalendar(v as Calendar)} options={cals.map((c) => ({ value: c, label: t(calKey[c]) }))} /></div>
+        )}
+        <label><Label>{t("timeZone")}</Label><ZoneSelect value={tz} onChange={setTz} empty={t("tzDevice")} /></label>
+      </div>
+    </Panel>
+  );
+}
+
 function AppearanceTab() {
-  const { t, n, lang, setLang } = useI18n();
+  const { t, n, lang } = useI18n();
   const { prefs, set } = usePrefs();
   const presets: { id: string; key: Key; widgets: Widget[]; favorites: string[] }[] = [
     { id: "super", key: "presetSuper", widgets: allWidgets, favorites: ["overview", "users", "security"] },
@@ -507,8 +541,11 @@ function AppearanceTab() {
     { id: "estedad", name: "Estedad", fam: "DVX Estedad" },
     { id: "vazirmatn", name: "Vazirmatn", fam: "DVX Vazirmatn" },
   ] as const;
+  // a line of the script the face is for, in the panel's language when it is written in it
+  const fontSample = lang === "ar" ? "نظرة عامة على الخادم ١٢٨٤" : lang === "ur" ? "سرور کا جائزہ 1284" : "نمای کلی سرور ۱۲۸۴";
   return (
     <>
+      <LanguagePanel />
       <Panel icon={<Palette className="size-4" />} title={t("theme")} sub={t("appearanceSub")}>
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
           {themes.map((x) => (
@@ -525,12 +562,12 @@ function AppearanceTab() {
       <Panel title={t("density")}>
         <Segmented value={prefs.density} onChange={(v) => set("density", v)} options={[{ value: "compact", label: t("compact") }, { value: "comfortable", label: t("comfortable") }, { value: "spacious", label: t("spacious") }]} />
       </Panel>
-      <Panel title={t("persianFont")} sub={t("persianFontSub")}>
+      <Panel title={t("arabicFont")} sub={t("arabicFontSub")}>
         <div className="grid sm:grid-cols-2 gap-3">
           {fonts.map((f) => (
             <button key={f.id} onClick={() => set("font", f.id)} aria-pressed={prefs.font === f.id}
               className={cx("rounded-2xl border p-4 text-start transition-[border-color,box-shadow] duration-150", prefs.font === f.id ? "border-primary shadow-[0_0_0_3px_color-mix(in_oklab,var(--primary)_18%,transparent)]" : "border-hair hover:border-hair2")}>
-              <div className="text-[22px] font-bold" style={{ fontFamily: `"${f.fam}"` }} dir="rtl">نمای کلی سرور ۱۲۸۴</div>
+              <div className="text-[22px] font-bold" style={{ fontFamily: `"${f.fam}"` }} dir="rtl" lang={lang === "ar" || lang === "ur" ? lang : "fa"}>{fontSample}</div>
               <div className="text-[12px] text-ink3 mt-1" dir="ltr">{f.name}</div>
             </button>
           ))}
@@ -544,10 +581,6 @@ function AppearanceTab() {
             <Segmented value={prefs.intro} onChange={(v) => set("intro", v)} options={[{ value: "session", label: t("introSession") }, { value: "always", label: t("introAlways") }, { value: "off", label: t("introOff") }]} />
           </div>
           <Toggle checked={prefs.present} onChange={(v) => set("present", v)} label={t("presentOn")} hint={t("presentHint")} />
-          <div>
-            <Label>{t("language")}</Label>
-            <Segmented value={lang} onChange={setLang} options={[{ value: "fa", label: "فارسی" }, { value: "en", label: "English" }]} />
-          </div>
         </div>
       </Panel>
       <Panel title={t("workspacePresets")} sub={t("workspacePresetsSub")}>
@@ -556,7 +589,7 @@ function AppearanceTab() {
             <button key={p.id} onClick={() => { set("widgets", p.widgets); set("favorites", p.favorites); }}
               className="rounded-2xl border border-hair hover:border-hair2 bg-fg/[.02] p-4 text-start transition-colors">
               <div className="font-semibold text-[14px]">{t(p.key)}</div>
-              <div className="text-[12px] text-ink3 mt-1">{n(p.widgets.length)} {t("widgets")}</div>
+              <div className="text-[12px] text-ink3 mt-1">{n(p.widgets.length)} {t("widgets", p.widgets.length)}</div>
             </button>
           ))}
         </div>

@@ -95,9 +95,9 @@ export default function QualityTable({ onClose }: { onClose: () => void }) {
   };
 
   return (
-    <Sheet open onClose={onClose} wide title={t("qmTitle")} sub={t("qmSub")}>
+    <Sheet open onClose={onClose} wide title={t("qmTitle")} sub={t("rgQmSub")}>
       {rows.length === 0 || cols.length === 0 ? (
-        <p className="text-[13.5px] text-ink2 leading-7">{t("qmEmpty")}</p>
+        <p className="text-[13.5px] text-ink2 leading-7">{t("rgQmEmpty")}</p>
       ) : (
         <>
           <div className="qm-wrap">
@@ -111,7 +111,7 @@ export default function QualityTable({ onClose }: { onClose: () => void }) {
               <tbody>
                 {rows.map((r) => (
                   <tr key={r.asn} className={cx(sel === "op:" + r.asn && "is-sel")}>
-                    <th scope="row"><bdi>{netName(r.asn, r.org)}</bdi>{r.users > 0 && <span className="qm-sub">{n(r.users)} {t("mapStatUsers")}</span>}</th>
+                    <th scope="row"><bdi>{netName(r.asn, r.org)}</bdi>{r.users > 0 && <span className="qm-sub">{n(r.users)} {t("mapStatUsers", r.users)}</span>}</th>
                     {cols.map((c) => {
                       const on = pick?.asn === r.asn && pick.col === c.id;
                       return (
@@ -148,7 +148,7 @@ export default function QualityTable({ onClose }: { onClose: () => void }) {
                     <li key={p.inbound + ":" + p.via} className="flex flex-wrap items-center gap-x-2">
                       <span className={cx("led", p.class === "good" ? "on" : p.class === "weak" ? "am" : "")} />
                       <bdi dir="ltr" className="font-medium">{p.name}</bdi>
-                      <span className="text-ink3">· {t("qmWeek").replace("{n}", n(p.users))} · {bytes(p.perDay, lang)}{lang === "fa" ? " در روز برای هر کاربر" : " a day per user"}</span>
+                      <span className="text-ink3">· {t("qmWeek").replace("{n}", n(p.users))} · {bytes(p.perDay, lang)}{t("wPerUserDay")}</span>
                     </li>
                   ))}
                 </ul>
@@ -156,7 +156,7 @@ export default function QualityTable({ onClose }: { onClose: () => void }) {
               {!picked?.test && !picked?.week && <p className="mt-2 text-[13px] text-ink3">{t("qmNotTested")}</p>}
             </div>
           )}
-          <p className="mt-4 text-[13px] text-ink3 leading-6">{t("qmCoverage")}</p>
+          <p className="mt-4 text-[13px] text-ink3 leading-6">{t("rgQmCoverage")}</p>
         </>
       )}
     </Sheet>

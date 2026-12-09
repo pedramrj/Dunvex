@@ -1,0 +1,27 @@
+import type { Dict } from "../../lib/i18n";
+
+export default {
+  pcOffTitle: "لم تُضَف بعد",
+  pcOffHint: "حدّد واحدًا لإضافته بإعداداته الافتراضية، أو افتح اسمه لضبطه أولًا.",
+  pcAddAria: "إضافة {name}",
+  pcSetUpAria: "ضبط {name} وإضافته",
+  pcOnOffAria: "تشغيل {name} أو إيقافه",
+  pcAdded: "أُضيف {name} على المنفذ {port}",
+  pcAddedNoPort: "أُضيف {name}",
+  pcNeedsTunnel: "يحتاج إلى نطاق للنفق",
+  pcDomainFirst: "أعطِ الخادم نطاقه أولًا",
+  lineWhy_reality: "لا يحتاج إلى نطاق، ويبدو للرقيب كزيارة لموقع حقيقي: الخيار الأول لمعظم المستخدمين.",
+  lineWhy_cdn: "يصل إلى الخادم عبر Cloudflare أو شبكة CDN أخرى، فيبقى عنوان IP الخادم مخفيًا ويظل يعمل حين يُحجب ذلك العنوان. يحتاج إلى نطاق.",
+  lineWhy_udp: "عبر UDP و QUIC: سريع على الشبكات كثيرة الفقد. وهنا أيضًا أنفاق DNS و Ping لأوقات قطع الإنترنت.",
+  lineWhy_classic: "بروتوكولات لتطبيقات بعينها (Telegram و TrustTunnel و OpenVPN و SSH و Mieru) وللتطبيقات الأقدم.",
+  asAdded: "أُضيف",
+  asAddedN: "أُضيف {n}",
+  asOneTaken: "موجود على هذا الخادم بالفعل؛ واحد لكل خادم",
+  asPortAuto: "فارغ: يأخذ Dunvex منفذًا حرًّا، و{port} إن كان حرًّا.",
+  asPortRandom: "فارغ: يأخذ Dunvex منفذًا حرًّا.",
+  asPortNone: "لا يفتح xICMP أي منفذ؛ والرقم يظهر في الروابط فقط.",
+  asNameHint: "الاسم الذي يراه المستخدمون في تطبيقاتهم؛ إن تُرك فارغًا: اسم البروتوكول.",
+  asRequired: "مطلوب",
+  asFillFirst: "املأ «{field}» أولًا",
+  asNoDomain: "يحتاج هذا البروتوكول إلى نطاق الخادم، وليس لهذا الخادم نطاق بعد.",
+} satisfies Partial<Dict>;

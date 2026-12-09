@@ -1,0 +1,26 @@
+import type { Dict } from "../../lib/i18n";
+
+export default {
+  passkeys: "通行密钥",
+  pkIntro: "用指纹、面容、手机或安全密钥登录：无需密码，也无需验证码。私钥永远不会离开你的设备。",
+  pkAdd: "添加通行密钥",
+  pkCreate: "创建通行密钥",
+  pkAddHint: "请输入当前密码，确保只有你本人能添加新的登录方式。随后设备会请你验证指纹、面容或 PIN。",
+  pkName: "名称（用于区分）",
+  pkNamePh: "例如：我的手机",
+  pkAdded: "已添加通行密钥",
+  pkRemoved: "已移除通行密钥",
+  pkRemoveQ: "要移除这个通行密钥吗？",
+  pkRemoveBody: "它将无法再用于登录。用密码登录仍然有效。",
+  pkNone: "还没有通行密钥",
+  pkMade: "创建于",
+  pkUsed: "上次使用",
+  pkNeverUsed: "尚未使用",
+  pkNeedsDomain: "只有通过 HTTPS 上的域名（而不是 IP 地址）打开面板时，通行密钥才能使用。请先在“域名”页面获取域名及其证书，然后为面板开启 HTTPS。",
+  pkNoBrowser: "此浏览器不支持通行密钥。",
+  pkSignIn: "使用通行密钥登录",
+  pkOr: "或",
+  pkCancelled: "通行密钥未被确认，或已超时。",
+  pkAlready: "此设备已有该面板的通行密钥。",
+  pkWrongSite: "此通行密钥是为另一个地址创建的。",
+} satisfies Partial<Dict>;

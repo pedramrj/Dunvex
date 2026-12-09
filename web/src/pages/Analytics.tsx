@@ -6,6 +6,8 @@ import {
 import { api, type AnalyticsData, type AnalyticsDrill, type AnalyticsLive, type APart, type ARange, type AServer, type Group } from "../lib/api";
 import { ago, bytes, cx, date, groupColor, groups, regionName, speed, statusMeta } from "../lib/format";
 import { useI18n, type Key } from "../lib/i18n";
+import { useMoney } from "../lib/money";
+import { isRTL, factSep } from "../lib/langs";
 import { operatorName } from "../lib/operators";
 import { Badge, Button, ErrorState, Panel, Segmented, Sheet, Skeleton } from "../components/ui";
 import { BarList, Columns, Delta, Dial, Figure, HeatWeek, Kpi, LiveChart, MiniMeter, SegBar, TimeChart, VIZ, type BarItem } from "../components/viz";
@@ -26,19 +28,20 @@ const tz = () => -new Date().getTimezoneOffset();
 const KIND_COLOR: Record<AServer["kind"], string> = { local: VIZ[0], server: VIZ[2], relay: VIZ[5], bridge: VIZ[3] };
 
 /** Formatters shared by every section. */
-function useFmt(currency = "") {
+function useFmt() {
   const { lang, n, pc, t } = useI18n();
+  const m = useMoney();
   return useMemo(() => ({
     b: (v: number) => bytes(v, lang),
     b0: (v: number) => bytes(v, lang, 0),
     rate: (v: number) => speed(v, lang),
     n: (v: number) => n(v),
     pc: (v: number) => pc(v, v < 10 ? 1 : 0),
-    money: (v: number) => n(v) + (currency ? " " + currency : ""),
+    money: (v: number) => m.fmt(v),
     users: (v: number) => t("anUsersN").replace("{n}", n(v)),
     op: (asn: number | string, org?: string) => operatorName(Number(asn) || undefined, org, lang) || "AS" + asn,
-    cc: (cc?: string) => (cc ? regionName(cc, lang) : lang === "fa" ? "نامعلوم" : "Unknown"),
-  }), [lang, n, pc, t, currency]);
+    cc: (cc?: string) => (cc ? regionName(cc, lang) : t("wUnknown")),
+  }), [lang, n, pc, t, m]);
 }
 
 export function AnalyticsPage({ arg }: { arg?: string }) {
@@ -70,7 +73,7 @@ export function AnalyticsPage({ arg }: { arg?: string }) {
   }, [load, range]);
 
   const open = useCallback((x: Drill) => setDrills((s) => [...s, x]), []);
-  const fmt = useFmt(d?.sales.currency);
+  const fmt = useFmt();
 
   const exportCSV = () => {
     if (!d) return;
@@ -153,7 +156,7 @@ function TrafficKpi({ d, fmt }: { d: AnalyticsData; fmt: Fmt }) {
 
 function Link({ to }: { to: Tab }) {
   const { t, lang } = useI18n();
-  const Arrow = lang === "fa" ? ArrowLeft : ArrowRight;
+  const Arrow = isRTL(lang) ? ArrowLeft : ArrowRight;
   return (
     <button type="button" onClick={() => navigate("analytics", to)} className="link-btn inline-flex items-center gap-1 text-[12.5px]">
       {t("anDrillOpen")}<Arrow className="size-3.5" />
@@ -485,7 +488,7 @@ function Stat({ label, value, sub }: { label: ReactNode; value: ReactNode; sub?:
 /* ------------------------------------------------------------------ operators */
 
 function OperatorsTab({ d, fmt, open }: { d: AnalyticsData; fmt: Fmt; open: (x: Drill) => void }) {
-  const { t, lang } = useI18n();
+  const { t } = useI18n();
   const top = d.operators.slice(0, 5);
   const restBytes = d.operators.slice(5).reduce((s, o) => s + o.bytes, 0);
   return (
@@ -493,7 +496,7 @@ function OperatorsTab({ d, fmt, open }: { d: AnalyticsData; fmt: Fmt; open: (x: 
       <Panel className="xl:col-span-12" icon={<RadioTower className="size-4" />} title={t("anTopOperators")} sub={t("anOperatorsSub")}>
         <SegBar format={fmt.b} parts={[
           ...top.map((o, i) => ({ key: String(o.asn), label: fmt.op(o.asn, o.org), value: o.bytes, color: VIZ[i], onClick: () => open({ dim: "operator", key: String(o.asn), label: fmt.op(o.asn, o.org) }) })),
-          ...(restBytes > 0 ? [{ key: "rest", label: lang === "fa" ? "بقیه" : "Others", value: restBytes, color: "var(--viz-6)" }] : []),
+          ...(restBytes > 0 ? [{ key: "rest", label: t("wOthers"), value: restBytes, color: "var(--viz-6)" }] : []),
         ]} />
       </Panel>
       <Panel className="xl:col-span-7" icon={<RadioTower className="size-4" />} title={t("anTopOperators")}>
@@ -510,6 +513,7 @@ function OperatorsTab({ d, fmt, open }: { d: AnalyticsData; fmt: Fmt; open: (x: 
 
 function SalesTab({ d, fmt, open }: { d: AnalyticsData; fmt: Fmt; open: (x: Drill) => void }) {
   const { t } = useI18n();
+  const fmtOther = useMoney().fmt;
   const s = d.sales;
   const avg = s.count ? s.total / s.count : 0;
   const prevAvg = s.prevCount ? s.prevTotal / s.prevCount : 0;
@@ -525,6 +529,7 @@ function SalesTab({ d, fmt, open }: { d: AnalyticsData; fmt: Fmt; open: (x: Dril
         <Kpi accent="var(--warn)" label={t("anOpenOrders")} value={fmt.n(s.open)} onClick={() => navigate("sales")} />
         <Kpi icon={<UserPlus />} label={t("anKindNew")} value={fmt.n(s.byKind.find((k) => k.key === "new")?.count ?? 0)} />
       </KpiStrip>
+      {!!s.others?.length && <p className="text-[12.5px] text-ink3 -mt-1 mb-[var(--gap)] num">{t("anOtherCurrencies").replace("{v}", s.others.map((o) => fmtOther(o.amount, o.key)).join(" · "))}</p>}
       <div className={cx(grid, "xl:grid-cols-12")}>
         <Panel className="xl:col-span-8" icon={<ChartArea className="size-4" />} title={t("anRevenueOverTime")}>
           <Columns data={s.series.map((m) => ({ t: m.t, v: m.amount, sub: `${fmt.n(m.count)} ${t("anOrders")}` }))} step={86400} format={fmt.money} height={260} color="var(--viz-4)" />
@@ -592,7 +597,7 @@ function SecurityTab({ d, fmt }: { d: AnalyticsData; fmt: Fmt }) {
                 <span className={on ? "text-online text-[12px]" : "text-ink3 text-[12px]"}>{on ? t("anOn") : t("anOff")}</span>
               </li>
             ))}
-            <li className="py-2.5 text-[12.5px] text-ink2">{t("anFilterLists").replace("{n}", fmt.n(f.blockLists))}{lang === "fa" ? "، " : " · "}{t("anFilterDomains").replace("{n}", fmt.n(f.blockDomains))}</li>
+            <li className="py-2.5 text-[12.5px] text-ink2">{t("anFilterLists").replace("{n}", fmt.n(f.blockLists))}{factSep(lang)}{t("anFilterDomains").replace("{n}", fmt.n(f.blockDomains))}</li>
           </ul>
         </Panel>
         <Panel className="xl:col-span-6" icon={<ShieldBan className="size-4" />} title={t("anTopHosts")}>
@@ -655,7 +660,7 @@ function HealthTab({ d, live, fmt, reload }: { d: AnalyticsData; live?: Analytic
             { key: "skip", label: t("anHealthSkip"), value: h.summary.skip, color: "var(--text3)" },
           ]} />
           <div className="h-6" />
-          <BarList showShare={false} format={(v) => (v ? fmt.n(Math.round(v)) + (lang === "fa" ? " میلی‌ثانیه" : " ms") : "—")} limit={10}
+          <BarList showShare={false} format={(v) => (v ? fmt.n(Math.round(v)) + t("wMs") : "—")} limit={10}
             items={[...byName.entries()].map(([name, r]) => ({
               key: name, label: name, value: r.ms.length ? r.ms.reduce((a, b) => a + b, 0) / r.ms.length : 0,
               color: r.fail ? "var(--bad)" : "var(--ok)", sub: r.fail ? t("anHealthFail") : t("anHealthOK"),
@@ -695,9 +700,9 @@ function DrillSheet({ stack, range, onClose, onBack, open }: { stack: Drill[]; r
     setErr("");
     api<AnalyticsDrill>(`analytics/drill?dim=${top.dim}&key=${encodeURIComponent(top.key)}&range=${range}&tz=${tz()}`).then(setD).catch((e) => setErr(e.message));
   }, [top?.dim, top?.key, range]);
-  const fmt = useFmt(d?.currency);
+  const fmt = useFmt();
   if (!top) return null;
-  const Back = lang === "fa" ? ArrowRight : ArrowLeft;
+  const Back = isRTL(lang) ? ArrowRight : ArrowLeft;
   const title = d?.title || top.label || top.key;
   const dimName: Record<Dim, Key> = { protocol: "anByProtocol", server: "anByServer", operator: "anByOperator", country: "anByCountry", user: "users", plan: "anByPlan" };
   const partList = (key: "protocols" | "operators" | "countries" | "users" | "relays", label: Key, dim: Dim | null) => {
