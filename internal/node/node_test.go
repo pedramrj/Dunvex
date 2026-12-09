@@ -30,7 +30,7 @@ func startNode(t *testing.T) (*Agent, Token, string) {
 	}
 	t.Cleanup(func() { st.Close() })
 	env := protocol.Env{Host: "127.0.0.1"}
-	a := &Agent{Version: "test", St: st, Sys: sysinfo.NewSampler(), Env: func() protocol.Env { return env }}
+	a := &Agent{Version: "test", St: st, Sys: sysinfo.NewOfflineSampler(), Env: func() protocol.Env { return env }}
 	a.Mgr = engine.NewManager(st, filepath.Join(dir, "bin"), filepath.Join(dir, "run"), a.Env)
 	cert, _, err := LoadOrCreateCert(filepath.Join(dir, "certs"), "agent", "dunvex-node")
 	if err != nil {

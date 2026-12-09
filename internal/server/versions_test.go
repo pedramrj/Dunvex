@@ -22,7 +22,7 @@ func TestVersions(t *testing.T) {
 	defer st.Close()
 	hash, _ := HashPassword("owner-pass-1")
 	st.UpsertAdmin("boss", hash)
-	srv := &Server{Home: dir, Version: "v1.40.0", St: st, Sys: sysinfo.NewSampler()}
+	srv := &Server{Home: dir, Version: "v1.40.0", St: st, Sys: sysinfo.NewOfflineSampler()}
 	srv.Mgr = engine.NewManager(st, filepath.Join(dir, "bin"), filepath.Join(dir, "run"), func() protocol.Env { return srv.Env() })
 	calls := 0
 	old := latestDunvex

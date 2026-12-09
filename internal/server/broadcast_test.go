@@ -64,7 +64,7 @@ func TestBroadcastAPI(t *testing.T) {
 	st.CreateUser(&store.User{Name: "sellers-sam", UUID: util.UUID(), Password: "p", SubToken: "sam-token-0123456789", Enabled: true, TGChat: 600, OwnerID: seller.ID})
 	st.CreateUser(&store.User{Name: "carl", UUID: util.UUID(), Password: "p", SubToken: "carl-token-0123456789", Enabled: true})
 
-	srv := &Server{Home: dir, Version: "test", St: st, Sys: sysinfo.NewSampler()}
+	srv := &Server{Home: dir, Version: "test", St: st, Sys: sysinfo.NewOfflineSampler()}
 	srv.Mgr = engine.NewManager(st, dir, filepath.Join(dir, "run"), func() protocol.Env { return srv.Env() })
 	tgBot := bot.New(bot.Deps{St: st, Mgr: srv.Mgr, Sys: srv.Sys, Version: "test", SubURL: func(u *store.User) string { return "https://x/" + u.SubToken }})
 	tgBot.Reload()

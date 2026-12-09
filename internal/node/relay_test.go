@@ -24,7 +24,7 @@ func TestRelayForwardsSurviveARestart(t *testing.T) {
 	defer st.Close()
 	env := func() protocol.Env { return protocol.Env{Host: "127.0.0.1"} }
 	mk := func() *Agent {
-		a := &Agent{Version: "test", St: st, Sys: sysinfo.NewSampler(), Env: env, Relay: relay.New(nil)}
+		a := &Agent{Version: "test", St: st, Sys: sysinfo.NewOfflineSampler(), Env: env, Relay: relay.New(nil)}
 		a.Mgr = engine.NewManager(st, filepath.Join(dir, "bin"), filepath.Join(dir, "run"), env)
 		return a
 	}
@@ -63,7 +63,7 @@ func TestTunnelLinksSurviveARestart(t *testing.T) {
 	defer st.Close()
 	env := func() protocol.Env { return protocol.Env{Host: "127.0.0.1"} }
 	mk := func() *Agent {
-		a := &Agent{Version: "test", St: st, Sys: sysinfo.NewSampler(), Env: env, Relay: relay.New(nil), Tunnels: relay.NewTunnels("")}
+		a := &Agent{Version: "test", St: st, Sys: sysinfo.NewOfflineSampler(), Env: env, Relay: relay.New(nil), Tunnels: relay.NewTunnels("")}
 		a.Mgr = engine.NewManager(st, filepath.Join(dir, "bin"), filepath.Join(dir, "run"), env)
 		return a
 	}
@@ -96,7 +96,7 @@ func TestRelayProbeRoundsAndRestart(t *testing.T) {
 	defer st.Close()
 	env := func() protocol.Env { return protocol.Env{Host: "127.0.0.1"} }
 	mk := func() *Agent {
-		a := &Agent{Version: "test", St: st, Sys: sysinfo.NewSampler(), Env: env, Relay: relay.New(nil), Prober: relay.NewProber()}
+		a := &Agent{Version: "test", St: st, Sys: sysinfo.NewOfflineSampler(), Env: env, Relay: relay.New(nil), Prober: relay.NewProber()}
 		a.Mgr = engine.NewManager(st, filepath.Join(dir, "bin"), filepath.Join(dir, "run"), env)
 		return a
 	}

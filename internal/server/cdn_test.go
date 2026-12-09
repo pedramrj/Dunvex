@@ -68,7 +68,7 @@ func TestPanelCDN(t *testing.T) {
 	}))
 	defer cf.Close()
 
-	srv := &Server{Home: dir, Version: "test", St: st, Sys: sysinfo.NewSampler(), CloudflareAPI: cf.URL + "/client/v4"}
+	srv := &Server{Home: dir, Version: "test", St: st, Sys: sysinfo.NewOfflineSampler(), CloudflareAPI: cf.URL + "/client/v4"}
 	srv.Mgr = engine.NewManager(st, dir, filepath.Join(dir, "run"), func() protocol.Env { return srv.Env() })
 	ts := httptest.NewServer(srv.Handler())
 	defer ts.Close()

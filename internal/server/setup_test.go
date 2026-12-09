@@ -20,7 +20,7 @@ func TestFirstRunSetup(t *testing.T) {
 	}
 	defer st.Close()
 	st.SetSetting("setup_token", "tok-0123456789abcdefghijklmnopqr")
-	srv := &Server{Home: dir, Version: "test", St: st, Sys: sysinfo.NewSampler()}
+	srv := &Server{Home: dir, Version: "test", St: st, Sys: sysinfo.NewOfflineSampler()}
 	srv.Mgr = engine.NewManager(st, dir, filepath.Join(dir, "run"), func() protocol.Env { return srv.Env() })
 	ts := httptest.NewServer(srv.Handler())
 	defer ts.Close()

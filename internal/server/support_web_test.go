@@ -36,7 +36,7 @@ func TestWebSupport(t *testing.T) {
 	defer st.Close()
 	hash, _ := HashPassword("owner-pass-1")
 	st.UpsertAdmin("boss", hash)
-	srv := &Server{Home: dir, Version: "test", St: st, Sys: sysinfo.NewSampler()}
+	srv := &Server{Home: dir, Version: "test", St: st, Sys: sysinfo.NewOfflineSampler()}
 	srv.Mgr = engine.NewManager(st, dir, filepath.Join(dir, "run"), func() protocol.Env { return protocol.Env{Host: "203.0.113.10"} })
 	ts := httptest.NewServer(srv.Handler())
 	defer ts.Close()

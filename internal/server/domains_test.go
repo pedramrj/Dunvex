@@ -110,7 +110,7 @@ func TestDomainsPageAndLinks(t *testing.T) {
 	}))
 	defer cf.Close()
 
-	srv := &Server{Home: dir, Version: "test", St: st, Sys: sysinfo.NewSampler(), CloudflareAPI: cf.URL + "/client/v4"}
+	srv := &Server{Home: dir, Version: "test", St: st, Sys: sysinfo.NewOfflineSampler(), CloudflareAPI: cf.URL + "/client/v4"}
 	srv.Mgr = engine.NewManager(st, dir, filepath.Join(dir, "run"), func() protocol.Env { return srv.Env() })
 	srv.dom.noKick = true
 	srv.dom.resolver = tableResolver{
@@ -378,7 +378,7 @@ func TestCertificateChoiceAndPlan(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer st.Close()
-	srv := &Server{Home: dir, Version: "test", St: st, Sys: sysinfo.NewSampler()}
+	srv := &Server{Home: dir, Version: "test", St: st, Sys: sysinfo.NewOfflineSampler()}
 	srv.dom.noKick = true
 	domains.Save(st, domains.List{Domains: []domains.Domain{
 		{Name: "vpn.dunvex.invalid", Role: domains.Direct, Cert: true},
@@ -473,7 +473,7 @@ func TestRDAP(t *testing.T) {
 	dir := t.TempDir()
 	st, _ := store.Open(pgtest.DSN(t))
 	defer st.Close()
-	srv := &Server{Home: dir, St: st, Sys: sysinfo.NewSampler()}
+	srv := &Server{Home: dir, St: st, Sys: sysinfo.NewOfflineSampler()}
 	srv.dom.rdapBase = rdap.URL
 	domains.Save(st, domains.List{Domains: []domains.Domain{{Name: "vpn.dunvex.example", Role: domains.Direct}, {Name: "cdn.dunvex.example", Role: domains.CDN}, {Name: "x.other.example", Role: domains.Sub}}})
 	srv.checkRDAP()
@@ -508,7 +508,7 @@ func TestSubscriptionLinksStayWithoutDomains(t *testing.T) {
 	p := protocol.Get("trojan-tls")
 	st.CreateInbound(&store.Inbound{Preset: p.ID, Port: p.DefaultPort, Enabled: true, Params: protocol.Defaults(p, nil, "")})
 	st.CreateUser(&store.User{Name: "ali", UUID: util.UUID(), Password: "ali-pass-0123456789", SubToken: "ali-token-0123456789", Enabled: true, ResetPeriod: "none"})
-	srv := &Server{Home: dir, St: st, Sys: sysinfo.NewSampler()}
+	srv := &Server{Home: dir, St: st, Sys: sysinfo.NewOfflineSampler()}
 	u, _ := st.UserByToken("ali-token-0123456789")
 	before := strings.Join(srv.subLinks(nil, u, time.Now().Unix()), "\n")
 	srv.InitDomains()

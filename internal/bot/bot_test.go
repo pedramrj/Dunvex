@@ -144,7 +144,7 @@ func TestBotFlows(t *testing.T) {
 	newUser := func(name string) *store.User {
 		return &store.User{Name: name, UUID: util.UUID(), Password: util.RandomString(16), SubToken: util.RandomString(20), Enabled: true}
 	}
-	b := New(Deps{St: st, Mgr: mgr, Sys: sysinfo.NewSampler(), Version: "test", NewUser: newUser,
+	b := New(Deps{St: st, Mgr: mgr, Sys: sysinfo.NewOfflineSampler(), Version: "test", NewUser: newUser,
 		SubURL: func(u *store.User) string { return "https://example.com/sub/" + u.SubToken }})
 	b.Start()
 

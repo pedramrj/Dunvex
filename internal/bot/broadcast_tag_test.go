@@ -47,7 +47,7 @@ func TestBroadcastByTag(t *testing.T) {
 	add("gina", 504, 7, "vip")     // a reseller's user
 
 	mgr := engine.NewManager(st, dir, filepath.Join(dir, "run"), func() protocol.Env { return protocol.Env{} })
-	b := New(Deps{St: st, Mgr: mgr, Sys: sysinfo.NewSampler(), Version: "test",
+	b := New(Deps{St: st, Mgr: mgr, Sys: sysinfo.NewOfflineSampler(), Version: "test",
 		SubURL: func(u *store.User) string { return "https://example.com/sub/" + u.SubToken }})
 	b.Reload()
 

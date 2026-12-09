@@ -111,7 +111,7 @@ func TestConfigHealth(t *testing.T) {
 		go socksTo(l, page.Listener.Addr().String(), func() bool { return isTUIC && tuicDown.Load() })
 		return func() { l.Close() }, func() string { return "" }, make(chan struct{}), nil
 	}
-	srv := &Server{Home: dir, Version: "test", St: st, Sys: sysinfo.NewSampler(),
+	srv := &Server{Home: dir, Version: "test", St: st, Sys: sysinfo.NewOfflineSampler(),
 		HealthRunner: &health.Runner{Probes: []string{page.URL + "/generate_204"}, Timeout: 5 * time.Second, Start: start}, HealthRetry: time.Millisecond}
 	srv.Mgr = engine.NewManager(st, dir, filepath.Join(dir, "run"), func() protocol.Env { return srv.Env() })
 

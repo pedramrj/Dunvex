@@ -60,10 +60,20 @@ type Point struct {
 	Down uint64  `json:"down"`
 }
 
-// NewSampler starts sampling in the background.
-func NewSampler() *Sampler {
+// NewSampler starts sampling in the background and looks up the public IP.
+func NewSampler() *Sampler { return newSampler(true) }
+
+// NewOfflineSampler samples like NewSampler but never asks the internet for
+// the public IP, so PublicIP stays empty. Tests use it: a lookup that finishes
+// mid-test would change the server's host (and its links) under them.
+func NewOfflineSampler() *Sampler { return newSampler(false) }
+
+func newSampler(lookupIP bool) *Sampler {
 	s := &Sampler{}
 	go s.loop()
+	if !lookupIP {
+		return s
+	}
 	go func() {
 		ip := DetectPublicIP()
 		s.mu.Lock() // PublicIP reads it under the lock

@@ -133,7 +133,7 @@ func TestBroadcast(t *testing.T) {
 	add("hank", 902, now+30*86400, 0)  // an error
 
 	mgr := engine.NewManager(st, dir, filepath.Join(dir, "run"), func() protocol.Env { return protocol.Env{} })
-	b := New(Deps{St: st, Mgr: mgr, Sys: sysinfo.NewSampler(), Version: "test",
+	b := New(Deps{St: st, Mgr: mgr, Sys: sysinfo.NewOfflineSampler(), Version: "test",
 		SubURL: func(u *store.User) string { return "https://example.com/sub/" + u.SubToken }})
 	b.Reload()
 
@@ -297,7 +297,7 @@ func TestBroadcastFromTheBot(t *testing.T) {
 		st.CreateUser(&store.User{Name: name, UUID: util.UUID(), Password: "p", SubToken: name + "-token-0123456789", Enabled: true, TGChat: int64(300 + i)})
 	}
 	mgr := engine.NewManager(st, dir, filepath.Join(dir, "run"), func() protocol.Env { return protocol.Env{} })
-	b := New(Deps{St: st, Mgr: mgr, Sys: sysinfo.NewSampler(), Version: "test",
+	b := New(Deps{St: st, Mgr: mgr, Sys: sysinfo.NewOfflineSampler(), Version: "test",
 		SubURL: func(u *store.User) string { return "https://example.com/sub/" + u.SubToken }})
 	b.Start()
 	press := func(data string) {

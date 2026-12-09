@@ -64,7 +64,7 @@ func tricksServer(t *testing.T, brutalReady bool) (*Server, *client, func(path s
 		forgetCDNECH()
 	})
 
-	srv := &Server{Home: dir, Version: "test", St: st, Sys: sysinfo.NewSampler()}
+	srv := &Server{Home: dir, Version: "test", St: st, Sys: sysinfo.NewOfflineSampler()}
 	srv.Mgr = engine.NewManager(st, filepath.Join(dir, "bin"), filepath.Join(dir, "run"), func() protocol.Env { return srv.Env() })
 	ts := httptest.NewServer(srv.Handler())
 	t.Cleanup(ts.Close)

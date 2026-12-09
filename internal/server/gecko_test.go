@@ -33,7 +33,7 @@ func TestGeckoWhereItRuns(t *testing.T) {
 	st.UpsertAdmin("boss", hash)
 	st.SetSetting("host", "203.0.113.7")
 	st.SetSetting("domain", "vpn.example.com")
-	srv := &Server{Home: dir, Version: "test", St: st, Sys: sysinfo.NewSampler()}
+	srv := &Server{Home: dir, Version: "test", St: st, Sys: sysinfo.NewOfflineSampler()}
 	srv.Mgr = engine.NewManager(st, filepath.Join(dir, "bin"), filepath.Join(dir, "run"), func() protocol.Env { return srv.Env() })
 	cores := func(xray, singbox string) []engine.Status {
 		return []engine.Status{{Name: "xray", Version: xray, Installed: true}, {Name: "sing-box", Version: singbox, Installed: true}}

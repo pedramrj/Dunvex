@@ -25,7 +25,7 @@ func TestPanelWithNode(t *testing.T) {
 	}
 	defer nst.Close()
 	nenv := protocol.Env{Host: "127.0.0.1"}
-	agent := &node.Agent{Version: "test", St: nst, Sys: sysinfo.NewSampler(), Env: func() protocol.Env { return nenv }}
+	agent := &node.Agent{Version: "test", St: nst, Sys: sysinfo.NewOfflineSampler(), Env: func() protocol.Env { return nenv }}
 	agent.Mgr = engine.NewManager(nst, filepath.Join(ndir, "bin"), filepath.Join(ndir, "run"), agent.Env)
 	ncert, _, _ := node.LoadOrCreateCert(filepath.Join(ndir, "certs"), "agent", "dunvex-node")
 	nts := httptest.NewUnstartedServer(agent.Handler())
@@ -48,7 +48,7 @@ func TestPanelWithNode(t *testing.T) {
 	hash, _ := HashPassword("owner-pass-1")
 	st.UpsertAdmin("boss", hash)
 	st.SetSetting("panel_port", "443")
-	srv := &Server{Home: dir, Version: "test", St: st, Sys: sysinfo.NewSampler()}
+	srv := &Server{Home: dir, Version: "test", St: st, Sys: sysinfo.NewOfflineSampler()}
 	srv.Mgr = engine.NewManager(st, dir, filepath.Join(dir, "run"), func() protocol.Env { return srv.Env() })
 	ts := httptest.NewServer(srv.Handler())
 	defer ts.Close()

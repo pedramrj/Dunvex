@@ -26,7 +26,7 @@ func shutdownServer(t *testing.T) (*Server, *store.Store) {
 	t.Cleanup(func() { st.Close() })
 	st.SetSetting("host", "198.51.100.1") // the target's address, without detecting one
 	// its certificates in a scratch folder
-	return &Server{St: st, Sys: sysinfo.NewSampler(), Home: t.TempDir()}, st
+	return &Server{St: st, Sys: sysinfo.NewOfflineSampler(), Home: t.TempDir()}, st
 }
 
 func bridgeRelay(t *testing.T, srv *Server, name, addr string, edit func(*store.BridgeSettings)) *store.Node {

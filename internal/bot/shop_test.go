@@ -75,7 +75,7 @@ func TestBotShop(t *testing.T) {
 	pid := strconv.FormatInt(p.ID, 10)
 
 	mgr := engine.NewManager(st, dir, filepath.Join(dir, "run"), func() protocol.Env { return protocol.Env{} })
-	b := New(Deps{St: st, Mgr: mgr, Sys: sysinfo.NewSampler(), Version: "test", NewUser: newUser, Bill: bill,
+	b := New(Deps{St: st, Mgr: mgr, Sys: sysinfo.NewOfflineSampler(), Version: "test", NewUser: newUser, Bill: bill,
 		SubURL:  func(u *store.User) string { return "https://example.com/sub/" + u.SubToken },
 		ShopURL: func() string { return "https://example.com/sub/shop/" }})
 	b.Start()

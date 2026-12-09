@@ -27,7 +27,7 @@ func TestEmergencyPackButton(t *testing.T) {
 	defer st.Close()
 	mgr := engine.NewManager(st, dir, filepath.Join(dir, "run"), func() protocol.Env { return protocol.Env{} })
 	var langs []bool
-	b := New(Deps{St: st, Mgr: mgr, Sys: sysinfo.NewSampler(), Version: "test",
+	b := New(Deps{St: st, Mgr: mgr, Sys: sysinfo.NewOfflineSampler(), Version: "test",
 		SubURL: func(u *store.User) string { return "https://example.com/sub/" + u.SubToken },
 		Emergency: func(u *store.User, lang string) (string, []byte, bool) {
 			langs = append(langs, lang == "en")

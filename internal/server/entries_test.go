@@ -145,7 +145,7 @@ func TestEntryNetworks(t *testing.T) {
 	st.SetSetting("host", "203.0.113.7")
 	st.SetSetting("domain", "vpn.example.com")
 	st.SetSetting("sub_info_entry", "false")
-	srv := &Server{Home: dir, Version: "test", St: st, Sys: sysinfo.NewSampler()}
+	srv := &Server{Home: dir, Version: "test", St: st, Sys: sysinfo.NewOfflineSampler()}
 	srv.Mgr = engine.NewManager(st, filepath.Join(dir, "bin"), filepath.Join(dir, "run"), func() protocol.Env { return srv.Env() })
 	srv.WarpAPI = fakeCloudflare(t).URL
 	ts := httptest.NewServer(srv.Handler())

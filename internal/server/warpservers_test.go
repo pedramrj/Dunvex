@@ -62,7 +62,7 @@ func TestWarpPerServer(t *testing.T) {
 	defer st.Close()
 	hash, _ := HashPassword("owner-pass-1")
 	st.UpsertAdmin("boss", hash)
-	srv := &Server{Home: dir, Version: "test", St: st, Sys: sysinfo.NewSampler()}
+	srv := &Server{Home: dir, Version: "test", St: st, Sys: sysinfo.NewOfflineSampler()}
 	srv.Mgr = engine.NewManager(st, filepath.Join(dir, "bin"), filepath.Join(dir, "run"), func() protocol.Env { return srv.Env() })
 	srv.WarpAPI = fakeCloudflare(t).URL
 	fra := &store.Node{Name: "Frankfurt", Address: "198.51.100.8", AgentPort: 62050, Enabled: true, Role: store.RoleServer}
