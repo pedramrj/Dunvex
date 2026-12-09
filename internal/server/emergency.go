@@ -601,7 +601,7 @@ func (s *Server) renderPack(r *http.Request, u *store.User, l pageLang, now time
 		"Steps":   steps,
 		"Devices": devices,
 		"Imports": imports,
-		"Rules":   rows("r1T", "rule1", "r2T", rule2, "r3T", "rule3", "r4T", "rule4", "r5T", "rule5"),
+		"Rules":   rows("r1T", "rule1", "r2T", rule2, "r3T", "rule3", "r4T", "rule4", "rClockT", "ruleClock", "r5T", "rule5"),
 		"Country": packTips(T, region),
 		"Psiphon": []template.HTML{T["psi1"], T["psi2"], T["psi3"]},
 		"Tor":     []template.HTML{T["tor1"], T["tor2"], T["tor3"], T["tor4"]},
@@ -1160,6 +1160,10 @@ var packText = map[string][2]string{
 	"r4T": {"اشتراک را به‌روز نکنید", "Do not update the subscription"},
 	"rule4": {"در قطعی اشتراک را در برنامه به‌روز نکنید: به سرور نمی‌رسد و خط‌های این فایل از قبل در برنامه هستند.",
 		"During a shutdown, do not update the subscription in your apps: it cannot reach the server, and the lines in this file are already in the app."},
+	// a wrong device clock fails TLS and most lines, some a minute off (docs/CLOCK.md)
+	"rClockT": {"ساعت دستگاه را درست نگه دارید", "Keep the clock right"},
+	"ruleClock": {"تاریخ و زمان دستگاه را روی خودکار بگذارید و ببینید تاریخ، ساعت و منطقهٔ زمانی درست باشد: بیشتر خط‌ها با ساعت نادرست وصل نمی‌شوند، بعضی حتی با یک دقیقه اختلاف. اگر ساعت در قطعی خودش تنظیم نمی‌شود، آن را دستی و از روی ساعتی که به آن اطمینان دارید تنظیم کنید.",
+		"Set the device's date and time to automatic, and check that the date, the time and the time zone are right: most lines fail with a wrong clock, some when it is only a minute off. If the clock cannot set itself during a shutdown, set it by hand from a clock you trust."},
 	"r5T":   {"وقتی اینترنت برگشت", "When the internet is back"},
 	"rule5": {"از صفحهٔ اشتراک بستهٔ تازه بگیرید و این یکی را پاک کنید؛ خط‌ها عوض می‌شوند.", "Get a new pack from your subscription page and delete this one: the lines change."},
 

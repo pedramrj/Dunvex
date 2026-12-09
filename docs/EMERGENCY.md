@@ -43,11 +43,14 @@ file is the key to the subscription, and a table of contents for its six parts:
    groups: when each one helps, how fast it is (from
    "fastest" to "slowest"), and how many lines the pack has for it, or "not in your pack". What to expect on the DNS
    and ping tunnels: messages and text work; video, video calls and downloads do not, so turn off automatic photo and
-   video downloads in messengers. And five rules: try the groups of part 3 in order, each line at most 3 times, one
+   video downloads in messengers. And six rules: try the groups of part 3 in order, each line at most 3 times, one
    minute apart, and when the first line of a group fails 3 times, go on to the next group (its lines usually stop
    together); if no site abroad opens at all, go straight to the DNS tunnels (and to the emergency configs, when the pack has them); one device and one app at a time, and
    never the app's "test all" or "real delay", which connect to every line at once; do not update the subscription in
-   the apps; when the internet is back, get a new pack and delete the old one.
+   the apps; keep the device's clock right, with date and time set to automatic and the date, time and time zone
+   checked, since most lines fail with a wrong clock and some a minute off (when the clock cannot set itself in a
+   shutdown, set it by hand from a clock you trust; [CLOCK.md](CLOCK.md) gives the limits); when the internet is back,
+   get a new pack and delete the old one.
 3. **The lines, in the order to try them.** One group per kind of route, the best lines for the user's network first:
 
    | Group | What | At most |
@@ -266,11 +269,14 @@ Psiphon ویندوز یادداشتی برایش می‌آید. روی همهٔ 
    خط‌های کلادفلر آن‌جا زیاد بسته یا کند می‌شوند (اول خط‌های رله)، یا UDP و QUIC گاهی بسته می‌شود (از Hysteria و TUIC
    بگذرید)؛ کشوری که هیچ‌کدام را ندارد کادری نمی‌گیرد. بعد ترتیب امتحان، به شکل نردبانی از هشت دسته: هر دسته کی به کار می‌آید، چقدر سریع است (از «سریع‌ترین»
 تا «کندترین») و بسته چند خط از آن دارد، یا «در بستهٔ شما نیست». انتظار درست از تونل‌های DNS و پینگ: پیام و متن کار
-می‌کند؛ ویدیو، تماس تصویری و دانلود نه، پس دانلود خودکار عکس و ویدیو را در پیام‌رسان‌ها خاموش کنید. و پنج قاعده:
+می‌کند؛ ویدیو، تماس تصویری و دانلود نه، پس دانلود خودکار عکس و ویدیو را در پیام‌رسان‌ها خاموش کنید. و شش قاعده:
 دسته‌های بخش ۳ را به ترتیب امتحان کنید، هر خط حداکثر ۳ بار با یک دقیقه فاصله، و وقتی اولین خط یک دسته ۳ بار وصل نشد
 سراغ دستهٔ بعدی بروید (خط‌های یک دسته معمولاً با هم از کار می‌افتند)؛ اگر هیچ سایت خارجی باز نمی‌شود، مستقیم سراغ
 تونل‌های DNS (و کانفیگ‌های اضطراری، اگر بسته آن‌ها را دارد) بروید؛ هر بار فقط یک دستگاه و یک برنامه، و هرگز «تست همه» یا «Real delay» برنامه، که هم‌زمان به همهٔ
-خط‌ها وصل می‌شود؛ اشتراک را در برنامه‌ها به‌روز نکنید؛ وقتی اینترنت برگشت، بستهٔ تازه بگیرید و قبلی را پاک کنید.
+خط‌ها وصل می‌شود؛ اشتراک را در برنامه‌ها به‌روز نکنید؛ ساعت دستگاه را درست نگه دارید، یعنی تاریخ و زمان روی خودکار و
+تاریخ، ساعت و منطقهٔ زمانی درست، چون بیشتر خط‌ها با ساعت نادرست وصل نمی‌شوند و بعضی حتی با یک دقیقه اختلاف (اگر ساعت در قطعی
+خودش تنظیم نمی‌شود، دستی و از روی ساعتی که به آن اطمینان دارید تنظیمش کنید؛ محدودیت‌ها در
+[CLOCK.md](CLOCK.md#ساعت-سرورها) آمده است)؛ وقتی اینترنت برگشت، بستهٔ تازه بگیرید و قبلی را پاک کنید.
 
 ۳. **خط‌ها، به ترتیب امتحان.** هر نوع مسیر در دستهٔ خودش، بهترین خط‌ها برای شبکهٔ کاربر اول:
 

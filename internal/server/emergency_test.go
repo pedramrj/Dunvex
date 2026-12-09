@@ -21,6 +21,7 @@ import (
 
 	"github.com/pedramrj/dunvex/internal/domains"
 	"github.com/pedramrj/dunvex/internal/engine"
+	"github.com/pedramrj/dunvex/internal/i18n"
 	"github.com/pedramrj/dunvex/internal/pgtest"
 	"github.com/pedramrj/dunvex/internal/protocol"
 	"github.com/pedramrj/dunvex/internal/store"
@@ -179,6 +180,22 @@ func TestEmergencyPack(t *testing.T) {
 	}
 	if name, file, ok := srv.EmergencyPack(sara, "fa"); !ok || !strings.HasSuffix(name, ".html") || !strings.Contains(string(file), "slipnet://") {
 		t.Fatalf("the bot's pack: %q %v", name, ok)
+	}
+
+	// in every language the rules tell the user to keep the device clock
+	// right (a wrong one fails TLS and most lines, docs/CLOCK.md): after the
+	// rule not to update the subscription, before the one for when the
+	// internet is back
+	for _, lang := range i18n.All {
+		_, file, ok := srv.EmergencyPack(sara, lang.Code)
+		if !ok {
+			t.Fatalf("%s: no pack", lang.Code)
+		}
+		page, T := string(file), packTexts(pageLang{c: lang.Code})
+		update, clock, back := strings.Index(page, string(T["rule4"])), strings.Index(page, string(T["ruleClock"])), strings.Index(page, string(T["rule5"]))
+		if update < 0 || clock < update || back < clock || !strings.Contains(page, string(T["rClockT"])) {
+			t.Errorf("%s: the clock rule is missing or out of place (at %d, between %d and %d)", lang.Code, clock, update, back)
+		}
 	}
 
 	// without shutdown routes, it says so plainly
@@ -492,7 +509,7 @@ func TestPackTexts(t *testing.T) {
 			want[fmt.Sprintf("r%dT", i)], want[fmt.Sprintf("rule%d", i)] = true, true
 		}
 	}
-	for _, k := range []string{"rule2sos", "prepToc", "useToc", "routesToc", "toolsToc", "faqToc", "privToc", "pInT", "pIn", "pOffT", "pOff", "pDelT", "keyDelete"} {
+	for _, k := range []string{"rule2sos", "rClockT", "ruleClock", "prepToc", "useToc", "routesToc", "toolsToc", "faqToc", "privToc", "pInT", "pIn", "pOffT", "pOff", "pDelT", "keyDelete"} {
 		want[k] = true
 	}
 	for k := range want {
