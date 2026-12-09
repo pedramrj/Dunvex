@@ -114,6 +114,15 @@ To set them up:
    inside the country instead, with its port, if users can reach only that.
 6. Test before the day: **Wake them now** on the card wakes them whatever the network; turn it off afterwards.
 
+## The relay's clock
+
+A shutdown cuts NTP from abroad as well, and a relay whose clock drifts more than two minutes off loses its Bridge and
+the Dvx, Nox and Velox handshakes (Shadowsocks 2022 fails at 30 seconds). The relay keeps its clock itself: from
+well-known HTTPS sites abroad and, once those stop answering, from its country's own sites (the ones its network watch
+uses). It keeps the list the panel sent last, so a shutdown that cuts it off from the panel changes nothing. Its card on
+the Servers page shows the clock and where its time comes from, and warns from two seconds off. See
+[CLOCK.md](CLOCK.md).
+
 ## Design notes: not built
 
 - **Ping emergency config.** A ping-tunnel config to the relay was part of the design. It needs the relay to run the
@@ -272,6 +281,14 @@ DNS داخل کشور می‌رسند، آن را با پورتش به‌جای�
 
 ۶. پیش از روز قطعی امتحان کنید: **همین حالا بیدار شوند** روی کارت، بدون توجه به وضعیت شبکه بیدارشان می‌کند؛ بعد
 خاموشش کنید.
+
+## ساعت رله
+
+قطعی، NTP خارج را هم می‌بُرد، و رله‌ای که ساعتش بیش از دو دقیقه جابه‌جا شود پل و دست‌دادن‌های Dvx، Nox و Velox را از
+دست می‌دهد (Shadowsocks 2022 از سی ثانیه به بالا می‌افتد). رله ساعتش را خودش نگه می‌دارد: از روی سایت‌های شناخته‌شدهٔ
+HTTPS در خارج و، وقتی آن‌ها دیگر جواب ندهند، از روی سایت‌های خود کشورش (همان‌هایی که پایش شبکه‌اش به کار می‌برد). آخرین
+فهرستی را که پنل فرستاده نگه می‌دارد، پس قطعی‌ای که آن را از پنل جدا کند چیزی را عوض نمی‌کند. کارتش در صفحهٔ سرورها
+ساعتش و منبع زمانش را نشان می‌دهد و از دو ثانیه اختلاف هشدار می‌دهد. راهنما: [CLOCK.md](CLOCK.md)
 
 ## یادداشت طراحی: ساخته نشد
 

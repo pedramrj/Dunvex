@@ -25,6 +25,7 @@ import (
 
 	"github.com/pedramrj/dunvex/internal/billing"
 	"github.com/pedramrj/dunvex/internal/bot"
+	"github.com/pedramrj/dunvex/internal/clockkeeper"
 	"github.com/pedramrj/dunvex/internal/coremgr"
 	"github.com/pedramrj/dunvex/internal/edge"
 	"github.com/pedramrj/dunvex/internal/engine"
@@ -100,6 +101,8 @@ func main() {
 		err = geoipCmd(home, args)
 	case "warp":
 		err = warpCmd(home, args)
+	case "clock":
+		err = clockCmd(args)
 	case "node":
 		dbRole = "node" // nodes and relays get a small PostgreSQL
 		err = nodeCmd(home, args)
@@ -156,6 +159,7 @@ Usage: dunvex [--home DIR] <command>
   core install          download/update Xray, sing-box and the GeoIP data
   geoip [update]        show (or download) the offline country data for the map
   warp [on|check|off]   Cloudflare WARP for this server (choose what uses it in the panel: Routing)
+  clock                 how this server's clock is kept (NTP, or Dunvex from HTTPS sites); changes nothing
   node <init|serve|token|reset>   run protocols for a panel on this server (see: dunvex node)
   db [status|install-postgres|migrate-to-postgres|backup|restore]
                         the PostgreSQL database (see: dunvex db help)
@@ -268,6 +272,7 @@ func serve(home string) error {
 	_, binDir, runDir := paths(home)
 	sys := sysinfo.NewSampler()
 	srv := &server.Server{Home: home, Version: Version, St: st, Sys: sys}
+	srv.Clock = clockkeeper.New(clockkeeper.Options{Config: srv.ClockConfig}) // started by RunClock
 	mgr := engine.NewManager(st, binDir, runDir, func() protocol.Env { return srv.Env() })
 	mgr.InstallUsque = func() error { _, err := coremgr.InstallUsque(binDir); return err }
 	srv.Mgr = mgr
@@ -390,6 +395,7 @@ func serve(home string) error {
 	// Bridge carriers that end on this server: its certificate, its DNS zone
 	panelShutdownWiring(mgr, srv.CertPaths)
 	go srv.RunNodes(stopMgr)
+	go srv.RunClock(stopMgr)     // this server's clock, kept where NTP is blocked
 	go srv.RunAnalytics(stopMgr) // the notice pages' view counts, kept across restarts
 	go srv.RunLive(stopMgr)      // the live stream's publisher (GET /api/live)
 	if srv.Jobs == nil {         // no job queue: the periodic work in loops of this process

@@ -25,6 +25,7 @@ Oman, Egypt, Belarus, Vietnam, Uzbekistan, Kazakhstan, Venezuela, Cuba and Ethio
 | Emergency configs | the user's country | The 🆘 configs in a subscription are those of the relays in the user's country. |
 | Emergency pack | the user's country | Names the country and its domain, with its own tips: past shutdowns, whitelists, mobile cuts, a poor CDN, blocked QUIC. |
 | A relay's checks | the relay's country | "Seen from *country*"; its network watch tries that country's own sites against foreign ones to tell a normal day from filtering, a whitelist or a shutdown. |
+| A server's clock | the server's country | When the time sites abroad do not answer (in a shutdown), a server keeps its clock from its country's own sites ([CLOCK.md](CLOCK.md)). |
 | A relay's emergency domain | the relay's country | A name on the country's own domain (`relay.example.ir`, `relay.example.cn`…). In China it needs an ICP filing. |
 | Hop relays | the relays' countries | Two relays chained to each other must stand in the same country. |
 | The owner's view | | Settings › Countries: what each country's censor does, the CDN rating, the camouflage that works, the legal note, and users and relays per country. |
@@ -442,6 +443,7 @@ Dunvex برای کاربرانِ هر کشوری است که اینترنت را
 | کانفیگ‌های اضطراری | کشور کاربر | کانفیگ‌های 🆘 اشتراک مال رله‌های کشور خود کاربرند. |
 | بستهٔ اضطراری | کشور کاربر | نام کشور و دامنه‌اش را می‌برد و نکته‌های خودش را دارد: قطعی‌های گذشته، لیست سفید، قطع اینترنت همراه، CDN ضعیف، QUIC بسته. |
 | بررسی‌های رله | کشور رله | «از *کشور* دیده‌شده»؛ پایش شبکهٔ رله سایت‌های داخلی همان کشور را با سایت‌های خارجی می‌سنجد تا روز عادی را از فیلتر، لیست سفید یا قطعی جدا کند. |
+| ساعت سرور | کشور سرور | وقتی سایت‌های زمانِ خارج جواب ندهند (در قطعی)، سرور ساعتش را از روی سایت‌های خود کشورش نگه می‌دارد ([CLOCK.md](CLOCK.md)). |
 | دامنهٔ اضطراری رله | کشور رله | نامی روی دامنهٔ خود کشور (`relay.example.ir`، `relay.example.cn`…). در چین ثبت ICP لازم دارد. |
 | رله‌های زنجیره‌ای | کشور رله‌ها | دو رله‌ای که به هم زنجیر می‌شوند باید در یک کشور باشند. |
 | نمای مالک | | تنظیمات › کشورها: سانسورگرِ هر کشور چه می‌کند، امتیاز CDN، استتاری که جواب می‌دهد، نکتهٔ حقوقی و شمار کاربران و رله‌های هر کشور. |

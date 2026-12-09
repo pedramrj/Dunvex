@@ -33,6 +33,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/pedramrj/dunvex/internal/clockkeeper"
 	"github.com/pedramrj/dunvex/internal/engine"
 	"github.com/pedramrj/dunvex/internal/relay"
 	"github.com/pedramrj/dunvex/internal/routing"
@@ -166,6 +167,8 @@ type State struct {
 	// where the panel is: the node keeps a link open to it, so the panel
 	// reaches the node whatever its data centre lets in
 	Link *Link `json:"link,omitempty"`
+	// how the node keeps its clock (nil, from panels before it: as it was)
+	Clock *clockkeeper.Config `json:"clock,omitempty"`
 }
 
 // Status is the node's health, as the panel shows it.
@@ -206,6 +209,9 @@ type Status struct {
 	CertBusy   bool   `json:"certBusy,omitempty"`   // one is being issued now
 	// the node's own WARP device (nodes from before v1.44.2 send none)
 	Warp *WarpState `json:"warp,omitempty"`
+	// its clock: where its time comes from and how far off it is (older
+	// nodes send none)
+	Clock *clockkeeper.State `json:"clock,omitempty"`
 }
 
 // WarpState is a node's own WARP device and why it has none.
