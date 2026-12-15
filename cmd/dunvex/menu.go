@@ -127,7 +127,12 @@ func menuLines(home string) error {
 	for {
 		fmt.Print(`
   Dunvex · menu (by Pedram)
-    1) Status   2) Restart   3) Login info   4) Reset admin   5) Logs   0) Exit
+    1) Status
+    2) Restart
+    3) Login info
+    4) Reset admin
+    5) Logs
+    0) Exit
 `)
 		switch ask(in, "› ") {
 		case "1":

@@ -378,6 +378,15 @@ func areaChart(vals []float64, w, h int, line, body lipgloss.Color) []string {
 	return out
 }
 
+// pitch is the width of each of n columns in a chart w wide, and the gap after it.
+func pitch(n, w int) (bw, gap int) {
+	bw = min(3, max(1, (w+1)/n-1))
+	if bw == 1 && w < n*2 {
+		return bw, 0
+	}
+	return bw, 1
+}
+
 // columns draws one block column per value (scaled to the largest), height
 // rows tall, with a gap between columns when there is room.
 func columns(vals []float64, w, height int, c lipgloss.Color) []string {
@@ -385,14 +394,7 @@ func columns(vals []float64, w, height int, c lipgloss.Color) []string {
 	if n == 0 {
 		return make([]string, height)
 	}
-	bw := max(1, (w+1)/n-1)
-	if bw > 3 {
-		bw = 3
-	}
-	gap := 1
-	if bw == 1 && w < n*2 {
-		gap = 0
-	}
+	bw, gap := pitch(n, w)
 	mx := 0.0
 	for _, v := range vals {
 		mx = max(mx, v)

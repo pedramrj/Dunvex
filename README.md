@@ -64,6 +64,10 @@ brackets runs an action (in Service: `r` restart, `u` update, `c` cores, `p` pan
 up, `m` menu at SSH login, `d` database, `x` uninstall). `Ctrl+P` opens a command palette and `?` lists every key.
 Risky actions ask first, and the mouse works too.
 
+In a phone's SSH app the menu shows one page at a time, made for a screen 40 columns wide. A section opens with its
+number, with the letter underlined in its name, or with a tap; `Space` shows more, `q` goes one step back, and a link can
+be copied in one piece. Nothing needs Esc, Tab, Ctrl or the arrow keys.
+
 Set `DUNVEX_PLAIN=1` for plain installer output. If the server cannot reach GitHub, copy the binary over and install
 from it with `DUNVEX_BINARY=/root/dunvex bash install.sh`.
 
@@ -300,6 +304,10 @@ Reality می‌رسد و بقیه به پنل، پس کسی که IP را باز 
 سرویس: `r` ری‌استارت، `u` به‌روزرسانی، `c` هسته‌ها، `p` پورت پنل، `a` ورود مدیر، `b` پشتیبان، `m` منو هنگام ورود
 SSH، `d` دیتابیس، `x` حذف). کلید `Ctrl+P` پالت فرمان را باز می‌کند و `?` همهٔ کلیدها را نشان می‌دهد. کارهای پرخطر
 اول تأیید می‌گیرند و ماوس هم کار می‌کند.
+
+در برنامهٔ SSH گوشی، منو هر بار یک صفحه نشان می‌دهد که برای نمایشگری به پهنای ۴۰ ستون ساخته شده است. هر بخش با شماره‌اش،
+با حرفی از نامش که زیرش خط دارد یا با لمس باز می‌شود؛ `Space` ادامهٔ صفحه را نشان می‌دهد، `q` یک قدم به عقب برمی‌گردد و
+لینک‌ها را می‌شود یک‌جا کپی کرد. هیچ‌جا به Esc، Tab، Ctrl یا کلیدهای جهت نیازی نیست.
 
 برای خروجی سادهٔ نصب‌کننده `DUNVEX_PLAIN=1` را بگذارید. اگر گیت‌هاب روی سرور بسته است، فایل باینری را منتقل کنید و با
 `DUNVEX_BINARY=/root/dunvex bash install.sh` از همان فایل نصب کنید.

@@ -31,9 +31,8 @@ func (m *model) View() string {
 	if m.w == 0 {
 		return ""
 	}
-	if m.w < 64 || m.h < 18 {
-		return lipgloss.Place(m.w, m.h, lipgloss.Center, lipgloss.Center,
-			strings.Join(wordmarkRows(), "\n")+"\n\n"+stDim.Render("make the terminal at least 64×18"))
+	if m.phone() {
+		return m.viewPhone()
 	}
 	bodyH := m.h - 4
 	nw, rw := navWidth(m.w), rightWidth(m.w)
@@ -81,21 +80,31 @@ func (m *model) headerState() string {
 
 // ---------------------------------------------------------------- navigation
 
-func (m *model) viewNav(w int) string {
+// navCounts is the number beside each section that has one.
+func (m *model) navCounts() map[section]string {
 	counts := map[section]string{}
 	if m.snap.ready {
 		counts[secUsers] = strconv.Itoa(len(m.snap.users))
-		on := 0
-		for _, i := range m.snap.inbounds {
-			if i.Enabled {
-				on++
-			}
-		}
-		counts[secProtocols] = fmt.Sprintf("%d/%d", on, len(m.snap.inbounds))
+		counts[secProtocols] = fmt.Sprintf("%d/%d", m.protocolsOn(), len(m.snap.inbounds))
 		counts[secServers] = strconv.Itoa(len(m.snap.nodes) + 1)
 		counts[secBackups] = strconv.Itoa(len(m.snap.backups))
 		counts[secLogs] = "live"
 	}
+	return counts
+}
+
+func (m *model) protocolsOn() int {
+	on := 0
+	for _, i := range m.snap.inbounds {
+		if i.Enabled {
+			on++
+		}
+	}
+	return on
+}
+
+func (m *model) viewNav(w int) string {
+	counts := m.navCounts()
 	lines := []string{""}
 	for i, s := range sections {
 		key := sectionKey(i)
@@ -169,12 +178,61 @@ func heading(name string, rest ...string) string {
 	return ss(name) + "   " + strings.Join(rest, stFaint.Render("  ·  "))
 }
 
-func (m *model) viewDash(w int) string {
-	now2 := time.Now().Unix()
+// statusCounts is the number of users in each state.
+func (m *model) statusCounts() map[string]int {
+	now := time.Now().Unix()
 	st := map[string]int{}
 	for _, u := range m.snap.users {
-		st[u.Status(now2)]++
+		st[u.Status(now)]++
 	}
+	return st
+}
+
+// hourlyTraffic is the traffic of each of the last 24 hours.
+func (m *model) hourlyTraffic() []float64 {
+	slots := make([]float64, 24)
+	now := time.Now().Truncate(time.Hour)
+	for _, pt := range m.snap.hourly {
+		k := 23 - int(now.Sub(time.Unix(pt.Hour, 0))/time.Hour)
+		if k >= 0 && k < 24 {
+			slots[k] += float64(pt.Up + pt.Down)
+		}
+	}
+	return slots
+}
+
+// protocolWords is an inbound's own name, its protocol, group and core.
+func protocolWords(in *store.Inbound) (remark, name, group, core string) {
+	name, group, core = in.Preset, "classic", "xray"
+	if pr := protocol.Get(in.Preset); pr != nil {
+		name, group, core = pr.Name, pr.Group, pr.Engine
+	}
+	if core == "singbox" {
+		core = "sing-box"
+	}
+	if remark = in.Remark; remark == "" {
+		remark = name
+	}
+	return remark, name, group, core
+}
+
+func eventColour(e store.Event) lipgloss.Color {
+	switch e.Kind {
+	case "core":
+		return colWarn
+	case "auth":
+		if strings.Contains(e.Message, "failed") {
+			return colBad
+		}
+		return colOK
+	case "limit", "user":
+		return colViolet
+	}
+	return colElec
+}
+
+func (m *model) viewDash(w int) string {
+	st := m.statusCounts()
 	// the instrument row: four gauges
 	gap := 1
 	cw := (w - 3*gap) / 4
@@ -225,25 +283,12 @@ func (m *model) viewDash(w int) string {
 	lines = append(lines, stFaint.Render(caption), "")
 
 	// traffic in the last 24 hours, one column an hour
-	slots := make([]float64, 24)
-	now := time.Now().Truncate(time.Hour)
-	for _, pt := range m.snap.hourly {
-		k := 23 - int(now.Sub(time.Unix(pt.Hour, 0))/time.Hour)
-		if k >= 0 && k < 24 {
-			slots[k] += float64(pt.Up + pt.Down)
-		}
-	}
+	slots := m.hourlyTraffic()
 	lines = append(lines, heading("traffic · 24 hours", stDim.Render("today ")+stBold.Render(human(uint64(m.snap.today))), stDim.Render("this month ")+stBold.Render(human(uint64(m.snap.month)))))
 	lines = append(lines, columns(slots, w, 4, colElec)...)
 	lines = append(lines, stFaint.Render(hourAxis(len(slots), w)))
 
 	// users by status
-	on := 0
-	for _, i := range m.snap.inbounds {
-		if i.Enabled {
-			on++
-		}
-	}
 	lines = append(lines, "", heading("users",
 		pill(strconv.Itoa(st[store.StatusActive])+" active", colOK),
 		pill(strconv.Itoa(st[store.StatusPending])+" waiting", colCyan),
@@ -267,13 +312,9 @@ func (m *model) viewDash(w int) string {
 			left = append(left, stText.Render(fmt.Sprintf("%-14s", trunc(t.Name, 14)))+" "+bar(float64(t.Bytes)/mx*100, max(6, lw-27), colElec)+" "+stMuted.Render(fmt.Sprintf("%9s", val)))
 		}
 	}
-	right = append(right, heading("protocols", stBold.Render(fmt.Sprintf("%d/%d", on, len(m.snap.inbounds)))+stDim.Render(" on")))
+	right = append(right, heading("protocols", stBold.Render(fmt.Sprintf("%d/%d", m.protocolsOn(), len(m.snap.inbounds)))+stDim.Render(" on")))
 	for _, in := range m.snap.inbounds {
-		pr := protocol.Get(in.Preset)
-		group, name := "classic", in.Preset
-		if pr != nil {
-			group, name = pr.Group, pr.Name
-		}
+		_, name, group, _ := protocolWords(in)
 		if in.Remark != "" {
 			name = in.Remark + " · " + name
 		}
@@ -305,19 +346,7 @@ func (m *model) viewDash(w int) string {
 	if len(m.snap.events) > 0 {
 		lines = append(lines, "", heading("recent events"))
 		for _, e := range m.snap.events {
-			c := colElec
-			switch e.Kind {
-			case "core":
-				c = colWarn
-			case "auth":
-				c = colOK
-				if strings.Contains(e.Message, "failed") {
-					c = colBad
-				}
-			case "limit", "user":
-				c = colViolet
-			}
-			lines = append(lines, led(c)+" "+stDim.Render(fmt.Sprintf("%-7s", since(time.Unix(e.At, 0))))+" "+stMuted.Render(trunc(e.Message, w-12)))
+			lines = append(lines, led(eventColour(e))+" "+stDim.Render(fmt.Sprintf("%-7s", since(time.Unix(e.At, 0))))+" "+stMuted.Render(trunc(e.Message, w-12)))
 		}
 	}
 	return strings.Join(lines, "\n")
@@ -325,25 +354,16 @@ func (m *model) viewDash(w int) string {
 
 // hourAxis marks every sixth hour under 24 hourly columns.
 func hourAxis(n, w int) string {
-	bw := max(1, (w+1)/n-1)
-	if bw > 3 {
-		bw = 3
-	}
-	col := bw + 1
+	bw, gap := pitch(n, w)
 	now := time.Now().Truncate(time.Hour)
-	var b strings.Builder
+	axis := ""
 	for i := 0; i < n; i++ {
 		t := now.Add(time.Duration(i-n+1) * time.Hour)
-		cell := strings.Repeat(" ", col)
-		if t.Hour()%6 == 0 {
-			cell = padTo(t.Format("15h"), col)
+		if x := i * (bw + gap); t.Hour()%6 == 0 && x+3 <= w {
+			axis = padTo(axis, x) + t.Format("15h")
 		}
-		if lipgloss.Width(b.String())+col > w {
-			break
-		}
-		b.WriteString(cell)
 	}
-	return b.String()
+	return axis
 }
 
 func pctOf(a, b int) float64 {
@@ -428,6 +448,32 @@ func statusWord(s string) string {
 	return s
 }
 
+// usageOf is a user's data as "1.2 GB / 50.0 GB", and its share of the limit.
+func usageOf(u *store.User) (text string, percent float64) {
+	limit := "∞"
+	if u.DataLimit > 0 {
+		limit = human(uint64(u.DataLimit))
+		percent = float64(u.Used()) / float64(u.DataLimit) * 100
+	}
+	return human(uint64(u.Used())) + " / " + limit, percent
+}
+
+// endOf says when a user's time ends.
+func endOf(u *store.User, now int64) string {
+	switch {
+	case u.ExpireAt > 0 && u.ExpireAt <= now:
+		return "ended"
+	case u.ExpireAt > 0:
+		if d := (u.ExpireAt - now) / 86400; d > 0 {
+			return fmt.Sprintf("in %d days", d)
+		}
+		return "today"
+	case u.DurationDays > 0:
+		return strconv.Itoa(u.DurationDays) + "d from use"
+	}
+	return "never"
+}
+
 func (m *model) viewUsers(w, h int) string {
 	list := m.visibleUsers()
 	lines := []string{}
@@ -459,26 +505,7 @@ func (m *model) viewUsers(w, h int) string {
 	for i := off; i < len(list) && i < off+room; i++ {
 		u := list[i]
 		status := u.Status(now)
-		used := u.Used()
-		limit, p := "∞", 0.0
-		if u.DataLimit > 0 {
-			limit = human(uint64(u.DataLimit))
-			p = float64(used) / float64(u.DataLimit) * 100
-		}
-		exp := "never"
-		if u.ExpireAt > 0 {
-			d := (u.ExpireAt - now) / 86400
-			switch {
-			case u.ExpireAt <= now:
-				exp = "ended"
-			case d == 0:
-				exp = "today"
-			default:
-				exp = fmt.Sprintf("in %d days", d)
-			}
-		} else if u.DurationDays > 0 {
-			exp = strconv.Itoa(u.DurationDays) + "d from use"
-		}
+		used, p := usageOf(u)
 		dev := "any"
 		if u.IPLimit > 0 {
 			dev = strconv.Itoa(u.IPLimit)
@@ -491,13 +518,13 @@ func (m *model) viewUsers(w, h int) string {
 		}
 		state := cell{"● " + statusWord(status), lipgloss.NewStyle().Foreground(statusColor(status)), 12}
 		if narrow {
-			lines = append(lines, row(w, sel, cell{u.Name, stText, 16}, state, cell{human(uint64(used)) + " / " + limit, stMuted, 0}))
+			lines = append(lines, row(w, sel, cell{u.Name, stText, 16}, state, cell{used, stMuted, 0}))
 			continue
 		}
 		lines = append(lines, row(w, sel,
 			cell{u.Name, stText, 16}, state, usage,
-			cell{human(uint64(used)) + " / " + limit, stMuted, 20},
-			cell{exp, stMuted, 13},
+			cell{used, stMuted, 20},
+			cell{endOf(u, now), stMuted, 13},
 			cell{dev, stDim, 0}))
 	}
 	return strings.Join(lines, "\n")
@@ -518,21 +545,10 @@ func famColor(group string) lipgloss.Color {
 func (m *model) viewProtocols(w int) string {
 	lines := []string{"", row(w, false, cell{"", stDim, 1}, cell{ss("name"), stDim, 18}, cell{ss("protocol"), stDim, 38}, cell{ss("port"), stDim, 7}, cell{ss("core"), stDim, 9}, cell{ss("state"), stDim, 0})}
 	for _, in := range m.snap.inbounds {
-		pr := protocol.Get(in.Preset)
-		name, group, engine := in.Preset, "classic", "xray"
-		if pr != nil {
-			name, group, engine = pr.Name, pr.Group, pr.Engine
-		}
-		remark := in.Remark
-		if remark == "" {
-			remark = name
-		}
+		remark, name, group, engine := protocolWords(in)
 		state := cell{"● on", stOK, 0}
 		if !in.Enabled {
 			state = cell{"○ off", stDim, 0}
-		}
-		if engine == "singbox" {
-			engine = "sing-box"
 		}
 		node := ""
 		for _, n := range m.snap.nodes {
@@ -590,21 +606,7 @@ func (m *model) viewAnalytics(w int) string {
 	}
 	lines = append(lines, "", heading("traffic · 14 days", stDim.Render("one column a day")))
 	lines = append(lines, columns(vals, w, 5, colElec)...)
-	axis := ""
-	if len(a.days) > 0 {
-		bw := max(1, (w+1)/len(a.days)-1)
-		if bw > 3 {
-			bw = 3
-		}
-		for i, b := range a.days {
-			c := " "
-			if i%2 == 0 {
-				c = time.Unix(b.T, 0).Format("Mon")[:2]
-			}
-			axis += padTo(c, bw+1)
-		}
-	}
-	lines = append(lines, stFaint.Render(axis))
+	lines = append(lines, stFaint.Render(dayAxis(a.days, w)))
 
 	// protocols and operators side by side
 	lw := w
@@ -645,6 +647,18 @@ func (m *model) viewAnalytics(w int) string {
 	return strings.Join(lines, "\n")
 }
 
+// dayAxis names every other day under a column for each.
+func dayAxis(days []store.Bucket, w int) string {
+	axis := ""
+	for i := 0; i < len(days); i += 2 {
+		bw, gap := pitch(len(days), w)
+		if x := i * (bw + gap); x+2 <= w {
+			axis = padTo(axis, x) + time.Unix(days[i].T, 0).Format("Mon")[:2]
+		}
+	}
+	return axis
+}
+
 // change is the move against the previous period, e.g. "▲ 12%".
 func change(now, prev int64) string {
 	if prev <= 0 {
@@ -677,38 +691,51 @@ func money(v int64) string {
 
 // ---------------------------------------------------------------- servers
 
+// protocolsAt is the number of protocols on a server (0 is this one).
+func (m *model) protocolsAt(node int64) int {
+	n := 0
+	for _, in := range m.snap.inbounds {
+		if in.NodeID == node {
+			n++
+		}
+	}
+	return n
+}
+
+// nodeState is a server's lamp, and when it was last seen.
+func nodeState(n *store.Node) (c lipgloss.Color, seen string) {
+	switch {
+	case !n.Enabled:
+		return colDim, "off"
+	case n.LastSeen == 0:
+		return colWarn, "never"
+	case time.Now().Unix()-n.LastSeen > 120:
+		return colBad, since(time.Unix(n.LastSeen, 0))
+	}
+	return colOK, "now"
+}
+
+func nodeRole(n *store.Node) string {
+	switch {
+	case n.IsRelay() && n.IsBridge():
+		return "bridge relay"
+	case n.IsRelay():
+		return "relay"
+	}
+	return n.Role
+}
+
 func (m *model) viewServers(w int) string {
 	lines := []string{"", row(w, false, cell{"", stDim, 1}, cell{ss("name"), stDim, 18}, cell{ss("role"), stDim, 12}, cell{ss("address"), stDim, 22}, cell{ss("seen"), stDim, 10}, cell{ss("protocols"), stDim, 0})}
-	count := func(id int64) int {
-		n := 0
-		for _, in := range m.snap.inbounds {
-			if in.NodeID == id {
-				n++
-			}
-		}
-		return n
-	}
 	host := orDash(m.snap.hostname)
-	lines = append(lines, row(w, false, cell{"●", stOK, 1}, cell{"this server", stBold, 18}, cell{"main", stMuted, 12}, cell{host, stMuted, 22}, cell{"now", stDim, 10}, cell{strconv.Itoa(count(0)), stText, 0}))
-	now := time.Now().Unix()
+	lines = append(lines, row(w, false, cell{"●", stOK, 1}, cell{"this server", stBold, 18}, cell{"main", stMuted, 12}, cell{host, stMuted, 22}, cell{"now", stDim, 10}, cell{strconv.Itoa(m.protocolsAt(0)), stText, 0}))
 	for _, n := range m.snap.nodes {
-		lamp, seen := cell{"●", stOK, 1}, "now"
-		switch {
-		case !n.Enabled:
-			lamp, seen = cell{"○", stDim, 1}, "off"
-		case n.LastSeen == 0:
-			lamp, seen = cell{"●", stWarn, 1}, "never"
-		case now-n.LastSeen > 120:
-			lamp, seen = cell{"●", stBad, 1}, since(time.Unix(n.LastSeen, 0))
+		colour, seen := nodeState(n)
+		lamp := cell{"●", lipgloss.NewStyle().Foreground(colour), 1}
+		if !n.Enabled {
+			lamp.text = "○"
 		}
-		role := n.Role
-		if n.IsRelay() {
-			role = "relay"
-			if n.IsBridge() {
-				role = "bridge relay"
-			}
-		}
-		lines = append(lines, row(w, false, lamp, cell{n.Name, stText, 18}, cell{role, stMuted, 12}, cell{n.Address, stMuted, 22}, cell{seen, stDim, 10}, cell{strconv.Itoa(count(n.ID)), stText, 0}))
+		lines = append(lines, row(w, false, lamp, cell{n.Name, stText, 18}, cell{nodeRole(n), stMuted, 12}, cell{n.Address, stMuted, 22}, cell{seen, stDim, 10}, cell{strconv.Itoa(m.protocolsAt(n.ID)), stText, 0}))
 	}
 	if len(m.snap.nodes) == 0 {
 		lines = append(lines, "", stDim.Render(" only this server so far · add servers and relays in the web panel · Servers"))
@@ -720,6 +747,25 @@ func (m *model) viewServers(w int) string {
 
 // ---------------------------------------------------------------- logs, backups, service, network, login
 
+// logParts is a line of the service journal: its time, the rest and the colour
+// of what it says.
+func logParts(l string) (at, rest string, st lipgloss.Style) {
+	at, rest, _ = strings.Cut(l, " ")
+	if len(at) > 19 {
+		at = at[11:19]
+	}
+	low := strings.ToLower(rest)
+	switch {
+	case strings.Contains(low, "error") || strings.Contains(low, "fail") || strings.Contains(low, "panic"):
+		return at, rest, stBad
+	case strings.Contains(low, "warn"):
+		return at, rest, stWarn
+	case strings.Contains(low, "started") || strings.Contains(low, "running"):
+		return at, rest, stOK
+	}
+	return at, rest, stMuted
+}
+
 func (m *model) viewLogs(w, h int) string {
 	room := max(3, h-2)
 	end := len(m.logs) - m.logOff
@@ -729,21 +775,8 @@ func (m *model) viewLogs(w, h int) string {
 	start := max(0, end-room)
 	lines := []string{}
 	for _, l := range m.logs[start:end] {
-		ts, rest, _ := strings.Cut(l, " ")
-		if len(ts) > 19 {
-			ts = ts[11:19]
-		}
-		low := strings.ToLower(rest)
-		st := stMuted
-		switch {
-		case strings.Contains(low, "error") || strings.Contains(low, "fail") || strings.Contains(low, "panic"):
-			st = stBad
-		case strings.Contains(low, "warn"):
-			st = stWarn
-		case strings.Contains(low, "started") || strings.Contains(low, "running"):
-			st = stOK
-		}
-		lines = append(lines, stFaint.Render(ts)+" "+st.Render(rest))
+		at, rest, st := logParts(l)
+		lines = append(lines, stFaint.Render(at)+" "+st.Render(rest))
 	}
 	for len(lines) < room {
 		lines = append([]string{""}, lines...)
@@ -804,6 +837,21 @@ func (m *model) viewBackups(w int) string {
 	return strings.Join(lines, "\n")
 }
 
+// serviceDesc is what a service action does; the database says where it is and
+// the login menu whether it is on.
+func (m *model) serviceDesc(a serviceAction) string {
+	switch a.key {
+	case "d":
+		return engineLine(m.st)
+	case "m":
+		if loginMenuIsOn() {
+			return "on · opens when root logs in over SSH (press to turn off)"
+		}
+		return "off · SSH logins go straight to the shell (press to turn on)"
+	}
+	return a.desc
+}
+
 func (m *model) viewService(w int) string {
 	lines := []string{""}
 	for i, a := range serviceActions {
@@ -811,32 +859,26 @@ func (m *model) viewService(w int) string {
 		if i == len(serviceActions)-1 {
 			ns = stBad.Bold(true)
 		}
-		desc := a.desc
-		if a.key == "d" { // the database shows where it is
-			desc = engineLine(m.st)
-		}
-		if a.key == "m" { // the login menu shows whether it is on
-			if loginMenuIsOn() {
-				desc = "on · opens when root logs in over SSH (press to turn off)"
-			} else {
-				desc = "off · SSH logins go straight to the shell (press to turn on)"
-			}
-		}
-		lines = append(lines, row(w, i == m.itemSel && !m.navFocus, cell{"[" + a.key + "]", stKey, 3}, cell{a.name, ns, 20}, cell{desc, stDim, 0}))
+		lines = append(lines, row(w, i == m.itemSel && !m.navFocus, cell{"[" + a.key + "]", stKey, 3}, cell{a.name, ns, 20}, cell{m.serviceDesc(a), stDim, 0}))
 	}
 	lines = append(lines, "", stDim.Render(" press the letter in [ ] to run an action, or move with ↑↓ and press enter · risky ones ask first"))
 	return strings.Join(lines, "\n")
 }
 
+// tuned is what the installer sets in the kernel.
+var tuned = map[string]string{"net.ipv4.tcp_congestion_control": "bbr", "net.core.default_qdisc": "fq", "net.ipv4.tcp_fastopen": "3", "net.ipv4.ip_forward": "1"}
+
+func tuneMark(key, value string) string {
+	if value != tuned[key] {
+		return pill("should be "+tuned[key], colWarn)
+	}
+	return pill("as it should be", colOK)
+}
+
 func (m *model) viewNetwork(w int) string {
-	want := map[string]string{"net.ipv4.tcp_congestion_control": "bbr", "net.core.default_qdisc": "fq", "net.ipv4.tcp_fastopen": "3", "net.ipv4.ip_forward": "1"}
 	lines := []string{"", heading("kernel tuning")}
 	for _, kv := range m.snap.sysctl {
-		mark := pill("as it should be", colOK)
-		if kv[1] != want[kv[0]] {
-			mark = pill("should be "+want[kv[0]], colWarn)
-		}
-		lines = append(lines, fmt.Sprintf(" %s %s %s", stDim.Render(fmt.Sprintf("%-34s", kv[0])), stBold.Render(fmt.Sprintf("%-6s", orDash(kv[1]))), mark))
+		lines = append(lines, fmt.Sprintf(" %s %s %s", stDim.Render(fmt.Sprintf("%-34s", kv[0])), stBold.Render(fmt.Sprintf("%-6s", orDash(kv[1]))), tuneMark(kv[0], kv[1])))
 	}
 	lines = append(lines, "", heading("connections", stDim.Render("tcp ")+stBold.Render(strconv.Itoa(m.snap.tcp)), stDim.Render("udp ")+stBold.Render(strconv.Itoa(m.snap.udp))),
 		"", heading("listening tcp ports"))
@@ -853,14 +895,22 @@ func (m *model) viewNetwork(w int) string {
 	return strings.Join(lines, "\n")
 }
 
+// loginLink is the address to open on the login card: the panel's, or the setup
+// link while there is no account yet.
+func (m *model) loginLink() (link string, setup bool) {
+	if link := setupLink(m.st, m.panel); link != "" && m.panel != "…" {
+		return link, true
+	}
+	return m.panel, false
+}
+
 func (m *model) viewLogin(w int) string {
 	row := func(k, v string) string { return " " + padTo(ss(k), 14) + stBold.Render(v) }
-	target := m.panel
+	target, setup := m.loginLink()
 	lines := []string{"", row("panel", m.panel)}
-	if link := setupLink(m.st, m.panel); link != "" && m.panel != "…" {
-		target = link
+	if setup {
 		lines = append(lines,
-			row("setup link", link),
+			row("setup link", target),
 			row("account", "not created yet · open the setup link to choose the username and password"),
 			"", stDim.Render(" scan to finish the setup on your phone"), "")
 	} else {
