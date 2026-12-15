@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -109,7 +110,14 @@ func (m *model) viewNav(w int) string {
 	for i, s := range sections {
 		key := sectionKey(i)
 		c := counts[section(i)]
-		gap := max(1, w-lipgloss.Width(s.name)-lipgloss.Width(c)-6)
+		room := w - 6 - lipgloss.Width(s.name)
+		if lipgloss.Width(c) > room { // of "100/120" only those that are on
+			c, _, _ = strings.Cut(c, "/")
+		}
+		if lipgloss.Width(c) > room {
+			c = ""
+		}
+		gap := max(1, room-lipgloss.Width(c))
 		switch {
 		case i == m.navSel:
 			bg := colBar
@@ -122,7 +130,7 @@ func (m *model) viewNav(w int) string {
 				lamp = on.Foreground(colPlat2).Render("●")
 			}
 			lines = append(lines, lamp+on.Foreground(colDim).Render(" "+key+"  ")+on.Foreground(colText).Bold(true).Render(s.name)+
-				on.Render(strings.Repeat(" ", gap))+on.Foreground(colMuted).Render(c)+on.Render(" "))
+				on.Render(strings.Repeat(" ", gap))+on.Foreground(colMuted).Render(c)+on.Render(strings.Repeat(" ", room+1-gap-lipgloss.Width(c))))
 		default:
 			lines = append(lines, " "+stFaint.Render(key)+"  "+stMuted.Render(s.name)+strings.Repeat(" ", gap)+stDim.Render(c)+" ")
 		}
@@ -216,6 +224,18 @@ func protocolWords(in *store.Inbound) (remark, name, group, core string) {
 	return remark, name, group, core
 }
 
+// portOf is where a protocol listens: its port, or "ping" for xICMP, which lives
+// in pings and has none.
+func portOf(in *store.Inbound) string {
+	switch {
+	case protocol.HoldsNoPort(protocol.Get(in.Preset)):
+		return "ping"
+	case in.Port == 0:
+		return "—"
+	}
+	return ":" + strconv.Itoa(in.Port)
+}
+
 func eventColour(e store.Event) lipgloss.Color {
 	switch e.Kind {
 	case "core":
@@ -236,32 +256,35 @@ func (m *model) viewDash(w int) string {
 	// the instrument row: four gauges
 	gap := 1
 	cw := (w - 3*gap) / 4
-	ramTxt := ""
+	ram := []string{""}
 	if m.snap.memTotal > 0 {
-		ramTxt = human(uint64(m.ram/100*float64(m.snap.memTotal))) + " / " + human(m.snap.memTotal)
+		all := human(m.snap.memTotal)
+		ram = []string{human(uint64(m.ram/100*float64(m.snap.memTotal))) + " / " + all, "of " + all, all}
 	}
-	gauge := func(name, sub string, figure string, colour []string, p float64, meter bool) string {
+	// sub is the line under the figure, the fullest form first
+	gauge := func(name string, sub []string, figure string, colour []string, p float64, meter bool) string {
 		rows := pixels(figure, colour)
 		// the large figures only when every gauge can show two digits and a percent sign
 		if cw-4 < 18 || lipgloss.Width(rows[0]) > cw-4 {
 			rows = []string{"", stBold.Render(figure), ""}
 		}
-		lines := []string{ss(name)}
+		lines := []string{head(name, cw-4).text}
 		lines = append(lines, rows...)
 		if meter {
 			lines = append(lines, segMeter(p, cw-4))
 		} else {
 			lines = append(lines, bar(p, cw-4, colOK))
 		}
-		lines = append(lines, stDim.Render(trunc(sub, cw-4)))
+		lines = append(lines, stDim.Render(fit(cw-4, sub...)))
 		return card(cw, lines...)
 	}
 	pct := func(v float64) string { return fmt.Sprintf("%.0f%%", v) }
+	cpus, users, active := fmt.Sprintf("%d vCPU", m.snap.cores), fmt.Sprintf("of %d", len(m.snap.users)), fmt.Sprintf(" · %d active", st[store.StatusActive])
 	cards := lipgloss.JoinHorizontal(lipgloss.Top,
-		gauge("cpu", fmt.Sprintf("%d vCPU · live", m.snap.cores), pct(m.cpu), metal, m.cpu, true), " ",
-		gauge("memory", ramTxt, pct(m.ram), metal, m.ram, true), " ",
-		gauge("disk", "root file system", pct(m.disk), metal, m.disk, true), " ",
-		gauge("online", fmt.Sprintf("of %d users · %d active", len(m.snap.users), st[store.StatusActive]), strconv.Itoa(m.snap.online),
+		gauge("cpu", []string{cpus + " · live", cpus}, pct(m.cpu), metal, m.cpu, true), " ",
+		gauge("memory", ram, pct(m.ram), metal, m.ram, true), " ",
+		gauge("disk", []string{"root file system", "file system", "root"}, pct(m.disk), metal, m.disk, true), " ",
+		gauge("online", []string{users + " users" + active, users + active, users + " users", users}, strconv.Itoa(m.snap.online),
 			[]string{"#7CF0B5", "#3AD48A", "#25A56A"}, pctOf(m.snap.online, len(m.snap.users)), false))
 	lines := []string{cards, ""}
 
@@ -322,7 +345,7 @@ func (m *model) viewDash(w int) string {
 		if !in.Enabled {
 			lamp = led(colFaint)
 		}
-		right = append(right, lamp+" "+stText.Render(padTo(trunc(name, max(8, lw-12)), max(8, lw-12)))+" "+stDim.Render(fmt.Sprintf("%6s", ":"+strconv.Itoa(in.Port))))
+		right = append(right, lamp+" "+stText.Render(padTo(trunc(name, max(8, lw-12)), max(8, lw-12)))+" "+stDim.Render(fmt.Sprintf("%6s", portOf(in))))
 	}
 	lines = append(lines, "")
 	if w >= 96 {
@@ -418,6 +441,17 @@ func trunc(s string, n int) string {
 	return string(r[:n-1]) + "…"
 }
 
+// fit is the first of some texts that fits in w columns. They say the same, the
+// fullest first; when none fits, the last one is cut.
+func fit(w int, texts ...string) string {
+	for _, t := range texts {
+		if lipgloss.Width(t) <= w {
+			return t
+		}
+	}
+	return ansi.Truncate(texts[len(texts)-1], max(0, w), "…")
+}
+
 func statusColor(s string) lipgloss.Color {
 	switch s {
 	case store.StatusActive:
@@ -482,12 +516,13 @@ func (m *model) viewUsers(w, h int) string {
 	} else {
 		lines = append(lines, keyHint("enter", "actions", "n", "new user", "/", "filter", "↑↓", "move", "tab", "menu"), "")
 	}
-	bw := max(6, w-74)
-	narrow := w < 80 // small terminals: name, state and usage only
+	bw := max(6, w-79) // what the other columns and their headings leave
+	narrow := w < 80   // small terminals: name, state and usage only
+	nw := min(16, w-22)
 	if narrow {
-		lines = append(lines, row(w, false, cell{ss("name"), stDim, 16}, cell{ss("state"), stDim, 12}, cell{ss("usage"), stDim, 0}))
+		lines = append(lines, row(w, false, head("name", nw), head("state", 11), head("usage", w-nw-13)))
 	} else {
-		lines = append(lines, row(w, false, cell{ss("name"), stDim, 16}, cell{ss("state"), stDim, 12}, cell{ss("usage"), stDim, bw}, cell{"", stDim, 20}, cell{ss("ends"), stDim, 13}, cell{ss("devices"), stDim, 0}))
+		lines = append(lines, row(w, false, head("name", 16), head("state", 12), head("usage", bw+21), head("ends", 13), head("devices", w-66-bw)))
 	}
 	if len(list) == 0 {
 		lines = append(lines, "", stDim.Render(" no users yet · press n to add one"))
@@ -518,7 +553,8 @@ func (m *model) viewUsers(w, h int) string {
 		}
 		state := cell{"● " + statusWord(status), lipgloss.NewStyle().Foreground(statusColor(status)), 12}
 		if narrow {
-			lines = append(lines, row(w, sel, cell{u.Name, stText, 16}, state, cell{used, stMuted, 0}))
+			state.width = 11
+			lines = append(lines, row(w, sel, cell{u.Name, stText, nw}, state, cell{fit(w-nw-13, used, human(uint64(u.Used()))), stMuted, 0}))
 			continue
 		}
 		lines = append(lines, row(w, sel,
@@ -543,26 +579,74 @@ func famColor(group string) lipgloss.Color {
 }
 
 func (m *model) viewProtocols(w int) string {
-	lines := []string{"", row(w, false, cell{"", stDim, 1}, cell{ss("name"), stDim, 18}, cell{ss("protocol"), stDim, 38}, cell{ss("port"), stDim, 7}, cell{ss("core"), stDim, 9}, cell{ss("state"), stDim, 0})}
+	// a protocol on another server has that server's name before its port
+	servers := map[int64]string{}
+	for _, n := range m.snap.nodes {
+		servers[n.ID] = n.Name
+	}
+	name, kind, port, core, state := 18, 24, 6, 8, 5 // the least each column needs, 24 for "VLESS · Reality · Vision"
+	longKind, longPort := 0, 0
 	for _, in := range m.snap.inbounds {
-		remark, name, group, engine := protocolWords(in)
-		state := cell{"● on", stOK, 0}
+		_, proto, _, engine := protocolWords(in)
+		longKind, core = max(longKind, lipgloss.Width(proto)), max(core, lipgloss.Width(engine))
+		if s := servers[in.NodeID]; s != "" {
+			longPort = max(longPort, lipgloss.Width(s+" "+portOf(in)))
+		}
+	}
+	// Six more go to the lamp and the spaces. A terminal of less than 110 columns
+	// goes without the core when the protocols' names need its room, and a small
+	// one without a column of its own for the protocol too.
+	left := w - 6 - name - kind - port - core - state
+	if left < 0 || w < 82 && kind+left < longKind {
+		left, core = left+core+1, 0
+	}
+	if left < 0 {
+		left, name, kind = left+2+kind+1, 16, 0
+	}
+	// what is left is given out in this order
+	give := func(width *int, most int) {
+		n := max(0, min(left, most-*width))
+		*width, left = *width+n, left-n
+	}
+	give(&port, min(20, longPort))
+	if kind > 0 {
+		give(&kind, longKind)
+	}
+	give(&port, 9) // the headings with their spaces
+	if core > 0 {
+		give(&core, 9)
+	}
+	if kind > 0 {
+		give(&state, 9)
+		give(&kind, 39)
+	} else {
+		give(&name, w)
+	}
+	state += left
+	list := func(cells ...cell) string {
+		return row(w, false, slices.DeleteFunc(cells, func(c cell) bool { return c.width == 0 })...)
+	}
+	lines := []string{"", list(cell{"", stDim, 1}, head("name", name), head("protocol", kind), head("port", port), head("core", core), head("state", state))}
+	for _, in := range m.snap.inbounds {
+		remark, proto, group, engine := protocolWords(in)
+		if kind == 0 && remark != proto {
+			remark += " · " + proto
+		}
+		at := portOf(in)
+		if s := servers[in.NodeID]; s != "" {
+			at = ansi.Truncate(s, max(1, port-1-lipgloss.Width(at)), "…") + " " + at
+		}
+		on := cell{"● on", stOK, state}
 		if !in.Enabled {
-			state = cell{"○ off", stDim, 0}
+			on = cell{"○ off", stDim, state}
 		}
-		node := ""
-		for _, n := range m.snap.nodes {
-			if n.ID == in.NodeID {
-				node = n.Name + " "
-			}
-		}
-		lines = append(lines, row(w, false,
+		lines = append(lines, list(
 			cell{"●", lipgloss.NewStyle().Foreground(famColor(group)), 1},
-			cell{remark, stText, 18},
-			cell{name, stMuted, 38},
-			cell{node + ":" + strconv.Itoa(in.Port), stCyan, 7},
-			cell{engine, stDim, 9},
-			state))
+			cell{remark, stText, name},
+			cell{proto, stMuted, kind},
+			cell{at, stCyan, port},
+			cell{engine, stDim, core},
+			on))
 	}
 	if len(m.snap.inbounds) == 0 {
 		lines = append(lines, "", stDim.Render(" no protocols yet · add them from the web panel"))
@@ -581,23 +665,14 @@ func (m *model) viewAnalytics(w int) string {
 		return stDim.Render(" reading…")
 	}
 	// the week in four figures
-	fig := func(name, value, sub string) []string {
-		return []string{ss(name), stBold.Render(value), stDim.Render(sub)}
-	}
-	cw := (w - 8) / 4
-	cols := [][]string{
-		fig("traffic", human(uint64(a.week))+"  "+change(a.week, a.weekPrev), "7 days · before "+human(uint64(a.weekPrev))),
-		fig("active", strconv.FormatInt(a.active, 10), "users this week"),
-		fig("revenue", money(a.revenue)+" "+a.currency, fmt.Sprintf("month · %d paid · %d waiting", a.paid, a.waiting)),
-		fig("sign-ins", strconv.FormatInt(a.failed, 10), "failed · 7 days"),
-	}
-	for r := 0; r < 3; r++ {
-		row := ""
-		for _, c := range cols {
-			row += padTo(" "+ansi.Truncate(c[r], cw, "…"), cw+2)
-		}
-		lines = append(lines, row)
-	}
+	before, paid := human(uint64(a.weekPrev)), fmt.Sprintf("month · %d paid", a.paid)
+	lines = append(lines, figures(w,
+		[]string{"traffic", "active", "revenue", "sign-ins"},
+		[]string{human(uint64(a.week)) + "  " + change(a.week, a.weekPrev), strconv.FormatInt(a.active, 10), money(a.revenue) + " " + a.currency, strconv.FormatInt(a.failed, 10)},
+		[]string{"7 days · before " + before, "users this week", fmt.Sprintf("%s · %d waiting", paid, a.waiting), "failed · 7 days"},
+		[]string{"7 days · before " + before, "users this week", paid, "failed · 7 days"},
+		[]string{"before " + before, "users this week", paid, "failed · 7 days"},
+		[]string{"7 days", "this week", "month", "failed"})...)
 
 	// 14 days of traffic, one column a day
 	vals := []float64{}
@@ -645,6 +720,39 @@ func (m *model) viewAnalytics(w int) string {
 	lines = append(lines, "", heading("users", pill(strconv.Itoa(a.newMonth)+" new this month", colElec), pill(strconv.Itoa(a.ending3)+" end within 3 days", colWarn), pill(strconv.Itoa(a.nearLimit)+" over 80% of their data", colBad)))
 	lines = append(lines, "", stDim.Render(" the full analytics, with every chart and drill-down, are on the web panel · Analytics"))
 	return strings.Join(lines, "\n")
+}
+
+// figures sets values side by side, each with its label above it and a note
+// below. The notes come in several versions, the fullest first: the first one
+// that fits is used. Columns are equal, unless a text needs more than its share.
+func figures(w int, names, values []string, notes ...[]string) []string {
+	label, width, sum := ss, make([]int, len(names)), 0
+	for {
+		sum = 0
+		for i := range names {
+			width[i] = max(lipgloss.Width(label(names[i])), lipgloss.Width(values[i]), lipgloss.Width(notes[0][i])) + 2
+			sum += width[i]
+		}
+		if sum <= w || len(notes) == 1 {
+			break
+		}
+		if notes = notes[1:]; len(notes) == 1 {
+			label = tight
+		}
+	}
+	share := w / len(names)
+	equal := sum > w || slices.Max(width) <= share
+	lines := make([]string, 3)
+	for i := range names {
+		c := share
+		if !equal {
+			c = width[i] + (w-sum)/len(names)
+		}
+		for r, text := range []string{label(names[i]), stBold.Render(values[i]), stDim.Render(notes[0][i])} {
+			lines[r] += padTo(" "+ansi.Truncate(text, c-2, "…"), c)
+		}
+	}
+	return lines
 }
 
 // dayAxis names every other day under a column for each.
@@ -794,6 +902,15 @@ type cell struct {
 	text  string
 	style lipgloss.Style
 	width int
+}
+
+// head is the heading of a list's column w wide, the letters closer together
+// where the spaced ones have no room.
+func head(name string, w int) cell {
+	if text := ss(name); lipgloss.Width(text) <= w {
+		return cell{text, stDim, w}
+	}
+	return cell{tight(name), stDim, w}
 }
 
 // row lays out cells; a selected row is drawn as one lit bar so no colour breaks it.

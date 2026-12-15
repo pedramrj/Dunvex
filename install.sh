@@ -288,7 +288,7 @@ step_head() {
 }
 step_ok() {
   local note=${3:-} under='            '
-  if narrow && [ $((60 + ${#note})) -gt "$COLS" ]; then # the note goes under the tag
+  if [ "$FANCY" = 1 ] && [ $((60 + ${#note})) -gt "$COLS" ]; then # no room for the note here: it goes under the tag
     [ "$COLS" -lt 36 ] && under='    '
     [ -n "${note//[0-9s]/}" ] || note="" # the seconds alone are not worth a line
     printf '\r\e[K%s %s%s%s\n' "$(step_head "$1" "$2")" "$G" "$OK" "$R"
@@ -562,7 +562,7 @@ clock_note() { # NTP gets no answer here: say once that Dunvex keeps the clock (
   local note
   note=$("$BIN" clock --install-note 2>/dev/null) || return 0
   [ -n "$note" ] || return 0
-  if narrow; then flow '    ' '' "$note" "  $C2⟩$R "; printf '\n'
+  if [ "$FANCY" = 1 ] && [ $((4 + ${#note})) -gt "$COLS" ]; then flow '    ' '' "$note" "  $C2⟩$R "; printf '\n'
   else printf '  %s⟩%s %s\n\n' "$C2" "$R" "$note"; fi
 }
 

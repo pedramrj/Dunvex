@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -48,10 +49,11 @@ curl() { # a download that takes a moment
     ;;
   esac
 }
+CLOCK_NOTE="NTP (UDP port 123) gets no answer here: Dunvex keeps this server's clock itself, from HTTPS sites (see: dunvex clock)"
 dunvex_here() {
   case $1 in
   qr) local n; for n in 1 2 3; do printf '\e[38;5;16;48;5;231m%s\e[0m\n' "▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀"; done ;;
-  clock) echo "NTP (UDP port 123) gets no answer here: Dunvex keeps this server's clock itself, from HTTPS sites (see: dunvex clock)" ;;
+  clock) echo "$CLOCK_NOTE" ;;
   esac
 }
 `
@@ -204,10 +206,11 @@ func instShow(t *testing.T, out string) (s instScreen) {
 	return s
 }
 
-// A phone held upright shows 40 to 56 columns: there every line fits, and what
-// is too long goes on in the next line between two words, never inside one. A
-// link, a token or a path longer than the screen stays in one piece, alone in
-// its line and from its first column, so a terminal copies it whole.
+// Every line fits, on a phone held upright (40 to 56 columns) as on a wider
+// screen, and what is too long goes on in the next line between two words, never
+// inside one. A link, a token or a path longer than the screen stays in one
+// piece, alone in its line and from its first column, so a terminal copies it
+// whole.
 func TestInstallerFitsTheScreen(t *testing.T) {
 	t.Parallel()
 	// a whole installation with everything that moves, then the closing screens
@@ -231,6 +234,8 @@ finale_uninstall "` + instBackup + `"
 		{66, 20, "istanbul"},
 		{80, 24, "vmi1234567.contaboserver.example.net"},
 		{109, 40, "istanbul"},
+		{110, 36, "istanbul"},
+		{120, 36, "istanbul"},
 	} {
 		t.Run(fmt.Sprintf("%dx%d", c.w, c.h), func(t *testing.T) {
 			t.Parallel()
@@ -286,24 +291,53 @@ finale_uninstall "` + instBackup + `"
 	}
 }
 
+// A note that has no room behind its step goes below it on a wide screen too, as
+// the one of the database does: 106 columns after the 60 of the step.
+func TestInstallerPutsLongNotesBelowTheirStep(t *testing.T) {
+	t.Parallel()
+	const step, note = "  [06/10] ⟩ DB      database ............................ ✔", "PostgreSQL · 127.0.0.1 · tuned for a panel · new password in db.dsn · TimescaleDB"
+	for w, want := range map[int][]string{
+		110: {step, "            " + note, "            point-in-time recovery"},
+		120: {step, "            " + note + " · point-in-time recovery"},
+		165: {step, "            " + note + " · point-in-time recovery"},
+		166: {step + " " + note + " · point-in-time recovery"},
+	} {
+		t.Run(fmt.Sprintf("%d columns", w), func(t *testing.T) {
+			t.Parallel()
+			rows := instShow(t, installer(t, w, 36, false, "istanbul", instSteps)).rows
+			from := slices.IndexFunc(rows, func(r string) bool { return strings.HasPrefix(r, "  [06/10]") })
+			to := slices.IndexFunc(rows, func(r string) bool { return strings.HasPrefix(r, "  [07/10]") })
+			if from < 0 || to < from || !slices.Equal(rows[from:to], want) {
+				t.Errorf("the step reads\n%s\nwant\n%s", strings.Join(rows, "\n"), strings.Join(want, "\n"))
+			}
+		})
+	}
+}
+
 // From 110 columns up, and without colours at any width, the installer draws
-// what it drew in v1.45.1, byte for byte. A change there has to be on purpose:
-// then take the new sums.
+// what it drew in v1.45.1, byte for byte, but for the two notes that were too
+// long for their line. A change there has to be on purpose: then take the new
+// sums.
 func TestInstallerOnAWideScreenIsUnchanged(t *testing.T) {
 	t.Parallel()
+	short := "CLOCK_NOTE='Dunvex keeps the clock itself'\n" + strings.Replace(instSteps, " · new password in db.dsn$(db_extras panel)", "", 1)
 	for _, c := range []struct {
 		w     int
 		plain bool
 		sum   string
 	}{
-		{110, false, "5ed09b8a95912553"},
-		{160, false, "97298c29e41e4f91"},
+		{110, false, "4eba1e3a43015d3e"},
+		{160, false, "8eaf9147014640ce"},
 		{40, true, "ec905f483439ed6a"},
 		{120, true, "9e2d28917994127b"},
 	} {
 		t.Run(fmt.Sprintf("%d columns, plain %v", c.w, c.plain), func(t *testing.T) {
 			t.Parallel()
-			out := installer(t, c.w, 36, c.plain, "istanbul", "banner short\n"+instSteps+"STEP_N=6; step_head DB database; printf '\\n'\n"+instEnds)
+			steps := short
+			if c.plain {
+				steps = instSteps
+			}
+			out := installer(t, c.w, 36, c.plain, "istanbul", "banner short\n"+steps+"STEP_N=6; step_head DB database; printf '\\n'\n"+instEnds)
 			if sum := fmt.Sprintf("%x", sha256.Sum256([]byte(out)))[:16]; sum != c.sum {
 				t.Errorf("the look changed: %s", sum)
 			}

@@ -971,8 +971,8 @@ func (m *model) mouse(e tea.MouseMsg) tea.Cmd {
 		if e.Action != tea.MouseActionPress {
 			return nil
 		}
-		// navigation rows start below the header (4) and the pane border (1) + 1 blank line
-		row := e.Y - 4 - 2
+		// the sections start below the header (3 lines), the frame and an empty line
+		row := e.Y - 3 - 2
 		if e.X < navWidth(m.w) && row >= 0 && row < len(sections) {
 			m.navSel, m.sec, m.itemSel, m.navFocus = row, section(row), 0, true
 		}
