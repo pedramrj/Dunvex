@@ -107,7 +107,7 @@ func (m *model) addData(id int64) tea.Cmd {
 	gb := field("gigabytes to add, e.g. 20", "")
 	m.modal = &modal{kind: "input", title: "Add data", inputs: []textinput.Model{gb},
 		onOK: func(m *model, vals []string) tea.Cmd {
-			n, err := strconv.ParseFloat(strings.TrimSpace(vals[0]), 64)
+			n, err := strconv.ParseFloat(latinDigits(strings.TrimSpace(vals[0])), 64)
 			if err != nil || n <= 0 || n > 100000 {
 				m.say("", errors.New("type a number of gigabytes"))
 				return toastLater(m.toastAt)
@@ -132,8 +132,8 @@ func (m *model) newUser() tea.Cmd {
 		inputs: []textinput.Model{field("name (letters, digits, . _ - @)", ""), field("gigabytes", "50"), field("days", "30")},
 		onOK: func(m *model, vals []string) tea.Cmd {
 			name := strings.TrimSpace(vals[0])
-			gb, err1 := strconv.ParseFloat(strings.TrimSpace(vals[1]), 64)
-			days, err2 := strconv.Atoi(strings.TrimSpace(vals[2]))
+			gb, err1 := strconv.ParseFloat(latinDigits(strings.TrimSpace(vals[1])), 64)
+			days, err2 := strconv.Atoi(latinDigits(strings.TrimSpace(vals[2])))
 			switch {
 			case !userNameRe.MatchString(name):
 				m.say("", errors.New("a name of letters, digits and . _ - @ (up to 40)"))
@@ -177,7 +177,7 @@ func (m *model) showLink(id int64) tea.Cmd {
 	} else {
 		lines = append(lines, stDim.Render("make the terminal taller (40 rows) to see the QR code"))
 	}
-	m.modal = &modal{kind: "show", title: u.Name, msg: strings.Join(lines, "\n")}
+	m.modal = &modal{kind: "show", title: u.Name, msg: strings.Join(lines, "\n"), link: link}
 	return nil
 }
 

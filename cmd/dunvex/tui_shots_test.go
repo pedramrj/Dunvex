@@ -5,6 +5,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -15,22 +16,17 @@ import (
 	"github.com/pedramrj/dunvex/internal/store"
 )
 
-// TestTUIShots writes every screen of the login menu, with sample data, as
-// terminal text (ANSI colours) for a visual check: set DUNVEX_TUI_SHOTS to a
-// folder. Skipped otherwise.
-func TestTUIShots(t *testing.T) {
-	dir := os.Getenv("DUNVEX_TUI_SHOTS")
-	if dir == "" {
-		t.Skip("set DUNVEX_TUI_SHOTS to a folder to write the menu's screens")
-	}
-	lipgloss.SetColorProfile(termenv.TrueColor)
+// sampleMenu is the login menu of a panel in use, on made-up data: protocols,
+// twelve users, their traffic of the last hours and a few events.
+func sampleMenu(t *testing.T, hours int) *model {
+	t.Helper()
 	home := t.TempDir()
 	t.Setenv("DUNVEX_DB", pgtest.DSN(t))
 	st, err := openStore(home)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer st.Close()
+	t.Cleanup(func() { st.Close() })
 	now := time.Now()
 	for i, p := range []string{"vless-reality-vision", "hysteria2", "vless-ws-tls", "tuic", "trojan-reality", "shadowsocks-2022"} {
 		st.CreateInbound(&store.Inbound{Preset: p, Port: 2443 + i*1000, Enabled: i != 5, Params: map[string]any{}, CreatedAt: now.Unix()})
@@ -44,7 +40,7 @@ func TestTUIShots(t *testing.T) {
 			t.Fatal(err)
 		}
 		tr := map[int64]store.Traffic{}
-		for h := 0; h < 24*8; h++ {
+		for h := 0; h < hours; h++ {
 			k := 1 + math.Sin(float64(h)/24*2*math.Pi)
 			tr[u.ID] = store.Traffic{Up: int64(k * float64(20+i*5) * (1 << 20)), Down: int64(k * float64(180+i*40) * (1 << 20))}
 			st.AddTraffic(now.Add(-time.Duration(h)*time.Hour), tr, nil)
@@ -60,8 +56,8 @@ func TestTUIShots(t *testing.T) {
 		}
 	}
 	st.AddISPUsage(rows)
-	st.Log("auth", "admin admin signed in from 5.120.44.17")
-	st.Log("auth", "failed sign-in for \"root\" from 45.95.147.12 (wrong password)")
+	st.Log("auth", "admin admin signed in from 203.0.113.17")
+	st.Log("auth", "failed sign-in for \"root\" from 198.51.100.12 (wrong password)")
 	st.Log("user", "office-1 used 4 devices at once (limit 3) and is paused for 10 minutes")
 
 	m := newModel(home, st)
@@ -75,6 +71,20 @@ func TestTUIShots(t *testing.T) {
 		w := math.Sin(float64(i)/7) + 1.2
 		m.Update(sampleMsg{cpu: 18 + 14*w, ram: 46 + float64(i%5), disk: 38, sent: uint64(i) * uint64(3_000_000*w), recv: uint64(i) * uint64(24_000_000*w), at: now.Add(time.Duration(i) * time.Second)})
 	}
+	return m
+}
+
+// TestTUIShots writes every screen of the login menu, with sample data, as
+// terminal text (ANSI colours) for a visual check: set DUNVEX_TUI_SHOTS to a
+// folder. Skipped otherwise.
+func TestTUIShots(t *testing.T) {
+	dir := os.Getenv("DUNVEX_TUI_SHOTS")
+	if dir == "" {
+		t.Skip("set DUNVEX_TUI_SHOTS to a folder to write the menu's screens")
+	}
+	lipgloss.SetColorProfile(termenv.TrueColor)
+	m := sampleMenu(t, 24*8)
+	menu := menusOf(m)
 	shot := func(name string) {
 		if err := os.WriteFile(filepath.Join(dir, name+".ans"), []byte(m.View()), 0o644); err != nil {
 			t.Fatal(err)
@@ -97,4 +107,14 @@ func TestTUIShots(t *testing.T) {
 	m.palette = false
 	m.Update(tea.WindowSizeMsg{Width: 92, Height: 32})
 	shot("small")
+	for _, size := range [][2]int{{40, 14}, {40, 22}, {40, 46}, {96, 12}} {
+		for _, p := range phonePages {
+			m = menu(size[0], size[1])
+			for i := 0; i < 30; i++ {
+				m.Update(logMsg(fmt.Sprintf("2026-12-15T10:%02d:11+0330 host dunvex[812]: %s", i, []string{"core xray started", "warning: the update check of sing-box did not answer in time", "user sara-iphone connected from Irancell", "failed sign-in for \"root\" from 198.51.100.12"}[i%4])))
+			}
+			press(m, p.keys...)
+			shot(fmt.Sprintf("phone-%dx%d-%s", size[0], size[1], strings.NewReplacer(" ", "-", ",", "").Replace(p.name)))
+		}
+	}
 }

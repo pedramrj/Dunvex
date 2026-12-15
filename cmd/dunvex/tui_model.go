@@ -85,6 +85,7 @@ type snapshot struct {
 	online       int
 	backups      []backupFile
 	admins       []string
+	noAdmin      bool // read, not guessed from an empty list
 	hostname     string
 	osName       string
 	kernel       string
@@ -122,11 +123,13 @@ type modal struct {
 	items  []menuItem
 	title  string
 	msg    string
+	link   string // show: the address in it, for a phone
 	danger bool
 	choice int // confirm: 0 cancel, 1 ok
 	inputs []textinput.Model
 	focus  int
 	onOK   func(m *model, vals []string) tea.Cmd
+	top    int // the first line in view on a phone
 }
 
 // ---------------------------------------------------------------- model
@@ -172,6 +175,11 @@ type model struct {
 	toast    string
 	toastErr bool
 	toastAt  time.Time
+
+	// a phone's page: the section it shows (-1: the list of them), the first line
+	// in view of it and of the palette, and what waits for a second tap
+	at, top, ptop int
+	tapped        string
 }
 
 func newModel(home string, st *store.Store) *model {
@@ -271,6 +279,7 @@ func (m *model) snapCmd() tea.Cmd {
 				s.admins = append(s.admins, a.Username+" · "+a.Role)
 			}
 		}
+		s.noAdmin = st.NoAdmin()
 		matches, _ := filepath.Glob("/root/dunvex-backup-*.dump")
 		old, _ := filepath.Glob("/root/dunvex-backup-*.db") // from before PostgreSQL
 		matches = append(matches, old...)
@@ -408,7 +417,7 @@ func (m *model) runService(i int) tea.Cmd {
 		m.modal = &modal{kind: "input", title: "Change panel port", msg: "The panel restarts on the new port.",
 			inputs: []textinput.Model{field("port", st.GetSetting("panel_port", ""))},
 			onOK: func(m *model, v []string) tea.Cmd {
-				p, err := strconv.Atoi(strings.TrimSpace(v[0]))
+				p, err := strconv.Atoi(latinDigits(strings.TrimSpace(v[0])))
 				if err != nil || p < 1 || p > 65535 {
 					m.say("", fmt.Errorf("invalid port %q", v[0]))
 					return toastLater(m.toastAt)
@@ -441,6 +450,10 @@ func (m *model) runService(i int) tea.Cmd {
 					pass = util.RandomString(14)
 				}
 				err := resetAdmin(st, name, pass)
+				if err == nil && m.phone() { // copying a password from a phone's screen takes a while
+					m.modal = &modal{kind: "show", title: "New admin login", msg: "username\n" + name + "\n\npassword\n" + pass}
+					return nil
+				}
 				m.say("Admin "+name+" · password "+pass, err)
 				return toastLater(m.toastAt)
 			}}
@@ -539,7 +552,11 @@ type command struct {
 
 func (m *model) commands() []command {
 	goTo := func(s section) func(m *model) tea.Cmd {
-		return func(m *model) tea.Cmd { m.sec, m.navSel, m.itemSel = s, int(s), 0; return nil }
+		return func(m *model) tea.Cmd {
+			m.sec, m.navSel, m.itemSel = s, int(s), 0
+			m.navFocus = m.navFocus && !m.phone() // there the list of sections is a page of its own
+			return nil
+		}
 	}
 	cs := []command{}
 	for i, s := range sections {
@@ -574,6 +591,12 @@ func (m *model) filteredCommands() []command {
 // ---------------------------------------------------------------- update
 
 func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	_, cmd := m.update(msg)
+	m.settle()
+	return m, cmd
+}
+
+func (m *model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.w, m.h = msg.Width, msg.Height
@@ -612,6 +635,9 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if len(m.logs) > 2000 {
 			m.logs = m.logs[len(m.logs)-2000:]
 		}
+		if m.logOff > 0 && m.phone() {
+			m.logOff++ // what is being read stays in place
+		}
 		return m, m.waitLog()
 
 	case actionMsg:
@@ -620,10 +646,11 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.quit && msg.err == nil {
 			return m, tea.Quit
 		}
-		return m, tea.Batch(m.snapCmd(), m.panelCmd(), toastLater(m.toastAt))
+		// a program that borrowed the terminal (the database page) leaves the mouse off
+		return m, tea.Batch(tea.EnableMouseCellMotion, m.snapCmd(), m.panelCmd(), toastLater(m.toastAt))
 
 	case toastClear:
-		if msg.at.Equal(m.toastAt) {
+		if msg.at.Equal(m.toastAt) && !m.phone() { // there it stays until the next key
 			m.toast = ""
 		}
 		return m, nil
@@ -654,6 +681,14 @@ func (m *model) key(k tea.KeyMsg) tea.Cmd {
 	s := k.String()
 	if s == "ctrl+c" {
 		return tea.Quit
+	}
+	if m.phone() {
+		var cmd tea.Cmd
+		var done bool
+		if k, cmd, done = m.phoneKey(k); done {
+			return cmd
+		}
+		s = k.String()
 	}
 	// modal first
 	if md := m.modal; md != nil {
@@ -714,12 +749,7 @@ func (m *model) key(k tea.KeyMsg) tea.Cmd {
 				md.focus = (md.focus - 1 + len(md.inputs)) % len(md.inputs)
 				return md.inputs[md.focus].Focus()
 			case "enter":
-				vals := []string{}
-				for _, in := range md.inputs {
-					vals = append(vals, in.Value())
-				}
-				m.modal = nil
-				return md.onOK(m, vals)
+				return m.submit()
 			}
 			var c tea.Cmd
 			md.inputs[md.focus], c = md.inputs[md.focus].Update(k)
@@ -778,7 +808,7 @@ func (m *model) key(k tea.KeyMsg) tea.Cmd {
 	case "q":
 		return tea.Quit
 	case "ctrl+p", ":":
-		m.palette, m.psel = true, 0
+		m.palette, m.psel, m.ptop = true, 0, 0
 		m.pfilter.SetValue("")
 		return m.pfilter.Focus()
 	case "ctrl+r":
@@ -843,6 +873,22 @@ func (m *model) key(k tea.KeyMsg) tea.Cmd {
 		return nil
 	}
 	return m.contentKey(s)
+}
+
+// submit hands a form's fields to its action.
+func (m *model) submit() tea.Cmd {
+	md := m.modal
+	vals := []string{}
+	for _, in := range md.inputs {
+		vals = append(vals, in.Value())
+	}
+	m.modal = nil
+	cmd := md.onOK(m, vals)
+	if m.phone() && m.modal == nil && m.toast != "" && m.toastErr { // refused: typing it all again is hard there
+		m.modal = md
+		return md.focusOn(0)
+	}
+	return cmd
 }
 
 func (m *model) contentKey(s string) tea.Cmd {
@@ -910,6 +956,9 @@ func (m *model) contentKey(s string) tea.Cmd {
 }
 
 func (m *model) mouse(e tea.MouseMsg) tea.Cmd {
+	if m.phone() {
+		return m.touch(e)
+	}
 	if m.modal != nil || m.palette {
 		return nil
 	}

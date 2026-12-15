@@ -7,13 +7,34 @@ import (
 	"rsc.io/qr"
 )
 
+const quiet = 2 // light modules around a QR code
+
 // qrLines draws a scannable QR code with half blocks (two modules per line).
 func qrLines(text string) []string {
 	c, err := qr.Encode(text, qr.M)
 	if err != nil {
 		return []string{"(QR: " + err.Error() + ")"}
 	}
-	const quiet = 2
+	return drawQR(c)
+}
+
+// qrFor is the QR code of a text on a screen w columns wide: the one of
+// qrLines, or else one that repairs less damage and is smaller. Without room
+// for either it is nil, and need says how many columns the smaller one takes.
+func qrFor(text string, w int) (code []string, need int) {
+	for _, level := range []qr.Level{qr.M, qr.L} {
+		c, err := qr.Encode(text, level)
+		if err != nil {
+			return []string{"(QR: " + err.Error() + ")"}, 0
+		}
+		if need = c.Size + 2*quiet; need <= w {
+			return drawQR(c), need
+		}
+	}
+	return nil, need
+}
+
+func drawQR(c *qr.Code) []string {
 	n := c.Size
 	dark := func(x, y int) bool { return x >= 0 && y >= 0 && x < n && y < n && c.Black(x, y) }
 	out := []string{}
