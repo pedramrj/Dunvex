@@ -86,8 +86,8 @@ export function NotifyTab() {
                   </div>
                   {st && st.total > 0 && <NoticeStats x={st} className="basis-56" />}
                 </div>
-                {name === "update" && !info.app.release && <p className="mt-2 ms-14 text-[12px] text-warn">{t("ntNoRelease")}</p>}
-                <div className={cx("mt-3 ms-14 flex flex-wrap items-center gap-x-5 gap-y-3", !r.on && "opacity-60")}>
+                {name === "update" && !info.app.release && <p className="mt-2 ms-[54px] text-[12px] text-warn">{t("ntNoRelease")}</p>}
+                <div className={cx("mt-3 ms-[54px] flex flex-wrap items-center gap-x-5 gap-y-3", !r.on && "opacity-60")}>
                   {name === "expiry" && (
                     <span className="inline-flex items-center gap-2 text-[13px] text-ink2">
                       <Input type="number" min={1} max={30} value={r.days || d.days || 3} aria-label={t("ntDaysBefore")}
@@ -95,7 +95,7 @@ export function NotifyTab() {
                       {t("ntDaysBefore")}
                     </span>
                   )}
-                  <span className="inline-flex items-center gap-2 text-[13px] text-ink2">
+                  <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-1.5 text-[13px] text-ink2">
                     {t("ntPriority")}
                     <Segmented value={prio} onChange={(v) => set(name, { priority: v === d.priority ? "" : v })}
                       options={[{ value: "low", label: t("ntPrLow") }, { value: "normal", label: t("ntPrNormal") }, { value: "high", label: t("ntPrHigh") }]} />
@@ -106,7 +106,7 @@ export function NotifyTab() {
                   </button>
                 </div>
                 {open === name && (
-                  <div className="mt-3 ms-14 flex flex-col gap-3">
+                  <div className="mt-3 ms-[54px] flex flex-col gap-3">
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
                       <span className="inline-flex items-center gap-2 text-[13px] text-ink2">
                         {t("ntWordingLang")}
@@ -122,7 +122,7 @@ export function NotifyTab() {
                   </div>
                 )}
                 {recent.length > 0 && (
-                  <details className="mt-3 ms-14">
+                  <details className="mt-3 ms-[54px]">
                     <summary className="cursor-pointer text-[12.5px] text-ink3">{t("ntRecent")} <span className="num">({n(recent.length)})</span></summary>
                     <ul className="mt-1 flex flex-col divide-y divide-hair">{recent.map((x) => <NoticeRow key={x.id} x={x} onTakeBack={takeBack} />)}</ul>
                   </details>
@@ -142,7 +142,9 @@ export function NotifyTab() {
         <p className="mt-2 text-[12px] text-ink3 leading-relaxed">{t("ntEveryHint")}</p>
       </Panel>
 
-      <div className="sticky bottom-4 z-10 flex items-center justify-end gap-3">
+      {/* on a phone it follows the screen only when there is something to save, above the bottom menu and on a plate of its own */}
+      <div className={cx("sticky bottom-4 z-10 flex items-center justify-end gap-3",
+        dirty ? "max-md:bottom-[calc(4.75rem+env(safe-area-inset-bottom))] max-md:justify-between max-md:rounded-2xl max-md:border max-md:border-hair2 max-md:bg-panel2 max-md:px-4 max-md:py-2.5 max-md:shadow-[0_18px_40px_-16px_rgba(0,0,0,.8)]" : "max-md:static")}>
         {dirty && <span className="text-[12.5px] text-warn inline-flex items-center gap-1.5"><InfoIcon className="size-3.5" />{t("ntUnsaved")}</span>}
         <Button variant="primary" loading={busy} disabled={!dirty || every < 15 || every > 360} onClick={save}>{t("save")}</Button>
       </div>

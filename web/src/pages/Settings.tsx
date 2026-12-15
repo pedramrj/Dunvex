@@ -108,7 +108,7 @@ export function SettingsPage({ arg }: { arg?: string }) {
 // ---------------------------------------------------------------- owner settings
 
 function OwnerSettings({ tab }: { tab: TabId }) {
-  const { t, lang, n, sep } = useI18n();
+  const { t, lang, n } = useI18n();
   const toast = useToast();
   const [s, setS] = useState<S | null>(null);
   const [info, setInfo] = useState<Info | null>(null);
@@ -171,11 +171,9 @@ function OwnerSettings({ tab }: { tab: TabId }) {
         </Panel>
         <Panel icon={<ShieldCheck className="size-4" />} title={t("dmMovedTitle")}
           action={<Badge color={info.selfSigned ? "var(--color-ink2)" : "var(--color-online)"}>{info.selfSigned ? t("wSelfSigned") : "TLS ✓"}</Badge>}>
-          <p className="text-[13.5px] text-ink2 mb-4">
-            {t("dmMovedBody")}
-            {info.certExpiry ? <>{sep}<span className="num">{date(info.certExpiry, lang)}</span></> : null}
-          </p>
-          <div className="flex justify-end"><Button variant="primary" icon={<Globe className="size-4" />} onClick={() => navigate("domains")}>{t("dmOpen")}</Button></div>
+          <p className="text-[13.5px] text-ink2">{t("dmMovedBody")}</p>
+          {info.certExpiry ? <p className="mt-2 text-[12.5px] text-ink3">{t("nodeCert")}: {t("nodeCertUntil")} <span className="num">{date(info.certExpiry, lang)}</span></p> : null}
+          <div className="flex justify-end pt-4"><Button variant="primary" icon={<Globe className="size-4" />} onClick={() => navigate("domains")}>{t("dmOpen")}</Button></div>
         </Panel>
       </>
     );
@@ -464,9 +462,9 @@ function CoresPanel() {
         <ul className="flex flex-col gap-2">
           {d.cores.map((c) => (
             <li key={c.name} className="rounded-2xl bg-fg/[.03] border border-hair p-3.5 flex flex-wrap items-center gap-3">
-              <Dot color={c.running ? "var(--color-online)" : c.installed ? "var(--color-ink3)" : "var(--color-bad)"} pulse={c.running} size={9} />
-              <div className="min-w-0">
-                <div className="font-semibold" dir="ltr">{c.name} <span className="text-ink3 font-normal mono text-[12px]">{c.version}</span></div>
+              <span className="self-start grid place-items-center h-6"><Dot color={c.running ? "var(--color-online)" : c.installed ? "var(--color-ink3)" : "var(--color-bad)"} pulse={c.running} size={9} /></span>
+              <div className="min-w-0 flex-1 basis-44">
+                <div className="font-semibold leading-6"><bdi dir="ltr">{c.name} <span className="text-ink3 font-normal mono text-[12px]">{c.version}</span></bdi></div>
                 <div className="text-[12.5px] text-ink3">
                   {c.running ? `${t("running")} · ${duration(c.uptime, lang)}` : c.idle ? t("notInUse") : c.installed ? t("stopped") : t("notInstalled")}
                   {c.name === "sing-box" && c.installed && <> · {t("perUserStats")}: {d.stats["sing-box"] ? "✓" : "✕"}</>}
@@ -483,10 +481,14 @@ function CoresPanel() {
       </Panel>
       {owner && (
         <Panel icon={<KeyRound className="size-4" />} title={t("version")} action={<Button size="sm" onClick={() => api<NonNullable<typeof upd>>("update").then(setUpd).catch((e) => toast(e.message, "error"))}>{t("checkUpdate")}</Button>}>
-          <div className="text-[13.5px] grid grid-cols-2 gap-y-2 num" dir="ltr">
-            <span className="text-ink2" translate="no">Dunvex</span><bdi dir="ltr" className="mono">{VERSION}{upd && upd.latest && upd.latest !== VERSION ? ` → ${upd.latest}` : ""}</bdi>
-            {upd && <><span className="text-ink2">Xray (latest)</span><span className="mono">{upd.xray}</span><span className="text-ink2">sing-box (latest)</span><span className="mono">{upd.singbox}</span></>}
-          </div>
+          <dl className="text-[13.5px] flex flex-col gap-2">
+            {([["Dunvex", VERSION + (upd && upd.latest && upd.latest !== VERSION ? ` → ${upd.latest}` : "")], ...(upd ? [["Xray (latest)", upd.xray], ["sing-box (latest)", upd.singbox]] : [])]).map(([name, v]) => (
+              <div key={name} className="flex items-baseline justify-between gap-4 sm:justify-start">
+                <dt className="text-ink2 sm:w-44"><bdi dir="ltr" translate="no">{name}</bdi></dt>
+                <dd className="mono min-w-0 [overflow-wrap:anywhere]"><bdi dir="ltr">{v}</bdi></dd>
+              </div>
+            ))}
+          </dl>
           {upd && upd.latest && upd.latest !== VERSION && (
             <div className="flex justify-end pt-4"><Button variant="primary" loading={busy === "self"} onClick={() => { setBusy("self"); api("update", { method: "POST", body: {} }).then(() => toast(t("restartPanel"))).catch((e) => toast(e.message, "error")).finally(() => setBusy("")); }}>{t("update")}</Button></div>
           )}

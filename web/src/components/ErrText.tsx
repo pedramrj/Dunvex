@@ -14,9 +14,8 @@ export function ErrText({ raw, className, compact, about }: { raw: string; class
     // clamp cuts its end, not its start
     <div className={cx("text-[13px] leading-6", className)} dir={r.known ? undefined : "ltr"}>
       {r.known ? <span dir={r.dir}>{r.text}{r.fix && <span className="text-ink2">. {r.fix}</span>}</span> : <bdi dir="ltr" className="mono text-[12px] [overflow-wrap:anywhere]">{r.raw}</bdi>}
-      {r.known && !compact && (
-        <button type="button" className="link-btn ms-2 text-[12px]" onClick={() => setOpen(!open)} aria-expanded={open}>{open ? t("errHide") : t("errDetails")}</button>
-      )}
+      {/* a space and no margin before it: on a line of its own it starts at the edge */}
+      {r.known && !compact && <>{"\u2002"}<button type="button" className="link-btn text-[12px]" onClick={() => setOpen(!open)} aria-expanded={open}>{open ? t("errHide") : t("errDetails")}</button></>}
       {open && <bdi dir="ltr" className="block mt-1 mono text-[11.5px] text-ink3 [overflow-wrap:anywhere]">{r.raw}</bdi>}
     </div>
   );

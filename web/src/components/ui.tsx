@@ -21,7 +21,7 @@ type BtnProps = ButtonHTMLAttributes<HTMLButtonElement> & {
 /** A button's look, also for a link that acts as one (it opens a page elsewhere). */
 export function buttonClass(variant: BtnProps["variant"] = "ghost", size: BtnProps["size"] = "md", className?: string) {
   return cx(
-    "relative inline-flex items-center justify-center gap-2 rounded-xl font-medium whitespace-nowrap select-none",
+    "relative inline-flex items-center justify-center gap-2 rounded-xl font-medium whitespace-nowrap select-none [&>svg]:shrink-0",
     "transition-[background-color,color,box-shadow,border-color,transform,filter] duration-150 ease-out active:scale-[.97] disabled:opacity-45 disabled:pointer-events-none",
     size === "sm" && "h-8 px-3 text-[13px]",
     size === "md" && "h-10 px-4 text-sm",
@@ -82,7 +82,8 @@ export function Kbd({ children }: { children: ReactNode }) {
 
 export function Label({ children, hint }: { children: ReactNode; hint?: ReactNode }) {
   return (
-    <span className="flex items-baseline justify-between gap-2 mb-1.5 text-[13px] text-ink2 font-medium">
+    // a hint that does not fit beside its label goes under it: side by side the two would be squeezed into narrow columns
+    <span className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5 mb-1.5 text-[13px] text-ink2 font-medium">
       <span>{children}</span>
       {hint && <span className="text-[12px] text-ink3 font-normal">{hint}</span>}
     </span>
@@ -98,8 +99,11 @@ export const fieldShellCls =
   "w-full min-h-11 rounded-xl bg-rail border border-hair px-2 py-1.5 transition-[border-color,box-shadow] duration-150 focus-within:border-primary2/70 focus-within:shadow-[0_0_0_4px_color-mix(in_oklab,var(--primary)_16%,transparent)]";
 
 export function Input({ className, ...rest }: InputHTMLAttributes<HTMLInputElement>) {
+  // a hint in Persian or Arabic, in a field whose value is Latin (an address, a
+  // key), keeps its own direction and letters until something is typed
+  const hint = /[\u0590-\u08ff]/.test(rest.placeholder ?? "");
   // panel fields are names, addresses, ports and codes: no spellcheck squiggles
-  return <input spellCheck={false} {...rest} className={cx(fieldCls, className)} />;
+  return <input spellCheck={false} {...rest} className={cx(fieldCls, hint && "rtl-hint", className)} />;
 }
 
 export const Textarea = forwardRef<HTMLTextAreaElement, React.TextareaHTMLAttributes<HTMLTextAreaElement>>(function Textarea({ className, ...rest }, ref) {
@@ -108,7 +112,7 @@ export const Textarea = forwardRef<HTMLTextAreaElement, React.TextareaHTMLAttrib
 
 export function Select({ value, onChange, options, className }: { value: string; onChange: (v: string) => void; options: { value: string; label: string }[]; className?: string }) {
   return (
-    <select value={value} onChange={(e) => onChange(e.target.value)} className={cx(fieldCls, className)}>
+    <select value={value} onChange={(e) => onChange(e.target.value)} className={cx(fieldCls, "ui-select", className)}>
       {options.map((o) => (
         <option key={o.value} value={o.value} className="bg-panel text-ink">
           {o.label}
@@ -186,7 +190,10 @@ export function Tabs<T extends string>({ value, onChange, items, className }: { 
     if (!w) return;
     const measure = () => {
       const el = w.querySelector<HTMLElement>(`[data-tab="${CSS.escape(String(value))}"]`);
-      if (el) setPill((p) => (p && p.x === el.offsetLeft && p.w === el.offsetWidth ? p : { x: el.offsetLeft, w: el.offsetWidth }));
+      if (!el) return;
+      setPill((p) => (p && p.x === el.offsetLeft && p.w === el.offsetWidth ? p : { x: el.offsetLeft, w: el.offsetWidth }));
+      // the open tab stays on screen in a strip wider than a phone
+      w.scrollLeft = el.offsetLeft - (w.clientWidth - el.offsetWidth) / 2;
     };
     measure();
     const ro = new ResizeObserver(measure);
@@ -741,7 +748,7 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
       {children}
       <Dialog open={!!req} onClose={() => done(false)} title={req?.title ?? ""} danger={req?.danger}
         footer={<ConfirmFooter danger={req?.danger} label={req?.confirmLabel} onCancel={() => done(false)} onOk={() => done(true)} />}>
-        {req?.body && <p className="text-ink2 text-[14px] leading-relaxed">{req.body}</p>}
+        {req?.body && <p className="text-ink2 text-[14px] leading-relaxed [overflow-wrap:anywhere]">{req.body}</p>}
         {req?.content}
       </Dialog>
     </ConfirmCtx.Provider>

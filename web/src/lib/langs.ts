@@ -115,11 +115,24 @@ export const unitsOf = (l: Lang) => byteUnits[l] ?? latinBytes;
 const perSecond: Partial<Record<Lang, string>> = { fa: "/ث", ar: "/ث", ru: "/с", zh: "/秒", tr: "/sn", tk: "/sek" };
 export const perSecondOf = (l: Lang) => perSecond[l] ?? "/s";
 
-/** The separator between facts on one line: the language's comma where a middle dot beside a digit reads as a zero. */
-export const factSep = (l: Lang) => (l === "fa" || l === "ar" || l === "ur" ? "، " : " · ");
+/** The separator between facts on one line: the language's comma where a middle dot beside a digit reads as a zero.
+ *  In a right-to-left language it ends with a right-to-left mark, see inOrder. */
+export const factSep = (l: Lang) => (l === "fa" || l === "ar" || l === "ur" ? "،\u200f " : " · ");
 
 /** The comma between items of a list. */
-export const listComma = (l: Lang) => (l === "fa" || l === "ar" || l === "ur" ? "، " : l === "zh" ? "、" : ", ");
+export const listComma = (l: Lang) => (l === "fa" || l === "ar" || l === "ur" ? "،\u200f " : l === "zh" ? "、" : ", ");
+
+/** A right-to-left text whose Latin names follow each other as the sentence does.
+ *  A comma or a colon between two Latin words takes their direction, so the list
+ *  «3X-UI، Marzban» showed Marzban first; a right-to-left mark after it gives it
+ *  back to the sentence. A dot or a slash belongs to the name (Zone · DNS) and stays.
+ *  A sign that belongs to a Latin word (/start, @BotFather, .pem, WARP+) stays on its own side.
+ *  And 3X-UI and sing-box do not break at their hyphen: the halves would read in the wrong order. */
+export const inOrder = (text: string) => text
+  .replace(/([A-Za-z0-9}\])»"'%+*.])([،؛:])(?=\s+[A-Za-z{[(«"'])/g, "$1$2\u200f")
+  .replace(/(^|[\s«("'])([/@?.#~]+)(?=[A-Za-z])/g, "$1\u200e$2")
+  .replace(/([A-Za-z0-9])([/+=][/+=.…]*)(?=[\s»)"'،؛]|$)/g, "$1$2\u200e")
+  .replace(/\b(3X|sing)-(?=UI\b|box\b)/g, "$1-\u2060");
 
 /** A list's comma, and its "and" and "or" before the last item: joins in
  * internal/i18n/text.go, which a Go test (TestWebListJoins) keeps this equal to. */
