@@ -32,30 +32,99 @@ type ImportResult struct {
 // ErrNotEmpty is returned when an import would land on data.
 var ErrNotEmpty = errors.New("the database already holds Dunvex data")
 
-// ImportSQLite copies every table of a Dunvex SQLite file into the database in
-// one transaction, which commits only when each table holds as many rows as
-// in the file. With wipe the database's rows go first; without it the
-// database must be empty. Columns the file lacks (an older Dunvex) get their
-// defaults; the id sequences move past the copied ids.
-func (s *Store) ImportSQLite(path string, wipe bool) (ImportResult, error) {
-	var res ImportResult
-	tmp, err := os.MkdirTemp("", "dunvex-import-")
+// openSQLiteCopy opens a copy of a SQLite file (with its write-ahead log);
+// done closes and deletes it.
+func openSQLiteCopy(path string) (db *sql.DB, done func(), err error) {
+	tmp, err := os.MkdirTemp("", RestoreTemp)
 	if err != nil {
-		return res, err
+		return nil, nil, err
 	}
-	defer os.RemoveAll(tmp)
 	copyPath := filepath.Join(tmp, "data.db")
 	for _, ext := range []string{"", "-wal", "-shm"} {
 		if err := copyFile(path+ext, copyPath+ext); err != nil && !(ext != "" && os.IsNotExist(err)) {
-			return res, err
+			os.RemoveAll(tmp)
+			return nil, nil, err
 		}
 	}
 	lite, err := sql.Open("sqlite", "file:"+filepath.ToSlash(copyPath)+"?_pragma=busy_timeout(5000)")
 	if err != nil {
+		os.RemoveAll(tmp)
+		return nil, nil, err
+	}
+	lite.SetMaxOpenConns(1)
+	return lite, func() { lite.Close(); os.RemoveAll(tmp) }, nil
+}
+
+// checkSQLite says whether a SQLite file can replace the database: it has
+// Dunvex's tables, is undamaged, and has an owner (ErrNoOwner: only that is
+// missing).
+func checkSQLite(lite *sql.DB) error {
+	role := false
+	for t, want := range mustHave {
+		cols, err := sqliteColumns(lite, t)
+		if err != nil {
+			return fmt.Errorf("the backup cannot be read: %w", err)
+		}
+		in := map[string]bool{}
+		for _, c := range cols {
+			in[strings.ToLower(c.name)] = true
+		}
+		for _, c := range want {
+			if !in[c] {
+				return ErrNotDunvex
+			}
+		}
+		if t == "admins" {
+			role = in["role"]
+		}
+	}
+	var sound string
+	if err := lite.QueryRow(`PRAGMA quick_check(1)`).Scan(&sound); err != nil {
+		return fmt.Errorf("the backup cannot be read: %w", err)
+	}
+	if sound != "ok" {
+		return fmt.Errorf("the backup cannot be read: the database in it is damaged: %s", sound)
+	}
+	q := `SELECT COUNT(*) FROM admins`
+	if role { // before there were roles, every admin was an owner
+		q += ` WHERE role IS NULL OR role IN ('owner', '')`
+	}
+	var n int64
+	if err := lite.QueryRow(q).Scan(&n); err != nil {
+		return fmt.Errorf("the backup cannot be read: %w", err)
+	}
+	if n == 0 {
+		return ErrNoOwner
+	}
+	return nil
+}
+
+// ImportSQLite copies every table of a Dunvex SQLite file into the database in
+// one transaction, which commits only when each table holds as many rows as
+// in the file. With wipe the database's rows go first, so the file must be able
+// to replace them (see CheckBackup); without it the database must be empty.
+// Columns the file lacks (an older Dunvex) get their defaults; the id sequences
+// move past the copied ids.
+func (s *Store) ImportSQLite(path string, wipe bool) (ImportResult, error) {
+	return s.importSQLite(path, wipe, func() error { return nil })
+}
+
+// importSQLite is ImportSQLite with a last step before it commits.
+func (s *Store) importSQLite(path string, wipe bool, then func() error) (ImportResult, error) {
+	var res ImportResult
+	lite, done, err := openSQLiteCopy(path)
+	if err != nil {
 		return res, err
 	}
-	defer lite.Close()
-	lite.SetMaxOpenConns(1)
+	defer done()
+	owned := false
+	if wipe {
+		err := checkSQLite(lite)
+		owned = err == nil
+		if err := s.mayLackOwner(err); err != nil {
+			return res, err
+		}
+	}
 
 	ctx := context.Background()
 	have := map[string][]column{}
@@ -110,6 +179,14 @@ func (s *Store) ImportSQLite(path string, wipe bool) (ImportResult, error) {
 		if err := worldDefaultsTx(ctx, tx); err != nil {
 			return res, err
 		}
+	}
+	if owned {
+		if err := hasOwner(ctx, tx); err != nil {
+			return res, err
+		}
+	}
+	if err := then(); err != nil {
+		return res, err
 	}
 	return res, tx.Commit()
 }

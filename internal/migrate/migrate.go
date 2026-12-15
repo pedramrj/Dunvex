@@ -4,7 +4,8 @@
 // may use (data, days, devices), and the key their old link names them by.
 //
 // Only users are read: the old panel's inbounds, admins and settings stay
-// behind, apart from where it served its subscription links.
+// behind, apart from where it served its subscription links. What a Hiddify
+// backup holds beyond that is counted, so the owner is told (see Left).
 package migrate
 
 import (
@@ -74,6 +75,7 @@ type User struct {
 	ExpireAt     int64  `json:"expireAt"`     // unix seconds, 0 = never (or not started)
 	DurationDays int    `json:"durationDays"` // days from the first connection, when the clock has not started
 	ResetPeriod  string `json:"resetPeriod"`  // none, daily, weekly or monthly
+	LastResetAt  int64  `json:"lastResetAt"`  // unix seconds the current period began (0 = not known)
 	IPLimit      int    `json:"ipLimit"`
 	Note         string `json:"note,omitempty"`
 	CreatedAt    int64  `json:"createdAt,omitempty"` // unix seconds
@@ -103,6 +105,25 @@ type Backup struct {
 	Secret   string   `json:"-"`        // Marzban: the key its links are signed with
 	Warnings []string `json:"warnings"` // codes, see warn
 	Skipped  int      `json:"skipped"`  // users left out (deleted in the old panel)
+	Left     []Left   `json:"left"`     // what else the backup holds and stays behind
+}
+
+// Left is something in the backup that does not come over, and how much of
+// it there is. The panel words it, with the reason, from the code: admins,
+// telegram (users' bot links), keys (users' WireGuard and SSH keys), noId
+// (users without a UUID), taken (old links that open somebody else in Dunvex
+// already; the panel counts them), names (names of other sites, or for DNS
+// alone), wildcards (*.example.com), protocols, outbounds, servers,
+// certificates, tags and settings.
+type Left struct {
+	Code string `json:"code"`
+	N    int    `json:"n"`
+}
+
+func (b *Backup) leave(code string, n int) {
+	if n > 0 {
+		b.Left = append(b.Left, Left{code, n})
+	}
 }
 
 // warn notes something the owner should know, once. The panel words it from
@@ -143,6 +164,31 @@ func Read(path string) (*Backup, error) {
 	}
 	b.finish()
 	return b, nil
+}
+
+// Sniff reads a backup that was handed to Restore and is not Dunvex's: nil
+// when it is not of a panel Read knows either.
+func Sniff(data []byte) *Backup {
+	f, err := os.CreateTemp("", "dunvex-migrate-*")
+	if err != nil {
+		return nil
+	}
+	defer os.Remove(f.Name())
+	_, err = f.Write(data)
+	if cerr := f.Close(); err != nil || cerr != nil {
+		return nil
+	}
+	b, err := Read(f.Name())
+	if err != nil {
+		return nil
+	}
+	return b
+}
+
+// NotRestore says where a backup of this panel belongs: its users come in
+// through their own door, they are not restored over a Dunvex panel.
+func (b *Backup) NotRestore() string {
+	return fmt.Sprintf("this is a backup of %s, not of Dunvex: bring its %d users in with Settings › Backup › Bring users from another panel", Title(b.Panel), len(b.Users))
 }
 
 type reader struct {
@@ -394,8 +440,15 @@ func (r *reader) fromTables(tabs map[string]*table) (*Backup, error) {
 	return nil, ErrUnknown
 }
 
-// finish tidies what was read: one route per address and path.
+// finish tidies what was read: text the database can keep, and one route per
+// address and path.
 func (b *Backup) finish() {
+	for i := range b.Users {
+		u := &b.Users[i]
+		for _, s := range []*string{&u.Name, &u.Key, &u.UUID, &u.Note} {
+			*s = strings.ToValidUTF8(strings.ReplaceAll(*s, "\x00", ""), "")
+		}
+	}
 	var out []Route
 	for _, rt := range b.Routes {
 		rt.Path = normPath(rt.Path)
@@ -417,6 +470,9 @@ func (b *Backup) finish() {
 	b.Routes = out
 	if b.Warnings == nil {
 		b.Warnings = []string{}
+	}
+	if b.Left == nil {
+		b.Left = []Left{}
 	}
 	for i := range b.Routes {
 		if b.Routes[i].Hosts == nil {

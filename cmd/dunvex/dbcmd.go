@@ -15,12 +15,15 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/pedramrj/dunvex/internal/backup"
+	"github.com/pedramrj/dunvex/internal/migrate"
 	"github.com/pedramrj/dunvex/internal/pglocal"
 	"github.com/pedramrj/dunvex/internal/store"
 	"github.com/pedramrj/dunvex/internal/util"
@@ -82,9 +85,24 @@ func dbTarget(home string) string {
 // devDatabase gives a dev build (-tags devseed) a database without setup.
 var devDatabase func(home string) (string, error)
 
+// openService opens the database for the service itself (the panel, or a node's
+// agent), and first does a restore staged for it (Settings › Backup, or a
+// `dunvex db restore` that was killed). Other commands leave that to the
+// service: one that runs while it stops would swap the database under it.
+func openService(home string) (*store.Store, error) {
+	st, err := openStore(home)
+	if err != nil {
+		return nil, err
+	}
+	if o := backup.RestoreStaged(home, st); o != nil {
+		log.Print(o)
+	}
+	return st, nil
+}
+
 // openStore opens the database. The first time a version on PostgreSQL starts
-// on a server, it sets PostgreSQL up here (when no address is configured),
-// imports the old data.db, and applies a restore staged from the panel.
+// on a server, it sets PostgreSQL up here (when no address is configured) and
+// imports the old data.db.
 func openStore(home string) (*store.Store, error) {
 	if err := os.MkdirAll(home, 0o700); err != nil {
 		return nil, err
@@ -123,19 +141,6 @@ func openStore(home string) (*store.Store, error) {
 	if err := importLegacy(home, st, false, os.Stderr); err != nil {
 		st.Close()
 		return nil, fmt.Errorf("moving data.db into PostgreSQL: %w (data.db is unchanged)", err)
-	}
-	pending := filepath.Join(home, "restore.pending")
-	if p, err := os.ReadFile(pending); err == nil {
-		src := strings.TrimSpace(string(p))
-		if util.FileExists(src) {
-			if counts, err := st.RestoreFile(src); err != nil {
-				log.Printf("restore failed: %v", err)
-			} else {
-				log.Printf("database restored from backup (%d rows)", totalRows(counts))
-				os.Remove(src)
-			}
-		}
-		os.Remove(pending)
 	}
 	return st, nil
 }
@@ -407,10 +412,12 @@ func serviceActive(home string) bool {
 	return a == b
 }
 
-func serviceDo(verb string) {
-	if out, err := exec.Command("systemctl", verb, "dunvex").CombinedOutput(); err != nil {
+func serviceDo(verb string) error {
+	out, err := exec.Command("systemctl", verb, "dunvex").CombinedOutput()
+	if err != nil {
 		fmt.Printf("  ! systemctl %s dunvex: %v %s\n", verb, err, strings.TrimSpace(string(out)))
 	}
+	return err
 }
 
 // detectRole: a node's service runs `dunvex node serve`.
@@ -515,64 +522,70 @@ func dbBackup(home, file string) error {
 	return nil
 }
 
+// dbRestore replaces the panel with a backup (a bundle, or a database alone):
+// all of it, or nothing. A file that cannot be restored is refused before the
+// service stops.
 func dbRestore(home, file string) error {
 	st, err := openStore(home)
 	if err != nil {
 		return err
 	}
 	defer st.Close()
+	raw, err := os.ReadFile(file)
+	if err != nil {
+		return err
+	}
+	pass := os.Getenv("DUNVEX_BACKUP_PASSPHRASE")
+	if pass == "" {
+		pass = st.GetSetting(backup.KeyPassphrase, "")
+	}
+	up, err := backup.Unpack(raw, pass)
+	if errors.Is(err, backup.ErrPassphrase) {
+		return errors.New("this backup is encrypted: set DUNVEX_BACKUP_PASSPHRASE to its passphrase and try again")
+	}
+	if err == nil {
+		err = up.Check(st)
+	}
+	if errors.Is(err, store.ErrNotDunvex) {
+		if b := migrate.Sniff(raw); b != nil {
+			return errors.New(b.NotRestore())
+		}
+	}
+	if err != nil {
+		return fmt.Errorf("no restore: %w", err)
+	}
 	safety := backup.FreeName(filepath.Join(home, "backups", "before-restore-"+time.Now().Format("20060102-150405")), ".dump")
 	os.MkdirAll(filepath.Dir(safety), 0o700)
 	if err := st.Backup(safety); err != nil {
 		return fmt.Errorf("no restore: the safety copy failed: %w", err)
 	}
 	fmt.Println("• A copy of the database as it is now:", safety)
-	// a bundle (or an encrypted backup): its database, and the identity nodes
-	// pin, certificates and media put back first (the passphrase from
-	// DUNVEX_BACKUP_PASSPHRASE, else the one this panel keeps)
-	raw, err := os.ReadFile(file)
-	if err != nil {
-		return err
-	}
-	if backup.IsBundle(raw) || backup.Encrypted(raw) {
-		pass := os.Getenv("DUNVEX_BACKUP_PASSPHRASE")
-		if pass == "" {
-			pass = st.GetSetting(backup.KeyPassphrase, "")
+	// The panel is down from here to the end, so nothing may end this half way:
+	// not a lost SSH connection, and not Ctrl+C, which still makes pg_restore
+	// give up (then nothing is changed). What cannot be caught (the server loses
+	// power) leaves the restore staged: the service does it at its next start.
+	signal.Ignore(syscall.SIGHUP)
+	signal.Notify(make(chan os.Signal, 1), os.Interrupt, syscall.SIGTERM)
+	if serviceActive(home) {
+		defer serviceDo("start")
+		if serviceDo("stop") != nil {
+			return errors.New("no restore, and nothing was changed: the service did not stop")
 		}
-		up, err := backup.Unpack(raw, pass)
-		if err != nil {
-			if errors.Is(err, backup.ErrPassphrase) {
-				return errors.New("this backup is encrypted: set DUNVEX_BACKUP_PASSPHRASE to its passphrase and try again")
-			}
-			return err
-		}
-		dirs := map[string]string{backup.DirCerts: filepath.Join(home, "certs"), backup.DirReceipts: filepath.Join(home, "receipts"),
-			backup.DirSupport: filepath.Join(home, "support")}
-		if err := backup.RestoreFiles(up.Files, dirs, time.Now()); err != nil {
-			return fmt.Errorf("no restore: %w", err)
-		}
-		if up.Manifest != nil {
-			fmt.Printf("• Files of the backup put back: %d (the panel's identity, certificates, receipts and photos)\n", len(up.Files))
-		}
-		tmp := filepath.Join(filepath.Dir(safety), "restore-cli"+backup.Ext(up.DB))
-		if err := os.WriteFile(tmp, up.DB, 0o600); err != nil {
-			return err
-		}
-		defer os.Remove(tmp)
-		file = tmp
 	}
-	was := serviceActive(home)
-	if was {
-		serviceDo("stop")
+	if err := backup.Stage(home, up.Plain, filepath.Base(file), safety); err != nil {
+		return fmt.Errorf("no restore, and nothing was changed: %w", err)
 	}
-	counts, err := st.RestoreFile(file)
-	if was {
-		serviceDo("start")
+	how := backup.RestoreStaged(home, st)
+	if how == nil {
+		return errors.New("no word of how the restore went: see Settings › Backup in the panel")
 	}
-	if err != nil {
-		return err
+	if how.Error != "" {
+		return errors.New(how.String())
 	}
-	fmt.Printf("✓ restored %s: %d rows\n", file, totalRows(counts))
+	if up.Manifest != nil {
+		fmt.Printf("• Files of the backup put back: %d (the panel's identity, certificates, receipts and photos)\n", len(up.Files))
+	}
+	fmt.Printf("✓ restored %s: %d rows\n", file, how.Rows)
 	return nil
 }
 

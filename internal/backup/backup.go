@@ -365,10 +365,12 @@ func (s *Service) Runs() []Run {
 // good backups out of the history.
 const retryAfter = 15 * time.Minute
 
-// Next is when the next scheduled backup is due (0 = none scheduled).
+// Next is when the next scheduled backup is due (0 = none scheduled). A panel
+// nobody has set up yet has none: its backup would be an empty panel, listed
+// beside the good ones.
 func (s *Service) Next() int64 {
 	h := s.Hours()
-	if h == 0 {
+	if h == 0 || s.St.NoAdmin() {
 		return 0
 	}
 	every := int64(h) * 3600
@@ -511,7 +513,7 @@ func Open(data []byte, pass string) ([]byte, error) {
 		data = plain
 	}
 	if !bytes.HasPrefix(data, store.DumpMagic) && !bytes.HasPrefix(data, store.SQLiteMagic) {
-		return nil, errors.New("this is not a Dunvex backup")
+		return nil, store.ErrNotDunvex
 	}
 	return data, nil
 }

@@ -1,11 +1,12 @@
-import { useCallback, useEffect, useRef, useState, type DragEvent, type ReactNode } from "react";
-import { ArrowLeftRight, CircleCheck, CircleX, FileUp, Link2, Lock, RotateCcw, ShieldCheck, TriangleAlert, Unlink } from "lucide-react";
+import { Fragment, useCallback, useEffect, useRef, useState, type DragEvent, type ReactNode } from "react";
+import { ArrowLeftRight, ArrowRight, CircleCheck, CircleMinus, CircleX, FileUp, Info, Link2, Lock, RotateCcw, ShieldCheck, TriangleAlert, Unlink } from "lucide-react";
 import { navigate } from "../App";
 import { api } from "../lib/api";
+import { fill } from "../lib/errors";
 import { ago, bytes, cx, date } from "../lib/format";
 import { useI18n, type Key } from "../lib/i18n";
 import { ErrText } from "./ErrText";
-import { Badge, Button, ConfirmButton, Dot, Panel, Segmented, Textarea, Toggle, useConfirm, useToast } from "./ui";
+import { Badge, Button, Chip, ConfirmButton, Dot, Panel, Segmented, Textarea, Toggle, useConfirm, useToast } from "./ui";
 
 // What the server says about a backup from another panel (see internal/server/migrateapi.go).
 interface HostCheck { name: string; dns: "here" | "cdn" | "elsewhere" | "none" | "unknown"; addrs?: string[]; cert: boolean; known: boolean }
@@ -13,14 +14,21 @@ interface RouteView {
   scheme: string; hosts: string[] | null; port: number; path: string; format?: string; guess?: boolean;
   checks: HostCheck[]; state: string; problem?: string; why?: string; by?: string;
 }
-interface Sample { name: string; enabled: boolean; dataLimit: number; used: number; expireAt: number; days: number; link: boolean; clash: boolean }
+interface Sample {
+  name: string; as: string; // in the old panel, and in Dunvex
+  enabled: boolean; dataLimit: number; used: number; expireAt: number; days: number; link: boolean;
+  clash: boolean; here: boolean;
+}
+/** Something in the backup that does not come over, and how much of it (see Left in internal/migrate). */
+interface Left { code: string; n: number }
 interface Example { link: string; user?: string; error?: string }
 interface Preview {
   id: string; panel: string; title: string; file: string; users: number; enabled: number; withLink: number; limited: number;
-  expiring: number; waiting: number; used: number; skipped: number; clashes: number; sample: Sample[]; routes: RouteView[];
+  expiring: number; waiting: number; used: number; skipped: number; clashes: number; here: number; renamed: number; left: Left[];
+  sample: Sample[]; routes: RouteView[];
   examples: Example[]; warnings: string[]; certMode: string; serverIp: string;
 }
-interface Result { created: number; linked: number; skipped: number; renamed: number; certificate: string }
+interface Result { created: number; linked: number; skipped: number; renamed: number; left: Left[]; certificate: string }
 interface Source { id: string; panel: string; title: string; file: string; added: number; users: number; links: number; routes: RouteView[] }
 type OnClash = "link" | "rename" | "skip";
 
@@ -46,9 +54,15 @@ const hostsOf = (r: RouteView) => r.hosts ?? [];
 /** An https route has a name the panel's certificate does not cover yet. */
 const needsCert = (r: RouteView) => r.scheme === "https" && r.checks.some((c) => !c.cert && !/^[\d.:]+$/.test(c.name));
 
-/** Settings › Backup › Bring users from another panel. */
-export function MigratePanel() {
-  const { t, n } = useI18n();
+// on a phone a button takes the row's width and is tall enough for a finger
+const touch = "max-sm:w-full max-sm:h-11";
+
+const toPanel = () => document.getElementById("migrate")?.scrollIntoView({ behavior: "smooth", block: "start" });
+
+/** Settings › Backup › Bring users from another panel. given: a file that went to
+ *  Restore and is another panel's; it is read at once. */
+export function MigratePanel({ given }: { given?: File | null }) {
+  const { t, n, lang } = useI18n();
   const toast = useToast();
   const confirm = useConfirm();
   const [sources, setSources] = useState<Source[] | null>(null);
@@ -62,6 +76,7 @@ export function MigratePanel() {
   const [done, setDone] = useState<{ r: Result; p: Preview } | null>(null);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState("");
+  const [fromRestore, setFromRestore] = useState(false);
 
   const loadSources = useCallback(() => api<{ sources: Source[]; serverIp: string }>("migrate")
     .then((r) => { setSources(r.sources ?? []); setIp(r.serverIp ?? ""); }).catch(() => setSources([])), []);
@@ -70,18 +85,25 @@ export function MigratePanel() {
   useEffect(() => {
     if (sessionStorage.getItem(OPEN_FLAG)) {
       sessionStorage.removeItem(OPEN_FLAG);
-      requestAnimationFrame(() => document.getElementById("migrate")?.scrollIntoView({ behavior: "smooth", block: "start" }));
+      requestAnimationFrame(toPanel);
     }
   }, []);
+  // each step starts at its top: on a phone the button that leads to it is screens further down
+  const step = done ? "done" : preview ? "preview" : "file";
+  const shown = useRef(step);
+  useEffect(() => {
+    if (shown.current !== step) toPanel();
+    shown.current = step;
+  }, [step]);
 
-  const reset = () => { setPreview(null); setDone(null); setFile(null); setLinks(""); setWithLinks(false); setErr(""); };
-  const read = () => {
-    if (!file) return;
+  const reset = () => { setPreview(null); setDone(null); setFile(null); setLinks(""); setWithLinks(false); setErr(""); setFromRestore(false); };
+  const read = (f: File | null, oldLinks: string) => {
+    if (!f) return;
     setBusy("read");
     setErr("");
     const form = new FormData();
-    form.append("file", file);
-    if (links.trim()) form.append("links", links.trim());
+    form.append("file", f);
+    if (oldLinks.trim()) form.append("links", oldLinks.trim());
     api<Preview>("migrate/read", { form })
       .then((p) => {
         setPreview(p);
@@ -91,6 +113,14 @@ export function MigratePanel() {
       })
       .catch((e) => setErr(e.message)).finally(() => setBusy(""));
   };
+  useEffect(() => {
+    if (!given) return;
+    reset();
+    setFile(given);
+    setFromRestore(true);
+    read(given, "");
+    requestAnimationFrame(toPanel);
+  }, [given]); // eslint-disable-line react-hooks/exhaustive-deps
   const bring = async () => {
     if (!preview) return;
     const coming = preview.users - (onClash === "skip" ? preview.clashes : 0);
@@ -115,13 +145,19 @@ export function MigratePanel() {
   return (
     <Panel id="migrate" className="scroll-mt-24" icon={<ArrowLeftRight className="size-4" />} title={t("mgTitle")} sub={t("mgSub")}
       action={live > 0 ? <Badge color="var(--ok)" icon={<Link2 className="size-3.5" />}>{t("mgSourceLinks").replace("{n}", n(live))}</Badge> : undefined}>
+      {fromRestore && preview && (
+        <p role="status" className="mb-5 flex items-start gap-3 rounded-xl border border-primary/30 bg-primary/[.07] px-3.5 py-3 text-[13px] leading-6 text-ink">
+          <Info className="size-4 text-primary2 shrink-0 mt-1" aria-hidden />
+          <span>{fill(t("mgGiven"), lang, { panel: panelOf(preview.panel).name })}</span>
+        </p>
+      )}
       {done ? <Done done={done} onAgain={reset} />
         : preview ? (
           <PreviewView p={preview} onClash={onClash} setOnClash={setOnClash} certs={certs} setCerts={setCerts}
             busy={busy} onBack={reset} onBring={bring} />
         ) : (
           <Pick file={file} setFile={(f) => { setFile(f); setErr(""); }} links={links} setLinks={setLinks}
-            withLinks={withLinks} setWithLinks={setWithLinks} busy={busy === "read"} onRead={read} />
+            withLinks={withLinks} setWithLinks={setWithLinks} busy={busy === "read"} onRead={() => read(file, links)} />
         )}
       {err && <div className="mt-4 rounded-xl border border-bad/35 bg-bad/[.06] px-4 py-3" role="alert"><ErrText raw={err} /></div>}
       {sources && sources.length > 0 && <Sources list={sources} ip={ip} onRemove={remove} />}
@@ -146,7 +182,7 @@ function Pick({ file, setFile, links, setLinks, withLinks, setWithLinks, busy, o
   };
   return (
     <div className="flex flex-col gap-5">
-      <p className="text-[13px] text-ink2 leading-7 max-w-[75ch]">{t("mgIntro")}</p>
+      <p className="text-[13px] text-ink2 leading-6 rtl:leading-7 max-w-[75ch]">{t("mgIntro")}</p>
 
       <div>
         <h3 className="text-[12.5px] font-semibold text-ink2 mb-2.5">{t("mgHowTitle")}</h3>
@@ -176,18 +212,19 @@ function Pick({ file, setFile, links, setLinks, withLinks, setWithLinks, busy, o
         </span>
         {file ? (
           <span className="min-w-0 flex-1">
-            <bdi dir="ltr" className="block mono text-[13px] text-ink [overflow-wrap:anywhere]">{file.name}</bdi>
+            <bdi dir="ltr" className="block mono text-[13px] text-ink sm:rtl:text-right [overflow-wrap:anywhere]">{file.name}</bdi>
             <span className="block text-[12px] text-ink3 num mt-0.5">{bytes(file.size, lang)}</span>
           </span>
         ) : (
           <span className="min-w-0 flex-1">
-            <span className="block text-[13.5px] font-medium text-ink">{t("mgDrop")}</span>
-            <span className="block text-[12px] text-ink3 mt-1">{t("mgDropHint")}</span>
+            <span className="block text-[13.5px] font-medium text-ink text-balance">{t("mgDrop")}</span>
+            <span className="block text-[12px] text-ink3 mt-1 text-balance">{t("mgDropHint")}</span>
           </span>
         )}
         {file && <span className="text-[12.5px] text-primary2 shrink-0">{t("mgChange")}</span>}
       </button>
-      <input ref={input} type="file" className="hidden" accept=".db,.sqlite,.sqlite3,.zip,.tar,.gz,.tgz,.sql,.json"
+      {/* no list of endings: phones grey out the ones they do not know, and the server reads the content */}
+      <input ref={input} type="file" className="hidden"
         onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) setFile(f); }} />
 
       {withLinks ? (
@@ -203,12 +240,18 @@ function Pick({ file, setFile, links, setLinks, withLinks, setWithLinks, busy, o
         </button>
       )}
 
-      <div className="flex flex-wrap items-center gap-3 pt-4 border-t border-hair">
-        <span className="inline-flex items-center gap-2 text-[12px] text-ink3"><Lock className="size-3.5" />{t("mgSafe")}</span>
-        <Button className="ms-auto" variant="primary" icon={<FileUp className="size-4" />} loading={busy} disabled={!file || busy} onClick={onRead}>{t("mgRead")}</Button>
+      <div className="flex flex-col sm:flex-row sm:items-center gap-3 pt-4 border-t border-hair">
+        <Safe />
+        <Button className={cx("sm:ms-auto", touch)} variant="primary" icon={<FileUp className="size-4" />} loading={busy} disabled={!file || busy} onClick={onRead}>{t("mgRead")}</Button>
       </div>
     </div>
   );
+}
+
+/** Nothing changes until the users are brought in. */
+function Safe() {
+  const { t } = useI18n();
+  return <span className="inline-flex items-start gap-2 text-[12px] leading-5 text-ink3"><Lock className="size-3.5 shrink-0 mt-[3px]" aria-hidden />{t("mgSafe")}</span>;
 }
 
 function Mark({ id, size = "md" }: { id: string; size?: "md" | "sm" }) {
@@ -257,15 +300,20 @@ function PreviewView({ p, onClash, setOnClash, certs, setCerts, busy, onBack, on
             <div className="text-[11.5px] text-ink3 mt-1">{t("mgStatUsers")}</div>
           </div>
         </div>
-        <dl className="mt-4 pt-4 border-t border-hair grid grid-cols-2 sm:grid-cols-3 gap-x-6 gap-y-3">
+        <dl className="mt-4 pt-4 border-t border-hair grid sm:grid-cols-3 gap-x-6 gap-y-2 sm:gap-y-3">
           {stats.map(([label, v]) => (
             <div key={label} className="min-w-0 flex items-baseline justify-between gap-3">
-              <dt className="text-[12px] text-ink3 truncate">{label}</dt>
-              <dd className="num text-[13.5px] font-medium text-ink">{v}</dd>
+              <dt className="text-[12.5px] sm:text-[12px] text-ink3 sm:truncate">{label}</dt>
+              <dd className="num text-[13.5px] font-medium text-ink whitespace-nowrap">{v}</dd>
             </div>
           ))}
         </dl>
-        {p.skipped > 0 && <p className="mt-3 text-[12px] text-ink3">{t("mgSkippedNote").replace("{n}", n(p.skipped))}</p>}
+        <ul className="mt-4 pt-4 border-t border-hair flex flex-col gap-2 text-[12.5px] leading-6 text-ink2 empty:hidden">
+          <li className="flex items-start gap-2.5"><CircleCheck className="size-4 text-online shrink-0 mt-1" aria-hidden /><span>{t("mgWhatComes")}</span></li>
+          {p.renamed > 0 && <li className="flex items-start gap-2.5"><Info className="size-4 text-primary2 shrink-0 mt-1" aria-hidden /><span>{t("mgNames").replace("{n}", n(p.renamed))}</span></li>}
+          {p.here > 0 && <li className="flex items-start gap-2.5"><Info className="size-4 text-primary2 shrink-0 mt-1" aria-hidden /><span>{t("mgHereNote").replace("{n}", n(p.here))}</span></li>}
+          {p.skipped > 0 && <li className="flex items-start gap-2.5"><CircleMinus className="size-4 text-ink3 shrink-0 mt-1" aria-hidden /><span>{t("mgSkippedNote").replace("{n}", n(p.skipped))}</span></li>}
+        </ul>
       </div>
 
       {p.warnings.length > 0 && (
@@ -290,12 +338,14 @@ function PreviewView({ p, onClash, setOnClash, certs, setCerts, busy, onBack, on
         {p.users > p.sample.length && <p className="mt-2 text-[12px] text-ink3">{t("mgSampleMore").replace("{n}", n(p.users - p.sample.length))}</p>}
       </section>
 
+      <StaysBehind left={p.left} />
+
       <section>
         <h3 className="text-[13px] font-semibold text-ink">{t("mgRoutes")}</h3>
         <p className="text-[12px] text-ink3 leading-6 mt-1 mb-3 max-w-[75ch]">{t("mgRoutesHelp")}</p>
         {p.routes.length === 0
           ? <p className="text-[12.5px] text-warn leading-6">{t("mgNoRoutes")}</p>
-          : <ul className="flex flex-col gap-2.5">{p.routes.map((r, i) => <RouteLine key={i} r={r} ip={p.serverIp} />)}</ul>}
+          : <Routes list={p.routes} ip={p.serverIp} />}
       </section>
 
       {p.examples.length > 0 && (
@@ -328,17 +378,17 @@ function PreviewView({ p, onClash, setOnClash, certs, setCerts, busy, onBack, on
           {anyCert && (
             <div>
               <Toggle checked={certs} onChange={setCerts} label={t("mgCert")} hint={t("mgCertHint")} />
-              {certs && p.certMode === "self" && <p className="mt-2 ms-14 text-[12px] text-warn leading-6">{t("mgCertSelf")}</p>}
-              {p.certMode === "custom" && <p className="mt-2 ms-14 text-[12px] text-ink3 leading-6">{t("mgCertCustom")}</p>}
+              {certs && p.certMode === "self" && <p className="mt-2 ms-[54px] text-[12px] text-warn leading-6">{t("mgCertSelf")}</p>}
+              {p.certMode === "custom" && <p className="mt-2 ms-[54px] text-[12px] text-ink3 leading-6">{t("mgCertCustom")}</p>}
             </div>
           )}
         </section>
       )}
 
-      <div className="flex flex-wrap items-center gap-3 pt-4 border-t border-hair">
-        <Button variant="quiet" icon={<RotateCcw className="size-4" />} disabled={!!busy} onClick={onBack}>{t("mgChange")}</Button>
-        <span className="inline-flex items-center gap-2 text-[12px] text-ink3"><Lock className="size-3.5" />{t("mgSafe")}</span>
-        <Button className="ms-auto" variant="primary" icon={<ArrowLeftRight className="size-4" />} loading={busy === "import"}
+      <div className="flex flex-col sm:flex-row sm:items-center gap-3 pt-4 border-t border-hair">
+        <Button className={cx("max-sm:order-last", touch)} variant="quiet" icon={<RotateCcw className="size-4" />} disabled={!!busy} onClick={onBack}>{t("mgChange")}</Button>
+        <Safe />
+        <Button className={cx("sm:ms-auto", touch)} variant="primary" icon={<ArrowLeftRight className="size-4" />} loading={busy === "import"}
           disabled={!!busy || coming <= 0} onClick={onBring}>{t("mgImport").replace("{n}", n(coming))}</Button>
       </div>
     </div>
@@ -348,23 +398,65 @@ function PreviewView({ p, onClash, setOnClash, certs, setCerts, busy, onBack, on
 function SampleRow({ u }: { u: Sample }) {
   const { t, n, lang } = useI18n();
   return (
-    <li className="flex flex-wrap items-center gap-x-4 gap-y-1 px-3.5 py-2.5 text-[12.5px]">
-      <span className="inline-flex items-center gap-2 min-w-0 flex-1 basis-40">
-        <Dot color={u.enabled ? "var(--ok)" : "var(--text3)"} size={7} />
-        <bdi className="truncate font-medium text-ink">{u.name}</bdi>
-        {!u.enabled && <span className="text-ink3">{t("mgOff")}</span>}
+    // a phone gets two lines: who, then how much and until when
+    <li className="flex flex-col gap-1.5 px-3.5 py-3 text-[12.5px] sm:flex-row sm:items-center sm:gap-x-4 sm:py-2.5">
+      <span className="flex flex-wrap items-center gap-x-2 gap-y-1.5 min-w-0 sm:flex-nowrap sm:flex-1">
+        <span className="flex items-center gap-2 min-w-0">
+          <Dot color={u.enabled ? "var(--ok)" : "var(--text3)"} size={7} />
+          <bdi dir="auto" className="name-cut font-medium text-ink">{u.name}</bdi>
+          {u.as !== u.name && <>
+            <ArrowRight className="size-3.5 text-ink3 shrink-0 rtl:rotate-180" aria-hidden />
+            <bdi dir="ltr" className="name-cut text-ink2">{u.as}</bdi>
+          </>}
+        </span>
+        <span className="flex gap-1.5 ms-auto shrink-0 empty:hidden">
+          {!u.enabled && <Badge className="h-5 text-[11px] px-2" color="var(--text3)">{t("mgOff")}</Badge>}
+          {!u.link && <Badge className="h-5 text-[11px] px-2" color="var(--text3)">{t("mgNoLink")}</Badge>}
+          {u.clash && <Badge className="h-5 text-[11px] px-2" color="var(--warn)">{t("mgClashBadge")}</Badge>}
+          {u.here && <Badge className="h-5 text-[11px] px-2" color="var(--primary2)">{t("mgHere")}</Badge>}
+        </span>
       </span>
-      <span className="num text-ink2 w-36 shrink-0">
-        {bytes(u.used, lang)}<span className="text-ink3"> / {u.dataLimit > 0 ? bytes(u.dataLimit, lang) : t("mgUnlimited")}</span>
-      </span>
-      <span className="text-ink2 w-44 shrink-0 truncate">
-        {u.expireAt > 0 ? date(u.expireAt, lang) : u.days > 0 ? t("mgDaysFirst").replace("{n}", n(u.days)) : t("mgNever")}
-      </span>
-      <span className="flex gap-1.5 ms-auto">
-        {!u.link && <Badge className="h-5 text-[10.5px] px-2" color="var(--text3)">{t("mgNoLink")}</Badge>}
-        {u.clash && <Badge className="h-5 text-[10.5px] px-2" color="var(--warn)">{t("mgClashBadge")}</Badge>}
+      <span className="flex items-baseline justify-between gap-3 sm:contents">
+        <span className="num text-ink2 sm:w-36 shrink-0">
+          {bytes(u.used, lang)}<span className="text-ink3"> / {u.dataLimit > 0 ? bytes(u.dataLimit, lang) : t("mgUnlimited")}</span>
+        </span>
+        <span className="text-ink2 min-w-0 truncate sm:w-44 sm:shrink-0">
+          {u.expireAt > 0 ? date(u.expireAt, lang) : u.days > 0 ? t("mgDaysFirst").replace("{n}", n(u.days)) : t("mgNever")}
+        </span>
       </span>
     </li>
+  );
+}
+
+// what belongs to the old server: this panel has its own, so a name and a count say it
+const serversOwn = new Set(["keys", "protocols", "outbounds", "servers", "certificates", "tags", "settings"]);
+
+/** What the backup holds and does not come over, each with its reason. */
+function StaysBehind({ left }: { left: Left[] }) {
+  const { t, n } = useI18n();
+  if (!left?.length) return null;
+  const own = left.filter((l) => serversOwn.has(l.code));
+  return (
+    <section>
+      <h3 className="text-[13px] font-semibold text-ink mb-2">{t("mgLeftTitle")}</h3>
+      <ul className="flex flex-col gap-2.5 rounded-xl border border-hair px-3.5 py-3 text-[12.5px] leading-6 text-ink2">
+        {left.filter((l) => !serversOwn.has(l.code)).map((l) => (
+          <li key={l.code} className="flex items-start gap-2.5">
+            <CircleMinus className="size-4 text-ink3 shrink-0 mt-1" aria-hidden />
+            <span>{t(("mgLeft_" + l.code) as Key).replace("{n}", n(l.n))}</span>
+          </li>
+        ))}
+        {own.length > 0 && (
+          <li className="flex items-start gap-2.5">
+            <CircleMinus className="size-4 text-ink3 shrink-0 mt-1" aria-hidden />
+            <div className="min-w-0">
+              <span>{t("mgLeftOwn")}</span>
+              <div className="mt-2 flex flex-wrap gap-1.5">{own.map((l) => <Chip key={l.code} size="sm" count={l.n}>{t(("mgLeft_" + l.code) as Key)}</Chip>)}</div>
+            </div>
+          </li>
+        )}
+      </ul>
+    </section>
   );
 }
 
@@ -372,29 +464,47 @@ function SampleRow({ u }: { u: Sample }) {
 
 const fixKey: Record<string, Key | undefined> = { inbound: "mgFix_inbound", busy: "mgFix_busy", panelPlain: "mgFix_panelPlain" };
 
-function RouteLine({ r, ip }: { r: RouteView; ip: string }) {
-  const { t } = useI18n();
+/** The old links' addresses; each domain's state is said once, under the first address that has it. */
+function Routes({ list, ip }: { list: RouteView[]; ip: string }) {
+  const said = (r: RouteView, i: number, name: string) => list.slice(0, i).some((x) => x.scheme === r.scheme && x.checks.some((c) => c.name === name));
+  return (
+    <ul className="flex flex-col gap-2.5">
+      {list.map((r, i) => <RouteLine key={i} r={r} checks={r.checks.filter((c) => !said(r, i, c.name))} ip={ip} />)}
+    </ul>
+  );
+}
+
+function RouteLine({ r, checks, ip }: { r: RouteView; checks: HostCheck[]; ip: string }) {
+  const { t, n, lang } = useI18n();
   const hosts = hostsOf(r);
   const tone = r.state === "ready" ? "var(--primary2)" : r.state ? "var(--ok)" : r.why === "closed" ? "var(--warn)" : "var(--bad)";
   const word = r.state ? t(("mgState_" + r.state) as Key)
-    : t(("mgWhy_" + (r.why || "busy")) as Key).replace("{port}", String(r.port)).replace("{by}", r.by ?? "");
+    : fill(t(("mgWhy_" + (r.why || "busy")) as Key), lang, { port: String(r.port), by: r.by ?? "" });
   const fix = !r.state && r.why ? fixKey[r.why] : undefined;
   return (
     <li className="rounded-xl border border-hair px-3.5 py-3">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-        <Dot color={tone} size={8} pulse={r.state === "own" || r.state === "panel" || r.state === "front"} />
-        <bdi dir="ltr" className="mono text-[12.5px] text-ink [overflow-wrap:anywhere] min-w-0">{routeURL(r, hosts[0])}</bdi>
-        {hosts.length > 1 && <span className="text-[11.5px] text-ink3 num">+{hosts.length - 1}</span>}
-        {r.guess && <Badge className="h-5 text-[10.5px] px-2" color="var(--warn)">{t("mgGuess")}</Badge>}
-        <span className="text-[11.5px] text-ink3">{t(("mgFmt_" + (r.format ?? "")) as Key)}</span>
-        <span className="ms-auto text-[12px] font-medium" style={{ color: tone }}>{word}</span>
+      {/* a phone gets the address on its own line, what it is and whether it opens under it */}
+      <div className="flex flex-col gap-1.5 sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-3">
+        <span className="flex items-baseline gap-2.5 min-w-0">
+          <Dot color={tone} size={8} pulse={r.state === "own" || r.state === "panel" || r.state === "front"} />
+          <bdi dir="ltr" className="ui-edge mono text-[12.5px] text-ink [overflow-wrap:anywhere] min-w-0 max-sm:flex-1">
+            {/* a long one breaks after a slash, not inside a name */}
+            {routeURL(r, hosts[0]).split(/([^:/]\/)/).map((s, i) => <Fragment key={i}>{s}{i % 2 === 1 && <wbr />}</Fragment>)}
+          </bdi>
+          {hosts.length > 1 && <span dir="ltr" className="text-[11.5px] text-ink3 num shrink-0">+{n(hosts.length - 1)}</span>}
+        </span>
+        <span className="flex flex-wrap items-center gap-x-2.5 gap-y-1 sm:flex-1">
+          {r.guess && <Badge className="h-5 text-[11px] px-2" color="var(--warn)">{t("mgGuess")}</Badge>}
+          <span className="text-[12px] text-ink3">{t(("mgFmt_" + (r.format ?? "")) as Key)}</span>
+          <span className="ms-auto text-[12px] font-medium" style={{ color: tone }}>{word}</span>
+        </span>
       </div>
       {fix && <p className="mt-1.5 text-[12px] text-ink3 leading-6">{t(fix)}</p>}
       {r.guess && <p className="mt-1.5 text-[12px] text-ink3 leading-6">{t("mgGuessHint")}</p>}
       {hosts.length === 0 && <p className="mt-1.5 text-[12px] text-ink3">{t("mgAnyHost")}</p>}
-      {r.checks.length > 0 && (
-        <ul className="mt-2.5 pt-2.5 border-t border-hair flex flex-col gap-1.5">
-          {r.checks.map((c) => <HostLine key={c.name} c={c} https={r.scheme === "https"} ip={ip} />)}
+      {checks.length > 0 && (
+        <ul className="mt-2.5 pt-2.5 border-t border-hair flex flex-col gap-2.5 sm:gap-1.5">
+          {checks.map((c) => <HostLine key={c.name} c={c} https={r.scheme === "https"} ip={ip} />)}
         </ul>
       )}
     </li>
@@ -402,15 +512,15 @@ function RouteLine({ r, ip }: { r: RouteView; ip: string }) {
 }
 
 function HostLine({ c, https, ip }: { c: HostCheck; https: boolean; ip: string }) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const dnsTone = c.dns === "here" || c.dns === "cdn" ? "var(--ok)" : c.dns === "unknown" ? "var(--text3)" : c.dns === "elsewhere" ? "var(--warn)" : "var(--bad)";
   return (
     <li className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[12px]">
-      <bdi dir="ltr" className="mono text-[11.5px] text-ink2 min-w-0 [overflow-wrap:anywhere] basis-48 flex-1">{c.name}</bdi>
+      <bdi dir="ltr" className="ui-edge mono text-[11.5px] text-ink2 min-w-0 [overflow-wrap:anywhere] basis-full sm:basis-48 sm:flex-1">{c.name}</bdi>
       <Fact color={dnsTone}>{t(("mgDns_" + c.dns) as Key)}</Fact>
       {https && <Fact color={c.cert ? "var(--ok)" : "var(--warn)"} icon={<ShieldCheck className="size-3.5" />}>{c.cert ? t("mgCertHas") : t("mgCertNeeds")}</Fact>}
       {(c.dns === "elsewhere" || c.dns === "none") && ip && (
-        <span className="basis-full text-ink3">{t("mgDnsFix").replace("{ip}", "⁨" + ip + "⁩")}</span>
+        <span className="basis-full text-ink3">{fill(t("mgDnsFix"), lang, { ip })}</span>
       )}
     </li>
   );
@@ -440,9 +550,9 @@ function Done({ done, onAgain }: { done: { r: Result; p: Preview }; onAgain: () 
           <div className="text-[15px] font-semibold text-ink">{t("mgDone")}</div>
           <div className="text-[12.5px] text-ink2 mt-0.5">{t("mgFrom").replace("{panel}", panelOf(p.panel).name)}</div>
         </div>
-        <div className="flex gap-6">
+        <div className="grid grid-cols-3 gap-3 max-sm:w-full sm:flex sm:gap-6">
           {counts.map(([label, v]) => (
-            <div key={label} className="text-center">
+            <div key={label} className="text-center min-w-0">
               <div className="num text-[22px] leading-none font-semibold text-ink">{n(v)}</div>
               <div className="text-[11.5px] text-ink3 mt-1.5">{label}</div>
             </div>
@@ -465,8 +575,9 @@ function Done({ done, onAgain }: { done: { r: Result; p: Preview }; onAgain: () 
           </ol>
         </section>
       )}
+      <StaysBehind left={r.left} />
       <div className="flex justify-end pt-4 border-t border-hair">
-        <Button icon={<FileUp className="size-4" />} onClick={onAgain}>{t("mgAnother")}</Button>
+        <Button className={touch} icon={<FileUp className="size-4" />} onClick={onAgain}>{t("mgAnother")}</Button>
       </div>
     </div>
   );
@@ -493,14 +604,14 @@ function Sources({ list, ip, onRemove }: { list: Source[]; ip: string; onRemove:
                   </div>
                   {s.file && <bdi dir="ltr" className="block mono text-[11px] text-ink3 truncate">{s.file}</bdi>}
                 </div>
-                <span className="flex gap-1.5">
+                <span className="flex flex-wrap gap-1.5 max-sm:basis-full">
                   <Badge color="var(--text2)">{t("mgSourceUsers").replace("{n}", n(s.users))}</Badge>
                   <Badge color="var(--ok)" icon={<Link2 className="size-3.5" />}>{t("mgSourceLinks").replace("{n}", n(s.links))}</Badge>
                 </span>
-                <ConfirmButton icon={<Unlink className="size-4" />} title={t("mgRemove")} body={t("mgRemoveBody").replace("{panel}", name)}
+                <ConfirmButton className={cx(touch, "max-sm:bg-fg/[.035] max-sm:border max-sm:border-hair")} icon={<Unlink className="size-4" />} title={t("mgRemove")} body={t("mgRemoveBody").replace("{panel}", name)}
                   onConfirm={() => { onRemove(s); }}>{t("mgRemove")}</ConfirmButton>
               </div>
-              {s.routes.length > 0 && <ul className="mt-3 flex flex-col gap-2">{s.routes.map((r, i) => <RouteLine key={i} r={r} ip={ip} />)}</ul>}
+              {s.routes.length > 0 && <div className="mt-3"><Routes list={s.routes} ip={ip} /></div>}
             </li>
           );
         })}

@@ -8,6 +8,7 @@ import { Button, Input, Label } from "../components/ui";
 import { Logo } from "../components/Logo";
 import { Signature } from "../components/Signature";
 import { passkeyErrorKey, passkeysPossible, signInWithPasskey } from "../lib/passkey";
+import { forgetRestore, justRestored } from "../lib/restored";
 
 /** The sign-in and setup cards: a console module, not a floating glass sheet. */
 const cardCls = "rise mach w-full max-w-[400px] mx-auto rounded-[18px] p-6 sm:p-7";
@@ -35,8 +36,10 @@ function CardHead({ tag, icon, title, sub }: { tag: string; icon: ReactNode; tit
 /** The one-time token from a first-run link: #/setup/<token>. */
 const setupToken = () => /^#\/setup\/([A-Za-z0-9]+)/.exec(location.hash)?.[1] ?? "";
 
-export function Login({ onDone }: { onDone: () => void }) {
+export function Login({ onDone: signedIn }: { onDone: () => void }) {
   const { t, lang, setLang } = useI18n();
+  const [restored] = useState(justRestored);
+  const onDone = () => { forgetRestore(); signedIn(); };
   const [pending, setPending] = useState<boolean | null>(null);
   useEffect(() => {
     api<{ pending: boolean }>("setup-state").then((r) => setPending(r.pending)).catch(() => setPending(false));
@@ -102,6 +105,9 @@ export function Login({ onDone }: { onDone: () => void }) {
             <CardHead tag={need2fa ? "TWO-FACTOR" : "SECURE ACCESS"} icon={need2fa ? <ShieldCheck className="size-[18px]" /> : <Lock className="size-[18px]" />}
               title={need2fa ? t("twoFactor") : t("signIn")} sub={need2fa ? t("enterCode") : t("signInSub")} />
 
+            {restored && !need2fa && (
+              <p role="status" className="mb-5 rounded-xl border border-primary/30 bg-primary/[.07] px-3.5 py-3 text-[13px] leading-6 text-ink">{t("bkRestoredSignIn")}</p>
+            )}
             {!need2fa ? (
               <>
                 <label className="block mb-4">

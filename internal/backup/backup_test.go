@@ -115,6 +115,7 @@ func TestService(t *testing.T) {
 	if err := st.CheckTools(); err != nil {
 		t.Skip("no pg_dump / pg_restore here (embedded PostgreSQL has none): ", err)
 	}
+	st.UpsertAdmin("boss", "hash")
 	st.CreateUser(&store.User{Name: "alice", UUID: util.UUID(), Password: "p", SubToken: "alice-token-0123456789", Enabled: true})
 	bucket := &fakeBucket{objs: map[string][]byte{}}
 	srv := httptest.NewServer(bucket)
@@ -235,6 +236,7 @@ func TestFailedScheduleWaits(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer st.Close()
+	st.UpsertAdmin("boss", "hash")
 	blocker := filepath.Join(t.TempDir(), "a-file")
 	os.WriteFile(blocker, []byte("x"), 0o600)
 	s := &Service{St: st, Dir: filepath.Join(blocker, "backups")} // cannot be made: every backup fails

@@ -105,8 +105,9 @@ func TestImportSQLite(t *testing.T) {
 }
 
 func TestImportOldDunvex(t *testing.T) {
-	// an early data.db: none of the columns added later
+	// an early data.db: none of the columns added later (an admin had no role: each was an owner)
 	file := oldSQLite(t, false,
+		`INSERT INTO admins(username,password_hash,created_at) VALUES('boss','h',1)`,
 		`INSERT INTO users(name,uuid,password,sub_token,created_at) VALUES('old','u','p','t',1)`,
 		`INSERT INTO settings VALUES('panel_port','8443')`)
 	st := openTest(t)
@@ -115,13 +116,17 @@ func TestImportOldDunvex(t *testing.T) {
 		t.Fatal(err)
 	}
 	u, err := st.UserByName("old")
-	if err != nil || u.Tags == nil || u.OwnerID != 0 || u.ResetPeriod != "none" || st.GetSetting("panel_port", "") != "8443" || st.AdminCount() != 0 {
+	if err != nil || u.Tags == nil || u.OwnerID != 0 || u.ResetPeriod != "none" || st.GetSetting("panel_port", "") != "8443" {
 		t.Fatalf("old file: %+v %v", u, err)
+	}
+	if a, err := st.FirstAdmin(); err != nil || a.Username != "boss" || countAdmins(st) != 1 {
+		t.Fatalf("the old file's admin: %+v %v", a, err)
 	}
 }
 
 func TestImportRefusesBrokenData(t *testing.T) {
-	file := oldSQLite(t, true, `INSERT INTO users(name,uuid,password,sub_token,created_at,used_up) VALUES('x','u','p','t',1,'lots')`)
+	file := oldSQLite(t, true, `INSERT INTO admins(username,password_hash,created_at) VALUES('boss','h',1)`,
+		`INSERT INTO users(name,uuid,password,sub_token,created_at,used_up) VALUES('x','u','p','t',1,'lots')`)
 	st := openTest(t)
 	st.SetSetting("keep", "me")
 	if _, err := st.ImportSQLite(file, true); err == nil || !strings.Contains(err.Error(), "not a number") {

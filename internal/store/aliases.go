@@ -36,8 +36,9 @@ type Imported struct {
 }
 
 // ImportUsers saves users brought over from another panel, with the keys of
-// their old links, in one transaction: all of them or none.
-func (s *Store) ImportUsers(source string, items []Imported) error {
+// their old links and the settings that go with them (where those links come
+// in), in one transaction: all of it or nothing.
+func (s *Store) ImportUsers(source string, items []Imported, settings map[string]string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	tx, err := s.DB.Begin()
@@ -73,6 +74,9 @@ func (s *Store) ImportUsers(source string, items []Imported) error {
 			return fmt.Errorf("old link of %s: %w", u.Name, err)
 		}
 	}
+	if err := setSettings(tx, settings); err != nil {
+		return err
+	}
 	return tx.Commit()
 }
 
@@ -96,6 +100,25 @@ func (s *Store) AliasUser(source, alias string) int64 {
 	var id int64
 	s.DB.QueryRow(`SELECT user_id FROM sub_aliases WHERE source=? AND alias=?`, source, alias).Scan(&id)
 	return id
+}
+
+// SourceAliases are the old links of a source: key → user.
+func (s *Store) SourceAliases(source string) (map[string]int64, error) {
+	rows, err := s.DB.Query(`SELECT alias, user_id FROM sub_aliases WHERE source=?`, source)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]int64{}
+	for rows.Next() {
+		var alias string
+		var id int64
+		if err := rows.Scan(&alias, &id); err != nil {
+			return nil, err
+		}
+		out[alias] = id
+	}
+	return out, rows.Err()
 }
 
 // AliasCounts is how many old links each source keeps.

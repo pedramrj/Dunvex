@@ -79,7 +79,8 @@ Telegram and S3 copies, encryption, restore from the list or from a file. What a
   (`postgresql-client-17`); `dunvex db` says when they are missing.
 - **A restore** (from the panel, or `dunvex db restore <file>`) runs `pg_restore --clean --single-transaction`: the
   tables are replaced at once, or not at all. A safety copy `before-restore-<time>.dump` is made first. A backup from an
-  older Dunvex gets the newer columns afterwards.
+  older Dunvex gets the newer columns afterwards; if that fails, the database from before is put back. A file that is not
+  a Dunvex database with an owner account in it is refused before anything changes.
 - **Backups from before PostgreSQL** (`.db`, `.db.gz`, also encrypted) still restore: they go through the importer.
 - `dunvex db backup <file.dump>` makes one by hand; uninstalling keeps one in `/root`.
 

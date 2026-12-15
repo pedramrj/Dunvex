@@ -307,3 +307,31 @@ func TestWebListJoins(t *testing.T) {
 		}
 	}
 }
+
+// What an import leaves behind, and what it warns about, reaches the panel
+// as a code: every code has its text, so the owner never sees a bare one.
+func TestImportCodesHaveTexts(t *testing.T) {
+	texts, _ := englishTexts(t)
+	files, _ := filepath.Glob("../migrate/*.go")
+	call := regexp.MustCompile(`\bb\.(leave|warn)\("(\w+)"`)
+	found := 0
+	for _, f := range files {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range call.FindAllStringSubmatch(string(b), -1) {
+			found++
+			key := map[string]string{"leave": "mgLeft_", "warn": "mgW_"}[m[1]] + m[2]
+			if texts[key] == "" {
+				t.Errorf("%s: %s(%q) has no text %s", filepath.Base(f), m[1], m[2], key)
+			}
+		}
+	}
+	if found < 10 {
+		t.Errorf("only %d codes found: has their call changed?", found)
+	}
+	if texts["mgLeft_taken"] == "" { // the one the server counts
+		t.Error("old links that are taken have no text")
+	}
+}

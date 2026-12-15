@@ -20,7 +20,7 @@ var usernameRe = regexp.MustCompile(`^[A-Za-z0-9._-]{3,32}$`)
 
 // SetupPending tells whether the owner account still has to be created.
 func (s *Server) SetupPending() bool {
-	return s.St.GetSetting("setup_token", "") != "" && s.St.AdminCount() == 0
+	return s.St.GetSetting("setup_token", "") != "" && s.St.NoAdmin()
 }
 
 func (s *Server) setupState(w http.ResponseWriter, r *http.Request) {
@@ -41,7 +41,7 @@ func (s *Server) firstSetup(w http.ResponseWriter, r *http.Request) {
 	setupMu.Lock()
 	defer setupMu.Unlock()
 	token := s.St.GetSetting("setup_token", "")
-	if token == "" || s.St.AdminCount() > 0 {
+	if token == "" || !s.St.NoAdmin() {
 		fail(w, http.StatusConflict, "setup is already done; sign in instead")
 		return
 	}

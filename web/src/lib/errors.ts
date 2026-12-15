@@ -32,14 +32,28 @@ function target(raw: string): string {
 }
 
 const rules: Rule[] = [
+  // putting a backup back
+  [/the database from before could not be put back/i, () => ({ k: "errNotPutBack", fix: "errNotPutBackFix" })],
+  [/this is a backup of (.+?), not of Dunvex: bring its (\d+) users/i, (m) => ({ k: "errOtherPanel", fix: "errOtherPanelFix", v: { panel: m[1] }, n: { n: m[2] } })],
+  [/this is not a Dunvex backup/i, () => ({ k: "errNotDunvex", fix: "errNotDunvexFix" })],
+  [/this backup has no owner account in it/i, () => ({ k: "errNoOwner", fix: "errNoOwnerFix" })],
+  [/this backup was made by a newer Dunvex/i, () => ({ k: "errNewerBackup", fix: "errNewerBackupFix" })],
+  [/the passphrase is missing or wrong/i, () => ({ k: "errPassphrase" })],
+  [/the panel does not run as root on Linux here/i, () => ({ k: "errPitrRoot" })],
+  [/the database is not on this server: its own server keeps its backups/i, () => ({ k: "errPitrElsewhere" })],
+  [/(pg_\w+) is not installed on this server/i, (m) => ({ k: "errPgTool", fix: "errPgToolFix", v: { core: m[1] } })],
+  [/^no restore: /i, () => ({ k: "errRestoreNotBegun", fix: "errRestoreNotBegunFix" })],
+  [/the restore was interrupted (\d+) times/i, (m) => ({ k: "errRestoreCutOff", fix: "errRestoreCutOffFix", n: { n: m[1] } })],
+  [/the backup is damaged|the (?:backup|database|JSON file|\.\w+ file) cannot be (?:read|opened)|the backup's manifest is damaged|the backup has a file outside its folders/i, () => ({ k: "errBackupDamaged", fix: "errBackupDamagedFix" })],
   // bringing users from another panel
   [/this is a Dunvex backup/i, () => ({ k: "errDunvexBackup", fix: "errDunvexBackupFix" })],
   [/not a backup of a panel Dunvex can read/i, () => ({ k: "errNotBackup", fix: "errNotBackupFix" })],
   [/this is a PostgreSQL dump/i, () => ({ k: "errPgDump", fix: "errPgDumpFix" })],
   [/not a Hiddify Manager backup/i, () => ({ k: "errNotHiddify" })],
-  [/the archive holds no database or JSON backup/i, () => ({ k: "errNoDbInArchive" })],
+  [/the archive holds no database or JSON backup|the archive is packed inside too many others/i, () => ({ k: "errNoDbInArchive" })],
   [/the backup holds (\d+) users; at most (\d+)/i, (m) => ({ k: "errTooManyUsers", n: { n: m[1], max: m[2] } })],
   [/upload the old panel's backup file/i, () => ({ k: "errChooseBackup" })],
+  [/the upload did not finish/i, () => ({ k: "errUploadCut", fix: "errUploadExpiredFix" })],
   [/the upload expired/i, () => ({ k: "errUploadExpired", fix: "errUploadExpiredFix" })],
   [/larger than (?:1 GB|512 MB)|request body too large/i, () => ({ k: "errTooLarge" })],
   [/([\w.-]+?)(?:-go)? is not installed/i, (m) => ({ k: "errNoCore", fix: "errNoCoreFix", v: { core: m[1] } })],

@@ -53,6 +53,7 @@ type oldLinks struct {
 	lns      map[int]*oldListener
 	problems map[int]portProblem // port → why no listener could be opened
 	pending  map[string]*pendingImport
+	change   sync.Mutex // held while users come in, or old links are closed: one at a time
 }
 
 // oldSources are the panels users came from, read once and kept.
@@ -70,20 +71,27 @@ func (s *Server) oldSources() []oldSource {
 }
 
 func (s *Server) saveOldSources(list []oldSource) error {
-	raw, err := json.Marshal(list)
-	if err != nil {
+	if err := s.St.SetSettings(oldLinksValue(list)); err != nil {
 		return err
 	}
+	s.keepOldSources(list)
+	return nil
+}
+
+// oldLinksValue is the list as the setting old_links keeps it.
+func oldLinksValue(list []oldSource) map[string]string {
+	raw, _ := json.Marshal(list)
 	if len(list) == 0 {
-		raw = []byte("")
+		raw = nil
 	}
-	if err := s.St.SetSetting(oldLinksSetting, string(raw)); err != nil {
-		return err
-	}
+	return map[string]string{oldLinksSetting: string(raw)}
+}
+
+// keepOldSources is for a list that was saved.
+func (s *Server) keepOldSources(list []oldSource) {
 	s.old.mu.Lock()
 	s.old.list, s.old.loaded = list, true
 	s.old.mu.Unlock()
-	return nil
 }
 
 // serveOldLink answers a request for an old link that came in on port;

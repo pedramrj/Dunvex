@@ -7,6 +7,7 @@ import (
 	"compress/gzip"
 	"database/sql"
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -286,8 +287,8 @@ func TestHiddify(t *testing.T) {
 	}
 	reza, nima, old := b.Users[0], b.Users[1], b.Users[2]
 	if reza.Key != "dddddddd-2222-3333-4444-555555555555" || reza.DataLimit != 30<<30 || reza.Used != 3<<29 || reza.ResetPeriod != "monthly" ||
-		reza.ExpireAt != time.Date(2025, 2, 9, 0, 0, 0, 0, time.UTC).Unix() || reza.Note != "c1" {
-		t.Errorf("reza: %+v", reza)
+		reza.ExpireAt != time.Date(2025, 2, 10, 0, 0, 0, 0, time.UTC).Unix() || reza.Note != "c1" {
+		t.Errorf("reza (on through 9 February, the day Hiddify still counts as his): %+v", reza)
 	}
 	if nima.DurationDays != 60 || nima.ExpireAt != 0 {
 		t.Errorf("nima (not started): %+v", nima)
@@ -304,6 +305,142 @@ func TestHiddify(t *testing.T) {
 	}
 	if h := b.Routes[0].Hosts; len(h) != 3 || h[2] != "other.example.com" {
 		t.Errorf("the link's name joins the route: %v", h)
+	}
+}
+
+// The whole backup a current Hiddify Manager gives, with made-up people and
+// names in it: every user comes as Hiddify had them, the links' names are the
+// server's own, and what stays behind is listed.
+func TestHiddifyFullBackup(t *testing.T) {
+	b, err := Read(filepath.Join("testdata", "hiddify-full.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b.Panel != Hiddify || len(b.Users) != 12 || b.Skipped != 2 || len(b.Warnings) != 0 {
+		t.Fatalf("panel %s, users %d, skipped %d, warnings %v", b.Panel, len(b.Users), b.Skipped, b.Warnings)
+	}
+	day := func(y int, m time.Month, d int) int64 { return time.Date(y, m, d, 0, 0, 0, 0, time.UTC).Unix() }
+	const gb = int64(1 << 30)
+	for i, want := range []User{
+		{Name: "بهرام کاوه", Enabled: true, DataLimit: 50 * gb, Used: 25 * gb / 2, ExpireAt: day(2027, 6, 2), ResetPeriod: "none"},
+		{Name: "مریم ۲", Enabled: true, DataLimit: 30 * gb, Used: 13 * gb / 4, ExpireAt: day(2028, 2, 11), ResetPeriod: "monthly", LastResetAt: day(2026, 11, 1), Note: "تمدید شده"},
+		{Name: "office-laptop", Enabled: true, DataLimit: 100 * gb, Used: 41 * gb, ExpireAt: day(2034, 12, 31), ResetPeriod: "daily", LastResetAt: day(2026, 11, 1)},
+		{Name: "Reza Karimi", Enabled: true, DataLimit: 20 * gb, DurationDays: 30, ResetPeriod: "none"},
+		{Name: "20260001", Enabled: true, DataLimit: 10 * gb, DurationDays: 60, ResetPeriod: "none"},
+		{Name: "🌟 سارا", Enabled: true, DataLimit: 15 * gb, Used: 3 * gb / 2, ExpireAt: day(2026, 2, 5), ResetPeriod: "none"},
+		{Name: "رضا", Enabled: true, DataLimit: 40 * gb, Used: gb / 2, DurationDays: 90, ResetPeriod: "none"},
+		{Name: "رضا", Enabled: true, DataLimit: 40 * gb, DurationDays: 90, ResetPeriod: "none"},
+		{Name: "💎", Enabled: true, DataLimit: 25 * gb, DurationDays: 30, ResetPeriod: "none"},
+		{Name: "مشتری خیلی خیلی قدیمی با یک نام بسیار بلند برای آزمایش کوتاه شدن نام کاربر", Enabled: true, DataLimit: 60 * gb, Used: 2 * gb, DurationDays: 180, ResetPeriod: "none"},
+		{Name: "كيان\u200cمهر ٣", Enabled: true, DataLimit: 35 * gb, DurationDays: 30, ResetPeriod: "none"},
+		{Name: "sleeping", DataLimit: 5 * gb, Used: gb / 4, ExpireAt: day(2026, 4, 1), ResetPeriod: "none"},
+	} {
+		got := b.Users[i]
+		if !isUUID(got.Key) || got.Key != got.UUID {
+			t.Errorf("%s: the link names the user by UUID: %q, %q", want.Name, got.Key, got.UUID)
+		}
+		want.Key, want.UUID = got.Key, got.UUID
+		if got != want {
+			t.Errorf("user %d\n got %+v\nwant %+v", i, got, want)
+		}
+	}
+
+	if len(b.Routes) != 2 || b.Routes[0].Path != "/ClientPath123/" || b.Routes[1].Path != "/OldPathOfBoth/" {
+		t.Fatalf("routes: %+v", b.Routes)
+	}
+	for _, rt := range b.Routes {
+		// not www.example.org, static.example.org (Reality's cover), files.example.net
+		// (a fake name) and ns.example.com (DNS tunnel): nobody's link is on those
+		if got := strings.Join(rt.Hosts, " "); got != "panel.example.com sub.example.com cdn.example.net" || rt.Scheme != "https" || rt.Port != 443 || rt.Guess {
+			t.Errorf("%s: %+v", rt.Path, rt)
+		}
+	}
+
+	left := map[string]int{}
+	for _, l := range b.Left {
+		if _, twice := left[l.Code]; twice || l.N <= 0 {
+			t.Errorf("left behind: %+v", l)
+		}
+		left[l.Code] = l.N
+	}
+	want := map[string]int{"admins": 2, "telegram": 1, "keys": 12, "names": 4, "wildcards": 1, "protocols": 5, "outbounds": 1, "servers": 1, "certificates": 1, "tags": 1, "settings": 23}
+	if !maps.Equal(left, want) {
+		t.Errorf("left behind\n got %v\nwant %v", left, want)
+	}
+}
+
+// hiddify reads a Hiddify backup written out in the test.
+func hiddify(t *testing.T, doc string) *Backup {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "hiddify.json")
+	if err := os.WriteFile(path, []byte(doc), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	b, err := Read(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+// Hiddify's 0 is "nothing left", Dunvex's is "no limit": a user who could
+// not use anything must not come in without limits.
+func TestHiddifyLimits(t *testing.T) {
+	user := func(extra string) string {
+		return `{"uuid":"aaaaaaaa-2222-3333-4444-555555555555","name":"u","enable":true,"mode":"no_reset",` + extra + `}`
+	}
+	read := func(extra string) User {
+		return hiddify(t, `{"users":[`+user(extra)+`],"domains":[],"hconfigs":[{"key":"proxy_path_client","value":"p","child_unique_id":""}]}`).Users[0]
+	}
+	if u := read(`"usage_limit_GB":0,"current_usage_GB":0,"package_days":30`); u.DataLimit != 1 {
+		t.Errorf("0 GB may use nothing: %+v", u)
+	}
+	if u := read(`"usage_limit_GB":1000000,"current_usage_GB":2,"package_days":30`); u.DataLimit != 0 || u.Used != 2<<30 {
+		t.Errorf("1,000,000 GB is the most Hiddify holds, its way to say no limit: %+v", u)
+	}
+	if u := read(`"usage_limit_GB":0.5,"current_usage_GB":0.25,"package_days":30`); u.DataLimit != 1<<29 || u.Used != 1<<28 {
+		t.Errorf("half a GB: %+v", u)
+	}
+	if u := read(`"usage_limit":5368709120,"current_usage":1073741824,"package_days":30`); u.DataLimit != 5<<30 || u.Used != 1<<30 {
+		t.Errorf("older backups count bytes: %+v", u)
+	}
+	if u := read(`"usage_limit_GB":10,"package_days":0,"start_date":"2026-03-01"`); u.ExpireAt != time.Date(2026, 3, 2, 0, 0, 0, 0, time.UTC).Unix() {
+		t.Errorf("0 days from 1 March: that day only: %+v", u)
+	}
+	if u := read(`"usage_limit_GB":10,"package_days":0,"start_date":null`); u.DurationDays != 1 || u.ExpireAt != 0 {
+		t.Errorf("0 days, not started: the day of the first connection: %+v", u)
+	}
+	if u := read(`"usage_limit_GB":10,"package_days":10000,"start_date":"2026-03-01"`); u.ExpireAt != time.Date(2026, 3, 1+10001, 0, 0, 0, 0, time.UTC).Unix() {
+		t.Errorf("10,000 days, the most Hiddify lets an admin enter: %+v", u)
+	}
+	for _, days := range []string{"99999999999", "1e18"} { // beyond what a date can be
+		if u := read(`"usage_limit_GB":10,"package_days":` + days + `,"start_date":"2026-03-01"`); u.ExpireAt < time.Date(2120, 1, 1, 0, 0, 0, 0, time.UTC).Unix() || u.ExpireAt > time.Date(2130, 1, 1, 0, 0, 0, 0, time.UTC).Unix() {
+			t.Errorf("%s days: a date far away: %+v", days, u)
+		}
+		if u := read(`"usage_limit_GB":10,"package_days":` + days); u.DurationDays != 36500 {
+			t.Errorf("%s days, not started: %+v", days, u)
+		}
+	}
+	if u := read(`"usage_limit_GB":10,"package_days":-1e18,"start_date":"2026-03-01"`); u.ExpireAt != time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC).Unix() {
+		t.Errorf("fewer than no days: over: %+v", u)
+	}
+}
+
+// Backups of several servers: the links are on the main one's path.
+func TestHiddifyMainServer(t *testing.T) {
+	b := hiddify(t, `{"users":[{"uuid":"aaaaaaaa-2222-3333-4444-555555555555","name":"u","usage_limit_GB":1,"package_days":1},{"uuid":"not-one","name":"x"}],
+	"childs":[{"id":3,"unique_id":"node-1"},{"id":0,"unique_id":"main-1"}],
+	"domains":[{"domain":"a.example.com","mode":"direct","child_unique_id":"main-1"},{"domain":"not a host","mode":"direct"},{"domain":"203.0.113.7","mode":"direct"}],
+	"hconfigs":[{"key":"proxy_path_client","value":"node","child_unique_id":"node-1"},{"key":"proxy_path_client","value":"main","child_unique_id":"main-1"}]}`)
+	if len(b.Routes) != 1 || b.Routes[0].Path != "/main/" || strings.Join(b.Routes[0].Hosts, " ") != "a.example.com 203.0.113.7" {
+		t.Errorf("routes: %+v", b.Routes)
+	}
+	left := map[string]int{}
+	for _, l := range b.Left {
+		left[l.Code] = l.N
+	}
+	if b.Skipped != 0 || left["noId"] != 1 || left["servers"] != 1 || left["names"] != 1 {
+		t.Errorf("skipped %d, left %v", b.Skipped, left)
 	}
 }
 

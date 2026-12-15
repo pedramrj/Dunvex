@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"net"
 	"os"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -22,10 +24,20 @@ func readHiddify(path string) (*Backup, error) {
 		return nil, err
 	}
 	defer f.Close()
+	type rows = []json.RawMessage // counted, not read
 	var doc struct {
-		Users    []map[string]any `json:"users"`
-		Domains  []map[string]any `json:"domains"`
-		Hconfigs json.RawMessage  `json:"hconfigs"`
+		Users     []map[string]any `json:"users"`
+		Domains   []map[string]any `json:"domains"`
+		Hconfigs  json.RawMessage  `json:"hconfigs"`
+		Childs    []map[string]any `json:"childs"`
+		Admins    rows             `json:"admin_users"`
+		Proxies   rows             `json:"proxies"`
+		Templates rows             `json:"proxy_templates"`
+		Customs   rows             `json:"custom_proxies"`
+		Outbounds rows             `json:"outbounds"`
+		Servers   rows             `json:"server_ips"`
+		Certs     rows             `json:"tls_store"`
+		Tags      rows             `json:"tags"`
 	}
 	if err := json.NewDecoder(f).Decode(&doc); err != nil {
 		return nil, fmt.Errorf("the JSON file cannot be read: %w", err)
@@ -33,8 +45,8 @@ func readHiddify(path string) (*Backup, error) {
 	if doc.Users == nil || len(doc.Hconfigs) == 0 {
 		return nil, errors.New("the JSON file is not a Hiddify Manager backup (it has no users and settings)")
 	}
-	conf := hiddifyConfig(doc.Hconfigs)
 	b := &Backup{Panel: Hiddify}
+	noID, telegram, keys := 0, 0, 0
 	for _, m := range doc.Users {
 		if asBool(m["deleted"], false) {
 			b.Skipped++
@@ -42,43 +54,45 @@ func readHiddify(path string) (*Backup, error) {
 		}
 		id := strings.ToLower(asString(m["uuid"]))
 		if !isUUID(id) {
-			b.Skipped++
+			noID++
 			continue
 		}
-		u := User{Name: asString(m["name"]), Key: id, UUID: id, ResetPeriod: "none", Note: asString(m["comment"])}
-		if u.Name == "" {
-			u.Name = "user-" + id[:8]
+		if asInt(m["telegram_id"]) != 0 {
+			telegram++
 		}
-		u.Enabled = asBool(m["enable"], true)
-		mode := strings.TrimPrefix(strings.ToLower(asString(m["mode"])), "usermode.")
-		if mode == "disable" { // up to v7: "no reset" and turned off
-			u.Enabled = false
-		} else if p, ok := resetOf(mode); ok {
-			u.ResetPeriod = p
+		if asString(m["wg_pk"]) != "" || asString(m["ed25519_private_key"]) != "" {
+			keys++
 		}
-		u.DataLimit = gigabytes(m["usage_limit_GB"], m["usage_limit"])
-		u.Used = gigabytes(m["current_usage_GB"], m["current_usage"])
-		days := int(asInt(m["package_days"]))
-		if start := asMillis(m["start_date"]); start > 0 && days > 0 {
-			day := time.UnixMilli(start).UTC().Truncate(24 * time.Hour)
-			u.ExpireAt = day.AddDate(0, 0, days).Unix()
-		} else if days > 0 {
-			u.DurationDays = days // not started yet: the clock starts at the first connection
-		}
-		b.Users = append(b.Users, u)
+		b.Users = append(b.Users, hiddifyUser(m, id))
 	}
 
 	// the names the users' links used
 	var hosts []string
+	names, wildcards := 0, 0
 	for _, d := range doc.Domains {
-		switch strings.ToLower(strings.TrimPrefix(strings.ToLower(asString(d["mode"])), "domaintype.")) {
-		case "fake", "reality", "special_reality_tcp", "special_reality_xtls", "special_reality_grpc":
-			continue // names of other sites, or for configs alone
-		}
-		if h := asString(d["domain"]); h != "" && !strings.Contains(h, "*") {
+		h := strings.TrimSpace(asString(d["domain"]))
+		switch {
+		case h == "":
+		case !hiddifyOwn(d):
+			names++
+		case strings.HasPrefix(h, "*."):
+			wildcards++ // which names under it the links had is not in the backup
+		case net.ParseIP(h) == nil && !hostName(h):
+			names++
+		default:
 			hosts = append(hosts, h)
 		}
 	}
+	main := map[string]bool{"": true, "default": true, "0": true}
+	nodes := 0
+	for _, c := range doc.Childs {
+		if asInt(c["id"]) == 0 {
+			main[asString(c["unique_id"])] = true // the main server; the others are nodes
+		} else {
+			nodes++
+		}
+	}
+	conf, settings := hiddifyConfig(doc.Hconfigs, main)
 	var paths []string
 	for _, k := range []string{"proxy_path_client", "proxy_path"} {
 		if p := strings.Trim(conf[k], "/ "); p != "" && !contains(paths, p) {
@@ -91,8 +105,98 @@ func readHiddify(path string) (*Backup, error) {
 	for _, p := range paths {
 		b.Routes = append(b.Routes, Route{Scheme: "https", Hosts: hosts, Port: 443, Path: "/" + p + "/"})
 	}
+
+	b.leave("noId", noID)
+	b.leave("admins", len(doc.Admins))
+	b.leave("telegram", telegram)
+	b.leave("keys", keys)
+	b.leave("names", names)
+	b.leave("wildcards", wildcards)
+	b.leave("protocols", len(doc.Proxies)+len(doc.Templates)+len(doc.Customs))
+	b.leave("outbounds", len(doc.Outbounds))
+	b.leave("servers", len(doc.Servers)+nodes)
+	b.leave("certificates", len(doc.Certs))
+	b.leave("tags", len(doc.Tags))
+	b.leave("settings", settings)
 	return b, nil
 }
+
+// hiddifyUser is one user, with Hiddify's rules for what is left to them.
+func hiddifyUser(m map[string]any, id string) User {
+	u := User{Name: asString(m["name"]), Key: id, UUID: id, ResetPeriod: "none", Note: asString(m["comment"])}
+	if u.Name == "" {
+		u.Name = "user-" + id[:8]
+	}
+	u.Enabled = asBool(m["enable"], true)
+	mode := strings.TrimPrefix(strings.ToLower(asString(m["mode"])), "usermode.")
+	if mode == "disable" { // up to v7: "no reset" and turned off
+		u.Enabled = false
+	} else if p, ok := resetOf(mode); ok {
+		u.ResetPeriod = p
+	}
+	if u.ResetPeriod != "none" {
+		u.LastResetAt = asMillis(m["last_reset_time"]) / 1000
+	}
+
+	if m["usage_limit_GB"] != nil || m["usage_limit"] != nil {
+		u.DataLimit = gigabytes(m["usage_limit_GB"], m["usage_limit"])
+		switch {
+		case u.DataLimit <= 0:
+			u.DataLimit = 1 // nothing may be used; 0 is "no limit" here
+		case u.DataLimit >= hiddifyMost:
+			u.DataLimit = 0
+		}
+	}
+	u.Used = gigabytes(m["current_usage_GB"], m["current_usage"])
+
+	// Hiddify's own limit is 10,000 days; a date must stay one a page can show
+	days := int(max(-1, min(asInt(m["package_days"]), 36500)))
+	if start := asMillis(m["start_date"]); start > 0 && m["package_days"] != nil {
+		// Hiddify counts whole days and lets the user in on the last one too
+		// (remaining_days 0), so it ends where the day after begins
+		day := time.UnixMilli(start).UTC().Truncate(24 * time.Hour)
+		u.ExpireAt = day.AddDate(0, 0, days+1).Unix()
+	} else if days > 0 {
+		u.DurationDays = days // not started yet: the clock starts at the first connection
+	} else if m["package_days"] != nil {
+		u.DurationDays = 1 // 0 days: the day of the first connection
+	}
+	return u
+}
+
+// hiddifyOwn reports whether a domain is the server's own, so links can be
+// on it: not the name of another site it hides behind, nor one for DNS alone.
+func hiddifyOwn(d map[string]any) bool {
+	word := func(v any) string {
+		s := strings.ToLower(asString(v))
+		return s[strings.LastIndexByte(s, '.')+1:] // "FakeMode.valid"
+	}
+	if f := word(d["fake_mode"]); f != "" { // newer backups say it here
+		return f == "valid"
+	}
+	switch word(d["mode"]) {
+	case "fake", "reality", "special_reality_tcp", "special_reality_xtls", "special_reality_grpc":
+		return false
+	}
+	return true
+}
+
+var hostLabel = regexp.MustCompile(`^[A-Za-z0-9_]([A-Za-z0-9_-]*[A-Za-z0-9_])?$`)
+
+// hostName reports whether h can be the name in a link.
+func hostName(h string) bool {
+	labels := strings.Split(strings.TrimSuffix(h, "."), ".")
+	for _, l := range labels {
+		if len(l) > 63 || !hostLabel.MatchString(l) {
+			return false
+		}
+	}
+	return len(labels) > 1 && len(h) <= 253
+}
+
+// hiddifyMost is the most data Hiddify lets a user have (1,000,000 GB): its
+// owners' way to say "no limit".
+const hiddifyMost = 1_000_000 * gib
 
 // gigabytes reads Hiddify's GiB figure, or the byte count older exports have.
 func gigabytes(gb, bytes any) int64 {
@@ -101,8 +205,8 @@ func gigabytes(gb, bytes any) int64 {
 		if f <= 0 || math.IsNaN(f) {
 			return 0
 		}
-		if f > 1<<30 { // over a billion GiB: unlimited in practice
-			return 0
+		if f > 1<<30 { // over a billion GiB would not fit
+			f = 1 << 30
 		}
 		return int64(math.Round(f * gib))
 	}
@@ -110,12 +214,12 @@ func gigabytes(gb, bytes any) int64 {
 }
 
 // hiddifyConfig reads the settings: a list of {key, value, child_unique_id}
-// (the main panel's first) or, in older backups, one object.
-func hiddifyConfig(raw json.RawMessage) map[string]string {
+// (the main server's first, main holding the ids that name it) or, in older
+// backups, one object. It also says how many there are.
+func hiddifyConfig(raw json.RawMessage, main map[string]bool) (map[string]string, int) {
 	out := map[string]string{}
 	var list []map[string]any
 	if json.Unmarshal(raw, &list) == nil {
-		main := map[string]bool{"": true, "default": true, "0": true}
 		for _, pass := range []bool{true, false} {
 			for _, c := range list {
 				k := asString(c["key"])
@@ -131,7 +235,7 @@ func hiddifyConfig(raw json.RawMessage) map[string]string {
 				out[k] = asString(c["value"])
 			}
 		}
-		return out
+		return out, len(list)
 	}
 	var obj map[string]any
 	if json.Unmarshal(raw, &obj) == nil {
@@ -139,5 +243,5 @@ func hiddifyConfig(raw json.RawMessage) map[string]string {
 			out[k] = asString(v)
 		}
 	}
-	return out
+	return out, len(out)
 }

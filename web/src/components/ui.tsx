@@ -63,11 +63,11 @@ export function IconButton({ label, className, children, tone, tip = true, ...re
 }
 
 /** Opens a confirmation dialog before a destructive action. */
-export function ConfirmButton({ onConfirm, children, icon, size = "sm", title, body }: { onConfirm: () => void; children: ReactNode; icon?: ReactNode; size?: "sm" | "md"; title?: string; body?: string }) {
+export function ConfirmButton({ onConfirm, children, icon, size = "sm", title, body, className }: { onConfirm: () => void; children: ReactNode; icon?: ReactNode; size?: "sm" | "md"; title?: string; body?: string; className?: string }) {
   const confirm = useConfirm();
   const { t } = useI18n();
   return (
-    <Button size={size} variant="quiet" className="hover:!text-bad hover:!bg-bad/10" icon={icon}
+    <Button size={size} variant="quiet" className={cx("hover:!text-bad hover:!bg-bad/10", className)} icon={icon}
       onClick={async () => { if (await confirm({ title: title ?? String(children), body: body ?? t("confirmDelete"), danger: true })) onConfirm(); }}>
       {children}
     </Button>

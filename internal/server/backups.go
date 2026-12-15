@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/pedramrj/dunvex/internal/backup"
+	"github.com/pedramrj/dunvex/internal/migrate"
+	"github.com/pedramrj/dunvex/internal/store"
 )
 
 // Automatic backups (see the backup package): the schedule, the copies on
@@ -67,7 +69,7 @@ func (s *Server) getBackups(w http.ResponseWriter, r *http.Request) {
 			"s3": bucketView{Endpoint: get(backup.KeyS3Endpoint, ""), Region: get(backup.KeyS3Region, ""), Bucket: get(backup.KeyS3Bucket, ""),
 				Prefix: get(backup.KeyS3Prefix, ""), Access: get(backup.KeyS3Access, ""), SecretSet: get(backup.KeyS3Secret, "") != ""},
 		},
-		"files": b.List(), "runs": b.Runs(), "next": b.Next(), "telegram": tg,
+		"files": b.List(), "runs": b.Runs(), "next": b.Next(), "telegram": tg, "lastRestore": backup.LastRestore(s.St),
 	})
 }
 
@@ -228,68 +230,58 @@ func (s *Server) restoreStored(w http.ResponseWriter, r *http.Request) {
 	s.restoreFrom(w, r, data, in.Passphrase, name)
 }
 
-// restoreFiles puts a bundle's files back (backup.RestoreFiles).
-func (s *Server) restoreFiles(files map[string][]byte) error {
-	return backup.RestoreFiles(files, map[string]string{backup.DirCerts: s.CertDir(), backup.DirReceipts: s.ReceiptDir(), backup.DirSupport: s.SupportDir()}, time.Now())
-}
-
 // restoreFrom opens a backup (a bundle, or a database alone: plain, gzipped
-// or encrypted, with the passphrase given, else the saved one), keeps a safety
-// copy of the database, puts a bundle's files back, and swaps the database in
-// at a restart.
+// or encrypted, with the passphrase given, else the saved one) and stages it
+// for a restart, where it replaces the panel: all of it, or nothing. What
+// cannot be restored is refused here, before anything changes.
 func (s *Server) restoreFrom(w http.ResponseWriter, r *http.Request, data []byte, pass, from string) {
 	if pass == "" {
 		pass = s.St.GetSetting(backup.KeyPassphrase, "")
 	}
 	up, err := backup.Unpack(data, pass)
+	if errors.Is(err, backup.ErrPassphrase) {
+		writeJSON(w, 400, map[string]any{"error": err.Error(), "needPassphrase": true})
+		return
+	}
+	if err == nil {
+		err = up.Check(s.St)
+	}
 	if err != nil {
-		code := 400
-		if errors.Is(err, backup.ErrPassphrase) {
-			writeJSON(w, 400, map[string]any{"error": err.Error(), "needPassphrase": true})
-			return
+		if errors.Is(err, store.ErrNotDunvex) {
+			// another panel's backup: the page takes it to the place that reads it
+			if b := migrate.Sniff(data); b != nil {
+				writeJSON(w, 400, map[string]any{"error": b.NotRestore(), "panel": b.Panel, "title": migrate.Title(b.Panel), "users": len(b.Users)})
+				return
+			}
 		}
-		fail(w, code, err.Error())
+		fail(w, 400, err.Error())
 		return
 	}
-	db := up.DB
-	ensureDir(s.BackupDir())
-	tmp := filepath.Join(s.BackupDir(), "restore-upload"+backup.Ext(db))
-	if err := os.WriteFile(tmp, db, 0o600); err != nil {
-		fail(w, 500, err.Error())
-		return
-	}
-	// the safety copy must exist before anything is replaced: without it, nothing happens
+	// the safety copy must exist before anything is staged: without it, nothing happens
 	// (a second restore in the same second gets a name of its own)
+	ensureDir(s.BackupDir())
 	safety := backup.FreeName(filepath.Join(s.BackupDir(), "before-restore-"+time.Now().Format("20060102-150405")), ".dump")
 	if err := s.St.Backup(safety); err != nil {
-		os.Remove(tmp)
 		fail(w, 500, "no restore: the safety copy of the current database failed: "+err.Error())
 		return
 	}
-	// a bundle's files: the identity nodes pin, certificates, media
-	if err := s.restoreFiles(up.Files); err != nil {
-		os.Remove(tmp)
-		fail(w, 500, "no restore: "+err.Error())
-		return
-	}
-	if err := os.WriteFile(filepath.Join(s.Home, "restore.pending"), []byte(tmp), 0o600); err != nil {
-		os.Remove(tmp)
+	if err := backup.Stage(s.Home, up.Plain, from, safety); err != nil {
 		fail(w, 500, "no restore: it could not be staged: "+err.Error())
 		return
 	}
-	s.St.Log("settings", "%s restored the database from %s; the panel restarts", adminOf(r).Username, from)
+	s.St.Log("settings", "%s restores the panel from %s; it restarts for that", adminOf(r).Username, from)
 	writeJSON(w, 200, map[string]bool{"ok": true})
 	if s.Restart != nil {
 		go func() { time.Sleep(time.Second); s.Restart() }()
 	}
 }
 
-// restore takes an uploaded backup: .db, .db.gz or an encrypted .enc.
+// restore takes an uploaded backup in any of its forms (see backup.Unpack).
 func (s *Server) restore(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 512<<20)
 	f, hdr, err := r.FormFile("file")
 	if err != nil {
-		fail(w, 400, "upload a backup file (.db, .db.gz or .enc)")
+		fail(w, 400, "upload a backup file (.tar, .dump, .db, .db.gz or .enc)")
 		return
 	}
 	defer f.Close()
@@ -298,5 +290,5 @@ func (s *Server) restore(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "the upload did not finish")
 		return
 	}
-	s.restoreFrom(w, r, data, r.FormValue("passphrase"), "an upload ("+hdr.Filename+")")
+	s.restoreFrom(w, r, data, r.FormValue("passphrase"), hdr.Filename)
 }
