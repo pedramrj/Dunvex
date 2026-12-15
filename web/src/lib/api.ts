@@ -344,7 +344,12 @@ export interface BackupInfo {
   runs: BackupRun[];
   next: number;
   telegram: { configured: boolean; admins: number };
+  lastRestore: RestoreOutcome | null;
 }
+
+/** How the last restore went. It runs while the panel restarts; with an error, nothing was changed. */
+/** With an error nothing was changed, unless it is broken too: then the old database did not go back either. */
+export interface RestoreOutcome { at: number; from: string; rows?: number; error?: string; broken?: boolean }
 
 /** One pgBackRest backup (point-in-time recovery). */
 export interface PITRBackup { label: string; type: "full" | "diff" | "incr"; start: number; stop: number; size: number; repo: number; error: boolean }

@@ -13,6 +13,7 @@ import { ago, cx } from "./lib/format";
 import { useI18n, type Key } from "./lib/i18n";
 import { LangButton, langCommands } from "./components/LangPicker";
 import { usePrefs, useHotkey, type Theme } from "./lib/prefs";
+import { forgetRestore } from "./lib/restored";
 import { Avatar, Button, ConfirmProvider, Dot, EventMsg, Kbd, Menu, RingDefs, Spinner, useEscape, useToast } from "./components/ui";
 import { eventText } from "./lib/events";
 import { Logo, Wordmark } from "./components/Logo";
@@ -218,7 +219,7 @@ function Shell({ me, reload, onOut }: { me: Me; reload: () => void; onOut: () =>
   const items = navItems.filter((x) => (scoped(role) ? scopedPages[role]?.includes(x.page) : can(role, x.need)) && (x.page !== "wallet" || role === "reseller"));
   const home: Page = items.some((x) => x.page === "overview") ? "overview" : items[0]?.page ?? "settings";
   const page: Page = route.page === "mission" && isAdmin ? "mission" : items.some((x) => x.page === route.page) ? route.page : home;
-  const logout = () => api("logout", { method: "POST" }).finally(onOut);
+  const logout = () => { forgetRestore(); api("logout", { method: "POST" }).finally(onOut); }; // not signed out by a restore
   const ctx = { me, reload, status, events, unread, markRead };
 
   if (page === "mission") {

@@ -122,13 +122,17 @@ func TestBackupAPI(t *testing.T) {
 	if code, out := owner.do("POST", "/backups/"+name+"/restore", nil); code != 200 {
 		t.Fatalf("restore: %d %v", code, out)
 	}
-	pending, _ := os.ReadFile(filepath.Join(dir, "restore.pending"))
+	var staged struct{ Safety string } // the way back, should that start die in the middle
+	if b, err := os.ReadFile(filepath.Join(dir, "restore.pending")); err != nil || json.Unmarshal(b, &staged) != nil ||
+		!strings.HasPrefix(filepath.Base(staged.Safety), "before-restore-") || st.CheckBackup(staged.Safety) != nil {
+		t.Errorf("staged without the copy from before: %s %v", b, err)
+	}
 	st2, err := store.Open(pgtest.DSN(t))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st2.RestoreFile(strings.TrimSpace(string(pending))); err != nil {
-		t.Fatal(err)
+	if o := backup.RestoreStaged(dir, st2); o == nil || o.Error != "" || o.From != name {
+		t.Fatalf("at the next start: %+v", o)
 	}
 	if _, err := st2.UserByName("alice"); err != nil {
 		t.Fatal("the restored database lacks alice")

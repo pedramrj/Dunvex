@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/pedramrj/dunvex/internal/backup"
 	"github.com/pedramrj/dunvex/internal/node"
 )
 
@@ -46,7 +47,7 @@ func TestFullBackupMovesTheIdentity(t *testing.T) {
 	res.Body.Close()
 
 	// panel B: a new server, its own fresh identity
-	b, _, ownerB, baseB := safetyServer(t)
+	b, stB, ownerB, baseB := safetyServer(t)
 	certB, _, _ := node.LoadOrCreateCert(filepath.Join(b.Home, "certs"), "panel-client", "dunvex-panel")
 	if bytes.Equal(certA.Certificate[0], certB.Certificate[0]) {
 		t.Fatal("the test needs two different identities")
@@ -71,14 +72,18 @@ func TestFullBackupMovesTheIdentity(t *testing.T) {
 	if res.StatusCode != 200 {
 		t.Fatalf("restore on B: %d %s", res.StatusCode, msg)
 	}
+	// the files wait for the database: they change together, at the restart
+	if now, _, err := node.LoadOrCreateCert(filepath.Join(b.Home, "certs"), "panel-client", "dunvex-panel"); err != nil || !bytes.Equal(now.Certificate[0], certB.Certificate[0]) {
+		t.Fatalf("B's identity changed before its database: %v", err)
+	}
+	if o := backup.RestoreStaged(b.Home, stB); o == nil || o.Error != "" {
+		t.Fatalf("at the next start: %+v", o)
+	}
 	got, _, err := node.LoadOrCreateCert(filepath.Join(b.Home, "certs"), "panel-client", "dunvex-panel")
 	if err != nil || !bytes.Equal(got.Certificate[0], certA.Certificate[0]) {
 		t.Fatalf("B should now be A to the nodes: %v", err)
 	}
 	if r, _ := os.ReadFile(filepath.Join(b.ReceiptDir(), "r1.jpg")); string(r) != "JPEG" {
 		t.Error("A's receipt is not on B")
-	}
-	if _, err := os.Stat(filepath.Join(b.Home, "restore.pending")); err != nil {
-		t.Error("the database was not staged for the restart")
 	}
 }

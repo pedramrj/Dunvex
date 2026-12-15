@@ -164,21 +164,50 @@ func schema() []string {
 	return out
 }
 
-// migrateLock keeps two processes (the panel and a `dunvex` command) from
-// changing the tables at the same moment.
-const migrateLock = 4242001
+// What two processes (the panel and a `dunvex` command) must not do to the
+// database at the same moment.
+const (
+	migrateLock = 4242001 // change the tables
+	restoreLock = 4242002 // restore a backup
+)
+
+// lock waits for one of these locks and holds it on a connection of its own
+// until done is called (or this process ends).
+func (s *Store) lock(ctx context.Context, key int) (conn *sql.Conn, done func(), err error) {
+	if conn, err = s.DB.Conn(ctx); err != nil {
+		return nil, nil, err
+	}
+	if _, err := conn.ExecContext(ctx, `SELECT pg_advisory_lock(?)`, key); err != nil {
+		conn.Close()
+		return nil, nil, err
+	}
+	return conn, func() {
+		conn.ExecContext(ctx, `SELECT pg_advisory_unlock(?)`, key)
+		conn.Close()
+	}, nil
+}
+
+// LockRestore waits until no other process restores a backup into this
+// database, and keeps others waiting until done is called.
+func (s *Store) LockRestore() (done func(), err error) {
+	_, unlock, err := s.lock(context.Background(), restoreLock)
+	return func() { unlock(); s.newConns() }, err
+}
+
+// newConns closes the connections nobody uses: after a restore made the tables
+// anew, they may have cached statements for the old ones.
+func (s *Store) newConns() {
+	s.DB.SetMaxIdleConns(0)
+	s.DB.SetMaxIdleConns(5) // as Open has it
+}
 
 func (s *Store) migrate() error {
 	ctx := context.Background()
-	conn, err := s.DB.Conn(ctx)
+	conn, done, err := s.lock(ctx, migrateLock)
 	if err != nil {
 		return err
 	}
-	defer conn.Close()
-	if _, err := conn.ExecContext(ctx, `SELECT pg_advisory_lock(?)`, migrateLock); err != nil {
-		return err
-	}
-	defer conn.ExecContext(ctx, `SELECT pg_advisory_unlock(?)`, migrateLock)
+	defer done()
 	for _, m := range schema() {
 		if _, err := conn.ExecContext(ctx, m); err != nil {
 			return fmt.Errorf("migrate: %w", err)
@@ -230,13 +259,20 @@ func (s *Store) SetSettings(kv map[string]string) error {
 	if err != nil {
 		return err
 	}
+	defer tx.Rollback()
+	if err := setSettings(tx, kv); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func setSettings(q execer, kv map[string]string) error {
 	for k, v := range kv {
-		if _, err := tx.Exec(`INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value`, k, v); err != nil {
-			tx.Rollback()
+		if _, err := q.Exec(`INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value`, k, v); err != nil {
 			return err
 		}
 	}
-	return tx.Commit()
+	return nil
 }
 
 // AllSettings returns every setting.
@@ -325,11 +361,13 @@ func (s *Store) oneAdmin(where string, args ...any) (*Admin, error) {
 	return a, err
 }
 
-// AdminCount returns the number of admins.
-func (s *Store) AdminCount() int {
+// NoAdmin says that nobody has set this panel up yet. That opens the first-run
+// setup to whoever holds its link, so a count that could not be read is no: the
+// database being away for a moment does not make a panel new.
+func (s *Store) NoAdmin() bool {
 	var n int
-	s.DB.QueryRow(`SELECT COUNT(*) FROM admins`).Scan(&n)
-	return n
+	err := s.DB.QueryRow(`SELECT COUNT(*) FROM admins`).Scan(&n)
+	return err == nil && n == 0
 }
 
 // AdminByName finds an admin.

@@ -1,9 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { CircleAlert, CircleCheck, Cloud, Download, HardDriveDownload, History, KeyRound, Lock, RotateCcw, Send, ShieldCheck, Timer, Trash2, Upload } from "lucide-react";
-import { api, BASE, type BackupFile, type BackupInfo, type BackupRun, type PITRInfo } from "../lib/api";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { CircleAlert, CircleCheck, Cloud, Download, HardDriveDownload, History, KeyRound, Loader2, Lock, RotateCcw, Send, ShieldCheck, Timer, Trash2, Upload } from "lucide-react";
+import { api, BASE, type BackupFile, type BackupInfo, type BackupRun, type PITRInfo, type RestoreOutcome } from "../lib/api";
 import { ago, bytes, cx, dateTime, until } from "../lib/format";
 import { useI18n, type Key } from "../lib/i18n";
+import { forgetRestore, noteRestore } from "../lib/restored";
 import { Badge, Button, ConfirmButton, Dialog, Input, Label, Panel, Select, Skeleton, Toggle, useConfirm, useToast } from "./ui";
+import { ErrText } from "./ErrText";
 import { MigratePanel } from "./Migrate";
 
 const reasonKey: Record<string, Key> = { schedule: "bkReasonSchedule", manual: "bkReasonManual", update: "bkReasonUpdate" };
@@ -13,15 +15,17 @@ export function BackupsTab() {
   const { t } = useI18n();
   const [info, setInfo] = useState<BackupInfo | null>(null);
   const [err, setErr] = useState("");
+  // another panel's backup given to Restore: the import reads it
+  const [theirs, setTheirs] = useState<File | null>(null);
   const load = useCallback(() => api<BackupInfo>("backups").then((r) => { setInfo(r); setErr(""); }).catch((e) => setErr(e.message)), []);
   useEffect(() => { load(); }, [load]);
-  if (!info) return err ? <p className="text-bad text-[13px]">{err}</p> : <div className="grid gap-4"><Skeleton className="h-64" /><Skeleton className="h-48" /></div>;
+  if (!info) return err ? <ErrText raw={err} className="text-bad" /> : <div className="grid gap-4"><Skeleton className="h-64" /><Skeleton className="h-48" /></div>;
   return (
     <div className="flex flex-col gap-[var(--gap)]">
       <Schedule info={info} onSaved={setInfo} />
       <BucketPanel info={info} onSaved={setInfo} />
-      <Stored info={info} reload={load} />
-      <MigratePanel />
+      <Stored info={info} onInfo={setInfo} reload={load} onTheirs={setTheirs} />
+      <MigratePanel given={theirs} />
       <PointInTime />
       {info.runs.length > 0 && <Runs runs={info.runs} />}
       <p className="text-[12px] text-ink3 leading-relaxed px-1">{t("bkWhat")}</p>
@@ -124,14 +128,61 @@ function BucketPanel({ info, onSaved }: { info: BackupInfo; onSaved: (i: BackupI
   );
 }
 
-function Stored({ info, reload }: { info: BackupInfo; reload: () => void }) {
+/** Whether a file cannot be a Dunvex backup by its first letters: JSON and zip are another panel's. */
+const notOurs = async (f: File) => {
+  const b = new Uint8Array(await f.slice(0, 64).arrayBuffer());
+  const s = new TextDecoder().decode(b).replace(/^\uFEFF/, "").trimStart();
+  return s.startsWith("{") || s.startsWith("[") || s.startsWith("PK");
+};
+
+/** A line that stays on the page: a restore that runs, or how the last one went. An answer to a
+ *  button (show) comes into view: on a phone the button can be screens further down the list. */
+function Notice({ tone, icon, show, children }: { tone: "bad" | "info"; icon: ReactNode; show?: boolean; children: ReactNode }) {
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (show) box.current?.scrollIntoView({ block: "nearest" }); }, [show]);
+  return (
+    <div ref={box} role={tone === "bad" ? "alert" : "status"}
+      className={cx("scroll-my-24 mb-4 flex items-start gap-3 rounded-xl border px-3.5 py-3 text-[13px] leading-6", tone === "bad" ? "border-bad/35 bg-bad/[.06]" : "border-primary/30 bg-primary/[.07]")}>
+      <span className={cx("shrink-0 mt-1", tone === "bad" ? "text-bad" : "text-primary2")}>{icon}</span>
+      <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">{children}</div>
+    </div>
+  );
+}
+
+const WEEK = 7 * 86400;
+
+function Stored({ info, onInfo, reload, onTheirs }: { info: BackupInfo; onInfo: (i: BackupInfo) => void; reload: () => void; onTheirs: (f: File) => void }) {
   const { t, lang, n } = useI18n();
   const toast = useToast();
   const confirm = useConfirm();
   const file = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState("");
   const [ask, setAsk] = useState<{ run: (pass: string) => Promise<unknown> } | null>(null);
+  const [err, setErr] = useState("");
+  // a restore on its way: its file, and when the one before it ran
+  const [running, setRunning] = useState<{ name: string; since: number } | null>(null);
   const offsiteOn = info.settings.telegram && info.telegram.configured || !!info.settings.s3.endpoint;
+  const last = info.lastRestore;
+
+  // it runs while the panel restarts: wait for the panel, then say how it went
+  // (a panel that does not know this browser any more says so on its sign-in page)
+  useEffect(() => {
+    if (!running) return;
+    let timer = 0, gone = false;
+    const again = () => { if (!gone) timer = window.setTimeout(look, 2500); };
+    const look = () => {
+      api<BackupInfo>("backups").then((r) => {
+        if (gone) return;
+        if ((r.lastRestore?.at ?? 0) === running.since) return again();
+        forgetRestore();
+        onInfo(r);
+        setRunning(null);
+        if (!r.lastRestore?.error) toast(t("bkRestored"));
+      }).catch(again);
+    };
+    again();
+    return () => { gone = true; window.clearTimeout(timer); };
+  }, [running]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const make = (offsite: boolean) => {
     setBusy(offsite ? "off" : "here");
@@ -140,34 +191,56 @@ function Stored({ info, reload }: { info: BackupInfo; reload: () => void }) {
       .catch((e) => toast(e.message, "error")).finally(() => setBusy(""));
   };
   // a restore that needs the passphrase asks for it, then tries again
-  const restoreWith = (run: (pass: string) => Promise<unknown>) =>
-    run("").then(() => toast(t("restartPanel"))).catch((e: any) => {
-      if (e?.data?.needPassphrase || /passphrase/i.test(e.message)) setAsk({ run });
-      else toast(e.message, "error");
-    });
+  const restoreWith = (name: string, send: (pass: string) => Promise<unknown>, fl?: File) => {
+    const run = (pass: string) => send(pass).then(() => { noteRestore(); setRunning({ name, since: last?.at ?? 0 }); });
+    setErr("");
+    setBusy("restore");
+    run("").catch((e: any) => {
+      if (e?.data?.needPassphrase) setAsk({ run });
+      else if (e?.data?.panel && fl) onTheirs(fl); // 3X-UI, Marzban or Hiddify: its users come in below
+      else setErr(e.message);
+    }).finally(() => setBusy(""));
+  };
+  const sure = (f: { name: string; size: number }) => confirm({
+    title: t("bkRestoreTitle"), body: t("bkRestoreBody"), danger: true, confirmLabel: t("restore"),
+    content: <div className="mt-3 rounded-xl border border-hair px-3 py-2"><FileName name={f.name} /><span className="num text-[12px] text-ink3">{bytes(f.size, lang)}</span></div>,
+  });
   const restoreStored = async (f: BackupFile) => {
-    if (!(await confirm({ title: t("bkRestoreTitle"), body: t("bkRestoreBody").replace("{name}", f.name), danger: true, confirmLabel: t("restore") }))) return;
-    restoreWith((pass) => api(`backups/${encodeURIComponent(f.name)}/restore`, { body: { passphrase: pass } }));
+    if (await sure(f)) restoreWith(f.name, (pass) => api(`backups/${encodeURIComponent(f.name)}/restore`, { body: { passphrase: pass } }));
   };
   // choosing a file changes nothing by itself: the restore waits for an explicit yes
   const upload = async (fl: File) => {
-    if (!(await confirm({ title: t("bkRestoreTitle"), body: t("bkRestoreBody").replace("{name}", `${fl.name} (${(fl.size / 1048576).toFixed(1)} MB)`), danger: true, confirmLabel: t("restore") }))) return;
-    restoreWith((pass) => {
+    setErr("");
+    if (await notOurs(fl).catch(() => false)) return onTheirs(fl);
+    if (!(await sure(fl))) return;
+    restoreWith(fl.name, (pass) => {
       const form = new FormData();
       form.append("file", fl);
       if (pass) form.append("passphrase", pass);
       return api("restore", { form });
-    });
+    }, fl);
   };
 
   return (
     <Panel icon={<HardDriveDownload className="size-4" />} title={t("bkStored")} sub={n(info.files.length)}>
+      {running ? (
+        <Notice show tone="info" icon={<Loader2 className="size-4 animate-spin" />}>
+          <span className="block font-medium text-ink">{t("bkRestoring")}</span>
+          <FileName name={running.name} />
+          <span className="block text-[12.5px] text-ink2">{t("bkRestoringHint")}</span>
+        </Notice>
+      ) : err ? (
+        <Notice show tone="bad" icon={<CircleAlert className="size-4" />}><ErrText raw={err} /></Notice>
+      ) : last?.error && (last.broken || Date.now() / 1000 - last.at < WEEK) ? (
+        <Notice tone="bad" icon={<CircleAlert className="size-4" />}><LastFailed last={last} /></Notice>
+      ) : null}
       <div className="flex flex-wrap gap-2 mb-3">
-        <Button size="sm" variant="primary" icon={<HardDriveDownload className="size-4" />} loading={busy === "here"} disabled={!!busy} onClick={() => make(false)}>{t("bkNow")}</Button>
-        {offsiteOn && <Button size="sm" icon={<Send className="size-4" />} loading={busy === "off"} disabled={!!busy} onClick={() => make(true)}>{t("bkNowOffsite")}</Button>}
-        <Button size="sm" icon={<Upload className="size-4" />} onClick={() => file.current?.click()}>{t("bkUpload")}</Button>
+        <Button size="sm" variant="primary" icon={<HardDriveDownload className="size-4" />} loading={busy === "here"} disabled={!!busy || !!running} onClick={() => make(false)}>{t("bkNow")}</Button>
+        {offsiteOn && <Button size="sm" icon={<Send className="size-4" />} loading={busy === "off"} disabled={!!busy || !!running} onClick={() => make(true)}>{t("bkNowOffsite")}</Button>}
+        <Button size="sm" icon={<Upload className="size-4" />} loading={busy === "restore"} disabled={!!busy || !!running} onClick={() => file.current?.click()}>{t("bkUpload")}</Button>
       </div>
-      <input ref={file} type="file" accept=".tar,.dump,.db,.gz,.enc" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) upload(f); }} />
+      {/* no list of endings: phones grey out the ones they do not know, and the content is checked anyway */}
+      <input ref={file} type="file" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) upload(f); }} />
       {info.files.length === 0 ? (
         <p className="text-[13px] text-ink3 py-6 text-center">{t("bkNone")}</p>
       ) : (
@@ -186,7 +259,7 @@ function Stored({ info, reload }: { info: BackupInfo; reload: () => void }) {
               </div>
               <div className="flex items-center gap-1 ms-auto">
                 <a href={BASE + "backups/" + encodeURIComponent(f.name)} download><Button size="sm" variant="quiet" icon={<Download className="size-4" />}>{t("download")}</Button></a>
-                <Button size="sm" variant="quiet" icon={<RotateCcw className="size-4" />} onClick={() => restoreStored(f)}>{t("restore")}</Button>
+                <Button size="sm" variant="quiet" icon={<RotateCcw className="size-4" />} disabled={!!busy || !!running} onClick={() => restoreStored(f)}>{t("restore")}</Button>
                 <ConfirmButton icon={<Trash2 className="size-4" />} body={t("bkDeleteBody")}
                   onConfirm={() => api(`backups/${encodeURIComponent(f.name)}`, { method: "DELETE" }).then(reload).catch((e) => toast(e.message, "error"))}>{t("delete")}</ConfirmButton>
               </div>
@@ -194,8 +267,27 @@ function Stored({ info, reload }: { info: BackupInfo; reload: () => void }) {
           ))}
         </ul>
       )}
-      <PassDialog open={!!ask} onClose={() => setAsk(null)} onSubmit={(pass) => ask!.run(pass).then(() => { setAsk(null); toast(t("restartPanel")); })} />
+      {last && !last.error && !running && (
+        <div className="mt-3 pt-3 border-t border-hair text-[12px] leading-6 text-ink3">{t("bkRestoreOK").replace("{ago}", ago(last.at, lang))}<FileName name={last.from} /></div>
+      )}
+      <PassDialog open={!!ask} onClose={() => setAsk(null)} onSubmit={(pass) => ask!.run(pass).then(() => setAsk(null))} />
     </Panel>
+  );
+}
+
+/** A file's name on a line of its own: inside a right-to-left sentence a long one breaks in two. */
+const FileName = ({ name }: { name: string }) => <bdi dir="ltr" title={name} className="name-cut block mono text-[11.5px] text-ink3">{name}</bdi>;
+
+/** The last restore did not happen: which file, when, and why. */
+function LastFailed({ last }: { last: RestoreOutcome }) {
+  const { t, lang } = useI18n();
+  return (
+    <>
+      {!last.broken && <span className="block font-medium text-ink">{t("bkRestoreFailed")}</span>}
+      <ErrText raw={last.error ?? ""} className="text-ink2" />
+      <span className="block text-[12px] text-ink3">{ago(last.at, lang)}</span>
+      <FileName name={last.from} />
+    </>
   );
 }
 
@@ -212,7 +304,7 @@ function PassDialog({ open, onClose, onSubmit }: { open: boolean; onClose: () =>
       <p className="text-[13.5px] text-ink2 mb-3">{t("bkNeedPassBody")}</p>
       <div className="relative"><KeyRound className="size-4 text-ink3 absolute top-3 [inset-inline-start:12px]" />
         <Input type="password" dir="ltr" autoFocus className="ps-9" value={pass} onChange={(e) => setPass(e.target.value)} onKeyDown={(e) => e.key === "Enter" && pass && go()} /></div>
-      {err && <p className="mt-2 text-[12.5px] text-bad">{err}</p>}
+      {err && <ErrText raw={err} className="mt-2 text-bad" />}
     </Dialog>
   );
 }

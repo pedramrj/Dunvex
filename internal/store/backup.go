@@ -1,15 +1,21 @@
 package store
 
 // Backups are pg_dump's custom format (compressed; pg_restore reads it). A
-// restore replaces the database's tables in one transaction. A backup from
-// before PostgreSQL (a SQLite file) restores through the importer.
+// backup from before PostgreSQL (a SQLite file) restores through the importer.
+// A restore is all or nothing: the file is checked before anything changes,
+// and a database that turns out not to be usable gives way to the old one.
 
 import (
 	"bytes"
+	"context"
+	"database/sql"
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"sort"
 	"strconv"
@@ -61,7 +67,9 @@ func (s *Store) Empty() (bool, error) {
 // pg_dump. The panel keeps writing meanwhile: pg_dump reads one consistent
 // snapshot. The analytics series (they can be large; point-in-time recovery
 // keeps them), the job queue and the live events' table are left out.
-func (s *Store) Backup(path string) error {
+func (s *Store) Backup(path string) error { return s.dumpTables(path, Tables()) }
+
+func (s *Store) dumpTables(path string, tables []string) error {
 	if _, err := os.Stat(path); err == nil {
 		return fmt.Errorf("%s already exists", path)
 	}
@@ -72,7 +80,7 @@ func (s *Store) Backup(path string) error {
 	tmp := path + ".part"
 	os.Remove(tmp)
 	args := []string{"--format=custom", "--no-owner", "--no-privileges", "--file=" + tmp}
-	for _, t := range Tables() {
+	for _, t := range tables {
 		args = append(args, "--table=public."+t)
 	}
 	cmd := exec.Command(bin, args...)
@@ -81,57 +89,326 @@ func (s *Store) Backup(path string) error {
 	}
 	if out, err := cmd.CombinedOutput(); err != nil {
 		os.Remove(tmp)
-		return fmt.Errorf("pg_dump: %v: %s", err, lastLine(out))
+		return fmt.Errorf("pg_dump: %v: %s", err, toolError(out))
 	}
 	return os.Rename(tmp, path)
 }
 
-// RestoreFile replaces the database with a backup: a pg_dump file (from
-// Backup), or a SQLite file from before PostgreSQL. It runs in one
-// transaction: a backup that does not load changes nothing.
-func (s *Store) RestoreFile(path string) ([]TableCount, error) {
+// What a restore refuses, before it changes anything.
+var (
+	// ErrNotDunvex is a file that is not a Dunvex database: another program's,
+	// another panel's, or no database at all.
+	ErrNotDunvex = errors.New("this is not a Dunvex backup")
+	// ErrNoOwner is the backup of a panel nobody had set up yet. In place of a
+	// working one it would empty the panel, which then asks for a new owner.
+	ErrNoOwner = errors.New("this backup has no owner account in it (it was made before the panel was set up): restoring it would leave the panel empty and ask for a new owner")
+)
+
+// RestoreTemp begins the names of the temporary folders a restore works in.
+// They hold copies of the database; one that is killed leaves them behind.
+const RestoreTemp = "dunvex-restore-"
+
+// ErrNotPutBack is the one failure a restore cannot undo: the backup was in,
+// could not be used, and the database from before did not go back either (the
+// error says where it is kept).
+var ErrNotPutBack = errors.New("the database from before could not be put back")
+
+// CheckBackup says whether a file could replace this database, without
+// changing anything: it must be a Dunvex database (a pg_dump file, or a SQLite
+// file from before PostgreSQL), undamaged, and have an owner in it when there
+// is one here.
+func (s *Store) CheckBackup(path string) error {
+	lite, err := isSQLite(path)
+	if err != nil {
+		return err
+	}
+	if lite {
+		db, done, err := openSQLiteCopy(path)
+		if err != nil {
+			return err
+		}
+		defer done()
+		return s.mayLackOwner(checkSQLite(db))
+	}
+	_, err = s.checkDump(path)
+	return s.mayLackOwner(err)
+}
+
+// mayLackOwner lets a backup without an owner through where there is none to
+// lose: on a node, and on a panel nobody has set up yet.
+func (s *Store) mayLackOwner(err error) error {
+	if errors.Is(err, ErrNoOwner) && s.NoAdmin() {
+		return nil
+	}
+	return err
+}
+
+// isSQLite tells a backup's two kinds apart; any other file is ErrNotDunvex.
+func isSQLite(path string) (bool, error) {
 	f, err := os.Open(path)
+	if err != nil {
+		return false, err
+	}
+	defer f.Close()
+	head := make([]byte, len(SQLiteMagic))
+	n, _ := io.ReadFull(f, head)
+	switch head = head[:n]; {
+	case bytes.HasPrefix(head, SQLiteMagic):
+		return true, nil
+	case bytes.HasPrefix(head, DumpMagic):
+		return false, nil
+	}
+	return false, ErrNotDunvex
+}
+
+// mustHave are the tables and columns no Dunvex database is without (other
+// panels have tables of the same names, with other columns).
+var mustHave = map[string][]string{
+	"admins":   {"username", "password_hash"},
+	"users":    {"name", "uuid", "sub_token"},
+	"inbounds": {"preset"},
+	"settings": {"key", "value"},
+}
+
+// reTableData finds the tables whose rows a pg_dump file holds, in the list
+// pg_restore gives of it.
+var reTableData = regexp.MustCompile(`(?m)^\d+; \d+ \d+ TABLE DATA public (\S+) `)
+
+// checkDump checks a pg_dump file and returns the tables in it, those of a
+// sound Dunvex database without an owner with ErrNoOwner too.
+func (s *Store) checkDump(path string) (map[string]bool, error) {
+	list, err := s.readDump(path, "--list")
 	if err != nil {
 		return nil, err
 	}
-	head := make([]byte, len(SQLiteMagic))
-	n, _ := f.Read(head)
-	f.Close()
-	head = head[:n]
-	switch {
-	case bytes.HasPrefix(head, SQLiteMagic):
-		res, err := s.ImportSQLite(path, true)
-		return res.Tables, err
-	case !bytes.HasPrefix(head, DumpMagic):
-		return nil, fmt.Errorf("%s is not a Dunvex backup (a pg_dump file, or a SQLite file from before)", filepath.Base(path))
+	tables := map[string]bool{}
+	for _, m := range reTableData.FindAllSubmatch(list, -1) {
+		tables[string(m[1])] = true
 	}
+	schema, err := s.readDump(path, "--schema-only", "--file=-")
+	if err != nil {
+		return nil, err
+	}
+	columns := dumpColumns(schema)
+	for t, want := range mustHave {
+		if !tables[t] {
+			return nil, ErrNotDunvex
+		}
+		for _, c := range want {
+			if !columns[t][c] {
+				return nil, ErrNotDunvex
+			}
+		}
+	}
+	rows, err := s.readDump(path, "--data-only", "--table=admins", "--file=-")
+	if err != nil {
+		return nil, err
+	}
+	// a file that is cut off or damaged further on has its list and its admins
+	// all the same: read it to its end
+	if _, err := s.readDump(path, "--file="+os.DevNull); err != nil {
+		return nil, err
+	}
+	if !dumpHasOwner(rows) {
+		return tables, ErrNoOwner
+	}
+	return tables, nil
+}
+
+// dumpColumns are the columns of every table in the SQL pg_restore writes: a
+// line for each between "CREATE TABLE public.name (" and ");".
+func dumpColumns(sql []byte) map[string]map[string]bool {
+	out := map[string]map[string]bool{}
+	var in map[string]bool
+	for line := range strings.Lines(string(sql)) {
+		line = strings.TrimSpace(line)
+		if name, ok := strings.CutPrefix(line, "CREATE TABLE public."); ok {
+			in = map[string]bool{}
+			out[strings.Trim(strings.TrimSuffix(name, " ("), `"`)] = in
+		} else if strings.HasPrefix(line, ")") {
+			in = nil
+		} else if in != nil {
+			name, _, _ := strings.Cut(line, " ")
+			in[strings.Trim(name, `"`)] = true
+		}
+	}
+	return out
+}
+
+// readDump reads from a pg_dump file with pg_restore; no database is touched.
+func (s *Store) readDump(path string, args ...string) ([]byte, error) {
 	bin, err := s.pgTool("pg_restore")
 	if err != nil {
 		return nil, err
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	cfg, err := pgx.ParseConfig(s.dsn)
+	var out, errs bytes.Buffer
+	cmd := exec.Command(bin, append(args, path)...)
+	cmd.Stdout, cmd.Stderr = &out, &errs
+	if err := cmd.Run(); err != nil {
+		return nil, fmt.Errorf("the backup cannot be read: %v: %s", err, toolError(errs.Bytes()))
+	}
+	return out.Bytes(), nil
+}
+
+// dumpHasOwner looks for an owner among the rows of admins as pg_restore
+// writes them: COPY … (columns) FROM stdin;, a line for each row with its
+// values between tabs, and a last line of "\.".
+func dumpHasOwner(rows []byte) bool {
+	role, in := -1, false
+	for _, line := range strings.Split(string(rows), "\n") {
+		switch {
+		case !in && strings.HasPrefix(line, "COPY "):
+			in = true
+			if i, j := strings.Index(line, "("), strings.LastIndex(line, ")"); i >= 0 && j > i {
+				for n, c := range strings.Split(line[i+1:j], ",") {
+					if strings.Trim(strings.TrimSpace(c), `"`) == "role" {
+						role = n
+					}
+				}
+			}
+		case !in && strings.HasPrefix(line, "INSERT INTO "): // a dump made by hand with --inserts
+			return true
+		case in && line == `\.`:
+			return false
+		case in:
+			vals := strings.Split(line, "\t")
+			// before there were roles, every admin was an owner
+			if role < 0 || role < len(vals) && (vals[role] == RoleOwner || vals[role] == "" || vals[role] == `\N`) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// hasOwner says whether the admins table has an owner (asked inside a restore's
+// transaction, or after it).
+func hasOwner(ctx context.Context, q interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}) error {
+	var n int64
+	if err := q.QueryRowContext(ctx, `SELECT COUNT(*) FROM admins WHERE role IN ('owner', '')`).Scan(&n); err != nil {
+		return err
+	}
+	if n == 0 {
+		return ErrNoOwner
+	}
+	return nil
+}
+
+// RestoreFile replaces the database with a backup: a pg_dump file (from
+// Backup), or a SQLite file from before PostgreSQL. It either gives the whole
+// backup or leaves the database exactly as it was: a file that is not a usable
+// backup is refused first (CheckBackup), what does not load is rolled back, and
+// a database that loads but cannot be used is replaced by the old one again
+// (ErrNotPutBack: not even that worked).
+func (s *Store) RestoreFile(path string) ([]TableCount, error) {
+	return s.RestoreFileThen(path, nil)
+}
+
+// RestoreFileThen is RestoreFile with a last step that belongs to it (putting
+// the backup's other files in place): it runs when the new database is there
+// and usable, and its failure brings the old one back.
+func (s *Store) RestoreFileThen(path string, then func() error) ([]TableCount, error) {
+	if then == nil {
+		then = func() error { return nil }
+	}
+	lite, err := isSQLite(path)
 	if err != nil {
 		return nil, err
+	}
+	if lite { // one transaction, with the same checks in it
+		res, err := s.importSQLite(path, true, then)
+		return res.Tables, err
+	}
+	tables, err := s.checkDump(path)
+	owned := err == nil
+	if err := s.mayLackOwner(err); err != nil {
+		return nil, err
+	}
+	// pg_restore commits before the tables are brought up to this version:
+	// this copy is the way back from there
+	dir, err := os.MkdirTemp("", RestoreTemp)
+	if err != nil {
+		return nil, err
+	}
+	old := filepath.Join(dir, "before.dump")
+	if err := s.Backup(old); err != nil {
+		os.RemoveAll(dir)
+		return nil, fmt.Errorf("no restore: the safety copy of the current database failed: %w", err)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	loaded, err := s.loadDump(path, tables)
+	if err == nil && owned {
+		err = hasOwner(context.Background(), s.DB)
+	}
+	if err == nil {
+		var counts []TableCount
+		if counts, err = s.Rows(); err == nil {
+			if err = then(); err == nil {
+				os.RemoveAll(dir)
+				return counts, nil
+			}
+		}
+	}
+	if loaded {
+		all := map[string]bool{}
+		for _, t := range Tables() {
+			all[t] = true
+		}
+		if _, back := s.loadDump(old, all); back != nil {
+			return nil, fmt.Errorf("%w; and %w (%v): it is in %s", err, ErrNotPutBack, back, old)
+		}
+	}
+	os.RemoveAll(dir)
+	return nil, err
+}
+
+// loadDump puts a pg_dump file in place of the tables and brings them up to
+// this version. loaded says whether the old tables are gone: until then a
+// failure leaves them as they were. tables are those the file holds; the
+// others are emptied, so nothing of the replaced panel stays (a key of an old
+// link would open another user).
+func (s *Store) loadDump(path string, tables map[string]bool) (loaded bool, err error) {
+	bin, err := s.pgTool("pg_restore")
+	if err != nil {
+		return false, err
+	}
+	cfg, err := pgx.ParseConfig(s.dsn)
+	if err != nil {
+		return false, err
 	}
 	// the database by name (pg_restore needs it); the rest of the connection in PG* variables
 	cmd := exec.Command(bin, "--clean", "--if-exists", "--no-owner", "--no-privileges", "--single-transaction", "--exit-on-error",
 		"--dbname="+cfg.Database, path)
 	if cmd.Env, err = s.pgEnv(); err != nil {
-		return nil, err
+		return false, err
 	}
 	cmd.Env = append(cmd.Env, "PGOPTIONS=-c client_min_messages=warning")
-	if out, err := cmd.CombinedOutput(); err != nil {
-		return nil, fmt.Errorf("pg_restore: %v: %s", err, lastLine(out))
+	// a `dunvex` command started meanwhile waits, instead of making tables
+	// under pg_restore's hands
+	_, done, err := s.lock(context.Background(), migrateLock)
+	if err != nil {
+		return false, err
 	}
-	// the tables were made anew: connections that cached statements for the old ones go
-	s.DB.SetMaxIdleConns(0)
-	s.DB.SetMaxIdleConns(5)
-	if err := s.migrate(); err != nil { // a backup from an older Dunvex gets the newer columns
-		return nil, err
+	out, err := cmd.CombinedOutput()
+	done()
+	if err != nil {
+		return false, fmt.Errorf("pg_restore: %v: %s", err, toolError(out))
 	}
-	return s.Rows()
+	s.newConns()
+	if err := s.migrate(); err != nil { // a backup from an older Dunvex gets the newer tables and columns
+		return true, err
+	}
+	for _, t := range Tables() {
+		if !tables[t] {
+			if _, err := s.DB.Exec(`TRUNCATE ` + t); err != nil {
+				return true, err
+			}
+		}
+	}
+	return true, nil
 }
 
 // pgEnv is the environment for pg_dump and pg_restore: the connection goes
@@ -208,8 +485,15 @@ func fileExists(p string) bool {
 	return err == nil && !fi.IsDir()
 }
 
-func lastLine(out []byte) string {
+// toolError is what pg_dump or pg_restore says went wrong: its error, without
+// the command or the details it prints after that; else its last line.
+func toolError(out []byte) string {
 	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
+	for i := len(lines) - 1; i >= 0; i-- {
+		if strings.Contains(lines[i], ": error: ") {
+			return strings.TrimSpace(lines[i])
+		}
+	}
 	return strings.TrimSpace(lines[len(lines)-1])
 }
 

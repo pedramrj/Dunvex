@@ -122,7 +122,7 @@ func nodeInit(home string, args []string) error {
 		return err
 	}
 	defer st.Close()
-	if st.AdminCount() > 0 {
+	if !st.NoAdmin() {
 		return errors.New("this server runs a panel; a node needs its own server (or another --home)")
 	}
 	if *port > 0 {
@@ -215,7 +215,7 @@ func nodeToken(home string, reset bool) error {
 
 // nodeServe runs the cores and the agent the panel talks to.
 func nodeServe(home string) error {
-	st, err := openStore(home)
+	st, err := openService(home)
 	if err != nil {
 		return err
 	}

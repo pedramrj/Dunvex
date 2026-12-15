@@ -10,12 +10,16 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/pedramrj/dunvex/internal/store"
 )
 
 // A full backup is a bundle: a plain tar (`tar -tf` lists it) with
@@ -129,6 +133,7 @@ func makeBundle(db []byte, dirs map[string]string, media bool, server string, no
 
 // Unpacked is a backup ready to restore.
 type Unpacked struct {
+	Plain    []byte            // the whole backup, without its encryption
 	DB       []byte            // what store.RestoreFile loads
 	Files    map[string][]byte // a bundle's other files, by path in it (checked against the manifest)
 	Manifest *Manifest         // nil for a database-only backup
@@ -147,7 +152,7 @@ func Unpack(data []byte, pass string) (*Unpacked, error) {
 		if err != nil {
 			return nil, err
 		}
-		return &Unpacked{DB: db}, nil
+		return &Unpacked{Plain: plain, DB: db}, nil
 	}
 	tr := tar.NewReader(bytes.NewReader(plain))
 	files := map[string][]byte{}
@@ -180,8 +185,11 @@ func Unpack(data []byte, pass string) (*Unpacked, error) {
 		}
 		files[name] = b
 	}
-	if man == nil || man.Format > BundleFormat {
-		return nil, errors.New("this backup was made by a newer Dunvex, or is not a Dunvex backup")
+	if man == nil {
+		return nil, store.ErrNotDunvex
+	}
+	if man.Format > BundleFormat {
+		return nil, errors.New("this backup was made by a newer Dunvex: update this one first")
 	}
 	for _, f := range man.Files {
 		b, ok := files[f.Path]
@@ -195,14 +203,9 @@ func Unpack(data []byte, pass string) (*Unpacked, error) {
 		return nil, err
 	}
 	delete(files, "database.dump")
-	return &Unpacked{DB: db, Files: files, Manifest: man}, nil
+	return &Unpacked{Plain: plain, DB: db, Files: files, Manifest: man}, nil
 }
 
-// RestoreFiles puts a bundle's files back into their folders (name in the
-// bundle → path on disk). The panel's identity (what paired nodes pin) is
-// always restored, the replaced one kept beside it; other certificates and the
-// media are added only where nothing is in their place, so a newer certificate
-// or receipt on this server is never overwritten.
 // FreeName is base+ext, or base-2+ext, base-3+ext and so on when that one is
 // taken, so two copies kept in the same second never overwrite each other.
 func FreeName(base, ext string) string {
@@ -216,9 +219,28 @@ func FreeName(base, ext string) string {
 	return p
 }
 
-func RestoreFiles(files map[string][]byte, dirs map[string]string, now time.Time) error {
+// RestoreFiles puts a bundle's files back into their folders (name in the
+// bundle → path on disk). The panel's identity (what paired nodes pin) is
+// always restored, the replaced one kept beside it; other certificates and the
+// media are added only where nothing is in their place, so a newer certificate
+// or receipt on this server is never overwritten. undo takes all of it back;
+// after an error that is already done.
+func RestoreFiles(files map[string][]byte, dirs map[string]string, now time.Time) (undo func(), err error) {
 	stamp := now.Format("20060102-150405")
-	for name, b := range files {
+	var back []func()
+	undo = func() {
+		for i := len(back) - 1; i >= 0; i-- {
+			back[i]()
+		}
+		back = nil
+	}
+	defer func() {
+		if err != nil {
+			undo()
+		}
+	}()
+	for _, name := range slices.Sorted(maps.Keys(files)) {
+		b := files[name]
 		top, rest, ok := strings.Cut(name, "/")
 		root := dirs[top]
 		if !ok || root == "" || rest == "" {
@@ -226,23 +248,31 @@ func RestoreFiles(files map[string][]byte, dirs map[string]string, now time.Time
 		}
 		target := filepath.Join(root, filepath.FromSlash(rest))
 		if rel, err := filepath.Rel(root, target); err != nil || strings.HasPrefix(rel, "..") {
-			return fmt.Errorf("the backup has a file outside its folders: %s", name)
+			return undo, fmt.Errorf("the backup has a file outside its folders: %s", name)
 		}
 		identity := top == DirCerts && strings.HasPrefix(path.Base(name), "panel-client.")
-		if cur, err := os.ReadFile(target); err == nil {
-			if !identity || bytes.Equal(cur, b) {
-				continue
+		switch cur, err := os.ReadFile(target); {
+		case errors.Is(err, fs.ErrNotExist):
+			if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
+				return undo, err
 			}
-			if err := os.WriteFile(FreeName(target+".before-restore-"+stamp, ""), cur, 0o600); err != nil {
-				return fmt.Errorf("keeping the current %s: %v", name, err)
+			back = append(back, func() { os.Remove(target) })
+		case !identity || err == nil && bytes.Equal(cur, b):
+			continue
+		default:
+			kept := FreeName(target+".before-restore-"+stamp, "")
+			if err == nil {
+				err = os.WriteFile(kept, cur, 0o600)
 			}
-		}
-		if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
-			return err
+			if err != nil {
+				os.Remove(kept)
+				return undo, fmt.Errorf("keeping the current %s: %v", name, err)
+			}
+			back = append(back, func() { os.Rename(kept, target) }) // in one step, or the copy stays
 		}
 		if err := os.WriteFile(target, b, 0o600); err != nil {
-			return fmt.Errorf("writing %s: %v", name, err)
+			return undo, fmt.Errorf("writing %s: %v", name, err)
 		}
 	}
-	return nil
+	return undo, nil
 }

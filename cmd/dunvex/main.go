@@ -194,7 +194,7 @@ func ensureDefaults(st *store.Store) (user, pass string, created bool) {
 		st.SetSetting("sub_path", "/"+util.RandomLower(8)+"/")
 	}
 	// no random password: the owner chooses one on the first visit, through a one-time link
-	if st.AdminCount() == 0 && st.GetSetting("setup_token", "") == "" {
+	if st.NoAdmin() && st.GetSetting("setup_token", "") == "" {
 		st.SetSetting("setup_token", util.RandomString(32))
 		created = true
 	}
@@ -204,7 +204,7 @@ func ensureDefaults(st *store.Store) (user, pass string, created bool) {
 // setupLink is the one-time first-run link, or "" when the owner already exists.
 func setupLink(st *store.Store, panel string) string {
 	tok := st.GetSetting("setup_token", "")
-	if tok == "" || st.AdminCount() > 0 {
+	if tok == "" || !st.NoAdmin() {
 		return ""
 	}
 	return panel + "#/setup/" + tok
@@ -258,7 +258,7 @@ func randomPort() int {
 }
 
 func serve(home string) error {
-	st, err := openStore(home)
+	st, err := openService(home)
 	if err != nil {
 		return err
 	}
@@ -266,7 +266,7 @@ func serve(home string) error {
 	ensureDefaults(st)
 	upgradeInbounds(st)
 	ensureLoginMenu(home)
-	if st.AdminCount() == 0 {
+	if st.NoAdmin() {
 		log.Printf("first-run setup is waiting: run `dunvex info` on this server for the one-time setup link")
 	}
 	_, binDir, runDir := paths(home)
@@ -452,7 +452,7 @@ func setup(home string, args []string) error {
 		return err
 	}
 	defer st.Close()
-	fresh := st.AdminCount() == 0
+	fresh := st.NoAdmin()
 	u, p, _ := ensureDefaults(st)
 	if *port > 0 {
 		if err := checkPanelPort(st, *port); err != nil {

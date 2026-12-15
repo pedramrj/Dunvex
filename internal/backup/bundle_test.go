@@ -79,7 +79,7 @@ func TestRestoreFiles(t *testing.T) {
 		"receipts/r1.jpg":           []byte("FROM-BACKUP"),
 		"receipts/r2.jpg":           []byte("R2"),
 	}
-	if err := RestoreFiles(files, dirs, time.Unix(1_800_000_000, 0)); err != nil {
+	if _, err := RestoreFiles(files, dirs, time.Unix(1_800_000_000, 0)); err != nil {
 		t.Fatal(err)
 	}
 	read := func(p string) string { b, _ := os.ReadFile(p); return string(b) }
@@ -92,8 +92,58 @@ func TestRestoreFiles(t *testing.T) {
 	if read(filepath.Join(certs, "vpn.example.com.crt")) != "RENEWED" || read(filepath.Join(receipts, "r1.jpg")) != "KEEP" || read(filepath.Join(receipts, "r2.jpg")) != "R2" {
 		t.Error("a newer file was overwritten, or a missing one not added")
 	}
-	if err := RestoreFiles(map[string][]byte{"receipts/../../escape": []byte("x")}, dirs, time.Now()); err == nil {
+	if _, err := RestoreFiles(map[string][]byte{"receipts/../../escape": []byte("x")}, dirs, time.Now()); err == nil {
 		t.Error("a file outside its folder was written")
+	}
+}
+
+// The way back puts the old files themselves back, and never deletes what the
+// restore did not make, also where something that is not a file is in the way.
+func TestRestoreFilesUndo(t *testing.T) {
+	root := t.TempDir()
+	t.Cleanup(func() { // Windows keeps a replaced file for as long as its virus scanner reads it
+		for i := 0; os.RemoveAll(root) != nil && i < 100; i++ {
+			time.Sleep(20 * time.Millisecond)
+		}
+	})
+	certs, receipts := filepath.Join(root, "certs"), filepath.Join(root, "receipts")
+	for _, dir := range []string{certs, receipts, filepath.Join(certs, "panel-client.key"), filepath.Join(receipts, "r1.jpg")} {
+		os.MkdirAll(dir, 0o700)
+	}
+	os.WriteFile(filepath.Join(certs, "panel-client.crt"), []byte("MINE"), 0o600)
+	dirs := map[string]string{DirCerts: certs, DirReceipts: receipts}
+	list := func() string {
+		var out []string
+		for _, dir := range []string{certs, receipts} {
+			es, _ := os.ReadDir(dir)
+			for _, e := range es {
+				b, _ := os.ReadFile(filepath.Join(dir, e.Name()))
+				out = append(out, e.Name()+"="+string(b))
+			}
+		}
+		return strings.Join(out, " ")
+	}
+	before := list()
+
+	// receipts: what is there stays, whatever it is
+	undo, err := RestoreFiles(map[string][]byte{"certs/panel-client.crt": []byte("THEIRS"), "receipts/r1.jpg": []byte("x"), "receipts/r2.jpg": []byte("x")}, dirs, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if now := list(); !strings.HasPrefix(now, "panel-client.crt=THEIRS panel-client.crt.before-restore-") || !strings.HasSuffix(now, " panel-client.key= r1.jpg= r2.jpg=x") {
+		t.Errorf("restored: %s", now)
+	}
+	undo()
+	if now := list(); now != before {
+		t.Errorf("after the way back: %s", now)
+	}
+
+	// an identity that cannot be read cannot be kept: no restore
+	if _, err := RestoreFiles(map[string][]byte{"certs/panel-client.crt": []byte("THEIRS"), "certs/panel-client.key": []byte("THEIRS")}, dirs, time.Now()); err == nil {
+		t.Error("replaced what it could not read")
+	}
+	if now := list(); now != before {
+		t.Errorf("after a restore that failed: %s", now)
 	}
 }
 

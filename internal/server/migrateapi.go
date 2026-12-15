@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -75,6 +76,7 @@ func (s *Server) takePending(id string, remove bool) *pendingImport {
 
 type migrateSample struct {
 	Name      string `json:"name"`
+	As        string `json:"as"` // the Dunvex name
 	Enabled   bool   `json:"enabled"`
 	DataLimit int64  `json:"dataLimit"`
 	Used      int64  `json:"used"`
@@ -82,6 +84,7 @@ type migrateSample struct {
 	Days      int    `json:"days"`
 	Link      bool   `json:"link"`
 	Clash     bool   `json:"clash"` // a Dunvex user has the name
+	Here      bool   `json:"here"`  // is in Dunvex already
 }
 
 type hostCheck struct {
@@ -114,7 +117,10 @@ type migratePreview struct {
 	Waiting  int               `json:"waiting"`
 	Used     int64             `json:"used"`
 	Skipped  int               `json:"skipped"`
-	Clashes  int               `json:"clashes"`
+	Clashes  int               `json:"clashes"` // a Dunvex user has the very same name
+	Here     int               `json:"here"`    // in Dunvex already, from an earlier import
+	Renamed  int               `json:"renamed"` // new users who get another name
+	Left     []migrate.Left    `json:"left"`    // what stays behind
 	Sample   []migrateSample   `json:"sample"`
 	Routes   []routeView       `json:"routes"`
 	Examples []migrate.Example `json:"examples"`
@@ -150,14 +156,10 @@ func (s *Server) checkHosts(ctx context.Context, names []string) map[string]host
 	cert, _ := s.CertPaths()
 	info := s.certInfo(cert)
 	list := domains.Load(s.St)
-	out := map[string]hostCheck{}
+	out := map[string]hostCheck{} // written by every lookup, so only under mu
 	var mu sync.Mutex
 	var wg sync.WaitGroup
-	for _, n := range names {
-		if _, done := out[n]; done {
-			continue
-		}
-		out[n] = hostCheck{Name: n}
+	for _, n := range slices.Compact(slices.Sorted(slices.Values(names))) {
 		wg.Add(1)
 		go func(n string) {
 			defer wg.Done()
@@ -233,26 +235,136 @@ func (s *Server) routeViews(ctx context.Context, routes []migrate.Route, live bo
 	return out
 }
 
+// ---------------------------------------------------------------- who is who
+
 // importName is the Dunvex name of a user named name in the old panel.
 func importName(name, key string, n int) string {
-	v := util.SanitizeName(name)
-	if len(v) > 48 {
-		v = v[:48]
+	if v := migrate.Latin(name); v != "" {
+		return v
 	}
-	if v == "" {
-		k := util.SanitizeName(key)
-		if len(k) > 8 {
-			k = k[:8]
-		}
-		if k == "" {
-			k = strconv.Itoa(n + 1)
-		}
-		v = "user-" + k
+	k := util.SanitizeName(key)
+	if len(k) > 8 {
+		k = k[:8]
 	}
-	return v
+	if k == "" {
+		k = strconv.Itoa(n + 1)
+	}
+	return "user-" + k
 }
 
-func (s *Server) previewOf(r *http.Request, id string, p *pendingImport, examples []migrate.Example) migratePreview {
+// What a user of the backup is to Dunvex.
+const (
+	isNew  = "new"
+	isHere = "here"  // an earlier import brought them, or their UUID is here
+	isSame = "clash" // a user here has the very same name: the owner says whether they are one person
+)
+
+type incoming struct {
+	migrate.User
+	as   string      // the name they get in Dunvex
+	what string      // isNew, isHere or isSame
+	user *store.User // the one here, for isHere and isSame
+	lost bool        // their old link opens somebody else here, and goes on doing so (no Key)
+}
+
+// whoIsWho finds every user of a backup in Dunvex, or a free name for them
+// (rename: for those with the same name as a user here, too). An old link
+// must never open somebody else's account, so two users are taken for one
+// only by the link itself, by the UUID, or, if the owner says so, by a name
+// that is the same as it was written: one that had to be put in Latin letters
+// proves nothing, nor does one that two people of the backup have.
+func (s *Server) whoIsWho(b *migrate.Backup, source string, rename bool) ([]incoming, error) {
+	users, err := s.St.Users()
+	if err != nil {
+		return nil, err
+	}
+	links, err := s.St.SourceAliases(source)
+	if err != nil {
+		return nil, err
+	}
+	byID, byUUID, byName := map[int64]*store.User{}, map[string]*store.User{}, map[string]*store.User{}
+	for _, u := range users {
+		byID[u.ID], byUUID[strings.ToLower(u.UUID)], byName[strings.ToLower(u.Name)] = u, u, u
+	}
+	shared := map[string]int{} // how many users of the backup have a UUID
+	for _, u := range b.Users {
+		shared[strings.ToLower(u.UUID)]++
+	}
+
+	out := make([]incoming, len(b.Users))
+	asWritten := make([]bool, len(b.Users))
+	named := map[string]int{}       // how many users of the backup have a name, as it was written
+	known := map[*store.User]bool{} // the users here who are one of the backup's
+	for i, u := range b.Users {
+		in := incoming{User: u, as: importName(u.Name, u.Key, i), what: isNew}
+		if in.as == strings.ReplaceAll(strings.TrimSpace(u.Name), " ", "_") {
+			asWritten[i] = true
+			named[strings.ToLower(in.as)]++
+		}
+		id := strings.ToLower(u.UUID)
+		if h := byID[links[u.Key]]; h != nil && onlyTheirs(b, u.Key) {
+			in.user = h
+		} else if id != "" && shared[id] == 1 {
+			in.user = byUUID[id]
+		}
+		if in.user != nil {
+			in.what, known[in.user] = isHere, true
+		}
+		out[i] = in
+	}
+	given := map[string]bool{} // the links of those before in the backup
+	for i := range out {
+		in := &out[i]
+		name := strings.ToLower(in.as)
+		if h := byName[name]; h != nil && in.what == isNew && !rename && asWritten[i] && named[name] == 1 && !known[h] {
+			in.what, in.user = isSame, h
+		}
+		if in.user != nil {
+			in.as = in.user.Name
+		}
+		if h := byID[links[in.Key]]; given[in.Key] || h != nil && h != in.user {
+			in.Key, in.lost = "", true
+		}
+		if in.Key != "" {
+			given[in.Key] = true
+		}
+	}
+	// names for the new ones: who keeps the name they had chooses first
+	taken := map[string]bool{}
+	for n := range byName {
+		taken[n] = true
+	}
+	for _, keeps := range []bool{true, false} {
+		for i := range out {
+			in := &out[i]
+			if in.what != isNew || asWritten[i] != keeps {
+				continue
+			}
+			for base, n := in.as, 2; taken[strings.ToLower(in.as)]; n++ {
+				in.as = base + "-" + strconv.Itoa(n)
+			}
+			taken[strings.ToLower(in.as)] = true
+		}
+	}
+	return out, nil
+}
+
+// onlyTheirs says whether a user of the backup with this key in their link is
+// sure to be the one an earlier backup gave the same link. Marzban's key is a
+// name, which counts because the source is known by its signing key; Hiddify's
+// is a UUID and 3X-UI's is 16 random characters. What is shorter was typed in
+// by hand, and 3X-UI panels that kept its port and path look like one.
+func onlyTheirs(b *migrate.Backup, key string) bool { return b.Secret != "" || len(key) >= 16 }
+
+// leftBehind is what of a backup does not come over, with the old links lost.
+func leftBehind(b *migrate.Backup, lost int) []migrate.Left {
+	if lost == 0 {
+		return b.Left
+	}
+	return append([]migrate.Left{{Code: "taken", N: lost}}, b.Left...)
+}
+
+func (s *Server) previewOf(r *http.Request, id string, p *pendingImport, examples []migrate.Example) (migratePreview, error) {
 	b := p.b
 	v := migratePreview{ID: id, Panel: b.Panel, Title: migrate.Title(b.Panel), File: p.file, Users: len(b.Users), Skipped: b.Skipped,
 		Warnings: b.Warnings, Examples: examples, Sample: []migrateSample{}, CertMode: s.St.GetSetting("cert_mode", "self")}
@@ -262,14 +374,15 @@ func (s *Server) previewOf(r *http.Request, id string, p *pendingImport, example
 	if s.Sys != nil {
 		v.ServerIP = s.Sys.PublicIP()
 	}
-	have := map[string]bool{}
-	if users, err := s.St.Users(); err == nil {
-		for _, u := range users {
-			have[strings.ToLower(u.Name)] = true
-		}
+	who, err := s.whoIsWho(b, s.sourceFor(b).ID, false)
+	if err != nil {
+		return v, err
 	}
-	for i, u := range b.Users {
-		clash := have[strings.ToLower(importName(u.Name, u.Key, i))]
+	lost := 0
+	for _, u := range who {
+		if u.lost {
+			lost++
+		}
 		if u.Enabled {
 			v.Enabled++
 		}
@@ -285,19 +398,25 @@ func (s *Server) previewOf(r *http.Request, id string, p *pendingImport, example
 		if u.DurationDays > 0 && u.ExpireAt == 0 {
 			v.Waiting++
 		}
-		if clash {
+		switch {
+		case u.what == isSame:
 			v.Clashes++
+		case u.what == isHere:
+			v.Here++
+		case u.as != u.Name:
+			v.Renamed++
 		}
 		v.Used += u.Used
 		if len(v.Sample) < 8 {
-			v.Sample = append(v.Sample, migrateSample{Name: u.Name, Enabled: u.Enabled, DataLimit: u.DataLimit, Used: u.Used,
-				ExpireAt: u.ExpireAt, Days: u.DurationDays, Link: u.Key != "", Clash: clash})
+			v.Sample = append(v.Sample, migrateSample{Name: u.Name, As: u.as, Enabled: u.Enabled, DataLimit: u.DataLimit, Used: u.Used,
+				ExpireAt: u.ExpireAt, Days: u.DurationDays, Link: u.Key != "", Clash: u.what == isSame, Here: u.what == isHere})
 		}
 	}
+	v.Left = leftBehind(b, lost)
 	ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
 	defer cancel()
 	v.Routes = s.routeViews(ctx, b.Routes, false)
-	return v
+	return v, nil
 }
 
 // ---------------------------------------------------------------- the API
@@ -340,7 +459,12 @@ func (s *Server) readMigration(w http.ResponseWriter, r *http.Request) {
 	}
 	p := &pendingImport{b: b, file: hdr.Filename}
 	id := s.keepPending(b, hdr.Filename)
-	writeJSON(w, 200, s.previewOf(r, id, p, examples))
+	v, err := s.previewOf(r, id, p, examples)
+	if err != nil {
+		fail(w, 500, err.Error())
+		return
+	}
+	writeJSON(w, 200, v)
 }
 
 // importMigration brings the users of a backup that was read in.
@@ -354,65 +478,53 @@ func (s *Server) importMigration(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "bad request")
 		return
 	}
+	s.old.change.Lock()
+	defer s.old.change.Unlock()
 	p := s.takePending(in.ID, false)
 	if p == nil {
 		fail(w, 404, "the upload expired: choose the file again")
 		return
 	}
 	b := p.b
+	src := s.sourceFor(b)
+	who, err := s.whoIsWho(b, src.ID, in.OnClash == "rename")
+	if err != nil {
+		fail(w, 500, err.Error())
+		return
+	}
 	users, err := s.St.Users()
 	if err != nil {
 		fail(w, 500, err.Error())
 		return
 	}
-	byName := map[string]*store.User{}
 	uuids := map[string]bool{}
 	for _, u := range users {
-		byName[strings.ToLower(u.Name)] = u
 		uuids[strings.ToLower(u.UUID)] = true
 	}
-	taken := func(name string) bool { return byName[strings.ToLower(name)] != nil }
-	unique := func(name string) string {
-		for i := 2; ; i++ {
-			c := name + "-" + strconv.Itoa(i)
-			if !taken(c) {
-				return c
-			}
-		}
-	}
 
-	src := s.sourceFor(b)
 	now := time.Now().Unix()
 	tag := migrate.Title(b.Panel)
 	if b.Panel == migrate.Hiddify {
 		tag = "Hiddify"
 	}
 	var items []store.Imported
-	created, linked, skipped, renamed := 0, 0, 0, 0
-	fresh := map[string]bool{} // names this import gave
-	for i, mu := range b.Users {
-		name := importName(mu.Name, mu.Key, i)
-		if fresh[strings.ToLower(name)] {
-			name = unique(name) // two users of the backup with one name
-			renamed++
+	created, linked, skipped, renamed, lost := 0, 0, 0, 0, 0
+	for _, mu := range who {
+		if mu.what == isSame && in.OnClash == "skip" {
+			skipped++
+			continue
 		}
-		if ex := byName[strings.ToLower(name)]; ex != nil {
-			switch in.OnClash {
-			case "skip":
-				skipped++
-				continue
-			case "rename":
-				name = unique(name)
-				renamed++
-			default: // the Dunvex user keeps everything; the old link opens it
-				if mu.Key != "" {
-					items = append(items, store.Imported{User: ex, Alias: mu.Key, Since: mu.Since, Existing: true})
-				}
-				linked++
-				continue
+		if mu.lost {
+			lost++
+		}
+		if mu.what != isNew { // the user here keeps everything; the old link opens them
+			if mu.Key != "" {
+				items = append(items, store.Imported{User: mu.user, Alias: mu.Key, Since: mu.Since, Existing: true})
 			}
+			linked++
+			continue
 		}
-		u := s.newUser(name)
+		u := s.newUser(mu.as)
 		u.WGIndex = 0 // numbered in the import's transaction
 		if id := strings.ToLower(mu.UUID); id != "" && !uuids[id] {
 			u.UUID = id
@@ -424,32 +536,47 @@ func (s *Server) importMigration(w http.ResponseWriter, r *http.Request) {
 			u.ResetPeriod = "none"
 		}
 		u.UsedDown, u.LifetimeUsed = mu.Used, mu.Used
-		u.LastResetAt = now // a reset period starts now, so the usage brought along is not cleared at once
+		// the reset is due when it was in the old panel; where that is not
+		// known a period starts now, so the usage is not cleared at once
+		u.LastResetAt = mu.LastResetAt
+		if u.LastResetAt <= 0 || u.LastResetAt > now {
+			u.LastResetAt = now
+		}
 		u.CreatedAt = mu.CreatedAt
 		if u.CreatedAt <= 0 || u.CreatedAt > now {
 			u.CreatedAt = now
 		}
-		note := mu.Note
-		if name != mu.Name && mu.Name != "" {
-			note = strings.TrimSpace(note + " · " + tag + ": " + mu.Name)
-			note = strings.TrimPrefix(note, "· ")
+		u.Note = mu.Note
+		if mu.as != mu.Name {
+			renamed++
+			if mu.Name != "" { // the name people know them by
+				u.Note = strings.TrimSuffix(mu.Name+" · "+mu.Note, " · ")
+			}
 		}
-		if len([]rune(note)) > 500 {
-			note = string([]rune(note)[:500])
+		if r := []rune(u.Note); len(r) > 500 {
+			u.Note = string(r[:500])
 		}
-		u.Note = note
 		u.Tags = []string{tag}
-		byName[strings.ToLower(name)] = u
-		fresh[strings.ToLower(name)] = true
 		items = append(items, store.Imported{User: u, Alias: mu.Key, Since: mu.Since})
 		created++
 	}
-	if err := s.St.ImportUsers(src.ID, items); err != nil {
+	// the old panel's users: these, and whoever else an earlier backup of it
+	// gave an old link (the same backup twice is not twice the users)
+	src.Users = created + linked
+	given := map[string]bool{}
+	for _, it := range items {
+		given[it.Alias] = true
+	}
+	links, err := s.St.SourceAliases(src.ID)
+	if err != nil {
 		fail(w, 500, err.Error())
 		return
 	}
-	s.takePending(in.ID, true)
-	src.Users += created + linked
+	for key := range links {
+		if !given[key] {
+			src.Users++
+		}
+	}
 	if src.File == "" || created > 0 {
 		src.File = p.file
 	}
@@ -467,10 +594,12 @@ func (s *Server) importMigration(w http.ResponseWriter, r *http.Request) {
 	if !replaced && len(src.Routes) > 0 {
 		next = append(next, src)
 	}
-	if err := s.saveOldSources(next); err != nil {
+	if err := s.St.ImportUsers(src.ID, items, oldLinksValue(next)); err != nil {
 		fail(w, 500, err.Error())
 		return
 	}
+	s.keepOldSources(next)
+	s.takePending(in.ID, true)
 	certNote := ""
 	if in.Domains {
 		certNote = s.addOldDomains(src)
@@ -481,7 +610,8 @@ func (s *Server) importMigration(w http.ResponseWriter, r *http.Request) {
 	s.ApplyOldLinks()
 	s.St.Log("users", "%s brought %d users from %s (%s): %d new, %d joined to users already here, %d left out",
 		adminOf(r).Username, created+linked, migrate.Title(b.Panel), p.file, created, linked, skipped)
-	writeJSON(w, 200, map[string]any{"created": created, "linked": linked, "skipped": skipped, "renamed": renamed, "certificate": certNote})
+	writeJSON(w, 200, map[string]any{"created": created, "linked": linked, "skipped": skipped, "renamed": renamed, "certificate": certNote,
+		"left": leftBehind(b, lost)})
 }
 
 // sourceFor is the source a backup's users join: the one an earlier import
@@ -502,7 +632,8 @@ func (s *Server) sourceFor(b *migrate.Backup) oldSource {
 		if !same {
 			continue
 		}
-		// the routes of both, without repeats
+		// the routes of both, without repeats (in a copy: the list is in use)
+		o.Routes = slices.Clone(o.Routes)
 		for _, c := range b.Routes {
 			dup := false
 			for i := range o.Routes {
@@ -605,6 +736,8 @@ func (s *Server) getMigrations(w http.ResponseWriter, r *http.Request) {
 // deleteMigration stops a source's old links (its users stay).
 func (s *Server) deleteMigration(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
+	s.old.change.Lock()
+	defer s.old.change.Unlock()
 	list := s.oldSources()
 	next := make([]oldSource, 0, len(list))
 	var gone *oldSource

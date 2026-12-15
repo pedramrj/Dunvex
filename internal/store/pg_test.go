@@ -82,7 +82,7 @@ func TestStoreQueries(t *testing.T) {
 
 	// ids come back from INSERTs (RETURNING id, added by the driver wrapper)
 	st.UpsertAdmin("boss", "hash2")
-	if a, _ := st.AdminByName("boss"); a == nil || a.ID != 1 || a.PasswordHash != "hash2" || st.AdminCount() != 2 {
+	if a, _ := st.AdminByName("boss"); a == nil || a.ID != 1 || a.PasswordHash != "hash2" || countAdmins(st) != 2 {
 		t.Fatalf("upsert admin: %+v", a)
 	}
 	if err := st.CreateAdmin(&Admin{Username: "seller", PasswordHash: "x", Role: RoleAdmin}); err == nil || !strings.Contains(err.Error(), "already exists") {
