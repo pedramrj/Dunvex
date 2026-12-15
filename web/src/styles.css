@@ -282,7 +282,7 @@ body {
   unicode-bidi: isolate;
 }
 /* Persian and Arabic digits: tabular figures give the separators (٬ and ٫) a whole digit's width, so ۵۵۰٬۰۰۰ read as "۵۵۰ , ۰۰۰" */
-:is(:lang(fa), :lang(ar)) .num {
+:is(:lang(fa), :lang(ar)) :is(.num, .chip-count) {
   font-variant-numeric: normal;
   font-feature-settings: normal;
 }
@@ -474,6 +474,32 @@ select.chip:hover {
 .chip-select {
   padding-inline-end: 6px;
   outline: none;
+}
+/* a numbered list counts in the language's digits */
+:lang(fa) .list-decimal {
+  list-style-type: persian;
+}
+:lang(ar) .list-decimal {
+  list-style-type: arabic-indic;
+}
+/* a select's arrow, kept off the edge and on the side the language ends at */
+.ui-select {
+  appearance: none;
+  padding-inline-end: 2.4rem;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%238792a2' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 0.85rem center;
+  background-size: 1rem;
+  text-overflow: ellipsis;
+}
+:root[dir="rtl"] .ui-select {
+  background-position: left 0.85rem center;
+}
+/* a Persian or Arabic hint in a field for Latin values: its own direction and
+   letters (the mono face stretches them), until something is typed */
+.rtl-hint:placeholder-shown {
+  direction: rtl;
+  font-family: var(--font-sans-stack);
 }
 /* a tag reads like a code token: a hash mark, then the name in the mono face */
 .chip-tag {

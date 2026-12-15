@@ -1,14 +1,21 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { CircleAlert, CircleCheck, Cloud, Download, HardDriveDownload, History, KeyRound, Loader2, Lock, RotateCcw, Send, ShieldCheck, Timer, Trash2, Upload } from "lucide-react";
 import { api, BASE, type BackupFile, type BackupInfo, type BackupRun, type PITRInfo, type RestoreOutcome } from "../lib/api";
+import { fill } from "../lib/errors";
 import { ago, bytes, cx, dateTime, until } from "../lib/format";
 import { useI18n, type Key } from "../lib/i18n";
 import { forgetRestore, noteRestore } from "../lib/restored";
-import { Badge, Button, ConfirmButton, Dialog, Input, Label, Panel, Select, Skeleton, Toggle, useConfirm, useToast } from "./ui";
+import { Badge, Button, buttonClass, ConfirmButton, CopyField, Dialog, Input, Label, Panel, Select, Skeleton, Toggle, useConfirm, useToast } from "./ui";
 import { ErrText } from "./ErrText";
 import { MigratePanel } from "./Migrate";
 
 const reasonKey: Record<string, Key> = { schedule: "bkReasonSchedule", manual: "bkReasonManual", update: "bkReasonUpdate" };
+
+// on a phone a button is tall enough for a finger and takes the row; two share one,
+// unless the words of one (in some language) need more than its half
+const touch = "max-sm:w-full max-sm:h-11";
+const half = "max-sm:h-11 max-sm:px-2 max-sm:grow max-sm:basis-[calc(50%-.25rem)]";
+const framed = "max-sm:bg-fg/[.035] max-sm:border max-sm:border-hair";
 
 /** Settings › Backup: the schedule, where copies go, the backups kept here, restore. */
 export function BackupsTab() {
@@ -76,12 +83,12 @@ function Schedule({ info, onSaved }: { info: BackupInfo; onSaved: (i: BackupInfo
         </div>
         <p className="text-[12.5px] text-ink2 leading-relaxed max-w-[72ch]">{t("bkEncryptHelp")}</p>
         <div className="mt-3 flex flex-wrap items-end gap-3">
-          <label className="flex-1 min-w-[220px] max-w-sm">
+          <label className="flex-1 min-w-[220px] sm:max-w-sm">
             <Label>{s.encrypted ? t("bkNewPass") : t("bkPass")}</Label>
             <Input type="password" autoComplete="new-password" dir="ltr" value={pass} onChange={(e) => setPass(e.target.value)} placeholder={t("bkPassMin")} />
           </label>
           {s.encrypted && (
-            <Button variant="quiet" disabled={busy} onClick={async () => {
+            <Button variant="quiet" className={cx(touch, framed)} disabled={busy} onClick={async () => {
               if (await confirm({ title: t("bkRemovePass"), body: t("bkRemovePassBody"), confirmLabel: t("bkRemovePass") })) save({ clearPassphrase: true });
             }}>{t("bkRemovePass")}</Button>
           )}
@@ -89,7 +96,7 @@ function Schedule({ info, onSaved }: { info: BackupInfo; onSaved: (i: BackupInfo
         {pass && <p className="mt-2 text-[12px] text-warn leading-relaxed max-w-[72ch]">{t("bkPassWarn")}</p>}
       </div>
 
-      <div className="mt-6 flex justify-end"><Button variant="primary" loading={busy} onClick={() => save()}>{t("save")}</Button></div>
+      <div className="mt-6 flex justify-end"><Button variant="primary" className={touch} loading={busy} onClick={() => save()}>{t("save")}</Button></div>
     </Panel>
   );
 }
@@ -116,12 +123,12 @@ function BucketPanel({ info, onSaved }: { info: BackupInfo; onSaved: (i: BackupI
         {field("secret", t("bkSecret"), b.secretSet ? t("bkSecretSaved") : "", "password")}
         <div className="sm:col-span-2">{field("prefix", t("bkPrefix"), "panel-1")}</div>
       </div>
-      <div className="mt-6 flex flex-wrap justify-end gap-2">
-        {on && <ConfirmButton icon={<Trash2 className="size-4" />} title={t("bkBucketRemove")} body={t("bkBucketRemoveBody")}
+      <div className="mt-6 flex flex-wrap sm:items-center sm:justify-end gap-2">
+        {on && <ConfirmButton size="md" className={cx(touch, framed, "max-sm:order-last")} icon={<Trash2 className="size-4" />} title={t("bkBucketRemove")} body={t("bkBucketRemoveBody")}
           onConfirm={() => api<BackupInfo>("backups/settings", { method: "PUT", body: { clearS3: true } }).then((r) => { onSaved(r); setF({ endpoint: "", region: "", bucket: "", prefix: "", access: "", secret: "" }); toast(t("saved")); }).catch((e) => toast(e.message, "error"))}>{t("bkBucketRemove")}</ConfirmButton>}
-        <Button icon={<ShieldCheck className="size-4" />} loading={busy === "check"} disabled={!!busy || !f.endpoint || !f.bucket}
+        <Button className={half} icon={<ShieldCheck className="size-4" />} loading={busy === "check"} disabled={!!busy || !f.endpoint || !f.bucket}
           onClick={() => { setBusy("check"); api("backups/check-bucket", { body: f }).then(() => toast(t("bkBucketOK"))).catch((e) => toast(e.message, "error")).finally(() => setBusy("")); }}>{t("bkCheck")}</Button>
-        <Button variant="primary" loading={busy === "save"} disabled={!!busy || !f.endpoint || !f.bucket}
+        <Button variant="primary" className={half} loading={busy === "save"} disabled={!!busy || !f.endpoint || !f.bucket}
           onClick={() => { setBusy("save"); api<BackupInfo>("backups/settings", { method: "PUT", body: { s3: f } }).then((r) => { onSaved(r); setF({ ...f, secret: "" }); toast(t("saved")); }).catch((e) => toast(e.message, "error")).finally(() => setBusy("")); }}>{t("save")}</Button>
       </div>
     </Panel>
@@ -222,7 +229,7 @@ function Stored({ info, onInfo, reload, onTheirs }: { info: BackupInfo; onInfo: 
   };
 
   return (
-    <Panel icon={<HardDriveDownload className="size-4" />} title={t("bkStored")} sub={n(info.files.length)}>
+    <Panel icon={<HardDriveDownload className="size-4" />} title={t("bkStored")} sub={info.files.length ? t("bkFiles").replace("{n}", n(info.files.length)) : undefined}>
       {running ? (
         <Notice show tone="info" icon={<Loader2 className="size-4 animate-spin" />}>
           <span className="block font-medium text-ink">{t("bkRestoring")}</span>
@@ -235,9 +242,9 @@ function Stored({ info, onInfo, reload, onTheirs }: { info: BackupInfo; onInfo: 
         <Notice tone="bad" icon={<CircleAlert className="size-4" />}><LastFailed last={last} /></Notice>
       ) : null}
       <div className="flex flex-wrap gap-2 mb-3">
-        <Button size="sm" variant="primary" icon={<HardDriveDownload className="size-4" />} loading={busy === "here"} disabled={!!busy || !!running} onClick={() => make(false)}>{t("bkNow")}</Button>
-        {offsiteOn && <Button size="sm" icon={<Send className="size-4" />} loading={busy === "off"} disabled={!!busy || !!running} onClick={() => make(true)}>{t("bkNowOffsite")}</Button>}
-        <Button size="sm" icon={<Upload className="size-4" />} loading={busy === "restore"} disabled={!!busy || !!running} onClick={() => file.current?.click()}>{t("bkUpload")}</Button>
+        <Button size="sm" variant="primary" className={offsiteOn ? touch : half} icon={<HardDriveDownload className="size-4" />} loading={busy === "here"} disabled={!!busy || !!running} onClick={() => make(false)}>{t("bkNow")}</Button>
+        {offsiteOn && <Button size="sm" className={half} icon={<Send className="size-4" />} loading={busy === "off"} disabled={!!busy || !!running} onClick={() => make(true)}>{t("bkNowOffsite")}</Button>}
+        <Button size="sm" className={half} icon={<Upload className="size-4" />} loading={busy === "restore"} disabled={!!busy || !!running} onClick={() => file.current?.click()}>{t("bkUpload")}</Button>
       </div>
       {/* no list of endings: phones grey out the ones they do not know, and the content is checked anyway */}
       <input ref={file} type="file" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) upload(f); }} />
@@ -246,22 +253,29 @@ function Stored({ info, onInfo, reload, onTheirs }: { info: BackupInfo; onInfo: 
       ) : (
         <ul className="flex flex-col divide-y divide-hair">
           {info.files.map((f) => (
-            <li key={f.name} className="flex flex-wrap items-center gap-x-3 gap-y-1.5 py-2.5">
-              <span className={cx("grid place-items-center size-9 rounded-xl shrink-0", f.safety ? "bg-warn/12 text-warn" : "bg-primary/10 text-primary2")}>
-                {f.encrypted ? <Lock className="size-4" /> : f.safety ? <RotateCcw className="size-4" /> : <HardDriveDownload className="size-4" />}
-              </span>
-              <div className="min-w-0 flex-1">
-                <bdi dir="ltr" className="block mono text-[12.5px] ui-edge [overflow-wrap:anywhere]">{f.name}</bdi>
-                <div className="text-[12px] text-ink3 flex flex-wrap gap-x-2">
-                  <span>{ago(f.at, lang)}</span><span aria-hidden className="self-center w-px h-3 bg-[var(--border2)]" /><span className="num">{bytes(f.size, lang)}</span>
-                  {f.safety && <><span>·</span><span className="text-warn">{t("bkSafety")}</span></>}
+            <li key={f.name} className="relative flex flex-col gap-3 py-3.5 sm:flex-row sm:items-center sm:py-2.5">
+              <div className="flex items-start gap-3 min-w-0 sm:flex-1 sm:items-center">
+                <span className={cx("grid place-items-center size-9 rounded-xl shrink-0", f.safety ? "bg-warn/12 text-warn" : "bg-primary/10 text-primary2")}>
+                  {f.encrypted ? <Lock className="size-4" /> : f.safety ? <RotateCcw className="size-4" /> : <HardDriveDownload className="size-4" />}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <div className="text-[13.5px] font-medium text-ink max-sm:pe-11">{dateTime(f.at, lang)}</div>
+                  <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-ink3 max-sm:pe-11">
+                    <span>{ago(f.at, lang)}</span>
+                    <span aria-hidden className="w-px h-3 bg-[var(--border2)]" />
+                    <span className="num">{bytes(f.size, lang)}</span>
+                    {f.encrypted && <Badge className="h-5 text-[11px] px-2" color="var(--ok)">{t("bkEncryptedOn")}</Badge>}
+                    {f.safety && <Badge className="h-5 text-[11px] px-2" color="var(--warn)">{t("bkSafety")}</Badge>}
+                  </div>
+                  <div className="mt-1"><FileName name={f.name} /></div>
                 </div>
               </div>
-              <div className="flex items-center gap-1 ms-auto">
-                <a href={BASE + "backups/" + encodeURIComponent(f.name)} download><Button size="sm" variant="quiet" icon={<Download className="size-4" />}>{t("download")}</Button></a>
-                <Button size="sm" variant="quiet" icon={<RotateCcw className="size-4" />} disabled={!!busy || !!running} onClick={() => restoreStored(f)}>{t("restore")}</Button>
-                <ConfirmButton icon={<Trash2 className="size-4" />} body={t("bkDeleteBody")}
-                  onConfirm={() => api(`backups/${encodeURIComponent(f.name)}`, { method: "DELETE" }).then(reload).catch((e) => toast(e.message, "error"))}>{t("delete")}</ConfirmButton>
+              <div className="flex flex-wrap gap-2 sm:items-center sm:gap-1">
+                <a href={BASE + "backups/" + encodeURIComponent(f.name)} download className={buttonClass("quiet", "sm", cx(half, framed))}><Download className="size-4" />{t("download")}</a>
+                <Button size="sm" variant="quiet" className={cx(half, framed)} icon={<RotateCcw className="size-4" />} disabled={!!busy || !!running} onClick={() => restoreStored(f)}>{t("restore")}</Button>
+                {/* on a phone a bin in the corner: the row has room for two words */}
+                <ConfirmButton className="max-sm:absolute max-sm:top-2.5 max-sm:end-0 max-sm:size-11 max-sm:px-0 max-sm:gap-0 max-sm:text-ink3" icon={<Trash2 className="size-4" />} title={t("delete")} body={t("bkDeleteBody")}
+                  onConfirm={() => api(`backups/${encodeURIComponent(f.name)}`, { method: "DELETE" }).then(reload).catch((e) => toast(e.message, "error"))}><span className="max-sm:sr-only">{t("delete")}</span></ConfirmButton>
               </div>
             </li>
           ))}
@@ -320,7 +334,7 @@ const localInput = (unix: number) => {
 
 /** Point-in-time recovery (pgBackRest): the window, WAL archiving, the backups, and a restore to a moment. */
 function PointInTime() {
-  const { t, lang } = useI18n();
+  const { t, lang, n } = useI18n();
   const toast = useToast();
   const confirm = useConfirm();
   const [p, setP] = useState<PITRInfo | null>(null);
@@ -330,13 +344,17 @@ function PointInTime() {
   useEffect(() => { load(); }, [load]);
   if (!p) return null;
   const last = p.last && p.last.target ? (p.last.error
-    ? <p className="mt-3 text-[12.5px] text-bad [overflow-wrap:anywhere]">{t("pitrLastFailed").replace("{when}", dateTime(p.last.target, lang)).replace("{err}", p.last.error)}</p>
+    ? <p className="mt-3 text-[12.5px] text-bad [overflow-wrap:anywhere]">{fill(t("pitrLastFailed"), lang, { err: p.last.error }, { when: dateTime(p.last.target, lang) })}</p>
     : <p className="mt-3 text-[12.5px] text-ink2">{t("pitrLastOK").replace("{when}", dateTime(p.last.target, lang)).replace("{ago}", ago(p.last.at, lang))}</p>) : null;
   if (!p.enabled) {
     return (
       <Panel icon={<History className="size-4" />} title={t("pitrTitle")} action={<Badge color="var(--color-ink3)">{t("off")}</Badge>}>
-        <p className="text-[12.5px] text-ink2 leading-relaxed max-w-[72ch]">{t("pitrOffHelp")}</p>
-        {p.reason && <p dir="ltr" className="mt-2 text-[11.5px] text-ink3 [overflow-wrap:anywhere]">{p.reason}</p>}
+        {!p.reason || p.reason.startsWith("off:") ? (
+          <>
+            <p className="text-[12.5px] text-ink2 leading-relaxed max-w-[72ch]">{t("pitrOffHelp")}</p>
+            <CopyField className="mt-3 sm:max-w-sm" sensitive={false} value="dunvex db pitr enable" />
+          </>
+        ) : <ErrText raw={p.reason} className="text-ink2" />}
         {last}
       </Panel>
     );
@@ -358,26 +376,28 @@ function PointInTime() {
       action={failing
         ? <Badge color="var(--bad)" icon={<CircleAlert className="size-3.5" />}>{t("pitrArchiveFailing")}</Badge>
         : <Badge color="var(--ok)" icon={<CircleCheck className="size-3.5" />}>{p.archived ? t("pitrArchived").replace("{ago}", ago(p.archived, lang)) : t("on")}</Badge>}>
-      <p className="text-[12.5px] text-ink2 leading-relaxed max-w-[72ch]">{t("pitrHelp").replace("{min}", String(Math.round(p.every / 60)))}</p>
+      <p className="text-[12.5px] text-ink2 leading-relaxed max-w-[72ch]">{t("pitrHelp").replace("{min}", n(Math.round(p.every / 60)))}</p>
       {p.pending > 0 && <p className="mt-3 text-[12.5px] text-warn">{t("pitrPending").replace("{when}", dateTime(p.pending, lang))}</p>}
       {last}
       <div className="mt-4 flex flex-wrap items-end gap-3">
-        <label className="flex-1 min-w-[240px] max-w-sm">
+        <label className="flex-1 min-w-[240px] sm:max-w-sm">
           <Label>{t("pitrMoment")}</Label>
           <Input type="datetime-local" step={1} dir="ltr" className="num" value={at} min={localInput(p.from)} max={localInput(p.to)} onChange={(e) => setAt(e.target.value)} />
         </label>
-        <Button variant="danger" icon={<RotateCcw className="size-4" />} loading={busy === "restore"} disabled={!!busy || !at || p.pending > 0} onClick={restore}>{t("pitrRestore")}</Button>
-        <Button icon={<HardDriveDownload className="size-4" />} loading={busy === "backup"} disabled={!!busy} onClick={backupNow}>{t("pitrBackupNow")}</Button>
+        <Button variant="danger" className={half} icon={<RotateCcw className="size-4" />} loading={busy === "restore"} disabled={!!busy || !at || p.pending > 0} onClick={restore}>{t("pitrRestore")}</Button>
+        <Button className={half} icon={<HardDriveDownload className="size-4" />} loading={busy === "backup"} disabled={!!busy} onClick={backupNow}>{t("pitrBackupNow")}</Button>
       </div>
       {p.backups.length > 0 && (
         <ul className="mt-5 flex flex-col divide-y divide-hair border-t border-hair">
           {[...p.backups].reverse().map((b) => (
-            <li key={b.label} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2.5 text-[12.5px]">
-              <Badge className="h-5 text-[10.5px] px-2" color={b.type === "full" ? "var(--primary2)" : b.type === "diff" ? "var(--color-violet)" : "var(--color-ink2)"}>{t(pitrKind[b.type] ?? "pitrIncr")}</Badge>
-              <span className="text-ink2">{dateTime(b.stop, lang)}</span>
-              <bdi dir="ltr" className="mono text-[11.5px] text-ink3">{b.label}</bdi>
+            <li key={b.label} className="grid grid-cols-[1fr_auto] items-center gap-x-3 gap-y-1 py-2.5 text-[12.5px] sm:flex sm:flex-wrap">
+              <span className="flex items-center gap-2.5 min-w-0">
+                <span className="text-ink">{dateTime(b.stop, lang)}</span>
+                <Badge className="h-5 text-[11px] px-2" color={b.type === "full" ? "var(--primary2)" : b.type === "diff" ? "var(--color-violet)" : "var(--color-ink2)"}>{t(pitrKind[b.type] ?? "pitrIncr")}</Badge>
+              </span>
+              <span className="num text-ink3 sm:order-last sm:ms-auto">{bytes(b.repo, lang)}</span>
+              <bdi dir="ltr" className="name-cut max-sm:col-span-2 mono text-[11.5px] text-ink3">{b.label}</bdi>
               {b.error && <span className="text-bad">{t("pitrDamaged")}</span>}
-              <span className="ms-auto num text-ink3">{bytes(b.repo, lang)}</span>
             </li>
           ))}
         </ul>
@@ -404,21 +424,26 @@ function Runs({ runs }: { runs: BackupRun[] }) {
     <Panel title={t("bkRuns")}>
       <ul className="flex flex-col divide-y divide-hair">
         {runs.slice(0, 12).map((r, i) => (
-          <li key={i} className="py-2.5 text-[12.5px]">
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-              <span className="text-ink2 w-28 shrink-0">{ago(r.at, lang)}</span>
-              <Badge className="h-5 text-[10.5px] px-2" color={r.reason === "schedule" ? "var(--primary2)" : r.reason === "update" ? "var(--color-violet)" : "var(--color-ink2)"}>{t(reasonKey[r.reason] ?? "bkReasonManual")}</Badge>
-              {r.error ? <span className="text-bad">{t("bkFailed")}</span> : <>
-                <span className="inline-flex items-center gap-1 text-ink2"><HardDriveDownload className="size-3.5" />{t("bkHere")}</span>
-                <Dest label="Telegram" v={r.telegram} />
-                <Dest label={t("bkBucketShort")} v={r.s3} />
-                {r.encrypted && <Lock className="size-3.5 text-ink3" />}
-              </>}
-              {r.size ? <span className="ms-auto num text-ink3">{bytes(r.size, lang)}</span> : null}
+          <li key={i} className="py-3 sm:py-2.5 text-[12.5px]">
+            {/* a phone gets two lines: when and how big, then where it went */}
+            <div className="grid grid-cols-[1fr_auto] items-center gap-x-3 gap-y-1.5 sm:flex sm:flex-wrap sm:gap-y-1">
+              <span className="flex items-center gap-2.5 min-w-0">
+                <span className="text-ink sm:w-28 shrink-0">{ago(r.at, lang)}</span>
+                <Badge className="h-5 text-[11px] px-2" color={r.reason === "schedule" ? "var(--primary2)" : r.reason === "update" ? "var(--color-violet)" : "var(--color-ink2)"}>{t(reasonKey[r.reason] ?? "bkReasonManual")}</Badge>
+              </span>
+              <span className="num text-ink3 inline-flex items-center gap-1.5 sm:order-last sm:ms-auto">
+                {r.encrypted && <span title={t("bkEncryptedOn")}><Lock className="size-3.5" aria-hidden /><span className="sr-only">{t("bkEncryptedOn")}</span></span>}
+                {r.size ? bytes(r.size, lang) : ""}
+              </span>
+              <span className="max-sm:col-span-2 flex flex-wrap items-center gap-x-3 gap-y-1">
+                {r.error ? <span className="inline-flex items-center gap-1 text-bad"><CircleAlert className="size-3.5" />{t("bkFailed")}</span> : <>
+                  <Dest label={t("bkHere")} v="ok" />
+                  <Dest label={t("telegram")} v={r.telegram} />
+                  <Dest label={t("bkBucketShort")} v={r.s3} />
+                </>}
+              </span>
             </div>
-            {(r.error || (r.telegram && r.telegram !== "ok") || (r.s3 && r.s3 !== "ok")) && (
-              <p dir="ltr" className="mt-1 text-[11.5px] text-bad/90 [overflow-wrap:anywhere]">{r.error || [r.telegram !== "ok" && r.telegram, r.s3 !== "ok" && r.s3].filter(Boolean).join(" · ")}</p>
-            )}
+            {(r.error ? [r.error] : [r.telegram, r.s3]).filter((e): e is string => !!e && e !== "ok").map((e) => <ErrText key={e} raw={e} className="mt-1.5 text-[12px] text-ink2" />)}
           </li>
         ))}
       </ul>

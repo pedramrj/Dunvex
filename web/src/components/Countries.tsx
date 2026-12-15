@@ -38,7 +38,7 @@ export function CountriesTab() {
         return (
           <div key={cc} className="flex flex-wrap items-center gap-3 rounded-2xl border border-warn/40 bg-warn/[.08] px-4 py-3 text-[13px]">
             <TriangleAlert className="size-5 text-warn shrink-0" />
-            <span className="flex-1 min-w-0 inline-flex flex-wrap items-center gap-1.5"><Flag cc={cc} />{t(count === 1 ? "rgUnserved1" : "rgUnserved").replace("{n}", n(count)).replace("{country}", nameOf(p))}</span>
+            <span className="flex-1 min-w-0 leading-6"><Flag cc={cc} className="me-1.5" />{t(count === 1 ? "rgUnserved1" : "rgUnserved").replace("{n}", n(count)).replace("{country}", nameOf(p))}</span>
             <Button size="sm" variant="primary" loading={busy === "serve" + cc} onClick={() => run("serve" + cc, { served: [...served, cc] })}>{t("rgServe")}</Button>
           </div>
         );
@@ -51,31 +51,32 @@ export function CountriesTab() {
             const isDefault = p.code === regions.default;
             const expanded = open === p.code;
             return (
-              <li key={p.code} className={cx("rounded-xl border px-3 py-2.5", p.served ? "border-hair2 bg-fg/[.03]" : "border-hair")}>
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-[13px]">
-                  <Flag cc={p.code} />
+              <li key={p.code} className={cx("rounded-xl border px-3 py-2.5 flex flex-wrap items-center gap-x-3", p.served ? "border-hair2 bg-fg/[.03]" : "border-hair")}>
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 min-w-0 flex-1 text-[13px]">
+                  <Flag cc={p.code} className="me-0" />
                   <span className="font-semibold">{nameOf(p)}</span>
                   {p.served && <Badge color="var(--ok)">{t("rgServed")}</Badge>}
                   {isDefault && <Badge color="var(--color-primary2)">{t("rgDefault")}</Badge>}
                   {p.users > 0 && <span className="text-ink3 num">{t(p.users === 1 ? "rgUsers1" : "rgUsers").replace("{n}", n(p.users))}</span>}
                   {p.relays > 0 && <span className="text-ink3 num">{t(p.relays === 1 ? "rgRelays1" : "rgRelays").replace("{n}", n(p.relays))}</span>}
-                  <span className="ms-auto inline-flex flex-wrap items-center gap-1.5">
-                    {p.served && !isDefault && (
-                      <Button size="sm" loading={busy === "def" + p.code} onClick={() => run("def" + p.code, { default: p.code })}>{t("rgMakeDefault")}</Button>
-                    )}
-                    {p.served ? (
-                      served.length > 1 && !isDefault && (
-                        <Button size="sm" loading={busy === "stop" + p.code} onClick={() => run("stop" + p.code, { served: served.filter((c) => c !== p.code) })}>{t("rgStop")}</Button>
-                      )
-                    ) : (
-                      <Button size="sm" variant="primary" loading={busy === "serve" + p.code} onClick={() => run("serve" + p.code, { served: [...served, p.code] })}>{t("rgServe")}</Button>
-                    )}
-                    <Button size="sm" icon={<ChevronDown className={cx("size-3.5 transition-transform", expanded && "rotate-180")} />}
-                      aria-expanded={expanded} onClick={() => setOpen(expanded ? "" : p.code)}>{t("rgDetails")}</Button>
-                  </span>
                 </div>
-                <p className="mt-1.5 text-[12.5px] text-ink2 leading-relaxed" {...inEnglish(lang)}>{lang === "fa" ? p.noteFa : p.note}</p>
-                {expanded && <ProfileDetails p={p} />}
+                {/* on a phone the arrow stays beside the name and the buttons go under the note, in the same place on every card */}
+                {!isDefault && (
+                  <span className="flex gap-1.5 max-sm:order-2 max-sm:basis-full max-sm:mt-2.5">
+                    {p.served ? (
+                      <>
+                        <Button size="sm" className="max-sm:grow max-sm:h-10" loading={busy === "def" + p.code} onClick={() => run("def" + p.code, { default: p.code })}>{t("rgMakeDefault")}</Button>
+                        {served.length > 1 && <Button size="sm" className="max-sm:grow max-sm:h-10" loading={busy === "stop" + p.code} onClick={() => run("stop" + p.code, { served: served.filter((c) => c !== p.code) })}>{t("rgStop")}</Button>}
+                      </>
+                    ) : (
+                      <Button size="sm" variant="soft" className="max-sm:grow max-sm:h-10" loading={busy === "serve" + p.code} onClick={() => run("serve" + p.code, { served: [...served, p.code] })}>{t("rgServe")}</Button>
+                    )}
+                  </span>
+                )}
+                <Button size="sm" className="max-sm:self-start" icon={<ChevronDown className={cx("size-3.5 transition-transform", expanded && "rotate-180")} />}
+                  aria-expanded={expanded} onClick={() => setOpen(expanded ? "" : p.code)}><span className="max-sm:sr-only">{t("rgDetails")}</span></Button>
+                <p className="basis-full mt-1.5 max-sm:order-1 text-[12.5px] text-ink2 leading-relaxed" {...inEnglish(lang)}>{lang === "fa" ? p.noteFa : p.note}</p>
+                {expanded && <div className="basis-full min-w-0 max-sm:order-3"><ProfileDetails p={p} /></div>}
               </li>
             );
           })}

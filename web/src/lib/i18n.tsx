@@ -18,7 +18,7 @@ import { notifyEn, notifyFa } from "./i18n-notify";
 import { clockEn, clockFa } from "./i18n-clock";
 import { regionsEn, regionsFa } from "./i18n-regions";
 
-import { FALLBACK, browserLang, calendarFor, dateTag, factSep, isLang, langInfo, listComma, numberTag, type Calendar, type Lang } from "./langs";
+import { FALLBACK, browserLang, calendarFor, dateTag, factSep, inOrder, isLang, langInfo, listComma, numberTag, type Calendar, type Lang } from "./langs";
 import { setFormatPrefs } from "./format";
 
 export type { Calendar, Lang } from "./langs";
@@ -311,6 +311,7 @@ const fa = {
   bkRestoreTitle: "بازگردانی پشتیبان؟",
   bkRestoreBody: "پایگاه داده با این پشتیبان جایگزین می‌شود و پنل دوباره راه می‌افتد. هر تغییری بعد از آن از دست می‌رود؛ یک نسخه از وضع فعلی هم نگه داشته می‌شود.",
   bkDeleteBody: "این فایل پشتیبان پاک می‌شود.",
+  bkFiles: "{n} فایل",
   bkRestoring: "در حال بازگردانی…",
   bkRestoringHint: "پنل برای این کار دوباره راه می‌افتد؛ همین صفحه را باز نگه دارید. اگر تا دو دقیقه برنگشت، نشانی پنل همان نشانی داخل پشتیبان شده است: روی سرور dunvex را اجرا کنید تا آن را ببینید.",
   bkRestored: "پشتیبان بازگردانده شد.",
@@ -327,7 +328,7 @@ const fa = {
   bkHere: "سرور",
   pitrTitle: "بازگردانی به هر لحظه",
   pitrSub: "هر لحظه از {from} تا اکنون",
-  pitrOffHelp: "برای روشن کردنش روی سرور بزنید: dunvex db pitr enable — پایگاه داده باید روی همین سرور باشد.",
+  pitrOffHelp: "برای روشن کردنش این دستور را روی سرور اجرا کنید. پایگاه داده باید روی همان سرور باشد.",
   pitrHelp: "هر تغییر پایگاه داده حداکثر {min} دقیقه بعد بایگانی می‌شود، هر هفته یک پشتیبان کامل و هر روز یک پشتیبان تفاضلی گرفته می‌شود (pgBackRest). پایگاه داده را می‌توان به هر ثانیه‌ای در این بازه برگرداند و هر چه پس از آن تغییر کرده برمی‌گردد. پیش از بازگردانی یک نسخه از وضع کنونی نگه داشته می‌شود.",
   pitrArchived: "آخرین بایگانی {ago}",
   pitrArchiveFailing: "بایگانی کار نمی‌کند",
@@ -1855,6 +1856,7 @@ const en: Dict = {
   bkRestoreTitle: "Restore this backup?",
   bkRestoreBody: "The database is replaced with this backup and the panel restarts. Changes made after it are lost; a copy of the current state is kept too.",
   bkDeleteBody: "This backup file is deleted.",
+  bkFiles: "Files: {n}",
   bkRestoring: "Restoring…",
   bkRestoringHint: "The panel restarts for this; keep this page open. If it is not back within two minutes, the panel now has the address from the backup: run dunvex on the server to see it.",
   bkRestored: "The backup is restored.",
@@ -1871,7 +1873,7 @@ const en: Dict = {
   bkHere: "Server",
   pitrTitle: "Point-in-time recovery",
   pitrSub: "Any moment from {from} to now",
-  pitrOffHelp: "To turn it on, run on the server: dunvex db pitr enable — the database must be on this server.",
+  pitrOffHelp: "To turn it on, run this on the server. The database must be on the same server.",
   pitrHelp: "Every change to the database is archived within {min} minutes, with a full backup weekly and a differential one daily (pgBackRest). The database can go back to any second in this window, and what changed after it is undone. A copy of the database as it is now is kept first.",
   pitrArchived: "Archived {ago}",
   pitrArchiveFailing: "Archiving fails",
@@ -3129,7 +3131,9 @@ const loaders: Partial<Record<Lang, () => Promise<{ default: Partial<Dict>; form
   my: () => import("../locales/my"),
   tk: () => import("../locales/tk"),
 };
-const dicts: Partial<Record<Lang, Partial<Dict>>> = { fa, en };
+const ordered = <T extends object>(l: Lang, texts: T): T =>
+  langInfo(l).rtl ? (Object.fromEntries(Object.entries(texts).map(([k, v]) => [k, inOrder(v as string)])) as T) : texts;
+const dicts: Partial<Record<Lang, Partial<Dict>>> = { fa: ordered("fa", fa), en };
 const forms: Partial<Record<Lang, Forms>> = {};
 
 /** A text in a language whose texts are loaded, or undefined while it has none. */
@@ -3153,8 +3157,8 @@ export async function loadLang(l: Lang): Promise<boolean> {
   if (!load) return false;
   try {
     const m = await load();
-    if (m.forms) forms[l] = m.forms;
-    dicts[l] = m.default;
+    if (m.forms) forms[l] = ordered(l, m.forms);
+    dicts[l] = ordered(l, m.default);
     return true;
   } catch {
     return false;

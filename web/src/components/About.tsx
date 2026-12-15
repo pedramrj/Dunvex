@@ -196,7 +196,7 @@ function Colophon() {
         </Row>
         <Row term="abLicense">
           <p className="ab-lead">
-            <bdi>GNU Affero General Public License v3.0 or later</bdi>
+            <span><bdi>GNU Affero General Public License v3.0 or later</bdi></span>
             <span className="ab-tag mono">AGPL-3.0-or-later</span>
           </p>
           <dl className="ab-terms">
