@@ -66,6 +66,9 @@ func ss(s string) string {
 	return stLabel.Render(b.String())
 }
 
+// tight is the same label without the spaces, for a narrow place.
+func tight(s string) string { return stLabel.Render(strings.ToUpper(s)) }
+
 // ---------------------------------------------------------------- gradients
 
 // stripes is a hairline rule (kept under its old name for the palette title).

@@ -343,7 +343,7 @@ func (m *model) sectionPage(p *page) {
 		p.note = fmt.Sprintf("%d/%d on", m.protocolsOn(), len(m.snap.inbounds))
 		for _, in := range m.snap.inbounds {
 			remark, name, group, core := protocolWords(in)
-			e := entry{lamp: famColor(group), name: remark, end: ":" + strconv.Itoa(in.Port), endCol: colCyan, more: core}
+			e := entry{lamp: famColor(group), name: remark, end: portOf(in), endCol: colCyan, more: core}
 			if remark != name {
 				e.more = name + " · " + core
 			}
@@ -445,7 +445,7 @@ func (m *model) dashPage(p *page) {
 		if !in.Enabled {
 			c = colFaint
 		}
-		p.add(led(c) + " " + stText.Render(padTo(trunc(remark, p.w-9), p.w-9)) + " " + stDim.Render(fmt.Sprintf("%6s", ":"+strconv.Itoa(in.Port))))
+		p.add(led(c) + " " + stText.Render(padTo(trunc(remark, p.w-9), p.w-9)) + " " + stDim.Render(fmt.Sprintf("%6s", portOf(in))))
 	}
 	if len(m.snap.events) > 0 {
 		p.head("recent events")
