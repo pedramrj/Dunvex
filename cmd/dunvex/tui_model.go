@@ -73,9 +73,26 @@ type backupFile struct {
 }
 
 type snapshot struct {
-	service      string
-	since        time.Time
-	xray, sbox   bool
+	records
+	silent     bool // the database did not answer: the records are from before
+	service    string
+	since      time.Time
+	xray, sbox bool
+	backups    []backupFile
+	hostname   string
+	osName     string
+	kernel     string
+	cores      int
+	memTotal   uint64
+	uptime     uint64
+	sysctl     [][2]string
+	tcp, udp   int
+	listen     []string
+}
+
+// records are what a snapshot has from the database.
+type records struct {
+	ready        bool // read at least once
 	needX, needS bool
 	users        []*store.User
 	inbounds     []*store.Inbound
@@ -83,22 +100,11 @@ type snapshot struct {
 	hourly       []store.UsagePoint
 	today, month int64
 	online       int
-	backups      []backupFile
 	admins       []string
 	noAdmin      bool // read, not guessed from an empty list
-	hostname     string
-	osName       string
-	kernel       string
-	cores        int
-	memTotal     uint64
-	uptime       uint64
-	sysctl       [][2]string
-	tcp, udp     int
-	listen       []string
 	events       []store.Event
 	nodes        []*store.Node
 	an           analyticsSnap
-	ready        bool
 }
 
 type sampleMsg struct {
@@ -129,7 +135,8 @@ type modal struct {
 	inputs []textinput.Model
 	focus  int
 	onOK   func(m *model, vals []string) tea.Cmd
-	top    int // the first line in view on a phone
+	top    int   // the first line in view on a phone
+	stand  stand // where its answers are there
 }
 
 // ---------------------------------------------------------------- model
@@ -177,9 +184,11 @@ type model struct {
 	toastAt  time.Time
 
 	// a phone's page: the section it shows (-1: the list of them), the first line
-	// in view of it and of the palette, and what waits for a second tap
+	// in view of it and of the palette, what waits for a second tap, and the row
+	// where a tap opened the page (0: a key did, or it has been used since)
 	at, top, ptop int
 	tapped        string
+	from          int
 }
 
 func newModel(home string, st *store.Store) *model {
@@ -251,6 +260,8 @@ func (m *model) snapCmd() tea.Cmd {
 					s.online++
 				}
 			}
+		} else {
+			s.silent = true
 		}
 		if ib, err := st.Inbounds(); err == nil {
 			s.inbounds = ib
@@ -320,7 +331,7 @@ func (m *model) snapCmd() tea.Cmd {
 		sort.Slice(s.listen, func(i, j int) bool { return portNum(s.listen[i]) < portNum(s.listen[j]) })
 		s.nodes, _ = st.Nodes()
 		s.an = readAnalytics(st, s.users)
-		s.ready = true
+		s.ready = !s.silent
 		return snapMsg(s)
 	}
 }
@@ -623,6 +634,9 @@ func (m *model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, tea.Batch(cmds...)
 
 	case snapMsg:
+		if msg.silent { // no answer is not an empty panel
+			msg.records = m.snap.records
+		}
 		m.snap = snapshot(msg)
 		return m, nil
 
@@ -683,6 +697,9 @@ func (m *model) key(k tea.KeyMsg) tea.Cmd {
 		return tea.Quit
 	}
 	if m.phone() {
+		if m.tiny() && (s != "q" || m.typing()) {
+			return nil
+		}
 		var cmd tea.Cmd
 		var done bool
 		if k, cmd, done = m.phoneKey(k); done {
@@ -981,7 +998,8 @@ func (m *model) mouse(e tea.MouseMsg) tea.Cmd {
 }
 
 func (m *model) visibleUsers() []*store.User {
-	q := strings.ToLower(strings.TrimSpace(m.filter.Value()))
+	plain := func(s string) string { return strings.ToLower(latinDigits(s)) }
+	q := plain(strings.TrimSpace(m.filter.Value()))
 	list := append([]*store.User(nil), m.snap.users...)
 	sort.Slice(list, func(i, j int) bool { return list[i].Used() > list[j].Used() })
 	if q == "" {
@@ -989,7 +1007,7 @@ func (m *model) visibleUsers() []*store.User {
 	}
 	out := list[:0]
 	for _, u := range list {
-		if strings.Contains(strings.ToLower(u.Name), q) || strings.Contains(strings.ToLower(u.Note), q) {
+		if strings.Contains(plain(u.Name), q) || strings.Contains(plain(u.Note), q) {
 			out = append(out, u)
 		}
 	}
