@@ -257,9 +257,16 @@ func totalRows(c []store.TableCount) int64 {
 	return n
 }
 
-// engineLine is the database in one line, for `dunvex info`, `dunvex db` and the menu.
-func engineLine(st *store.Store) string {
-	return "PostgreSQL " + st.ServerVersion() + " · " + st.Where()
+// engineLine is the database in one line, for `dunvex info` and `dunvex db`.
+func engineLine(st *store.Store) string { return databaseWords(st.ServerVersion(), st.Where())[0] }
+
+// databaseWords is the database in one line, the fullest text first: without the
+// package its version names and the options of its address, and without its user.
+func databaseWords(version, where string) []string {
+	number, _, _ := strings.Cut(version, " ")
+	address, _, _ := strings.Cut(where, "?")
+	return []string{"PostgreSQL " + version + " · " + where, "PostgreSQL " + number + " · " + address,
+		"PostgreSQL " + number + " · " + address[strings.LastIndex(address, "@")+1:]}
 }
 
 func dbCmd(home string, args []string) error {
