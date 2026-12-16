@@ -10,6 +10,8 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -130,6 +132,51 @@ func TestXUIClientsTable(t *testing.T) {
 	}
 	if r := b.Routes; len(r) != 1 || r[0].Port != 443 || r[0].Path != "/s/" || r[0].Hosts[0] != "links.example.com" {
 		t.Errorf("subURI decides the links' address: %+v", r)
+	}
+}
+
+// Trojan and Shadowsocks clients have no UUID: their marks say who is who in
+// two backups of one panel, also when 3X-UI was updated in between and keeps
+// its clients in a table now.
+func TestXUIMarks(t *testing.T) {
+	read := func(secret string, stmts ...string) []string {
+		t.Helper()
+		path := filepath.Join(t.TempDir(), "x-ui.db")
+		makeDB(t, path, append([]string{`CREATE TABLE settings (id INTEGER PRIMARY KEY, key TEXT, value TEXT)`,
+			`INSERT INTO settings(key,value) VALUES ('secret','` + secret + `')`,
+			`CREATE TABLE inbounds (id INTEGER PRIMARY KEY, remark TEXT, port INTEGER, protocol TEXT, settings TEXT, tag TEXT)`}, stmts...)...)
+		b, err := Read(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(b.Users) != 1 {
+			t.Fatalf("users: %+v", b.Users)
+		}
+		return b.Users[0].Marks
+	}
+	inInbound := func(client string) string {
+		return `INSERT INTO inbounds(remark,port,protocol,settings,tag) VALUES ('t',443,'trojan','{"clients":[` + client + `]}','in-1')`
+	}
+	inTable := func(password string) []string {
+		return []string{inInbound(""), `CREATE TABLE clients (id INTEGER PRIMARY KEY, email TEXT, sub_id TEXT, uuid TEXT, password TEXT, enable INTEGER)`,
+			`INSERT INTO clients(email,sub_id,uuid,password,enable) VALUES ('Sara@Shop','','11111111-2222-3333-4444-555555555555','` + password + `',1)`}
+	}
+	for _, c := range []struct {
+		what string
+		a, b []string
+		same bool
+	}{
+		{"before and after the update", read("one", inInbound(`{"password":"Qm9uam91cg10","email":"sara@shop"}`)), read("one", inTable("Qm9uam91cg10")...), true},
+		{"3X-UI's settings were reset", read("one", inTable("Qm9uam91cg10")...), read("two", inTable("Qm9uam91cg10")...), true},
+		{"another password", read("one", inInbound(`{"password":"Qm9uam91cg10","email":"sara@shop"}`)), read("one", inInbound(`{"password":"Qm9uam91cg11","email":"sara@shop"}`)), false},
+		{"another name", read("one", inInbound(`{"password":"Qm9uam91cg10","email":"sara@shop"}`)), read("one", inInbound(`{"password":"Qm9uam91cg10","email":"sara"}`)), false},
+		{"a password typed by hand", read("one", inInbound(`{"password":"1234","email":"sara@shop"}`)), read("one", inInbound(`{"password":"1234","email":"sara@shop"}`)), true},
+		{"the same one in another panel", read("one", inInbound(`{"password":"1234","email":"sara@shop"}`)), read("two", inInbound(`{"password":"1234","email":"sara@shop"}`)), false},
+		{"no password at all", read("one", inInbound(`{"email":"sara@shop"}`)), read("one", inInbound(`{"email":"sara@shop"}`)), false},
+	} {
+		if same := slices.ContainsFunc(c.a, func(m string) bool { return slices.Contains(c.b, m) }); same != c.same {
+			t.Errorf("%s: one person %v, want %v", c.what, same, c.same)
+		}
 	}
 }
 
@@ -323,8 +370,8 @@ func TestHiddifyFullBackup(t *testing.T) {
 	const gb = int64(1 << 30)
 	for i, want := range []User{
 		{Name: "بهرام کاوه", Enabled: true, DataLimit: 50 * gb, Used: 25 * gb / 2, ExpireAt: day(2027, 6, 2), ResetPeriod: "none"},
-		{Name: "مریم ۲", Enabled: true, DataLimit: 30 * gb, Used: 13 * gb / 4, ExpireAt: day(2028, 2, 11), ResetPeriod: "monthly", LastResetAt: day(2026, 11, 1), Note: "تمدید شده"},
-		{Name: "office-laptop", Enabled: true, DataLimit: 100 * gb, Used: 41 * gb, ExpireAt: day(2034, 12, 31), ResetPeriod: "daily", LastResetAt: day(2026, 11, 1)},
+		{Name: "مریم ۲", Enabled: true, DataLimit: 30 * gb, Used: 13 * gb / 4, ExpireAt: day(2028, 2, 11), ResetPeriod: "monthly", LastResetAt: day(2026, 11, 7), Note: "تمدید شده"},
+		{Name: "office-laptop", Enabled: true, DataLimit: 100 * gb, Used: 41 * gb, ExpireAt: day(2034, 12, 31), ResetPeriod: "daily", LastResetAt: day(2026, 11, 30)},
 		{Name: "Reza Karimi", Enabled: true, DataLimit: 20 * gb, DurationDays: 30, ResetPeriod: "none"},
 		{Name: "20260001", Enabled: true, DataLimit: 10 * gb, DurationDays: 60, ResetPeriod: "none"},
 		{Name: "🌟 سارا", Enabled: true, DataLimit: 15 * gb, Used: 3 * gb / 2, ExpireAt: day(2026, 2, 5), ResetPeriod: "none"},
@@ -340,7 +387,7 @@ func TestHiddifyFullBackup(t *testing.T) {
 			t.Errorf("%s: the link names the user by UUID: %q, %q", want.Name, got.Key, got.UUID)
 		}
 		want.Key, want.UUID = got.Key, got.UUID
-		if got != want {
+		if !reflect.DeepEqual(got, want) {
 			t.Errorf("user %d\n got %+v\nwant %+v", i, got, want)
 		}
 	}
@@ -429,8 +476,9 @@ func TestHiddifyLimits(t *testing.T) {
 // Backups of several servers: the links are on the main one's path.
 func TestHiddifyMainServer(t *testing.T) {
 	b := hiddify(t, `{"users":[{"uuid":"aaaaaaaa-2222-3333-4444-555555555555","name":"u","usage_limit_GB":1,"package_days":1},{"uuid":"not-one","name":"x"}],
-	"childs":[{"id":3,"unique_id":"node-1"},{"id":0,"unique_id":"main-1"}],
-	"domains":[{"domain":"a.example.com","mode":"direct","child_unique_id":"main-1"},{"domain":"not a host","mode":"direct"},{"domain":"203.0.113.7","mode":"direct"}],
+	"childs":[{"id":3,"unique_id":"node-1"},{"id":4},{"id":0,"unique_id":"main-1"}],
+	"domains":[{"domain":"a.example.com","mode":"direct","child_unique_id":"main-1"},{"domain":"node.example.com","mode":"direct","child_unique_id":"node-1"},
+		{"domain":"not a host","mode":"direct"},{"domain":"203.0.113.7","mode":"direct"}],
 	"hconfigs":[{"key":"proxy_path_client","value":"node","child_unique_id":"node-1"},{"key":"proxy_path_client","value":"main","child_unique_id":"main-1"}]}`)
 	if len(b.Routes) != 1 || b.Routes[0].Path != "/main/" || strings.Join(b.Routes[0].Hosts, " ") != "a.example.com 203.0.113.7" {
 		t.Errorf("routes: %+v", b.Routes)
@@ -439,8 +487,46 @@ func TestHiddifyMainServer(t *testing.T) {
 	for _, l := range b.Left {
 		left[l.Code] = l.N
 	}
-	if b.Skipped != 0 || left["noId"] != 1 || left["servers"] != 1 || left["names"] != 1 {
+	if b.Skipped != 0 || left["noId"] != 1 || left["servers"] != 2 || left["names"] != 2 {
 		t.Errorf("skipped %d, left %v", b.Skipped, left)
+	}
+}
+
+// Hiddify resets every 1, 7 or 30 days counted from the first connection, and
+// a renewal starts that count anew. last_reset_time stays behind: until the
+// first reset it is the day the panel was started on. What a user has used is
+// as of the day of the backup, 30 November here.
+func TestHiddifyResetPeriods(t *testing.T) {
+	for _, c := range []struct{ what, mode, start, reset, want string }{
+		{"the first connection came long after the account", "monthly", "2026-11-18", "2026-10-21", "2026-11-18"},
+		{"a week, the same", "weekly", "2026-11-27", "2026-11-21", "2026-11-27"},
+		{"the ninth month, reset on its day", "monthly", "2026-02-10", "2026-11-07", "2026-11-07"},
+		{"the server was off on the day of a reset", "monthly", "2026-02-10", "2026-10-08", "2026-11-07"},
+		{"the fourth week", "weekly", "2026-11-05", "2026-11-26", "2026-11-26"},
+		{"a day", "daily", "2026-01-01", "2026-11-29", "2026-11-30"},
+		{"reset by hand since", "monthly", "2026-11-18", "2026-11-25", "2026-11-25"},
+		{"the first day", "monthly", "2026-11-30", "2026-10-21", "2026-11-30"},
+		{"not started, or renewed and not back yet", "monthly", "", "2026-10-21", ""},
+		{"no reset", "no_reset", "2026-11-18", "2026-11-18", ""},
+	} {
+		date := func(d string) string {
+			if d == "" {
+				return "null"
+			}
+			return `"` + d + `"`
+		}
+		b := hiddify(t, `{"users":[{"uuid":"aaaaaaaa-2222-3333-4444-555555555555","name":"u","mode":"`+c.mode+`","usage_limit_GB":30,"current_usage_GB":29,"package_days":365,
+			"start_date":`+date(c.start)+`,"last_reset_time":`+date(c.reset)+`},
+			{"uuid":"bbbbbbbb-2222-3333-4444-555555555555","name":"online","last_online":"2026-11-30 20:15:00"}],
+			"domains":[],"hconfigs":[{"key":"proxy_path_client","value":"p"}]}`)
+		want := int64(0)
+		if c.want != "" {
+			d, _ := time.Parse(time.DateOnly, c.want)
+			want = d.Unix()
+		}
+		if got := b.Users[0].LastResetAt; got != want {
+			t.Errorf("%s: the period began on %s, want %q", c.what, time.Unix(got, 0).UTC().Format(time.DateOnly), c.want)
+		}
 	}
 }
 

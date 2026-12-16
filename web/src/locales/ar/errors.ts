@@ -31,6 +31,7 @@ export default {
   errRestoreCutOffFix: "تحقق من ذاكرة الخادم وقرصه ثم أعد المحاولة",
   errNotPutBack: "انقطعت الاستعادة وتعذّر إرجاع قاعدة البيانات السابقة",
   errNotPutBackFix: "استعد أحدث «نسخة من قبل الاستعادة» من هذه القائمة",
+  errFilesStay: "انقطعت الاستعادة وبقيت في اللوحة ملفات من النسخة الاحتياطية",
   errPgTool: "الأداة {core} من PostgreSQL غير مثبتة على هذا الخادم",
   errPgToolFix: "ثبّت الحزمة postgresql-client على الخادم",
   errPitrRoot: "يعمل هذا القسم فقط عندما تعمل اللوحة على لينكس بصلاحية root",
@@ -58,4 +59,5 @@ export default {
   errDenied: "الخادم لا يسمح بهذه العملية",
   errReset: "انقطع الاتصال في منتصف الطريق",
   errAuth: "مرفوض: المفتاح أو الرمز المميز خاطئ",
+  errNotConfirmed: "لم يُنفَّذ شيء لأن كلمة المرور لم تُؤكَّد",
 } satisfies Partial<Dict>;

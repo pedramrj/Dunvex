@@ -62,6 +62,7 @@ const rules: Rule[] = [
   [/^(.+) restores the panel from (.+); it restarts for that$/, "evRestoreAsked", ["i", "i"]],
   [/^the restore of (.+) did not go through, and nothing was changed: (.+)$/s, "evRestoreFailed", ["i", "err"]],
   [/^the restore of (.+?) broke off, and the database from before is not back: .+$/s, "evRestoreBroken", ["i"]],
+  [/^the restore of (.+?) broke off, and files of the backup are still here: .+$/s, "evRestoreFilesStay", ["i"]],
   [/^the panel was restored from (.+)$/, "evRestored", ["i"]],
   [/^(.+?) brought (\d+) users from (.+?) \((.*)\): (\d+) new, (\d+) joined to users already here, (\d+) left out$/, "evMigrated", ["i", "n", "i", "i", "n", "n", "n"]],
   [/^certificate issued for (.+)$/, "evCertIssued", ["i"]],

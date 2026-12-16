@@ -32,6 +32,7 @@ export const errorsFa = {
   errRestoreCutOffFix: "حافظه و فضای دیسک سرور را بررسی کنید و دوباره امتحان کنید",
   errNotPutBack: "بازگردانی نیمه‌کاره ماند و پایگاه دادهٔ قبلی هم سر جایش برنگشت",
   errNotPutBackFix: "جدیدترین «نسخهٔ پیش از بازگردانی» را از همین فهرست بازگردانی کنید",
+  errFilesStay: "بازگردانی نیمه‌کاره ماند و چند فایل از پشتیبان در پنل جا ماند",
   errPgTool: "ابزار {core} (از PostgreSQL) روی این سرور نصب نیست",
   errPgToolFix: "بستهٔ postgresql-client را روی سرور نصب کنید",
   errPitrRoot: "این بخش فقط وقتی کار می‌کند که پنل روی لینوکس و با دسترسی root اجرا شود",
@@ -59,6 +60,7 @@ export const errorsFa = {
   errDenied: "اجازهٔ این کار روی سرور نیست",
   errReset: "اتصال وسط کار قطع شد",
   errAuth: "درخواست رد شد: کلید یا توکن نادرست است",
+  errNotConfirmed: "کاری انجام نشد، چون رمز عبور تأیید نشد",
 };
 
 export const errorsEn: typeof errorsFa = {
@@ -92,6 +94,7 @@ export const errorsEn: typeof errorsFa = {
   errRestoreCutOffFix: "Check the server's memory and disk, then try again",
   errNotPutBack: "The restore broke off, and the database from before could not be put back",
   errNotPutBackFix: "Restore the newest “copy from before a restore” in this list",
+  errFilesStay: "The restore broke off, and some files of the backup are still in the panel",
   errPgTool: "{core}, a PostgreSQL tool, is not installed on this server",
   errPgToolFix: "Install the postgresql-client package on the server",
   errPitrRoot: "This works only when the panel runs as root on Linux",
@@ -119,4 +122,5 @@ export const errorsEn: typeof errorsFa = {
   errDenied: "The server does not allow this operation",
   errReset: "The connection dropped midway",
   errAuth: "Rejected: the key or token is wrong",
+  errNotConfirmed: "Nothing was done: the password was not confirmed",
 };

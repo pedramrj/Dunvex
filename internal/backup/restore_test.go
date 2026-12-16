@@ -94,6 +94,8 @@ func untouched(t *testing.T, what string, st *store.Store, home string) {
 	}
 }
 
+func unlisted([]placed) error { return nil }
+
 func bundleOf(t *testing.T, db []byte) []byte {
 	t.Helper()
 	src := t.TempDir()
@@ -124,7 +126,7 @@ func TestRestoreBundleIsAllOrNothing(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := up.Restore(st, Dirs(home)); err == nil || !strings.Contains(err.Error(), c.want) {
+		if _, err := up.restore(st, Dirs(home), unlisted); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: %v", c.name, err)
 		}
 		untouched(t, c.name, st, home)
@@ -138,7 +140,7 @@ func TestRestoreBundleIsAllOrNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	untouched(t, "only checked", st, home)
-	if _, err := up.Restore(st, Dirs(home)); err != nil {
+	if _, err := up.restore(st, Dirs(home), unlisted); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := st.UserByName("theirs"); err != nil || countAdmins(st) != 1 {
@@ -249,9 +251,44 @@ func TestARetryCleansUpAfterTheKilledStart(t *testing.T) {
 	}
 }
 
-// A start that was killed had the backup's database in place already, and the
-// restore cannot be finished after it: the database from before goes back, so
-// that "nothing was changed" is true. When it cannot, nobody is told so.
+// cutOff is a start that is killed right before its end: the database and the
+// files of the backup are in, and it is still staged.
+func cutOff(t *testing.T, st *store.Store, home string) {
+	t.Helper()
+	sg, err := begin(home)
+	if err != nil || sg == nil {
+		t.Fatalf("%+v %v", sg, err)
+	}
+	if sg.Tries > 1 { // as doStaged begins a second one
+		if err := sg.goBack(st); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := sg.restore(home, st); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.UserByName("theirs"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// copyOfMine is a copy of myPanel's database, as a restore makes one first.
+func copyOfMine(t *testing.T, home string) (path string) {
+	t.Helper()
+	path = filepath.Join(home, "backups", "before-restore-1.db")
+	os.MkdirAll(filepath.Dir(path), 0o700)
+	if err := os.WriteFile(path, oldPanel(t,
+		`INSERT INTO admins(username,password_hash,created_at) VALUES('boss','h',1)`,
+		`INSERT INTO users(name,uuid,password,sub_token,created_at) VALUES('mine','m','p','m',1)`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+// A start that was killed had the backup's database and files in place already,
+// and the restore cannot be finished after it: all of it goes back to what it
+// was before, so that "nothing was changed" is true. When it cannot, nobody is
+// told so.
 func TestAFailedRetryGoesBack(t *testing.T) {
 	for _, c := range []struct {
 		name  string
@@ -259,30 +296,18 @@ func TestAFailedRetryGoesBack(t *testing.T) {
 		tries int  // starts that were killed
 	}{{"the backup went bad", true, 1}, {"the copy from before is gone", false, 1}, {"every start is killed", true, maxTries}} {
 		st, home := myPanel(t)
-		staged := filepath.Join(home, "backups", "restore-staged")
-		safety := filepath.Join(home, "backups", "before-restore-1.db")
+		safety := copyOfMine(t, home)
 		if err := Stage(home, bundleOf(t, oldPanel(t, theirOwner, theirUser)), "monday.tar", safety); err != nil {
 			t.Fatal(err)
 		}
-		if c.kept {
-			os.WriteFile(safety, oldPanel(t,
-				`INSERT INTO admins(username,password_hash,created_at) VALUES('boss','h',1)`,
-				`INSERT INTO users(name,uuid,password,sub_token,created_at) VALUES('mine','m','p','m',1)`), 0o600)
-		}
-		// the starts that were killed
 		for range c.tries {
-			begin(home)
+			cutOff(t, st, home)
 		}
-		up, err := Unpack(oldPanel(t, theirOwner, theirUser), "")
-		if err != nil {
-			t.Fatal(err)
+		if !c.kept {
+			os.Remove(safety)
 		}
-		if _, err := up.Restore(st, nil); err != nil {
-			t.Fatal(err)
-		}
-		// the one after them
 		if c.tries < maxTries {
-			os.Truncate(staged, 100)
+			os.Truncate(filepath.Join(home, "backups", "restore-staged"), 100)
 		}
 		o := RestoreStaged(home, st)
 		if o == nil || o.Error == "" || o.Broken == c.kept {
@@ -292,6 +317,114 @@ func TestAFailedRetryGoesBack(t *testing.T) {
 			untouched(t, c.name, st, home)
 		} else if !strings.Contains(o.Error, safety) {
 			t.Errorf("%s: it does not say where the copy should be: %s", c.name, o.Error)
+		}
+		leftovers(t, home)
+	}
+}
+
+// The file that a start was writing when the power went is empty or cut short:
+// the next start writes it again, instead of keeping it as one that was there
+// before.
+func TestARetryWritesCutOffFilesAgain(t *testing.T) {
+	st, home := myPanel(t)
+	mine := filepath.Join(home, "receipts", "mine.jpg")
+	os.MkdirAll(filepath.Dir(mine), 0o700)
+	os.WriteFile(mine, nil, 0o600) // cut short long ago: not the restore's
+	if err := Stage(home, bundleOf(t, oldPanel(t, theirOwner, theirUser)), "monday.tar", copyOfMine(t, home)); err != nil {
+		t.Fatal(err)
+	}
+	cutOff(t, st, home)
+	for name, size := range map[string]int64{"certs/their.example.com.crt": 0, "certs/panel-client.crt": 5, "receipts/r1.jpg": 2} {
+		if err := os.Truncate(filepath.Join(home, name), size); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if o := RestoreStaged(home, st); o == nil || o.Error != "" {
+		t.Fatalf("%+v", o)
+	}
+	for name, want := range map[string]string{"certs/their.example.com.crt": "CERT", "certs/panel-client.crt": "THEIR IDENTITY", "receipts/r1.jpg": "JPEG", "receipts/mine.jpg": ""} {
+		if b, err := os.ReadFile(filepath.Join(home, name)); err != nil || string(b) != want {
+			t.Errorf("%s: %q %v", name, b, err)
+		}
+	}
+	// the identity from before is kept once, not the one that was cut short
+	kept, _ := filepath.Glob(filepath.Join(home, "certs", "panel-client.crt.before-restore-*"))
+	if len(kept) != 1 {
+		t.Fatalf("kept: %v", kept)
+	}
+	if b, _ := os.ReadFile(kept[0]); string(b) != "MY IDENTITY" {
+		t.Errorf("kept: %q", b)
+	}
+}
+
+// Files that do not go out again are not "nothing was changed".
+func TestARestoreWhoseFilesStaySaysSo(t *testing.T) {
+	st, home := myPanel(t)
+	if err := Stage(home, bundleOf(t, oldPanel(t, theirOwner, theirUser)), "monday.tar", copyOfMine(t, home)); err != nil {
+		t.Fatal(err)
+	}
+	cutOff(t, st, home)
+	stays := filepath.Join(home, "receipts", "r1.jpg")
+	os.Remove(stays)
+	os.MkdirAll(filepath.Join(stays, "not empty"), 0o700)
+	os.Truncate(filepath.Join(home, "backups", "restore-staged"), 100)
+	o := RestoreStaged(home, st)
+	if o == nil || !o.Broken || !strings.Contains(o.Error, "r1.jpg") || strings.Contains(o.String(), "nothing was changed") || strings.Contains(o.String(), "database from before") {
+		t.Errorf("%+v: %s", o, o)
+	}
+	if _, err := st.UserByName("mine"); err != nil {
+		t.Error("the database from before is not back", err)
+	}
+}
+
+// A new panel has no owner yet, and neither has the copy of its database: it
+// goes back all the same, in place of the one of the backup, which has one.
+func TestAFailedRetryGoesBackToNoOwner(t *testing.T) {
+	st, home := openStore(t), t.TempDir()
+	st.SetSetting("setup_token", "the-setup-link")
+	safety := copyOfMine(t, home)
+	os.WriteFile(safety, oldPanel(t, `INSERT INTO settings VALUES('setup_token','the-setup-link')`), 0o600)
+	if err := Stage(home, bundleOf(t, oldPanel(t, theirOwner, theirUser)), "monday.tar", safety); err != nil {
+		t.Fatal(err)
+	}
+	cutOff(t, st, home)
+	os.Truncate(filepath.Join(home, "backups", "restore-staged"), 100)
+	if o := RestoreStaged(home, st); o == nil || o.Error == "" || o.Broken {
+		t.Errorf("%+v", o)
+	}
+	if !st.NoAdmin() || st.GetSetting("setup_token", "") != "the-setup-link" {
+		t.Error("the panel from before its setup is not back")
+	}
+}
+
+// `dunvex db restore` with another backup, while one that was cut off is still
+// staged: what that one left here goes, and "before" is before both.
+func TestARestoreOverOneThatWasCutOff(t *testing.T) {
+	for _, works := range []bool{false, true} {
+		st, home := myPanel(t)
+		if err := Stage(home, bundleOf(t, oldPanel(t, theirOwner, theirUser)), "monday.tar", copyOfMine(t, home)); err != nil {
+			t.Fatal(err)
+		}
+		cutOff(t, st, home)
+		between := filepath.Join(home, "backups", "before-restore-2.db")
+		os.WriteFile(between, oldPanel(t, theirOwner, theirUser), 0o600)
+		tuesday := oldPanel(t, theirUser) // no owner: it does not go through
+		if works {
+			tuesday = oldPanel(t, theirOwner, strings.ReplaceAll(theirUser, "'theirs'", "'tuesdays'"))
+		}
+		o, err := RestoreNow(home, st, tuesday, "tuesday.db", between)
+		if err != nil || o.From != "tuesday.db" || o.Broken || o.Error != "" == works {
+			t.Fatalf("%+v %v", o, err)
+		}
+		if !works {
+			untouched(t, "neither", st, home)
+			continue
+		}
+		if _, err := st.UserByName("tuesdays"); err != nil {
+			t.Error(err)
+		}
+		if b, _ := os.ReadFile(filepath.Join(home, "certs", "panel-client.crt")); string(b) != "MY IDENTITY" {
+			t.Errorf("a backup of a database alone changed the identity: %q", b)
 		}
 		leftovers(t, home)
 	}

@@ -1,14 +1,19 @@
 package main
 
 import (
+	"bufio"
+	"bytes"
+	"cmp"
 	"database/sql"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/pedramrj/dunvex/internal/backup"
 	"github.com/pedramrj/dunvex/internal/pgtest"
@@ -142,9 +147,10 @@ func TestDBRestore(t *testing.T) {
 	}
 }
 
-// The service is stopped while `dunvex db restore` works. The SSH connection of
-// a phone that is put away then, or Ctrl+C, must not end the command there: the
-// panel would stay down.
+// The service is stopped while `dunvex db restore` works. Losing the SSH
+// connection then must not end the command there: the panel would stay down. A
+// phone that is put away hangs up on it. Without a terminal (`ssh server "dunvex
+// db restore …"`, or `| tee`) there is nobody to read what it prints any more.
 func TestDBRestoreOutlivesItsTerminal(t *testing.T) {
 	if home := os.Getenv("DUNVEX_TEST_RESTORE_HOME"); home != "" { // the command, in a process of its own
 		if err := dbRestore(home, os.Getenv("DUNVEX_TEST_RESTORE_FILE")); err != nil {
@@ -152,16 +158,50 @@ func TestDBRestoreOutlivesItsTerminal(t *testing.T) {
 		}
 		return
 	}
-	home, st, env, did := withService(t, "kill -HUP $PPID; kill -INT $PPID; sleep 0.2") // loses the terminal while it stops the service
-	out, err := runRestore(t, env, home, oldDatabase(t, theirs...))
-	if err != nil {
-		t.Errorf("the command: %v\n%s", err, out)
-	}
-	if b, _ := os.ReadFile(did); string(b) != "stop\nstart\n" {
-		t.Errorf("the service: %q", b)
-	}
-	if has(st, "mine") || !has(st, "theirs") {
-		t.Error("not restored")
+	for _, c := range []struct {
+		name, stop string // what happens while it stops the service
+		unread     bool   // the other end of its output goes away
+	}{
+		{"the terminal hangs up, and Ctrl+C", "kill -HUP $PPID; kill -INT $PPID; sleep 0.2", false},
+		{"the other end of a pipe goes away", "sleep 0.2", true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			home, st, env, did := withService(t, c.stop)
+			cmd := restoreCommand(env, home, oldDatabase(t, theirs...))
+			var out bytes.Buffer
+			if c.unread {
+				pipe, err := cmd.StdoutPipe()
+				if err != nil {
+					t.Fatal(err)
+				}
+				cmd.Stderr = cmd.Stdout
+				if err := cmd.Start(); err != nil {
+					t.Fatal(err)
+				}
+				r := bufio.NewReader(pipe)
+				for !strings.Contains(out.String(), "A copy of the database") { // what it says before it stops the service
+					line, err := r.ReadString('\n')
+					if out.WriteString(line); err != nil {
+						t.Fatalf("%v\n%s", err, &out)
+					}
+				}
+				pipe.Close()
+			} else {
+				cmd.Stdout, cmd.Stderr = &out, &out
+				if err := cmd.Start(); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := cmd.Wait(); err != nil {
+				t.Errorf("the command: %v\n%s", err, &out)
+			}
+			if b, _ := os.ReadFile(did); string(b) != "stop\nstart\n" {
+				t.Errorf("the service: %q", b)
+			}
+			if has(st, "mine") || !has(st, "theirs") {
+				t.Error("not restored")
+			}
+		})
 	}
 }
 
@@ -189,12 +229,18 @@ esac
 	return home, st, []string{"PATH=" + bin + ":" + os.Getenv("PATH")}, did
 }
 
-// runRestore is `dunvex db restore <file>` in a process of its own.
+// restoreCommand is `dunvex db restore <file>` in a process of its own. It is
+// this test program, which would begin with a PostgreSQL server of its own, and
+// leave that behind when it is killed: it is told of the one that runs.
+func restoreCommand(env []string, home, file string) *exec.Cmd {
+	cmd := exec.Command(os.Args[0], "-test.run=^TestDBRestoreOutlivesItsTerminal$")
+	cmd.Env = append(append(os.Environ(), env...), "DUNVEX_TEST_POSTGRES="+pgtest.Server(), "DUNVEX_TEST_RESTORE_HOME="+home, "DUNVEX_TEST_RESTORE_FILE="+file)
+	return cmd
+}
+
 func runRestore(t *testing.T, env []string, home, file string) ([]byte, error) {
 	t.Helper()
-	cmd := exec.Command(os.Args[0], "-test.run=^TestDBRestoreOutlivesItsTerminal$")
-	cmd.Env = append(append(os.Environ(), env...), "DUNVEX_TEST_RESTORE_HOME="+home, "DUNVEX_TEST_RESTORE_FILE="+file)
-	return cmd.CombinedOutput()
+	return restoreCommand(env, home, file).CombinedOutput()
 }
 
 // A service that does not stop still writes to the database: nothing is
@@ -281,6 +327,146 @@ func TestDBRestoreReplacesAStagedOne(t *testing.T) {
 	defer st2.Close()
 	if !has(st2, "tuesdays") || has(st2, "theirs") {
 		t.Error("the next start put the older one on top")
+	}
+}
+
+// A backup can load and still be of no use to this version. When the server
+// stops while the database from before goes back, the backup's tables are the
+// ones that are here, and no start gets past them, unless what is staged comes
+// first.
+func TestARestoreGetsPastTablesThisVersionCannotUse(t *testing.T) {
+	tuesday := oldDatabase(t, theirs[0], strings.ReplaceAll(theirs[1], "'theirs'", "'tuesdays'"))
+	for _, c := range []struct {
+		name    string
+		staged  bool // by a start that was killed
+		restore func(home, safety string) error
+		want    string // the user that is there
+		works   bool   // the restore asked for last
+	}{
+		{"the next start", true, nil, "mine", false},
+		{"dunvex db restore, before that start", true, func(home, _ string) error { return dbRestore(home, tuesday) }, "tuesdays", true},
+		{"dunvex db restore, with nothing staged", false, func(home, safety string) error {
+			if err := dbRestore(home, tuesday); err == nil || !strings.Contains(err.Error(), store.ErrMigrate.Error()) {
+				return fmt.Errorf("rows alone do not mend the tables, but it says %v", err)
+			}
+			return dbRestore(home, safety)
+		}, "mine", true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			home, st := workingPanel(t)
+			if err := st.CheckTools(); err != nil {
+				t.Skip("no pg_dump / pg_restore here (embedded PostgreSQL has none): ", err)
+			}
+			copyTo := func(name string) string {
+				file := filepath.Join(home, "backups", name)
+				os.MkdirAll(filepath.Dir(file), 0o700)
+				if err := st.Backup(file); err != nil {
+					t.Fatal(err)
+				}
+				return file
+			}
+			safety := copyTo("before-restore-1.dump")
+			for _, q := range []string{`UPDATE users SET name='theirs'`, `DROP INDEX sub_aliases_user`, `ALTER TABLE sub_aliases DROP COLUMN user_id`} {
+				if _, err := st.DB.Exec(q); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if c.staged {
+				odd, err := os.ReadFile(copyTo("odd.dump"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := backup.Stage(home, odd, "odd.dump", safety); err != nil {
+					t.Fatal(err)
+				}
+				pending := filepath.Join(home, "restore.pending")
+				b, _ := os.ReadFile(pending)
+				os.WriteFile(pending, bytes.Replace(b, []byte("{"), []byte(`{"tries":1,`), 1), 0o600)
+			}
+			if c.restore != nil {
+				if err := c.restore(home, safety); err != nil {
+					t.Fatal(err)
+				}
+			}
+			st2, err := openService(home)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer st2.Close()
+			if us, err := st2.Users(); err != nil || len(us) != 1 || us[0].Name != c.want {
+				t.Errorf("the users: %+v %v", us, err)
+			}
+			if o := backup.LastRestore(st2); o == nil || o.Broken || (o.Error == "") != c.works {
+				t.Errorf("%+v", o)
+			}
+			if left, _ := filepath.Glob(filepath.Join(home, "restore*")); len(left) != 0 {
+				t.Errorf("still staged: %v", left)
+			}
+		})
+	}
+}
+
+// Two at once (the first one's connection was lost, and the owner asks for
+// another backup): one after the other, each with the service stopped, and each
+// says how its own went.
+func TestTwoDBRestoresAtOnce(t *testing.T) {
+	home, st, env, did := withService(t, `while [ -e "$HOLD" ]; do sleep 0.05; done`)
+	hold := filepath.Join(t.TempDir(), "hold")
+	os.WriteFile(hold, nil, 0o600)
+	monday := filepath.Join(filepath.Dir(hold), "monday.db")
+	tuesday := filepath.Join(filepath.Dir(hold), "tuesday.db")
+	os.Rename(oldDatabase(t, theirs...), monday)
+	os.Rename(oldDatabase(t, theirs[0], strings.ReplaceAll(theirs[1], "'theirs'", "'tuesdays'")), tuesday)
+
+	until := func(what string, is func() bool) {
+		t.Helper()
+		for end := time.Now().Add(30 * time.Second); !is(); time.Sleep(20 * time.Millisecond) {
+			if time.Now().After(end) {
+				t.Fatal("no end of waiting: ", what)
+			}
+		}
+	}
+	type result struct {
+		out []byte
+		err error
+	}
+	run := func(env []string, file string) chan result {
+		ch := make(chan result, 1)
+		go func() { out, err := runRestore(t, env, home, file); ch <- result{out, err} }()
+		return ch
+	}
+	first := run(append(env, "HOLD="+hold), monday)
+	until("the first stops the service", func() bool { b, _ := os.ReadFile(did); return len(b) > 0 })
+	second := run(env, tuesday)
+	until("the second waits for the first", func() bool {
+		var n int
+		st.DB.QueryRow(`SELECT COUNT(*) FROM pg_locks WHERE locktype='advisory' AND NOT granted`).Scan(&n)
+		return n > 0 || len(second) > 0
+	})
+	if len(second) > 0 {
+		t.Error("the second did not wait")
+	}
+	os.Remove(hold)
+	for file, ch := range map[string]chan result{"monday.db": first, "tuesday.db": second} {
+		if r := <-ch; r.err != nil || !strings.Contains(string(r.out), "✓ restored") || !strings.Contains(string(r.out), file+": 2 rows") {
+			t.Errorf("%s: %v\n%s", file, r.err, r.out)
+		}
+	}
+	if b, _ := os.ReadFile(did); string(b) != "stop\nstart\nstop\nstart\n" {
+		t.Errorf("the service: %q", b)
+	}
+	if !has(st, "tuesdays") || has(st, "theirs") {
+		t.Error("the one asked for last is not the one that is there")
+	}
+	// the second one's copy is the panel as the first one left it
+	copies, _ := filepath.Glob(filepath.Join(home, "backups", "before-restore-*.dump"))
+	if len(copies) != 2 {
+		t.Fatalf("safety copies: %v", copies)
+	}
+	made := func(file string) int64 { fi, _ := os.Stat(file); return fi.ModTime().UnixNano() }
+	slices.SortFunc(copies, func(a, b string) int { return cmp.Compare(made(a), made(b)) })
+	if err := dbRestore(home, copies[1]); err != nil || !has(st, "theirs") || has(st, "tuesdays") {
+		t.Errorf("the second one's safety copy: %v", err)
 	}
 }
 

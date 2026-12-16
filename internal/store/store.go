@@ -201,7 +201,15 @@ func (s *Store) newConns() {
 	s.DB.SetMaxIdleConns(5) // as Open has it
 }
 
-func (s *Store) migrate() error {
+// ErrMigrate is a database whose tables cannot be brought up to this version.
+var ErrMigrate = errors.New("the tables of the database cannot be brought up to this version")
+
+func (s *Store) migrate() (err error) {
+	defer func() {
+		if err != nil {
+			err = fmt.Errorf("%w: %w", ErrMigrate, err)
+		}
+	}()
 	ctx := context.Background()
 	conn, done, err := s.lock(ctx, migrateLock)
 	if err != nil {

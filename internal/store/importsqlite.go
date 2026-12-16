@@ -106,11 +106,12 @@ func checkSQLite(lite *sql.DB) error {
 // Columns the file lacks (an older Dunvex) get their defaults; the id sequences
 // move past the copied ids.
 func (s *Store) ImportSQLite(path string, wipe bool) (ImportResult, error) {
-	return s.importSQLite(path, wipe, func() error { return nil })
+	return s.importSQLite(path, wipe, false, func() error { return nil })
 }
 
-// importSQLite is ImportSQLite with a last step before it commits.
-func (s *Store) importSQLite(path string, wipe bool, then func() error) (ImportResult, error) {
+// importSQLite is ImportSQLite with a last step before it commits (own: see
+// mayLackOwner).
+func (s *Store) importSQLite(path string, wipe, own bool, then func() error) (ImportResult, error) {
 	var res ImportResult
 	lite, done, err := openSQLiteCopy(path)
 	if err != nil {
@@ -121,7 +122,10 @@ func (s *Store) importSQLite(path string, wipe bool, then func() error) (ImportR
 	if wipe {
 		err := checkSQLite(lite)
 		owned = err == nil
-		if err := s.mayLackOwner(err); err != nil {
+		if err := s.mayLackOwner(err, own); err != nil {
+			return res, err
+		}
+		if err := s.migrate(); err != nil { // rows alone do not mend tables this version cannot use
 			return res, err
 		}
 	}

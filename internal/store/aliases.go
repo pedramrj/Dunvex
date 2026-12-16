@@ -22,11 +22,16 @@ var aliasTables = []string{
 	`CREATE INDEX IF NOT EXISTS sub_aliases_user ON sub_aliases(user_id)`,
 }
 
-// Imported is one user brought over from another panel: the user, and the
-// key its old links name it by ("" = it had no link).
+// Marks is the source in sub_aliases of what is not a link: the marks an
+// imported user is known by when their old panel's backup comes again.
+const Marks = "marks"
+
+// Imported is one user brought over from another panel: the user, the key its
+// old links name it by ("" = it had no link), and its marks.
 type Imported struct {
 	User  *User
 	Alias string
+	Marks []string
 	// Since: links made before this time (unix milliseconds) no longer open
 	// the user, as Marzban refused them after "revoke subscription".
 	Since int64
@@ -65,13 +70,20 @@ func (s *Store) ImportUsers(source string, items []Imported, settings map[string
 				return err
 			}
 		}
-		if it.Alias == "" {
-			continue
+		keep := func(source, alias string, since int64) error {
+			_, err := tx.Exec(`INSERT INTO sub_aliases(source,alias,user_id,since) VALUES(?,?,?,?)
+				ON CONFLICT (source, alias) DO UPDATE SET user_id=excluded.user_id, since=excluded.since`, source, alias, u.ID, since)
+			return err
 		}
-		if _, err := tx.Exec(`INSERT INTO sub_aliases(source,alias,user_id,since) VALUES(?,?,?,?)
-			ON CONFLICT (source, alias) DO UPDATE SET user_id=excluded.user_id, since=excluded.since`,
-			source, it.Alias, u.ID, it.Since); err != nil {
-			return fmt.Errorf("old link of %s: %w", u.Name, err)
+		if it.Alias != "" {
+			if err := keep(source, it.Alias, it.Since); err != nil {
+				return fmt.Errorf("old link of %s: %w", u.Name, err)
+			}
+		}
+		for _, m := range it.Marks {
+			if err := keep(Marks, m, 0); err != nil {
+				return fmt.Errorf("the old panel's %s: %w", u.Name, err)
+			}
 		}
 	}
 	if err := setSettings(tx, settings); err != nil {

@@ -20,6 +20,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -102,6 +103,8 @@ var (
 	// ErrNoOwner is the backup of a panel nobody had set up yet. In place of a
 	// working one it would empty the panel, which then asks for a new owner.
 	ErrNoOwner = errors.New("this backup has no owner account in it (it was made before the panel was set up): restoring it would leave the panel empty and ask for a new owner")
+	// ErrNewer is a backup with things in it that this version does not know.
+	ErrNewer = errors.New("this backup was made by a newer Dunvex: update this one first")
 )
 
 // RestoreTemp begins the names of the temporary folders a restore works in.
@@ -128,16 +131,17 @@ func (s *Store) CheckBackup(path string) error {
 			return err
 		}
 		defer done()
-		return s.mayLackOwner(checkSQLite(db))
+		return s.mayLackOwner(checkSQLite(db), false)
 	}
 	_, err = s.checkDump(path)
-	return s.mayLackOwner(err)
+	return s.mayLackOwner(err, false)
 }
 
 // mayLackOwner lets a backup without an owner through where there is none to
-// lose: on a node, and on a panel nobody has set up yet.
-func (s *Store) mayLackOwner(err error) error {
-	if errors.Is(err, ErrNoOwner) && s.NoAdmin() {
+// lose: on a node, and on a panel nobody has set up yet. own is the copy of this
+// database that a restore made first.
+func (s *Store) mayLackOwner(err error, own bool) error {
+	if errors.Is(err, ErrNoOwner) && (own || s.NoAdmin()) {
 		return nil
 	}
 	return err
@@ -174,8 +178,34 @@ var mustHave = map[string][]string{
 // pg_restore gives of it.
 var reTableData = regexp.MustCompile(`(?m)^\d+; \d+ \d+ TABLE DATA public (\S+) `)
 
-// checkDump checks a pg_dump file and returns the tables in it, those of a
-// sound Dunvex database without an owner with ErrNoOwner too.
+// A CREATE TABLE of the schema: without its comments and what is in brackets
+// (PRIMARY KEY (a, b)), each column is the first word after a comma.
+var (
+	reNotColumns = regexp.MustCompile(`--[^\n]*|\([^()]*\)`)
+	reFirstWord  = regexp.MustCompile(`(?:^|,)\s*"?(\w+)`)
+)
+
+// knownColumns are the columns of this version, by table.
+var knownColumns = sync.OnceValue(func() map[string]map[string]bool {
+	out := map[string]map[string]bool{}
+	for _, stmt := range schema() {
+		if m := reCreateTable.FindStringSubmatch(stmt); m != nil {
+			out[m[1]] = map[string]bool{}
+			for _, c := range reFirstWord.FindAllStringSubmatch(reNotColumns.ReplaceAllString(m[2], ""), -1) {
+				if c[1] != "PRIMARY" && c[1] != "UNIQUE" {
+					out[m[1]][c[1]] = true
+				}
+			}
+		}
+	}
+	for _, c := range addedColumns {
+		out[c.table][c.column] = true
+	}
+	return out
+})
+
+// checkDump checks a pg_dump file and returns the tables in it, also with
+// ErrNoOwner and ErrNewer: those are sound databases of Dunvex.
 func (s *Store) checkDump(path string) (map[string]bool, error) {
 	list, err := s.readDump(path, "--list")
 	if err != nil {
@@ -208,6 +238,13 @@ func (s *Store) checkDump(path string) (map[string]bool, error) {
 	// all the same: read it to its end
 	if _, err := s.readDump(path, "--file="+os.DevNull); err != nil {
 		return nil, err
+	}
+	for t, known := range knownColumns() {
+		for c := range columns[t] {
+			if !known[c] {
+				return tables, ErrNewer
+			}
+		}
 	}
 	if !dumpHasOwner(rows) {
 		return tables, ErrNoOwner
@@ -318,12 +355,12 @@ func (s *Store) RestoreFileThen(path string, then func() error) ([]TableCount, e
 		return nil, err
 	}
 	if lite { // one transaction, with the same checks in it
-		res, err := s.importSQLite(path, true, then)
+		res, err := s.importSQLite(path, true, false, then)
 		return res.Tables, err
 	}
 	tables, err := s.checkDump(path)
 	owned := err == nil
-	if err := s.mayLackOwner(err); err != nil {
+	if err := s.mayLackOwner(err, false); err != nil {
 		return nil, err
 	}
 	// pg_restore commits before the tables are brought up to this version:
@@ -363,6 +400,29 @@ func (s *Store) RestoreFileThen(path string, then func() error) ([]TableCount, e
 	}
 	os.RemoveAll(dir)
 	return nil, err
+}
+
+// PutBack puts the copy of this database that a restore made first in place of
+// whatever the restore left here when it was cut off. Nothing is copied before
+// that: the copy is the way back itself, and a full disk may be what ended the
+// restore.
+func (s *Store) PutBack(path string) error {
+	lite, err := isSQLite(path)
+	if err != nil {
+		return err
+	}
+	if lite {
+		_, err := s.importSQLite(path, true, true, func() error { return nil })
+		return err
+	}
+	tables, err := s.checkDump(path)
+	if tables == nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, err = s.loadDump(path, tables)
+	return err
 }
 
 // loadDump puts a pg_dump file in place of the tables and brings them up to

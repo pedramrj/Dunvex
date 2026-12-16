@@ -36,9 +36,27 @@ import (
 // BundleFormat is the bundle layout's version.
 const BundleFormat = 1
 
+// Version is the running Dunvex ("v1.46.0"), set by main: backups say which one
+// made them.
+var Version string
+
+// newer says whether a release is of a later version than the running one. Later
+// fixes of the same version (v1.46.3 on v1.46.1) are not.
+func newer(release string) bool {
+	var a, b, x, y int
+	if _, err := fmt.Sscanf(release, "v%d.%d.", &a, &b); err != nil {
+		return false // a development build, or not known
+	}
+	if _, err := fmt.Sscanf(Version, "v%d.%d.", &x, &y); err != nil {
+		return false
+	}
+	return a > x || a == x && b > y
+}
+
 // Manifest describes a bundle.
 type Manifest struct {
 	Format       int          `json:"format"`
+	Dunvex       string       `json:"dunvex,omitempty"` // the version that made it
 	Created      int64        `json:"created"`
 	Server       string       `json:"server,omitempty"`
 	Files        []BundleFile `json:"files"`
@@ -109,7 +127,7 @@ func makeBundle(db []byte, dirs map[string]string, media bool, server string, no
 			return nil, Manifest{}, fmt.Errorf("reading %s: %v", n, err)
 		}
 	}
-	man := Manifest{Format: BundleFormat, Created: now.Unix(), Server: server, MediaSkipped: skipped}
+	man := Manifest{Format: BundleFormat, Dunvex: Version, Created: now.Unix(), Server: server, MediaSkipped: skipped}
 	for _, e := range entries {
 		sum := sha256.Sum256(e.data)
 		man.Files = append(man.Files, BundleFile{Path: e.name, Size: int64(len(e.data)), SHA256: hex.EncodeToString(sum[:])})
@@ -188,8 +206,8 @@ func Unpack(data []byte, pass string) (*Unpacked, error) {
 	if man == nil {
 		return nil, store.ErrNotDunvex
 	}
-	if man.Format > BundleFormat {
-		return nil, errors.New("this backup was made by a newer Dunvex: update this one first")
+	if man.Format > BundleFormat || newer(man.Dunvex) {
+		return nil, store.ErrNewer
 	}
 	for _, f := range man.Files {
 		b, ok := files[f.Path]
@@ -219,26 +237,21 @@ func FreeName(base, ext string) string {
 	return p
 }
 
-// RestoreFiles puts a bundle's files back into their folders (name in the
-// bundle → path on disk). The panel's identity (what paired nodes pin) is
-// always restored, the replaced one kept beside it; other certificates and the
-// media are added only where nothing is in their place, so a newer certificate
-// or receipt on this server is never overwritten. undo takes all of it back;
-// after an error that is already done.
-func RestoreFiles(files map[string][]byte, dirs map[string]string, now time.Time) (undo func(), err error) {
+// placed is a file that a restore puts into the panel's folders.
+type placed struct {
+	Path string `json:"path"`
+	Kept string `json:"kept,omitempty"` // a copy of the one it replaces ("": none was there)
+	data []byte
+}
+
+// placing says where a bundle's files go (name in the bundle → path on disk),
+// and touches nothing. The panel's identity (what paired nodes pin) is always
+// put back, the replaced one kept beside it; other certificates and the media go
+// only where nothing is in their place, so a newer certificate or receipt on
+// this server is never overwritten.
+func placing(files map[string][]byte, dirs map[string]string, now time.Time) ([]placed, error) {
 	stamp := now.Format("20060102-150405")
-	var back []func()
-	undo = func() {
-		for i := len(back) - 1; i >= 0; i-- {
-			back[i]()
-		}
-		back = nil
-	}
-	defer func() {
-		if err != nil {
-			undo()
-		}
-	}()
+	var ps []placed
 	for _, name := range slices.Sorted(maps.Keys(files)) {
 		b := files[name]
 		top, rest, ok := strings.Cut(name, "/")
@@ -248,31 +261,71 @@ func RestoreFiles(files map[string][]byte, dirs map[string]string, now time.Time
 		}
 		target := filepath.Join(root, filepath.FromSlash(rest))
 		if rel, err := filepath.Rel(root, target); err != nil || strings.HasPrefix(rel, "..") {
-			return undo, fmt.Errorf("the backup has a file outside its folders: %s", name)
+			return nil, fmt.Errorf("the backup has a file outside its folders: %s", name)
 		}
 		identity := top == DirCerts && strings.HasPrefix(path.Base(name), "panel-client.")
 		switch cur, err := os.ReadFile(target); {
 		case errors.Is(err, fs.ErrNotExist):
-			if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
-				return undo, err
-			}
-			back = append(back, func() { os.Remove(target) })
+			ps = append(ps, placed{Path: target, data: b})
 		case !identity || err == nil && bytes.Equal(cur, b):
 			continue
+		case err != nil:
+			return nil, fmt.Errorf("keeping the current %s: %v", name, err)
 		default:
-			kept := FreeName(target+".before-restore-"+stamp, "")
-			if err == nil {
-				err = os.WriteFile(kept, cur, 0o600)
-			}
-			if err != nil {
-				os.Remove(kept)
-				return undo, fmt.Errorf("keeping the current %s: %v", name, err)
-			}
-			back = append(back, func() { os.Rename(kept, target) }) // in one step, or the copy stays
-		}
-		if err := os.WriteFile(target, b, 0o600); err != nil {
-			return undo, fmt.Errorf("writing %s: %v", name, err)
+			ps = append(ps, placed{Path: target, Kept: FreeName(target+".before-restore-"+stamp, ""), data: b})
 		}
 	}
-	return undo, nil
+	return ps, nil
+}
+
+// place puts the files there. Until it returns, one may be cut short when the
+// power goes: they have to be listed on the disk before (see staged.Files).
+func place(ps []placed) error {
+	dirs := map[string]bool{}
+	for _, p := range ps {
+		dir := filepath.Dir(p.Path)
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			return err
+		}
+		if p.Kept != "" {
+			cur, err := os.ReadFile(p.Path)
+			if err == nil {
+				err = replaceFile(p.Kept, cur)
+			}
+			if err != nil {
+				return fmt.Errorf("keeping the current %s: %v", filepath.Base(p.Path), err)
+			}
+		}
+		if err := os.WriteFile(p.Path, p.data, 0o600); err != nil {
+			return fmt.Errorf("writing %s: %v", filepath.Base(p.Path), err)
+		}
+		dirs[dir] = true
+	}
+	for dir := range dirs {
+		flush(dir)
+	}
+	return nil
+}
+
+// errFilesStay is the other failure a restore cannot undo (see
+// store.ErrNotPutBack): what it put into the panel's folders.
+var errFilesStay = errors.New("files of the backup could not be taken out again")
+
+// takeBack undoes place, as far as that came: a file that was replaced comes
+// back itself, and one that was added goes. Done twice, it does nothing more.
+func takeBack(ps []placed) error {
+	var stays error
+	for _, p := range slices.Backward(ps) {
+		var err error
+		if p.Kept == "" {
+			err = os.Remove(p.Path)
+		} else {
+			err = os.Rename(p.Kept, p.Path) // in one step, or the copy stays
+			os.Remove(p.Kept + ".part")
+		}
+		if err != nil && !errors.Is(err, fs.ErrNotExist) && stays == nil {
+			stays = fmt.Errorf("%w (%v)", errFilesStay, err)
+		}
+	}
+	return stays
 }

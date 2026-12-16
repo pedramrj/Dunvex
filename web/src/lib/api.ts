@@ -348,7 +348,7 @@ export interface BackupInfo {
 }
 
 /** How the last restore went. It runs while the panel restarts; with an error, nothing was changed. */
-/** With an error nothing was changed, unless it is broken too: then the old database did not go back either. */
+/** With an error nothing was changed, unless it is broken too: then the old database did not go back either, or files of the backup are still here. */
 export interface RestoreOutcome { at: number; from: string; rows?: number; error?: string; broken?: boolean }
 
 /** One pgBackRest backup (point-in-time recovery). */

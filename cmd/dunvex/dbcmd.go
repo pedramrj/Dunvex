@@ -90,14 +90,28 @@ var devDatabase func(home string) (string, error)
 // `dunvex db restore` that was killed). Other commands leave that to the
 // service: one that runs while it stops would swap the database under it.
 func openService(home string) (*store.Store, error) {
+	if backup.Staged(home) {
+		st, err := openToRestore(home)
+		if err != nil {
+			return nil, err
+		}
+		if o := backup.RestoreStaged(home, st); o != nil {
+			log.Print(o)
+		}
+		st.Close()
+	}
+	return openStore(home)
+}
+
+// openToRestore is openStore for a restore. It also opens a database whose
+// tables this version cannot use: those of a backup, when the server stopped
+// before the ones from before it were back.
+func openToRestore(home string) (*store.Store, error) {
 	st, err := openStore(home)
-	if err != nil {
-		return nil, err
+	if errors.Is(err, store.ErrMigrate) {
+		return store.OpenAsIs(dbTarget(home))
 	}
-	if o := backup.RestoreStaged(home, st); o != nil {
-		log.Print(o)
-	}
-	return st, nil
+	return st, err
 }
 
 // openStore opens the database. The first time a version on PostgreSQL starts
@@ -526,7 +540,7 @@ func dbBackup(home, file string) error {
 // all of it, or nothing. A file that cannot be restored is refused before the
 // service stops.
 func dbRestore(home, file string) error {
-	st, err := openStore(home)
+	st, err := openToRestore(home)
 	if err != nil {
 		return err
 	}
@@ -554,30 +568,9 @@ func dbRestore(home, file string) error {
 	if err != nil {
 		return fmt.Errorf("no restore: %w", err)
 	}
-	safety := backup.FreeName(filepath.Join(home, "backups", "before-restore-"+time.Now().Format("20060102-150405")), ".dump")
-	os.MkdirAll(filepath.Dir(safety), 0o700)
-	if err := st.Backup(safety); err != nil {
-		return fmt.Errorf("no restore: the safety copy failed: %w", err)
-	}
-	fmt.Println("• A copy of the database as it is now:", safety)
-	// The panel is down from here to the end, so nothing may end this half way:
-	// not a lost SSH connection, and not Ctrl+C, which still makes pg_restore
-	// give up (then nothing is changed). What cannot be caught (the server loses
-	// power) leaves the restore staged: the service does it at its next start.
-	signal.Ignore(syscall.SIGHUP)
-	signal.Notify(make(chan os.Signal, 1), os.Interrupt, syscall.SIGTERM)
-	if serviceActive(home) {
-		defer serviceDo("start")
-		if serviceDo("stop") != nil {
-			return errors.New("no restore, and nothing was changed: the service did not stop")
-		}
-	}
-	if err := backup.Stage(home, up.Plain, filepath.Base(file), safety); err != nil {
-		return fmt.Errorf("no restore, and nothing was changed: %w", err)
-	}
-	how := backup.RestoreStaged(home, st)
-	if how == nil {
-		return errors.New("no word of how the restore went: see Settings › Backup in the panel")
+	how, err := restoreNow(home, st, up.Plain, filepath.Base(file))
+	if err != nil {
+		return err
 	}
 	if how.Error != "" {
 		return errors.New(how.String())
@@ -587,6 +580,44 @@ func dbRestore(home, file string) error {
 	}
 	fmt.Printf("✓ restored %s: %d rows\n", file, how.Rows)
 	return nil
+}
+
+// restoreNow does a restore with the service stopped, and starts it again
+// before a word is said of how it went: there may be nobody to read it.
+func restoreNow(home string, st *store.Store, plain []byte, from string) (*backup.Outcome, error) {
+	// One at a time, from the copy of the database to the start of the service: a
+	// second command would work under the service that this one starts.
+	wait := time.AfterFunc(2*time.Second, func() { fmt.Println("• Another restore is at work: this one waits for it ...") })
+	done, err := st.LockRestore()
+	wait.Stop()
+	if err != nil {
+		return nil, fmt.Errorf("no restore: %w", err)
+	}
+	defer done()
+	safety := backup.FreeName(filepath.Join(home, "backups", "before-restore-"+time.Now().Format("20060102-150405")), ".dump")
+	os.MkdirAll(filepath.Dir(safety), 0o700)
+	if err := st.Backup(safety); err != nil {
+		return nil, fmt.Errorf("no restore: the safety copy failed: %w", err)
+	}
+	fmt.Println("• A copy of the database as it is now:", safety)
+	// The panel is down from here to the end, so nothing may end this half way:
+	// not a lost SSH connection (it hangs up, or leaves a pipe that nobody reads),
+	// and not Ctrl+C, which still makes pg_restore give up (then nothing is
+	// changed). What cannot be caught (the server loses power) leaves the restore
+	// staged: the service does it at its next start.
+	signal.Ignore(syscall.SIGHUP, syscall.SIGPIPE)
+	signal.Notify(make(chan os.Signal, 1), os.Interrupt, syscall.SIGTERM)
+	if serviceActive(home) {
+		defer serviceDo("start")
+		if serviceDo("stop") != nil {
+			return nil, errors.New("no restore, and nothing was changed: the service did not stop")
+		}
+	}
+	how, err := backup.RestoreNow(home, st, plain, from, safety)
+	if err != nil {
+		return nil, fmt.Errorf("no restore, and nothing was changed: %w", err)
+	}
+	return how, nil
 }
 
 // ---------------------------------------------------------------- PostgreSQL on this server

@@ -256,7 +256,7 @@ func importName(name, key string, n int) string {
 const (
 	isNew  = "new"
 	isHere = "here"  // an earlier import brought them, or their UUID is here
-	isSame = "clash" // a user here has the very same name: the owner says whether they are one person
+	isSame = "clash" // a user here has, or had, the very same name: the owner says whether they are one person
 )
 
 type incoming struct {
@@ -270,9 +270,11 @@ type incoming struct {
 // whoIsWho finds every user of a backup in Dunvex, or a free name for them
 // (rename: for those with the same name as a user here, too). An old link
 // must never open somebody else's account, so two users are taken for one
-// only by the link itself, by the UUID, or, if the owner says so, by a name
-// that is the same as it was written: one that had to be put in Latin letters
-// proves nothing, nor does one that two people of the backup have.
+// only by the link itself, by the UUID, by the name and password they had in
+// the old panel (their marks), or, if the owner says so, by a name that is the
+// same as it was written: one that had to be put in Latin letters proves
+// nothing, nor does one that two people of the backup have. An import of v1.45
+// or before kept no marks, but it wrote the name they had into the note.
 func (s *Server) whoIsWho(b *migrate.Backup, source string, rename bool) ([]incoming, error) {
 	users, err := s.St.Users()
 	if err != nil {
@@ -282,13 +284,27 @@ func (s *Server) whoIsWho(b *migrate.Backup, source string, rename bool) ([]inco
 	if err != nil {
 		return nil, err
 	}
+	marks, err := s.St.SourceAliases(store.Marks)
+	if err != nil {
+		return nil, err
+	}
 	byID, byUUID, byName := map[int64]*store.User{}, map[string]*store.User{}, map[string]*store.User{}
+	byNote := map[string]*store.User{} // nil: two of them had that name
 	for _, u := range users {
 		byID[u.ID], byUUID[strings.ToLower(u.UUID)], byName[strings.ToLower(u.Name)] = u, u, u
+		if _, had, ok := strings.Cut(" · "+u.Note, " · "+migrate.Title(b.Panel)+": "); ok {
+			if _, two := byNote[had]; two {
+				u = nil
+			}
+			byNote[had] = u
+		}
 	}
-	shared := map[string]int{} // how many users of the backup have a UUID
+	shared := map[string]int{} // how many users of the backup have a UUID or a mark
 	for _, u := range b.Users {
 		shared[strings.ToLower(u.UUID)]++
+		for _, m := range u.Marks {
+			shared[m]++
+		}
 	}
 
 	out := make([]incoming, len(b.Users))
@@ -300,12 +316,19 @@ func (s *Server) whoIsWho(b *migrate.Backup, source string, rename bool) ([]inco
 		if in.as == strings.ReplaceAll(strings.TrimSpace(u.Name), " ", "_") {
 			asWritten[i] = true
 			named[strings.ToLower(in.as)]++
+		} else {
+			named[u.Name]++
 		}
 		id := strings.ToLower(u.UUID)
 		if h := byID[links[u.Key]]; h != nil && onlyTheirs(b, u.Key) {
 			in.user = h
 		} else if id != "" && shared[id] == 1 {
 			in.user = byUUID[id]
+		}
+		for _, m := range u.Marks {
+			if in.user == nil && shared[m] == 1 {
+				in.user = byID[marks[m]]
+			}
 		}
 		if in.user != nil {
 			in.what, known[in.user] = isHere, true
@@ -316,7 +339,11 @@ func (s *Server) whoIsWho(b *migrate.Backup, source string, rename bool) ([]inco
 	for i := range out {
 		in := &out[i]
 		name := strings.ToLower(in.as)
-		if h := byName[name]; h != nil && in.what == isNew && !rename && asWritten[i] && named[name] == 1 && !known[h] {
+		h := byName[name]
+		if !asWritten[i] {
+			name, h = in.Name, byNote[in.Name]
+		}
+		if h != nil && in.what == isNew && !rename && named[name] == 1 && !known[h] {
 			in.what, in.user = isSame, h
 		}
 		if in.user != nil {
@@ -517,9 +544,12 @@ func (s *Server) importMigration(w http.ResponseWriter, r *http.Request) {
 		if mu.lost {
 			lost++
 		}
+		if len(src.Routes) == 0 {
+			mu.Key = "" // no link comes in anywhere, so there is no source to keep it under
+		}
 		if mu.what != isNew { // the user here keeps everything; the old link opens them
-			if mu.Key != "" {
-				items = append(items, store.Imported{User: mu.user, Alias: mu.Key, Since: mu.Since, Existing: true})
+			if mu.Key != "" || len(mu.Marks) > 0 {
+				items = append(items, store.Imported{User: mu.user, Alias: mu.Key, Marks: mu.Marks, Since: mu.Since, Existing: true})
 			}
 			linked++
 			continue
@@ -557,7 +587,7 @@ func (s *Server) importMigration(w http.ResponseWriter, r *http.Request) {
 			u.Note = string(r[:500])
 		}
 		u.Tags = []string{tag}
-		items = append(items, store.Imported{User: u, Alias: mu.Key, Since: mu.Since})
+		items = append(items, store.Imported{User: u, Alias: mu.Key, Marks: mu.Marks, Since: mu.Since})
 		created++
 	}
 	// the old panel's users: these, and whoever else an earlier backup of it

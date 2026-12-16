@@ -139,7 +139,7 @@ func TestHiddifyUsersComeIn(t *testing.T) {
 
 	maryam, _ := st.UserByName("Maryam_2")
 	day := func(y int, m time.Month, d int) int64 { return time.Date(y, m, d, 0, 0, 0, 0, time.UTC).Unix() }
-	if maryam.ResetPeriod != "monthly" || maryam.LastResetAt != day(2026, 11, 1) || maryam.ExpireAt != day(2028, 2, 11) || maryam.Used() != 13*gb/4 || !maryam.HasTag("Hiddify") {
+	if maryam.ResetPeriod != "monthly" || maryam.LastResetAt != day(2026, 11, 7) || maryam.ExpireAt != day(2028, 2, 11) || maryam.Used() != 13*gb/4 || !maryam.HasTag("Hiddify") {
 		t.Errorf("Maryam: %+v", maryam)
 	}
 	if sl, _ := st.UserByName("sleeping"); sl.Enabled {
