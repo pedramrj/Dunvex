@@ -40,6 +40,7 @@ export default {
   evRestoreAsked: "{1} 正在从 {2} 恢复面板，面板会为此重启",
   evRestoreFailed: "{1} 未能恢复，任何内容都没有改变：{2}",
   evRestoreBroken: "{1} 的恢复中断，之前的数据库也未能放回",
+  evRestoreFilesStay: "{1} 的恢复中断，备份中的部分文件仍留在面板中",
   evRestored: "已从 {1} 恢复面板",
   evMigrated: "{1} 从 {3} 迁入 {2} 个用户（{4}）：新建 {5}，与现有用户合并 {6}，排除 {7}",
   evCertIssued: "已为 {1} 签发证书",

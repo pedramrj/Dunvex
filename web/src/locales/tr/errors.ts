@@ -31,6 +31,7 @@ export default {
   errRestoreCutOffFix: "Sunucunun belleğini ve diskini denetleyip yeniden deneyin",
   errNotPutBack: "Geri yükleme yarıda kaldı ve önceki veritabanı yerine konamadı",
   errNotPutBackFix: "Bu listedeki en yeni “geri yüklemeden önceki kopya”yı geri yükleyin",
+  errFilesStay: "Geri yükleme yarıda kaldı ve yedeğin bazı dosyaları panelde kaldı",
   errPgTool: "PostgreSQL aracı {core} bu sunucuda kurulu değil",
   errPgToolFix: "Sunucuya postgresql-client paketini kurun",
   errPitrRoot: "Bu yalnızca panel Linux'ta root olarak çalışırken kullanılabilir",
@@ -58,4 +59,5 @@ export default {
   errDenied: "Sunucu bu işleme izin vermiyor",
   errReset: "Bağlantı yarıda koptu",
   errAuth: "Reddedildi: anahtar veya belirteç yanlış",
+  errNotConfirmed: "Hiçbir şey yapılmadı: parola onaylanmadı",
 } satisfies Partial<Dict>;

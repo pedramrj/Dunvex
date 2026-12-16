@@ -41,22 +41,38 @@ func (u *Unpacked) withDB(f func(path string) error) error {
 // changes nothing.
 func (u *Unpacked) Check(st *store.Store) error { return u.withDB(st.CheckBackup) }
 
-// Restore puts the backup in place of the database and the folders of a panel:
-// all of it, or (on any error) nothing.
-func (u *Unpacked) Restore(st *store.Store, dirs map[string]string) (counts []store.TableCount, err error) {
-	undo := func() {}
+// restore puts the backup in place of the database and the folders of a panel:
+// all of it, or (on any error) nothing. list keeps on the disk what goes into
+// the folders, before the first file does.
+func (u *Unpacked) restore(st *store.Store, dirs map[string]string, list func([]placed) error) (counts []store.TableCount, err error) {
+	var ps []placed
 	err = u.withDB(func(path string) (err error) {
 		counts, err = st.RestoreFileThen(path, func() (err error) {
-			undo, err = RestoreFiles(u.Files, dirs, time.Now())
-			return err
+			if ps, err = placing(u.Files, dirs, time.Now()); err == nil {
+				err = list(ps)
+			}
+			if err != nil {
+				return err
+			}
+			return place(ps)
 		})
 		return err
 	})
 	if err != nil {
-		undo()
-		return nil, err
+		return nil, also(err, takeBack(ps))
 	}
 	return counts, nil
+}
+
+// also is a failure, and what went wrong on the way back from it.
+func also(err, back error) error {
+	switch {
+	case back == nil:
+		return err
+	case err == nil:
+		return back
+	}
+	return fmt.Errorf("%w; and %w", err, back)
 }
 
 // ---------------------------------------------------------------- at the next start
@@ -78,10 +94,15 @@ type staged struct {
 	From   string `json:"from"`             // its name, as the owner knows it
 	Safety string `json:"safety,omitempty"` // a copy of the database from before
 	Tries  int    `json:"tries,omitempty"`  // starts that began it
+
+	// What it puts into the panel's folders, kept here before the first file is
+	// written: the start after one that was killed takes them back, also those
+	// that were cut short, and begins again.
+	Files []placed `json:"files,omitempty"`
 }
 
 // Outcome is how a restore went. With an Error nothing was changed, unless it
-// is Broken too: then not even the database from before went back.
+// is Broken too: then the database from before, or a file, did not go back.
 type Outcome struct {
 	At     int64  `json:"at"`
 	From   string `json:"from"`
@@ -93,8 +114,10 @@ type Outcome struct {
 // String says how it went, for the events and the log.
 func (o *Outcome) String() string {
 	switch {
-	case o.Broken:
+	case o.Broken && strings.Contains(o.Error, store.ErrNotPutBack.Error()):
 		return fmt.Sprintf("the restore of %s broke off, and the database from before is not back: %s", o.From, o.Error)
+	case o.Broken:
+		return fmt.Sprintf("the restore of %s broke off, and files of the backup are still here: %s", o.From, o.Error)
 	case o.Error != "":
 		return fmt.Sprintf("the restore of %s did not go through, and nothing was changed: %s", o.From, o.Error)
 	}
@@ -116,7 +139,16 @@ func Stage(home string, plain []byte, from, safety string) error {
 	if err := replaceFile(file, plain); err != nil {
 		return err
 	}
-	if err := (&staged{File: file, From: from, Safety: safety}).save(home); err != nil {
+	sg := &staged{File: file, From: from, Safety: safety}
+	if cut := pending(home); cut != nil && cut.Tries > 0 {
+		// this one replaces one that was cut off: what the panel was before that
+		// one is also what it was before this one
+		sg.Tries, sg.Files = 1, cut.Files
+		if cut.Safety != "" {
+			sg.Safety = cut.Safety
+		}
+	}
+	if err := sg.save(home); err != nil {
 		os.Remove(file)
 		return err
 	}
@@ -131,25 +163,49 @@ func (sg *staged) save(home string) error {
 	return replaceFile(filepath.Join(home, pendingName), b)
 }
 
-// replaceFile writes a file whole or not at all.
+// replaceFile writes a file whole or not at all, also when the power goes.
 func replaceFile(p string, b []byte) error {
-	if err := os.WriteFile(p+".part", b, 0o600); err != nil {
-		os.Remove(p + ".part")
+	part := p + ".part"
+	f, err := os.OpenFile(part, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+	if err != nil {
 		return err
 	}
-	return os.Rename(p+".part", p)
+	if _, err = f.Write(b); err == nil {
+		err = f.Sync()
+	}
+	if e := f.Close(); err == nil {
+		err = e
+	}
+	if err == nil {
+		err = os.Rename(part, p)
+	}
+	if err != nil {
+		os.Remove(part)
+		return err
+	}
+	flush(filepath.Dir(p)) // its name too
+	return nil
 }
 
-// begin reads what is staged (nil: nothing is) and counts this try.
-func begin(home string) (*staged, error) {
+// pending reads what is staged (nil: nothing is).
+func pending(home string) *staged {
 	b, err := os.ReadFile(filepath.Join(home, pendingName))
 	if err != nil {
-		return nil, nil
+		return nil
 	}
 	sg := &staged{}
 	if json.Unmarshal(b, sg) != nil || sg.File == "" { // staged by an older version: the path of the file alone
 		sg = &staged{File: strings.TrimSpace(string(b))}
 		sg.From = filepath.Base(sg.File)
+	}
+	return sg
+}
+
+// begin counts this try of what is staged (nil: nothing is).
+func begin(home string) (*staged, error) {
+	sg := pending(home)
+	if sg == nil {
+		return nil, nil
 	}
 	if sg.Tries >= maxTries {
 		return sg, fmt.Errorf("the restore was interrupted %d times (the panel or the server stopped in the middle of it)", sg.Tries)
@@ -158,41 +214,56 @@ func begin(home string) (*staged, error) {
 	return sg, sg.save(home)
 }
 
+// Staged says whether a restore waits for the next start.
+func Staged(home string) bool {
+	_, err := os.Stat(filepath.Join(home, pendingName))
+	return err == nil
+}
+
 // RestoreStaged does the restore that is staged, if there is one, and says how
 // it went (also kept for the panel: LastRestore). It runs once: only a start
 // that died in the middle is tried again.
 func RestoreStaged(home string, st *store.Store) *Outcome {
-	if _, err := os.Stat(filepath.Join(home, pendingName)); err != nil {
+	if !Staged(home) {
 		return nil
 	}
 	if done, err := st.LockRestore(); err == nil {
 		defer done()
 	}
+	return doStaged(home, st)
+}
+
+// RestoreNow stages a backup (see Stage) and restores it at once. The caller
+// holds LockRestore, so the one it stages is the one that is done.
+func RestoreNow(home string, st *store.Store, plain []byte, from, safety string) (*Outcome, error) {
+	if err := Stage(home, plain, from, safety); err != nil {
+		return nil, err
+	}
+	if o := doStaged(home, st); o != nil {
+		return o, nil
+	}
+	return nil, errors.New("what was staged is gone")
+}
+
+func doStaged(home string, st *store.Store) *Outcome {
 	sg, err := begin(home)
 	if sg == nil { // the process this one waited for has done it
 		return LastRestore(st)
 	}
+	var back error
 	if sg.Tries > 1 { // the start before this one died in the middle
 		left, _ := filepath.Glob(filepath.Join(os.TempDir(), store.RestoreTemp+"*"))
 		for _, dir := range left {
 			os.RemoveAll(dir)
 		}
+		back = sg.goBack(st)
 	}
 	var counts []store.TableCount
 	if err == nil {
-		var data []byte
-		if data, err = os.ReadFile(sg.File); err == nil {
-			var up *Unpacked
-			if up, err = Unpack(data, ""); err == nil {
-				counts, err = up.Restore(st, Dirs(home))
-			}
-		}
+		counts, err = sg.restore(home, st)
 	}
-	if err != nil && sg.Tries > 1 && sg.Safety != "" {
-		// the start that died may have got as far as the backup's database
-		if _, back := st.RestoreFile(sg.Safety); back != nil {
-			err = fmt.Errorf("%w; and %w (%v): it is in %s", err, store.ErrNotPutBack, back, sg.Safety)
-		}
+	if err != nil {
+		err = also(err, back)
 	}
 	o := Record(st, sg.From, counts, err)
 	if strings.HasPrefix(filepath.Base(sg.File), "restore-") {
@@ -202,6 +273,32 @@ func RestoreStaged(home string, st *store.Store) *Outcome {
 	return o
 }
 
+// goBack makes the panel what it was before the restore. A start that died may
+// have got as far as the backup's database, and its files.
+func (sg *staged) goBack(st *store.Store) (err error) {
+	if sg.Safety != "" {
+		if e := st.PutBack(sg.Safety); e != nil {
+			err = fmt.Errorf("%w (%v): it is in %s", store.ErrNotPutBack, e, sg.Safety)
+		}
+	}
+	return also(err, takeBack(sg.Files))
+}
+
+func (sg *staged) restore(home string, st *store.Store) ([]store.TableCount, error) {
+	data, err := os.ReadFile(sg.File)
+	if err != nil {
+		return nil, err
+	}
+	up, err := Unpack(data, "")
+	if err != nil {
+		return nil, err
+	}
+	return up.restore(st, Dirs(home), func(ps []placed) error {
+		sg.Files = ps
+		return sg.save(home)
+	})
+}
+
 // Record notes how a restore went, for the panel (LastRestore) and its events.
 func Record(st *store.Store, from string, counts []store.TableCount, err error) *Outcome {
 	o := &Outcome{At: time.Now().Unix(), From: from}
@@ -209,7 +306,7 @@ func Record(st *store.Store, from string, counts []store.TableCount, err error) 
 		o.Rows += c.Rows
 	}
 	if err != nil {
-		o.Error, o.Broken = err.Error(), errors.Is(err, store.ErrNotPutBack)
+		o.Error, o.Broken = err.Error(), errors.Is(err, store.ErrNotPutBack) || errors.Is(err, errFilesStay)
 	}
 	st.Log("settings", "%s", o)
 	b, _ := json.Marshal(o)

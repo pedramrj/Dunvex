@@ -1,6 +1,8 @@
 package migrate
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"sort"
 	"strconv"
@@ -18,7 +20,8 @@ type xuiClient struct {
 	limitIP                            int
 	total, expiry, created             int64
 	enable                             bool
-	inbound                            string // the inbound's remark, for clients without an email
+	inbound                            string   // the inbound's remark, for clients without an email
+	secrets                            []string // what they connect with: a UUID, a password, a key
 }
 
 func readXUI(tabs map[string]*table) (*Backup, error) {
@@ -63,6 +66,7 @@ func readXUI(tabs map[string]*table) (*Backup, error) {
 				comment: t.str(row, "comment"), reset: t.str(row, "traffic_reset"),
 				limitIP: int(t.num(row, "limit_ip")), total: t.num(row, "total_gb"), expiry: t.num(row, "expiry_time"),
 				created: asMillis(t.get(row, "created_at")), enable: t.bool(row, "enable", true),
+				secrets: []string{t.str(row, "uuid"), t.str(row, "password"), t.str(row, "auth"), t.str(row, "secret"), t.str(row, "wg_private_key")},
 			})
 		}
 	} else if t := tabs["inbounds"]; t != nil {
@@ -79,6 +83,7 @@ func readXUI(tabs map[string]*table) (*Backup, error) {
 					email: asString(c["email"]), subID: asString(c["subId"]), comment: asString(c["comment"]),
 					reset: asString(c["trafficReset"]), limitIP: int(asInt(c["limitIp"])), total: asInt(c["totalGB"]),
 					expiry: asInt(c["expiryTime"]), created: asMillis(c["created_at"]), enable: asBool(c["enable"], true), inbound: remark,
+					secrets: []string{asString(c["id"]), asString(c["password"]), asString(c["auth"]), asString(c["secret"]), asString(c["privateKey"])},
 				}
 				if id := asString(c["id"]); isUUID(id) {
 					x.uuid = id
@@ -152,6 +157,11 @@ func readXUI(tabs map[string]*table) (*Backup, error) {
 			}
 			if c.comment != "" && !contains(notes, c.comment) {
 				notes = append(notes, c.comment)
+			}
+			for _, s := range c.secrets {
+				if m := xuiMark(set["secret"], c.email, s); m != "" && !contains(u.Marks, m) {
+					u.Marks = append(u.Marks, m)
+				}
 			}
 			if u.UUID == "" && isUUID(c.uuid) {
 				u.UUID = strings.ToLower(c.uuid)
@@ -235,6 +245,21 @@ func readXUI(tabs map[string]*table) (*Backup, error) {
 		add(get("subClashURI", ""), get("subClashPath", "/clash/"), FormatClash)
 	}
 	return b, nil
+}
+
+// xuiMark is a mark (see User.Marks) of the client email, "" if there is
+// nothing to tell them by. 3X-UI's own passwords have 10 characters or more. A
+// shorter one was typed in by hand and may be somebody else's in another panel,
+// so it counts only within this one, which its own secret tells from others.
+func xuiMark(panel, email, secret string) string {
+	if email == "" || secret == "" {
+		return ""
+	}
+	if len(secret) >= 10 {
+		panel = ""
+	}
+	sum := sha256.Sum256([]byte(strings.Join([]string{XUI, panel, strings.ToLower(email), secret}, "\x00")))
+	return hex.EncodeToString(sum[:16])
 }
 
 func contains(list []string, s string) bool {

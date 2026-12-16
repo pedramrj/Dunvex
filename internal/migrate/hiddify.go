@@ -46,6 +46,13 @@ func readHiddify(path string) (*Backup, error) {
 		return nil, errors.New("the JSON file is not a Hiddify Manager backup (it has no users and settings)")
 	}
 	b := &Backup{Panel: Hiddify}
+	// the backup does not say when it was made: not before the last time
+	// anything happened to one of its users, and little after that
+	var made int64
+	for _, m := range doc.Users {
+		made = max(made, asMillis(m["last_online"]), asMillis(m["last_reset_time"]), asMillis(m["start_date"]))
+	}
+	made = min(made, time.Now().UnixMilli())
 	noID, telegram, keys := 0, 0, 0
 	for _, m := range doc.Users {
 		if asBool(m["deleted"], false) {
@@ -63,17 +70,29 @@ func readHiddify(path string) (*Backup, error) {
 		if asString(m["wg_pk"]) != "" || asString(m["ed25519_private_key"]) != "" {
 			keys++
 		}
-		b.Users = append(b.Users, hiddifyUser(m, id))
+		b.Users = append(b.Users, hiddifyUser(m, id, made))
+	}
+
+	// the ids that name the main server, and those of its nodes
+	main, node := map[string]bool{"": true, "default": true, "0": true}, map[string]bool{}
+	nodes := 0
+	for _, c := range doc.Childs {
+		if id := asString(c["unique_id"]); asInt(c["id"]) == 0 {
+			main[id] = true
+		} else {
+			node[id] = true
+			nodes++
+		}
 	}
 
 	// the names the users' links used
 	var hosts []string
 	names, wildcards := 0, 0
 	for _, d := range doc.Domains {
-		h := strings.TrimSpace(asString(d["domain"]))
+		h, on := strings.TrimSpace(asString(d["domain"])), asString(d["child_unique_id"])
 		switch {
 		case h == "":
-		case !hiddifyOwn(d):
+		case !hiddifyOwn(d), node[on] && !main[on]:
 			names++
 		case strings.HasPrefix(h, "*."):
 			wildcards++ // which names under it the links had is not in the backup
@@ -81,15 +100,6 @@ func readHiddify(path string) (*Backup, error) {
 			names++
 		default:
 			hosts = append(hosts, h)
-		}
-	}
-	main := map[string]bool{"": true, "default": true, "0": true}
-	nodes := 0
-	for _, c := range doc.Childs {
-		if asInt(c["id"]) == 0 {
-			main[asString(c["unique_id"])] = true // the main server; the others are nodes
-		} else {
-			nodes++
 		}
 	}
 	conf, settings := hiddifyConfig(doc.Hconfigs, main)
@@ -121,8 +131,9 @@ func readHiddify(path string) (*Backup, error) {
 	return b, nil
 }
 
-// hiddifyUser is one user, with Hiddify's rules for what is left to them.
-func hiddifyUser(m map[string]any, id string) User {
+// hiddifyUser is one user of a backup made at made (Unix milliseconds), with
+// Hiddify's rules for what is left to them.
+func hiddifyUser(m map[string]any, id string, made int64) User {
 	u := User{Name: asString(m["name"]), Key: id, UUID: id, ResetPeriod: "none", Note: asString(m["comment"])}
 	if u.Name == "" {
 		u.Name = "user-" + id[:8]
@@ -134,9 +145,7 @@ func hiddifyUser(m map[string]any, id string) User {
 	} else if p, ok := resetOf(mode); ok {
 		u.ResetPeriod = p
 	}
-	if u.ResetPeriod != "none" {
-		u.LastResetAt = asMillis(m["last_reset_time"]) / 1000
-	}
+	u.LastResetAt = hiddifyPeriod(u.ResetPeriod, asMillis(m["start_date"]), asMillis(m["last_reset_time"]), made) / 1000
 
 	if m["usage_limit_GB"] != nil || m["usage_limit"] != nil {
 		u.DataLimit = gigabytes(m["usage_limit_GB"], m["usage_limit"])
@@ -162,6 +171,20 @@ func hiddifyUser(m map[string]any, id string) User {
 		u.DurationDays = 1 // 0 days: the day of the first connection
 	}
 	return u
+}
+
+// hiddifyPeriod is when the reset period a backup's usage belongs to began, in
+// Unix milliseconds (0 = none has). Hiddify counts its periods from the first
+// connection (start), and from the next one after a renewal. The day it keeps
+// for the last reset can be weeks older: until the first reset it is the day
+// the panel was started on.
+func hiddifyPeriod(period string, start, reset, made int64) int64 {
+	days := map[string]int64{"daily": 1, "weekly": 7, "monthly": 30}[period]
+	if days == 0 || start == 0 {
+		return 0
+	}
+	length := days * (24 * time.Hour).Milliseconds()
+	return max(start+max(0, made-start)/length*length, reset)
 }
 
 // hiddifyOwn reports whether a domain is the server's own, so links can be

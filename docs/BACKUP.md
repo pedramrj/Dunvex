@@ -71,15 +71,17 @@ A restore is **all or nothing**:
 
 - The whole file is checked first. One that is not a Dunvex backup, is cut off or damaged, has no owner account in it (it
   was made before the panel was set up: it would leave the panel empty and ask for a new owner), or was made by a newer
-  Dunvex is refused, with the reason. Nothing changes and the panel does not restart.
+  version of Dunvex (v1.47 on v1.46; a later fix, v1.46.3 on v1.46.1, is fine) is refused, with the reason. Nothing
+  changes and the panel does not restart.
 - The database and the files go in together. If either cannot, both stay as they were, and the page says why. A restore
-  cut off in the middle (the server lost power, say) runs again at the next start, three times at most.
+  cut off in the middle (the server lost power, say) runs again from the beginning at the next start, three times at
+  most.
 - The page shows how the last restore went, and the events keep it. The accounts come from the backup too: when it does
   not know your sign-in, the sign-in page says that the backup is restored and asks for the username and password from it.
 
 The same holds for `dunvex db restore <file>`: it refuses such a file before it stops the service, and once the service
 is stopped it finishes even if the SSH connection is lost. If the server goes down in the middle, the service finishes
-it at its next start.
+it at its next start. A second restore asked for meanwhile waits for the first.
 
 On a **new server**: install Dunvex, sign in, open Settings › Backup › Restore from a file, and pick the backup. Then
 point the domain (or the users' links) at the new address: links follow the server's address in Settings.
@@ -99,10 +101,11 @@ in, or none.
   user is called.
 - **Names**: Dunvex names are Latin letters, digits, `_`, `-` and `.`. A Persian or Arabic name is written in Latin
   letters (بهرام کاوه becomes `Bahram_Kaveh`) and the old name goes to the user's note. Two users never share a name.
-- **Who is who**: a user is joined to one who is already here only by their old link, their UUID, or the very same name;
-  a name that was rewritten in Latin letters proves nothing, and neither does one that two users of the backup have. With
-  the very same name you choose: the same person, a new name, or leave them out. Importing the same file again adds nobody
-  twice.
+- **Who is who**: a user is joined to one who is already here only by their old link, their UUID, the name and password
+  they had in 3X-UI (from an earlier import of it), or the very same name; a name that was rewritten in Latin letters
+  proves nothing, and neither does one that two users of the backup have. With the very same name you choose: the same
+  person, a new name, or leave them out. Importing the same file again, or a newer backup of the same panel, adds nobody
+  twice. For people who came from 3X-UI under a rewritten name with Dunvex 1.45 or older, the page asks this once more.
 - **A link id in two panels**: 3X-UI lets its owner type the id in a link by hand, so two panels may have given out the
   same one. It goes on opening the user who had it here first. The other comes in without it, and the page says how many
   need their new link.
@@ -111,7 +114,7 @@ in, or none.
   certificates, tags and settings. These belong to the old server, and Dunvex has its own. Users deleted in Hiddify are
   left out.
 - Only names that are the old server's own can be added to Domains with a certificate; the names of other sites it hid
-  behind, or used for DNS alone, cannot.
+  behind, of its other servers, or used for DNS alone, cannot.
 
 ## Point-in-time recovery
 
@@ -131,7 +134,7 @@ All owner only.
 
 | Method | Path | |
 | --- | --- | --- |
-| GET | `/backups` | Settings (secrets left out), the backups on the server, recent runs, the next one (0 until the panel has an owner), and `lastRestore`: `at`, `from`, `rows`, or the `error` that stopped it (nothing was changed, unless it is `broken` too: then the database from before did not go back either) |
+| GET | `/backups` | Settings (secrets left out), the backups on the server, recent runs, the next one (0 until the panel has an owner), and `lastRestore`: `at`, `from`, `rows`, or the `error` that stopped it (nothing was changed, unless it is `broken` too: then the database from before did not go back either, or files of the backup are still here) |
 | PUT | `/backups/settings` | `hours`, `keep`, `telegram`, `passphrase` / `clearPassphrase`, `s3` (`endpoint`, `region`, `bucket`, `prefix`, `access`, `secret`) / `clearS3` |
 | POST | `/backups` | Make one now; `{"offsite": true}` sends it too |
 | POST | `/backups/check-bucket` | Write a test file to a bucket (the saved secret when none is given) |

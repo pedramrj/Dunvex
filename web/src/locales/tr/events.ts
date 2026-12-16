@@ -40,6 +40,7 @@ export default {
   evRestoreAsked: "{1} paneli {2} yedeğinden geri yüklüyor; panel bunun için yeniden başlar",
   evRestoreFailed: "{1} geri yüklenemedi ve hiçbir şey değişmedi: {2}",
   evRestoreBroken: "{1} geri yüklemesi yarıda kaldı ve önceki veritabanı yerine konamadı",
+  evRestoreFilesStay: "{1} geri yüklemesi yarıda kaldı ve yedeğin bazı dosyaları panelde kaldı",
   evRestored: "panel {1} yedeğinden geri yüklendi",
   evMigrated: "{1}, {3} panelinden {2} kullanıcı getirdi ({4}): {5} yeni, {6} buradakilerle birleşti, {7} dışarıda kaldı",
   evCertIssued: "{1} için sertifika verildi",

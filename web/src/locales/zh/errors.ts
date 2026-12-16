@@ -31,6 +31,7 @@ export default {
   errRestoreCutOffFix: "请检查服务器的内存和磁盘，然后重试",
   errNotPutBack: "恢复中断，之前的数据库也未能放回",
   errNotPutBackFix: "请恢复此列表中最新的“恢复前的副本”",
+  errFilesStay: "恢复中断，备份中的部分文件仍留在面板中",
   errPgTool: "此服务器上没有安装 PostgreSQL 工具 {core}",
   errPgToolFix: "请在服务器上安装软件包 postgresql-client",
   errPitrRoot: "只有当面板在 Linux 上以 root 身份运行时，此功能才可用",
@@ -58,4 +59,5 @@ export default {
   errDenied: "服务器不允许此操作",
   errReset: "连接在中途断开",
   errAuth: "被拒绝：密钥或令牌错误",
+  errNotConfirmed: "未执行任何操作：密码未经确认",
 } satisfies Partial<Dict>;

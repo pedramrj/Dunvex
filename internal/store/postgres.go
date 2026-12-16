@@ -57,6 +57,20 @@ func Redact(dsn string) string {
 // Open connects to the PostgreSQL database at dsn and brings its tables up to
 // date. The database must exist and use UTF-8.
 func Open(dsn string) (*Store, error) {
+	s, err := OpenAsIs(dsn)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.migrate(); err != nil {
+		s.DB.Close()
+		return nil, err
+	}
+	return s, nil
+}
+
+// OpenAsIs is Open without a look at the tables: for a restore, which puts
+// others in their place.
+func OpenAsIs(dsn string) (*Store, error) {
 	if !IsPostgresTarget(dsn) {
 		return nil, fmt.Errorf("the database address must look like postgres://user:password@host:5432/database, not %q", Redact(dsn))
 	}
@@ -97,12 +111,7 @@ func Open(dsn string) (*Store, error) {
 		db.Close()
 		return nil, fmt.Errorf("the database uses the %s encoding: Dunvex needs UTF8 (CREATE DATABASE … ENCODING 'UTF8' TEMPLATE template0)", encoding)
 	}
-	s := &Store{DB: db, dsn: strings.TrimSpace(dsn), version: version}
-	if err := s.migrate(); err != nil {
-		db.Close()
-		return nil, err
-	}
-	return s, nil
+	return &Store{DB: db, dsn: strings.TrimSpace(dsn), version: version}, nil
 }
 
 // Where is the database, safe to print (the password hidden).

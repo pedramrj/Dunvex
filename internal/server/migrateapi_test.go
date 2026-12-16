@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/pedramrj/dunvex/internal/store"
 )
@@ -50,18 +51,29 @@ func hiddifyFile(t *testing.T, host string, users ...oldUser) string {
 // xuiFile is a small 3X-UI backup with its links where 3X-UI puts them when
 // nobody changes it (every such panel has the same port and path).
 func xuiFile(t *testing.T, users ...oldUser) string {
+	return xuiBackup(t, "vless", "id", "", users...)
+}
+
+// xuiBackup is a 3X-UI backup whose clients have their uuid under the name
+// secret ("password" for Trojan); settings are rows for its settings table.
+func xuiBackup(t *testing.T, protocol, secret, settings string, users ...oldUser) string {
 	t.Helper()
 	var clients []map[string]any
 	for _, u := range users {
-		clients = append(clients, map[string]any{"id": u.uuid, "email": u.name, "subId": u.key, "totalGB": u.gb << 30, "enable": true})
+		clients = append(clients, map[string]any{secret: u.uuid, "email": u.name, "subId": u.key, "totalGB": u.gb << 30, "enable": true})
 	}
 	raw, _ := json.Marshal(map[string]any{"clients": clients})
 	file := filepath.Join(t.TempDir(), "x-ui.db")
-	writeSQLite(t, file,
+	stmts := []string{
 		`CREATE TABLE settings (id INTEGER PRIMARY KEY, key TEXT, value TEXT)`,
 		`CREATE TABLE inbounds (id INTEGER PRIMARY KEY, remark TEXT, port INTEGER, protocol TEXT, settings TEXT, tag TEXT)`,
-		`INSERT INTO inbounds(remark,port,protocol,settings,tag) VALUES ('v',443,'vless','`+string(raw)+`','in-1')`,
-		`CREATE TABLE client_traffics (id INTEGER PRIMARY KEY, email TEXT, up INTEGER, down INTEGER)`)
+		`INSERT INTO inbounds(remark,port,protocol,settings,tag) VALUES ('v',443,'` + protocol + `','` + string(raw) + `','in-1')`,
+		`CREATE TABLE client_traffics (id INTEGER PRIMARY KEY, email TEXT, up INTEGER, down INTEGER)`,
+	}
+	if settings != "" {
+		stmts = append(stmts, `INSERT INTO settings(key,value) VALUES `+settings)
+	}
+	writeSQLite(t, file, stmts...)
 	return file
 }
 
@@ -262,5 +274,167 @@ func TestAnImportIsAllOrNothing(t *testing.T) {
 	}
 	if slices.Sort(names); strings.Join(names, " ") != "ali mina" || opens(t, srv, uuidOf(2)) != "mina" {
 		t.Errorf("after the second try: %v, mina's link opens %q", names, opens(t, srv, uuidOf(2)))
+	}
+}
+
+// Trojan and Shadowsocks clients of 3X-UI have no UUID. They are known again by
+// the name and password they had there, whatever their link and their name here
+// say; somebody else's client of the same name is not.
+func TestTheSameFileAgainAddsNobody(t *testing.T) {
+	const on, off = `('secret','mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm')`, `('secret','mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm'),('subEnable','false')`
+	const other = `('secret','nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn')`
+	for what, c := range map[string]struct {
+		settings  string
+		keys, pws [3]string
+	}{
+		"no link":                 {on, [3]string{}, [3]string{"dGhlIGZpcnN0", "dGhlIHNlY29uZA", "dGhlIHRoaXJk"}},
+		"a link id typed by hand": {on, [3]string{"77", "78", "79"}, [3]string{"dGhlIGZpcnN0", "dGhlIHNlY29uZA", "dGhlIHRoaXJk"}},
+		"a password as well":      {on, [3]string{"77", "78", "79"}, [3]string{"1", "2", "3"}},
+		"subscriptions off":       {off, [3]string{"aaaaaaaaaaaaaaa1", "aaaaaaaaaaaaaaa2", "aaaaaaaaaaaaaaa3"}, [3]string{"dGhlIGZpcnN0", "dGhlIHNlY29uZA", "dGhlIHRoaXJk"}},
+	} {
+		t.Run(what, func(t *testing.T) {
+			srv, st, owner, _ := safetyServer(t)
+			srv.dom.noKick = true
+			t.Cleanup(srv.CloseOldLinks)
+			people := func(pws [3]string) []oldUser {
+				return []oldUser{{"علی", c.keys[0], pws[0], 1}, {"sara@shop", c.keys[1], pws[1], 2}, {"plain", c.keys[2], pws[2], 3}}
+			}
+			bring := func(file string) (preview, result string) {
+				t.Helper()
+				_, prev := owner.upload(file, "")
+				code, res := owner.do("POST", "/migrate/import", map[string]any{"id": prev["id"]})
+				if code != 200 {
+					t.Fatalf("import: %d %v", code, res)
+				}
+				return figures(prev, "here", "clashes", "renamed", "left.taken"), figures(res, "created", "linked", "left.taken")
+			}
+			file := xuiBackup(t, "trojan", "password", c.settings, people(c.pws)...)
+			if prev, res := bring(file); prev != "here=0 clashes=0 renamed=2 left.taken=0" || res != "created=3 linked=0 left.taken=0" {
+				t.Fatalf("the first time: %s; %s", prev, res)
+			}
+			for _, again := range []string{"second", "third"} {
+				if prev, res := bring(file); prev != "here=3 clashes=0 renamed=0 left.taken=0" || res != "created=0 linked=3 left.taken=0" {
+					t.Errorf("the %s time: %s; %s", again, prev, res)
+				}
+			}
+			if all, _ := st.Users(); len(all) != 3 {
+				t.Errorf("%d users, want 3", len(all))
+			}
+
+			// one who was deleted here comes back, once
+			ali, err := st.UserByName("Ali")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := st.DeleteUser(ali.ID); err != nil {
+				t.Fatal(err)
+			}
+			if prev, res := bring(file); prev != "here=2 clashes=0 renamed=1 left.taken=0" || res != "created=1 linked=2 left.taken=0" {
+				t.Errorf("after a deletion: %s; %s", prev, res)
+			}
+
+			// three people with the same names in somebody else's panel
+			pws := [3]string{"b3RoZXIgb25l", "b3RoZXIgdHdv", "b3RoZXIgdGhyZWU"}
+			if len(c.pws[0]) < 10 {
+				pws = c.pws // "1", "2" and "3" there, too
+			}
+			_, prev := owner.upload(xuiBackup(t, "trojan", "password", strings.Replace(c.settings, on, other, 1), people(pws)...), "")
+			if got := figures(prev, "here", "clashes", "renamed"); got != "here=0 clashes=1 renamed=2" {
+				t.Errorf("another panel's people: %s", got)
+			}
+		})
+	}
+}
+
+// Up to v1.45 an import kept no marks; it wrote the name people had in the old
+// panel into their note. The owner is asked whether they are the same, so their
+// file adds nobody twice either.
+func TestTheSameFileAfterAnOldImport(t *testing.T) {
+	srv, st, owner, _ := safetyServer(t)
+	srv.dom.noKick = true
+	t.Cleanup(srv.CloseOldLinks)
+	people := []oldUser{{"علی", "", "dGhlIGZpcnN0", 1}, {"sara@shop", "", "dGhlIHNlY29uZA", 2}, {"plain", "", "dGhlIHRoaXJk", 3}, {"رضا", "", "dGhlIGZvdXJ0aA", 4}}
+	file := xuiBackup(t, "trojan", "password", `('secret','mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm')`, people...)
+	bring := func(onClash string) (preview, result string) {
+		t.Helper()
+		_, prev := owner.upload(file, "")
+		code, res := owner.do("POST", "/migrate/import", map[string]any{"id": prev["id"], "onClash": onClash})
+		if code != 200 {
+			t.Fatalf("import: %d %v", code, res)
+		}
+		return figures(prev, "here", "clashes", "renamed"), figures(res, "created", "linked", "skipped")
+	}
+	if _, res := bring(""); res != "created=4 linked=0 skipped=0" {
+		t.Fatal(res)
+	}
+	// as v1.45.1 left them; the note of رضا was changed since, so nothing says
+	// who that was
+	asBefore := func() {
+		t.Helper()
+		if _, err := st.DB.Exec(`DELETE FROM sub_aliases`); err != nil {
+			t.Fatal(err)
+		}
+		notes, set := map[string]string{"علی": "3X-UI: علی", "sara@shop": "pays in cash · 3X-UI: sara@shop", "رضا": "a new note"}, 0
+		all, _ := st.Users()
+		for _, u := range all {
+			for was, note := range notes {
+				if strings.HasSuffix(u.Note, was) {
+					u.Note = note
+					if err := st.UpdateUser(u); err != nil {
+						t.Fatal(err)
+					}
+					set++
+				}
+			}
+		}
+		if set < 2 {
+			t.Fatalf("%d notes", set)
+		}
+	}
+	asBefore()
+	if prev, res := bring("skip"); prev != "here=0 clashes=3 renamed=1" || res != "created=1 linked=0 skipped=3" {
+		t.Errorf("left out: %s; %s", prev, res)
+	}
+	asBefore()
+	if prev, res := bring(""); !strings.HasPrefix(prev, "here=0 clashes=3") || !strings.Contains(res, "linked=3 skipped=0") {
+		t.Errorf("joined: %s; %s", prev, res)
+	}
+	// from now on they are known
+	if prev, res := bring(""); prev != "here=4 clashes=0 renamed=0" || res != "created=0 linked=4 skipped=0" {
+		t.Errorf("once more: %s; %s", prev, res)
+	}
+}
+
+// A reset period goes on from where it was in Hiddify: what was used in it is
+// not cleared before it ends.
+func TestHiddifyPeriodsGoOn(t *testing.T) {
+	srv, st, owner, _ := safetyServer(t)
+	srv.dom.noKick = true
+	ago := func(days int) string { return time.Now().UTC().AddDate(0, 0, -days).Format(time.DateOnly) }
+	user := func(name string, n int, mode string, start, reset int) map[string]any {
+		return map[string]any{"name": name, "uuid": uuidOf(n), "mode": mode, "enable": true, "usage_limit_GB": 30, "current_usage_GB": 29,
+			"package_days": 365, "start_date": ago(start), "last_reset_time": ago(reset), "last_online": ago(0) + " 00:00:00"}
+	}
+	raw, _ := json.Marshal(map[string]any{
+		"domains":  []map[string]any{},
+		"hconfigs": []map[string]any{{"key": "proxy_path_client", "value": "oldpath"}},
+		"users":    []map[string]any{user("late", 1, "monthly", 12, 40), user("week", 2, "weekly", 3, 9), user("renewed", 3, "monthly", 1, 200)},
+	})
+	file := filepath.Join(t.TempDir(), "hiddify.json")
+	if err := os.WriteFile(file, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, prev := owner.upload(file, "")
+	if code, res := owner.do("POST", "/migrate/import", map[string]any{"id": prev["id"]}); code != 200 {
+		t.Fatalf("import: %d %v", code, res)
+	}
+	for name, days := range map[string]int{"late": 12, "week": 3, "renewed": 1} {
+		u, err := st.UserByName(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := time.Unix(u.LastResetAt, 0).UTC().Format(time.DateOnly); got != ago(days) || u.Used() != 29<<30 {
+			t.Errorf("%s: the period began on %s with %d bytes used, want %s", name, got, u.Used(), ago(days))
+		}
 	}
 }

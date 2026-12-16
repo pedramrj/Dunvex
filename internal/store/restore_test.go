@@ -119,6 +119,68 @@ func TestRestoreRefusesAnotherProgramsDump(t *testing.T) {
 	}
 }
 
+// A database alone does not say which Dunvex made it, but a column that this
+// version does not have does. What this panel has besides the tables of a backup
+// (its series, its jobs; a dump made by hand holds them too) is not a reason.
+func TestRestoreRefusesTheDumpOfANewerDunvex(t *testing.T) {
+	st := openTest(t)
+	if err := st.CheckTools(); err != nil {
+		t.Skip("no pg_dump / pg_restore here (embedded PostgreSQL has none): ", err)
+	}
+	st.UpsertAdmin("boss", "hash")
+	before := dump(t, st)
+	later := openTest(t)
+	later.UpsertAdmin("other", "hash")
+	dir := t.TempDir()
+	whole := filepath.Join(dir, "by-hand.dump")
+	if err := later.dumpTables(whole, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.CheckBackup(whole); err != nil {
+		t.Errorf("a whole dump of this version: %v", err)
+	}
+	if _, err := later.DB.Exec(`ALTER TABLE users ADD COLUMN mood TEXT NOT NULL DEFAULT ''`); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(dir, "later.dump")
+	if err := later.Backup(file); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.CheckBackup(file); !errors.Is(err, ErrNewer) {
+		t.Errorf("the check says %v", err)
+	}
+	if _, err := st.RestoreFile(file); !errors.Is(err, ErrNewer) {
+		t.Errorf("the restore says %v", err)
+	}
+	sameData(t, "refused", before, dump(t, st))
+
+	// its own copy goes back whatever is in it (a panel that went back to an
+	// older version keeps the columns of the newer one)
+	if err := later.PutBack(file); err != nil {
+		t.Errorf("its own copy: %v", err)
+	}
+}
+
+// The columns that a backup may have are those of this version: every one, or
+// no backup would be accepted any more.
+func TestKnownColumnsAreTheTables(t *testing.T) {
+	st := openTest(t)
+	known := knownColumns()
+	for _, table := range Tables() {
+		cols, err := st.columns(table)
+		if err != nil {
+			t.Fatal(err)
+		}
+		in := map[string]bool{}
+		for _, c := range cols {
+			in[c.name] = true
+		}
+		if len(in) == 0 || !reflect.DeepEqual(known[table], in) {
+			t.Errorf("%s has %v, and these are known: %v", table, in, known[table])
+		}
+	}
+}
+
 func TestDumpColumns(t *testing.T) {
 	got := dumpColumns([]byte("--\nCREATE TABLE public.admins (\n    id bigint NOT NULL,\n    username text DEFAULT 'a b'::text NOT NULL,\n    \"role\" text\n);\n\n" +
 		"CREATE SEQUENCE public.admins_id_seq\n    START WITH 1\n    CACHE 1;\n\nCREATE TABLE public.\"users\" (\r\n    name text\r\n);\r\nALTER TABLE ONLY public.admins\n    ADD CONSTRAINT x PRIMARY KEY (id);\n"))

@@ -82,6 +82,10 @@ type User struct {
 	// Since: links made before this time (unix milliseconds) no longer open
 	// the user (Marzban's "revoke subscription", and its creation time).
 	Since int64 `json:"since,omitempty"`
+	// Marks tell the user from everybody else where the key and the UUID do
+	// not, so that the next backup of the same panel finds them again: a hash
+	// of the name and a secret they had there, for each of their secrets.
+	Marks []string `json:"-"`
 }
 
 // Route is where the panel served its subscription links: the user's key

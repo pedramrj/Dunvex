@@ -1,6 +1,7 @@
 package backup
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -62,6 +63,50 @@ func TestBundleRoundTrip(t *testing.T) {
 	}
 }
 
+// A backup says which Dunvex made it. One of a later version may hold what this
+// one does not know, so it is refused; a later fix of the same version is not.
+func TestABackupOfANewerDunvexIsRefused(t *testing.T) {
+	t.Cleanup(func() { Version = "" })
+	made := func(by string) []byte {
+		Version = by
+		b, man, err := makeBundle(dumpBytes(), nil, true, "", time.Now())
+		if err != nil || man.Dunvex != by {
+			t.Fatalf("%+v %v", man, err)
+		}
+		return b
+	}
+	for _, c := range []struct {
+		by, here string
+		refused  bool
+	}{
+		{"v1.47.0", "v1.46.3", true},
+		{"v2.0.0", "v1.46.3", true},
+		{"v1.100.0", "v1.46.3", true},
+		{"v1.46.9", "v1.46.3", false},
+		{"v1.46.3", "v1.46.3", false},
+		{"v1.9.0", "v1.46.3", false},
+		{"v0.99.0", "v1.0.0", false},
+		{"", "v1.46.3", false}, // from before it was written there
+		{"dev", "v1.46.3", false},
+		{"v1.47.0", "dev", false},
+		{"v1.47.0-test", "v1.46.3", true},
+	} {
+		b := made(c.by)
+		Version = c.here
+		if _, err := Unpack(b, ""); errors.Is(err, store.ErrNewer) != c.refused || !c.refused && err != nil {
+			t.Errorf("made by %q, on %q: %v", c.by, c.here, err)
+		}
+	}
+}
+
+func putFiles(files map[string][]byte, dirs map[string]string, now time.Time) ([]placed, error) {
+	ps, err := placing(files, dirs, now)
+	if err != nil {
+		return nil, err
+	}
+	return ps, place(ps)
+}
+
 // Restoring files: the identity is put back (the replaced one kept), nothing
 // newer is overwritten, and nothing leaves its folder.
 func TestRestoreFiles(t *testing.T) {
@@ -79,7 +124,7 @@ func TestRestoreFiles(t *testing.T) {
 		"receipts/r1.jpg":           []byte("FROM-BACKUP"),
 		"receipts/r2.jpg":           []byte("R2"),
 	}
-	if _, err := RestoreFiles(files, dirs, time.Unix(1_800_000_000, 0)); err != nil {
+	if _, err := putFiles(files, dirs, time.Unix(1_800_000_000, 0)); err != nil {
 		t.Fatal(err)
 	}
 	read := func(p string) string { b, _ := os.ReadFile(p); return string(b) }
@@ -92,7 +137,7 @@ func TestRestoreFiles(t *testing.T) {
 	if read(filepath.Join(certs, "vpn.example.com.crt")) != "RENEWED" || read(filepath.Join(receipts, "r1.jpg")) != "KEEP" || read(filepath.Join(receipts, "r2.jpg")) != "R2" {
 		t.Error("a newer file was overwritten, or a missing one not added")
 	}
-	if _, err := RestoreFiles(map[string][]byte{"receipts/../../escape": []byte("x")}, dirs, time.Now()); err == nil {
+	if _, err := putFiles(map[string][]byte{"receipts/../../escape": []byte("x")}, dirs, time.Now()); err == nil {
 		t.Error("a file outside its folder was written")
 	}
 }
@@ -117,6 +162,9 @@ func TestRestoreFilesUndo(t *testing.T) {
 		for _, dir := range []string{certs, receipts} {
 			es, _ := os.ReadDir(dir)
 			for _, e := range es {
+				if strings.HasSuffix(e.Name(), ".tmp") { // the scanner's, see above
+					continue
+				}
 				b, _ := os.ReadFile(filepath.Join(dir, e.Name()))
 				out = append(out, e.Name()+"="+string(b))
 			}
@@ -126,20 +174,24 @@ func TestRestoreFilesUndo(t *testing.T) {
 	before := list()
 
 	// receipts: what is there stays, whatever it is
-	undo, err := RestoreFiles(map[string][]byte{"certs/panel-client.crt": []byte("THEIRS"), "receipts/r1.jpg": []byte("x"), "receipts/r2.jpg": []byte("x")}, dirs, time.Now())
+	ps, err := putFiles(map[string][]byte{"certs/panel-client.crt": []byte("THEIRS"), "receipts/r1.jpg": []byte("x"), "receipts/r2.jpg": []byte("x")}, dirs, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
 	if now := list(); !strings.HasPrefix(now, "panel-client.crt=THEIRS panel-client.crt.before-restore-") || !strings.HasSuffix(now, " panel-client.key= r1.jpg= r2.jpg=x") {
 		t.Errorf("restored: %s", now)
 	}
-	undo()
-	if now := list(); now != before {
-		t.Errorf("after the way back: %s", now)
+	for range 2 { // (a start that is killed while it takes them back leaves the rest to the next one)
+		if err := takeBack(ps); err != nil {
+			t.Fatal(err)
+		}
+		if now := list(); now != before {
+			t.Errorf("after the way back: %s", now)
+		}
 	}
 
 	// an identity that cannot be read cannot be kept: no restore
-	if _, err := RestoreFiles(map[string][]byte{"certs/panel-client.crt": []byte("THEIRS"), "certs/panel-client.key": []byte("THEIRS")}, dirs, time.Now()); err == nil {
+	if _, err := putFiles(map[string][]byte{"certs/panel-client.crt": []byte("THEIRS"), "certs/panel-client.key": []byte("THEIRS")}, dirs, time.Now()); err == nil {
 		t.Error("replaced what it could not read")
 	}
 	if now := list(); now != before {

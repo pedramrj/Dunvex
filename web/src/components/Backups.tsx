@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { CircleAlert, CircleCheck, Cloud, Download, HardDriveDownload, History, KeyRound, Loader2, Lock, RotateCcw, Send, ShieldCheck, Timer, Trash2, Upload } from "lucide-react";
 import { api, BASE, type BackupFile, type BackupInfo, type BackupRun, type PITRInfo, type RestoreOutcome } from "../lib/api";
 import { fill } from "../lib/errors";
@@ -29,8 +29,11 @@ export function BackupsTab() {
   if (!info) return err ? <ErrText raw={err} className="text-bad" /> : <div className="grid gap-4"><Skeleton className="h-64" /><Skeleton className="h-48" /></div>;
   return (
     <div className="flex flex-col gap-[var(--gap)]">
-      <Schedule info={info} onSaved={setInfo} />
-      <BucketPanel info={info} onSaved={setInfo} />
+      {/* a restore brings its own settings: the forms start over with them, or Save would write the old ones back */}
+      <Fragment key={info.lastRestore?.at ?? 0}>
+        <Schedule info={info} onSaved={setInfo} />
+        <BucketPanel info={info} onSaved={setInfo} />
+      </Fragment>
       <Stored info={info} onInfo={setInfo} reload={load} onTheirs={setTheirs} />
       <MigratePanel given={theirs} />
       <PointInTime />
@@ -311,10 +314,16 @@ function PassDialog({ open, onClose, onSubmit }: { open: boolean; onClose: () =>
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
   useEffect(() => { if (open) { setPass(""); setErr(""); } }, [open]);
-  const go = () => { setBusy(true); onSubmit(pass).catch((e) => setErr(e.message)).finally(() => setBusy(false)); };
+  const go = () => {
+    if (busy) return;
+    setBusy(true);
+    onSubmit(pass).catch((e) => setErr(e.message)).finally(() => setBusy(false));
+  };
+  // what was sent cannot be called off: the dialog stays until the panel has answered
+  const close = () => { if (!busy) onClose(); };
   return (
-    <Dialog open={open} onClose={onClose} title={t("bkNeedPass")}
-      footer={<><Button variant="quiet" onClick={onClose}>{t("cancel")}</Button><Button variant="primary" loading={busy} disabled={!pass} onClick={go}>{t("restore")}</Button></>}>
+    <Dialog open={open} onClose={close} title={t("bkNeedPass")}
+      footer={<><Button variant="quiet" disabled={busy} onClick={close}>{t("cancel")}</Button><Button variant="primary" loading={busy} disabled={!pass} onClick={go}>{t("restore")}</Button></>}>
       <p className="text-[13.5px] text-ink2 mb-3">{t("bkNeedPassBody")}</p>
       <div className="relative"><KeyRound className="size-4 text-ink3 absolute top-3 [inset-inline-start:12px]" />
         <Input type="password" dir="ltr" autoFocus className="ps-9" value={pass} onChange={(e) => setPass(e.target.value)} onKeyDown={(e) => e.key === "Enter" && pass && go()} /></div>

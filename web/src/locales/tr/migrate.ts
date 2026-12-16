@@ -14,7 +14,7 @@ export default {
   mgLeft_taken: "Eski bağlantısı burada zaten başka bir kullanıcıyı açan kullanıcılar: {n} (iki panel aynı bağlantı kimliğini verebilir). Geri kalan her şeyleri gelir; onlara yeni bağlantılarını verin.",
   mgLeft_admins: "Eski panelin yöneticileri: {n}. Orada gizli bir bağlantıyla, burada ad ve parolayla girilir; onları Ayarlar › Yöneticiler bölümünden ekleyin. Oluşturdukları kullanıcılar gelir ve sizin hesabınızın altında olur.",
   mgLeft_telegram: "Eski Telegram botuna bağlı kullanıcılar: {n}. Bot yalnızca kendisini açan kişilere yazabilir; her biri sizin botunuzu bir kez açsın.",
-  mgLeft_names: "Eski sunucunun kendisine ait olmayan adlar: {n} (başka sitelerin adları veya yalnızca DNS için). Hiçbir bağlantı bunlarda açılmaz.",
+  mgLeft_names: "Eski sunucunun kendisine ait olmayan adlar: {n} (başka sitelerin veya aynı panelin diğer sunucularının adları ya da yalnızca DNS için). Hiçbir bağlantı bunlarda açılmaz.",
   mgLeft_wildcards: "Yıldızlı (wildcard) adlar: {n}. Bir bağlantı tam bir ad ister; böyle bir adda bağlantınız varsa dosyayla birlikte verin.",
   mgLeftOwn: "Bunlar eski sunucuya ait; bu panelin kendininkiler var:",
   mgLeft_keys: "WireGuard ve SSH anahtarları",

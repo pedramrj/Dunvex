@@ -32,8 +32,12 @@ function target(raw: string): string {
 }
 
 const rules: Rule[] = [
+  // the panel's own: its server gave no answer, or the password prompt was closed
+  [/^no answer from the panel's server$/, () => ({ k: "connNoAnswer" })],
+  [/^confirm your password to do this$/, () => ({ k: "errNotConfirmed" })],
   // putting a backup back
   [/the database from before could not be put back/i, () => ({ k: "errNotPutBack", fix: "errNotPutBackFix" })],
+  [/files of the backup could not be taken out again/i, () => ({ k: "errFilesStay", fix: "errRestoreCutOffFix" })],
   [/this is a backup of (.+?), not of Dunvex: bring its (\d+) users/i, (m) => ({ k: "errOtherPanel", fix: "errOtherPanelFix", v: { panel: m[1] }, n: { n: m[2] } })],
   [/this is not a Dunvex backup/i, () => ({ k: "errNotDunvex", fix: "errNotDunvexFix" })],
   [/this backup has no owner account in it/i, () => ({ k: "errNoOwner", fix: "errNoOwnerFix" })],
