@@ -144,21 +144,7 @@ func (p *page) link(text string) {
 }
 
 // flow adds short texts side by side, as many in a row as fit.
-func (p *page) flow(texts ...string) {
-	row := ""
-	for _, t := range texts {
-		switch {
-		case row == "":
-			row = t
-		case lipgloss.Width(row)+3+lipgloss.Width(t) <= p.w:
-			row += "   " + t
-		default:
-			p.add(row)
-			row = t
-		}
-	}
-	p.add(row)
-}
+func (p *page) flow(texts ...string) { p.add(flow(p.w, texts...)...) }
 
 // head adds a heading, its readings beside it or, when they do not fit, below.
 func (p *page) head(name string, readings ...string) {
@@ -438,7 +424,7 @@ func (m *model) sectionPage(p *page) {
 		p.buttons = append(p.buttons, button{key: "enter", word: "run", tap: tapLit})
 		p.sel, p.pick = m.itemSel, func(m *model, i int) { m.itemSel = i }
 		for i, a := range serviceActions {
-			p.item(m.twice(entry{key: a.key, name: a.name, red: i == len(serviceActions)-1, more: m.serviceDesc(a)},
+			p.item(m.twice(entry{key: a.key, name: a.name, red: i == len(serviceActions)-1, more: m.serviceDesc(a)[0]},
 				func(m *model) { m.itemSel = i }, func(m *model) tea.Cmd { return m.runService(i) }))
 		}
 	case secNetwork:

@@ -176,14 +176,94 @@ func (m *model) viewSection(w, h int) string {
 	case secNetwork:
 		return m.viewNetwork(w)
 	case secLogin:
-		return m.viewLogin(w)
+		return m.viewLogin(w, h)
 	}
 	return ""
 }
 
-// heading is a section's printed label with an optional reading after it.
-func heading(name string, rest ...string) string {
-	return ss(name) + "   " + strings.Join(rest, stFaint.Render("  ·  "))
+// heading is a section's printed label with its readings after it: closer
+// together where they have no room beside it, and below it where that is not
+// enough either.
+func heading(w int, name string, readings ...string) []string {
+	if len(readings) == 0 {
+		return []string{head(name, w).text}
+	}
+	for _, row := range []string{
+		ss(name) + "   " + strings.Join(readings, stFaint.Render("  ·  ")),
+		ss(name) + "   " + strings.Join(readings, "   "),
+		tight(name) + "  " + strings.Join(readings, "  "),
+	} {
+		if lipgloss.Width(row) <= w {
+			return []string{row}
+		}
+	}
+	return append([]string{head(name, w).text}, flow(w, readings...)...)
+}
+
+// flow sets short texts side by side, as many in a row as fit.
+func flow(w int, texts ...string) []string {
+	rows := []string{}
+	for _, t := range texts {
+		if last := len(rows) - 1; last >= 0 && lipgloss.Width(rows[last])+3+lipgloss.Width(t) <= w {
+			rows[last] += "   " + t
+		} else {
+			rows = append(rows, t)
+		}
+	}
+	return rows
+}
+
+// note is a sentence under a list. It comes in one or more texts, the fullest
+// first: the first one that fits in a row, or else the last one in several.
+func note(w int, texts ...string) []string {
+	i := slices.IndexFunc(texts, func(t string) bool { return lipgloss.Width(t) < w })
+	if i < 0 {
+		i = len(texts) - 1
+	}
+	rows := wrap(texts[i], w-1)
+	for k, r := range rows {
+		rows[k] = stDim.Render(" " + r)
+	}
+	return rows
+}
+
+// pairs lists labels, each with its value beside it in a column of their own. A
+// value comes in one or more texts, the fullest first. Where none of them has
+// room there it stands below its label, whole, and the letters of the labels
+// stand closer together where that saves a row.
+func pairs(w int, list ...[]string) []string {
+	with := func(label func(string) string) []string {
+		at := 0
+		for _, p := range list {
+			at = max(at, 1+lipgloss.Width(label(p[0]))+3)
+		}
+		rows := []string{}
+		for _, p := range list {
+			name, texts := " "+label(p[0]), p[1:]
+			if i := slices.IndexFunc(texts, func(t string) bool { return at+lipgloss.Width(t) <= w }); i >= 0 {
+				rows = append(rows, padTo(name, at)+stBold.Render(texts[i]))
+				continue
+			}
+			rows = append(rows, name)
+			text, indent := texts[len(texts)-1], " "
+			below := wrap(text, w-1)
+			if !strings.Contains(text, " ") { // an address takes the whole width before it goes on in a second row
+				if lipgloss.Width(text) >= w {
+					indent = ""
+				}
+				below = strings.Split(ansi.Hardwrap(text, w-len(indent), true), "\n")
+			}
+			for _, r := range below {
+				rows = append(rows, indent+stBold.Render(r))
+			}
+		}
+		return rows
+	}
+	spaced, closer := with(ss), with(tight)
+	if len(closer) < len(spaced) {
+		return closer
+	}
+	return spaced
 }
 
 // statusCounts is the number of users in each state.
@@ -295,9 +375,15 @@ func (m *model) viewDash(w int) string {
 	half := (w - 3) / 2
 	dl := areaChart(m.downH, half, 5, colElec, lipgloss.Color("#1E3B6E"))
 	ul := areaChart(m.upH, half, 5, colOK, lipgloss.Color("#1B4D37"))
-	lines = append(lines,
-		padTo(ss("download")+"  "+stBold.Render(human(uint64(m.down))+"/s")+stDim.Render("   peak "+human(uint64(peak(m.downH)))+"/s"), half)+"   "+
-			ss("upload")+"  "+stBold.Render(human(uint64(m.up))+"/s")+stDim.Render("   peak "+human(uint64(peak(m.upH)))+"/s"))
+	label := ss
+	if half < 44 { // "D O W N L O A D  999.9 MB/s  peak 999.9 MB/s": by the width alone, or it would jump with the speed
+		label = tight
+	}
+	speed := func(name string, now float64, past []float64) string {
+		is, was := "  "+stBold.Render(human(uint64(now))+"/s"), stDim.Render("  peak "+human(uint64(peak(past)))+"/s")
+		return padTo(fit(half, label(name)+is+was, tight(name)+is+was, tight(name)+is), half)
+	}
+	lines = append(lines, speed("download", m.down, m.downH)+"   "+speed("upload", m.up, m.upH))
 	for i := range dl {
 		lines = append(lines, dl[i]+"   "+ul[i])
 	}
@@ -310,17 +396,18 @@ func (m *model) viewDash(w int) string {
 
 	// traffic in the last 24 hours, one column an hour
 	slots := m.hourlyTraffic()
-	lines = append(lines, heading("traffic · 24 hours", stDim.Render("today ")+stBold.Render(human(uint64(m.snap.today))), stDim.Render("this month ")+stBold.Render(human(uint64(m.snap.month)))))
+	lines = append(lines, heading(w, "traffic · 24 hours", stDim.Render("today ")+stBold.Render(human(uint64(m.snap.today))), stDim.Render("this month ")+stBold.Render(human(uint64(m.snap.month))))...)
 	lines = append(lines, columns(slots, w, 4, colElec)...)
 	lines = append(lines, stFaint.Render(hourAxis(len(slots), w)))
 
 	// users by status
-	lines = append(lines, "", heading("users",
+	lines = append(lines, "")
+	lines = append(lines, heading(w, "users",
 		pill(strconv.Itoa(st[store.StatusActive])+" active", colOK),
 		pill(strconv.Itoa(st[store.StatusPending])+" waiting", colCyan),
 		pill(strconv.Itoa(st[store.StatusLimited])+" data used up", colWarn),
 		pill(strconv.Itoa(st[store.StatusExpired])+" ended", colBad),
-		pill(strconv.Itoa(st[store.StatusDisabled])+" off", colDim)))
+		pill(strconv.Itoa(st[store.StatusDisabled])+" off", colDim))...)
 	lines = append(lines, stack(w, []float64{float64(st[store.StatusActive]), float64(st[store.StatusPending]), float64(st[store.StatusLimited]), float64(st[store.StatusExpired]), float64(st[store.StatusDisabled])},
 		[]lipgloss.Color{colOK, colCyan, colWarn, colBad, colFaint}))
 
@@ -331,14 +418,14 @@ func (m *model) viewDash(w int) string {
 		lw = (w - 4) / 2
 	}
 	if len(m.snap.top) > 0 && m.snap.top[0].Bytes > 0 {
-		left = append(left, heading("top users · 30 days"))
+		left = append(left, heading(lw, "top users · 30 days")...)
 		mx := float64(m.snap.top[0].Bytes)
 		for _, t := range m.snap.top {
 			val := human(uint64(t.Bytes))
 			left = append(left, stText.Render(fmt.Sprintf("%-14s", trunc(t.Name, 14)))+" "+bar(float64(t.Bytes)/mx*100, max(6, lw-27), colElec)+" "+stMuted.Render(fmt.Sprintf("%9s", val)))
 		}
 	}
-	right = append(right, heading("protocols", stBold.Render(fmt.Sprintf("%d/%d", m.protocolsOn(), len(m.snap.inbounds)))+stDim.Render(" on")))
+	right = append(right, heading(lw, "protocols", stBold.Render(fmt.Sprintf("%d/%d", m.protocolsOn(), len(m.snap.inbounds)))+stDim.Render(" on"))...)
 	for _, in := range m.snap.inbounds {
 		_, name, group, _ := protocolWords(in)
 		if in.Remark != "" {
@@ -370,7 +457,8 @@ func (m *model) viewDash(w int) string {
 
 	// recent events
 	if len(m.snap.events) > 0 {
-		lines = append(lines, "", heading("recent events"))
+		lines = append(lines, "")
+		lines = append(lines, heading(w, "recent events")...)
 		for _, e := range m.snap.events {
 			lines = append(lines, led(eventColour(e))+" "+stDim.Render(fmt.Sprintf("%-7s", since(time.Unix(e.At, 0))))+" "+stMuted.Render(trunc(e.Message, w-12)))
 		}
@@ -659,11 +747,11 @@ func (m *model) viewProtocols(w int) string {
 			on))
 	}
 	if len(m.snap.inbounds) == 0 {
-		lines = append(lines, "", stDim.Render(" no protocols yet · add them from the web panel"))
+		lines = append(lines, "")
+		lines = append(lines, note(w, "no protocols yet · add them from the web panel")...)
 	}
-	lines = append(lines, "", " "+pill("Reality", famColor("reality"))+"   "+pill("CDN", colElec)+"   "+pill("UDP · QUIC", colWarn)+"   "+pill("classic", colOK),
-		"", stDim.Render(" add or change protocols in the web panel · Protocols"))
-	return strings.Join(lines, "\n")
+	lines = append(lines, "", " "+pill("Reality", famColor("reality"))+"   "+pill("CDN", colElec)+"   "+pill("UDP · QUIC", colWarn)+"   "+pill("classic", colOK), "")
+	return strings.Join(append(lines, note(w, "add or change protocols in the web panel · Protocols")...), "\n")
 }
 
 // ---------------------------------------------------------------- analytics
@@ -689,7 +777,8 @@ func (m *model) viewAnalytics(w int) string {
 	for _, b := range a.days {
 		vals = append(vals, float64(b.Up+b.Down))
 	}
-	lines = append(lines, "", heading("traffic · 14 days", stDim.Render("one column a day")))
+	lines = append(lines, "")
+	lines = append(lines, heading(w, "traffic · 14 days", stDim.Render("one column a day"))...)
 	lines = append(lines, columns(vals, w, 5, colElec)...)
 	lines = append(lines, stFaint.Render(dayAxis(a.days, w)))
 
@@ -698,14 +787,15 @@ func (m *model) viewAnalytics(w int) string {
 	if w >= 96 {
 		lw = (w - 4) / 2
 	}
+	name := nameWidth(lw, a.protocols, a.operators)
 	rank := func(title string, parts []rankRow) []string {
-		out := []string{heading(title)}
+		out := heading(lw, title)
 		if len(parts) == 0 {
 			return append(out, stDim.Render(" nothing counted yet"))
 		}
 		mx := float64(parts[0].bytes)
 		for _, p := range parts {
-			out = append(out, led(p.colour)+" "+stText.Render(padTo(trunc(p.name, 18), 18))+" "+bar(float64(p.bytes)/max(mx, 1)*100, max(6, lw-34), p.colour)+" "+stMuted.Render(fmt.Sprintf("%9s", human(uint64(p.bytes)))))
+			out = append(out, led(p.colour)+" "+stText.Render(padTo(trunc(p.name, name), name))+" "+bar(float64(p.bytes)/max(mx, 1)*100, max(6, lw-16-name), p.colour)+" "+stMuted.Render(fmt.Sprintf("%9s", human(uint64(p.bytes)))))
 		}
 		return out
 	}
@@ -727,9 +817,22 @@ func (m *model) viewAnalytics(w int) string {
 		lines = append(lines, "")
 		lines = append(lines, right...)
 	}
-	lines = append(lines, "", heading("users", pill(strconv.Itoa(a.newMonth)+" new this month", colElec), pill(strconv.Itoa(a.ending3)+" end within 3 days", colWarn), pill(strconv.Itoa(a.nearLimit)+" over 80% of their data", colBad)))
-	lines = append(lines, "", stDim.Render(" the full analytics, with every chart and drill-down, are on the web panel · Analytics"))
+	lines = append(lines, "")
+	lines = append(lines, heading(w, "users", pill(strconv.Itoa(a.newMonth)+" new this month", colElec), pill(strconv.Itoa(a.ending3)+" end within 3 days", colWarn), pill(strconv.Itoa(a.nearLimit)+" over 80% of their data", colBad))...)
+	lines = append(lines, "")
+	lines = append(lines, note(w, "every chart and drill-down is on the web panel · Analytics")...)
 	return strings.Join(lines, "\n")
+}
+
+// nameWidth is the room for names beside their shares in a row w wide: what the
+// longest one needs, up to half of the row, and 24 columns where that is less.
+// Protocols without a name of their own differ at the end only.
+func nameWidth(w int, lists ...[]rankRow) int {
+	longest := 0
+	for _, r := range slices.Concat(lists...) {
+		longest = max(longest, lipgloss.Width(r.name))
+	}
+	return max(18, min(longest, max(24, w/2), w-22))
 }
 
 // figures sets values side by side, each with its label above it and a note
@@ -844,7 +947,7 @@ func nodeRole(n *store.Node) string {
 }
 
 func (m *model) viewServers(w int) string {
-	lines := []string{"", row(w, false, cell{"", stDim, 1}, cell{ss("name"), stDim, 18}, cell{ss("role"), stDim, 12}, cell{ss("address"), stDim, 22}, cell{ss("seen"), stDim, 10}, cell{ss("protocols"), stDim, 0})}
+	lines := []string{"", row(w, false, cell{"", stDim, 1}, cell{ss("name"), stDim, 18}, cell{ss("role"), stDim, 12}, cell{ss("address"), stDim, 22}, cell{ss("seen"), stDim, 10}, head("protocols", w-68))}
 	host := orDash(m.snap.hostname)
 	lines = append(lines, row(w, false, cell{"●", stOK, 1}, cell{"this server", stBold, 18}, cell{"main", stMuted, 12}, cell{host, stMuted, 22}, cell{"now", stDim, 10}, cell{strconv.Itoa(m.protocolsAt(0)), stText, 0}))
 	for _, n := range m.snap.nodes {
@@ -855,12 +958,12 @@ func (m *model) viewServers(w int) string {
 		}
 		lines = append(lines, row(w, false, lamp, cell{n.Name, stText, 18}, cell{nodeRole(n), stMuted, 12}, cell{n.Address, stMuted, 22}, cell{seen, stDim, 10}, cell{strconv.Itoa(m.protocolsAt(n.ID)), stText, 0}))
 	}
+	more := []string{"the live state of each server and relay (and their carriers) is on the web panel · Servers", "the live state of each server and relay is on the web panel · Servers"}
 	if len(m.snap.nodes) == 0 {
-		lines = append(lines, "", stDim.Render(" only this server so far · add servers and relays in the web panel · Servers"))
-	} else {
-		lines = append(lines, "", stDim.Render(" the live state of each server and relay (and their carriers) is on the web panel · Servers"))
+		more = []string{"only this server so far · add servers and relays in the web panel · Servers"}
 	}
-	return strings.Join(lines, "\n")
+	lines = append(lines, "")
+	return strings.Join(append(lines, note(w, more...)...), "\n")
 }
 
 // ---------------------------------------------------------------- logs, backups, service, network, login
@@ -960,23 +1063,23 @@ func (m *model) viewBackups(w int) string {
 	for i, b := range m.snap.backups {
 		lines = append(lines, row(w, sel(i+1), cell{"·", stDim, 2}, cell{b.path, stText, 42}, cell{human(uint64(b.size)), stMuted, 10}, cell{b.at.Format("2006-01-02 15:04"), stDim, 0}))
 	}
-	lines = append(lines, "", stDim.Render(" restore a backup in the web panel: Settings › Backup"))
-	return strings.Join(lines, "\n")
+	lines = append(lines, "")
+	return strings.Join(append(lines, note(w, "restore a backup in the web panel: Settings › Backup")...), "\n")
 }
 
-// serviceDesc is what a service action does; the database says where it is and
-// the login menu whether it is on.
-func (m *model) serviceDesc(a serviceAction) string {
+// serviceDesc is what a service action does, the fullest text first; the
+// database says where it is and the login menu whether it is on.
+func (m *model) serviceDesc(a serviceAction) []string {
 	switch a.key {
 	case "d":
-		return engineLine(m.st)
+		return databaseWords(m.st.ServerVersion(), m.st.Where())
 	case "m":
 		if loginMenuIsOn() {
-			return "on · opens when root logs in over SSH (press to turn off)"
+			return []string{"on · opens when root logs in over SSH (press to turn off)"}
 		}
-		return "off · SSH logins go straight to the shell (press to turn on)"
+		return []string{"off · SSH logins go straight to the shell (press to turn on)", "off · SSH logins go to the shell (press to turn on)"}
 	}
-	return a.desc
+	return []string{a.desc}
 }
 
 func (m *model) viewService(w int) string {
@@ -986,10 +1089,10 @@ func (m *model) viewService(w int) string {
 		if i == len(serviceActions)-1 {
 			ns = stBad.Bold(true)
 		}
-		lines = append(lines, row(w, i == m.itemSel && !m.navFocus, cell{"[" + a.key + "]", stKey, 3}, cell{a.name, ns, 20}, cell{m.serviceDesc(a), stDim, 0}))
+		lines = append(lines, row(w, i == m.itemSel && !m.navFocus, cell{"[" + a.key + "]", stKey, 3}, cell{a.name, ns, 20}, cell{fit(w-25, m.serviceDesc(a)...), stDim, 0}))
 	}
-	lines = append(lines, "", stDim.Render(" press the letter in [ ] to run an action, or move with ↑↓ and press enter · risky ones ask first"))
-	return strings.Join(lines, "\n")
+	lines = append(lines, "")
+	return strings.Join(append(lines, note(w, "press the letter in [ ], or move with ↑↓ and press enter · risky ones ask first")...), "\n")
 }
 
 // tuned is what the installer sets in the kernel.
@@ -1003,12 +1106,14 @@ func tuneMark(key, value string) string {
 }
 
 func (m *model) viewNetwork(w int) string {
-	lines := []string{"", heading("kernel tuning")}
+	lines := append([]string{""}, heading(w, "kernel tuning")...)
 	for _, kv := range m.snap.sysctl {
 		lines = append(lines, fmt.Sprintf(" %s %s %s", stDim.Render(fmt.Sprintf("%-34s", kv[0])), stBold.Render(fmt.Sprintf("%-6s", orDash(kv[1]))), tuneMark(kv[0], kv[1])))
 	}
-	lines = append(lines, "", heading("connections", stDim.Render("tcp ")+stBold.Render(strconv.Itoa(m.snap.tcp)), stDim.Render("udp ")+stBold.Render(strconv.Itoa(m.snap.udp))),
-		"", heading("listening tcp ports"))
+	lines = append(lines, "")
+	lines = append(lines, heading(w, "connections", stDim.Render("tcp ")+stBold.Render(strconv.Itoa(m.snap.tcp)), stDim.Render("udp ")+stBold.Render(strconv.Itoa(m.snap.udp)))...)
+	lines = append(lines, "")
+	lines = append(lines, heading(w, "listening tcp ports")...)
 	line := " "
 	for _, p := range m.snap.listen {
 		chip := stCyan.Render(p) + "  "
@@ -1018,8 +1123,8 @@ func (m *model) viewNetwork(w int) string {
 		}
 		line += chip
 	}
-	lines = append(lines, line, "", heading("traffic now", stElec.Render("down "+human(uint64(m.down))+"/s"), stOK.Render("up "+human(uint64(m.up))+"/s")))
-	return strings.Join(lines, "\n")
+	lines = append(lines, line, "")
+	return strings.Join(append(lines, heading(w, "traffic now", stElec.Render("down "+human(uint64(m.down))+"/s"), stOK.Render("up "+human(uint64(m.up))+"/s"))...), "\n")
 }
 
 // loginLink is the address to open on the login card: the panel's, or the setup
@@ -1031,26 +1136,36 @@ func (m *model) loginLink() (link string, setup bool) {
 	return m.panel, false
 }
 
-func (m *model) viewLogin(w int) string {
-	row := func(k, v string) string { return " " + padTo(ss(k), 14) + stBold.Render(v) }
-	target, setup := m.loginLink()
-	lines := []string{"", row("panel", m.panel)}
+// viewLogin is the way into the panel: its address, who signs in, and a QR code
+// for the phone. People take the addresses from here with a double-click: none
+// is cut and nothing touches them. The code is whole too, or not there.
+func (m *model) viewLogin(w, h int) string {
+	link, setup := m.loginLink()
+	facts := pairs(w, []string{"panel", m.panel}, []string{"admins", strings.Join(m.snap.admins, ", ")},
+		[]string{"password", "hidden · reset it in Service"}, []string{"sub path", m.st.GetSetting("sub_path", "/sub/")})
+	hint := note(w, "scan to open the panel on your phone")
 	if setup {
-		lines = append(lines,
-			row("setup link", target),
-			row("account", "not created yet · open the setup link to choose the username and password"),
-			"", stDim.Render(" scan to finish the setup on your phone"), "")
-	} else {
-		lines = append(lines,
-			row("admins", strings.Join(m.snap.admins, ", ")),
-			row("password", "hidden · reset it in Service"),
-			row("sub path", m.st.GetSetting("sub_path", "/sub/")),
-			"", stDim.Render(" scan to open the panel on your phone"), "")
+		facts = pairs(w, []string{"panel", m.panel}, []string{"setup link", link},
+			[]string{"account", "not created yet · open the setup link to choose the username and password", "not created yet · open the setup link to create it", "not created yet"})
+		hint = note(w, "scan to finish the setup on your phone")
 	}
-	for _, l := range qrLines(target) {
-		lines = append(lines, " "+l)
+	code, need := qrFor(link, w-1)
+	free := func() int { return h - len(facts) - len(hint) - len(code) } // rows to spare
+	if code == nil {
+		hint = note(w, fmt.Sprintf("the QR code needs a window %d columns wide", m.w+need-(w-1)))
+	} else if n := free(); n < 0 {
+		hint, code = note(w, fmt.Sprintf("the QR code needs a window %d rows high", m.h-n)), nil
 	}
-	return strings.Join(lines, "\n")
+	for i := range code {
+		code[i] = " " + code[i]
+	}
+	gap := func(n int) []string { // an empty row, where there are n to spare
+		if free() < n {
+			return nil
+		}
+		return []string{""}
+	}
+	return strings.Join(slices.Concat(gap(2), facts, gap(1), hint, gap(3), code), "\n")
 }
 
 // ---------------------------------------------------------------- server card
@@ -1062,15 +1177,15 @@ func (m *model) viewServer(w int) string {
 	}
 	s := m.snap
 	row := func(k, v string) string { return padTo(ss(k), 17) + v }
-	svc := pill(orDash(s.service), colOK)
-	if s.service != "active" {
-		svc = pill(orDash(s.service), colBad)
+	svc := pill(orDash(s.service), colBad)
+	if s.service == "active" {
+		svc = pill("active", colOK) + stDim.Render(" "+since(s.since))
 	}
 	lines = append(lines, "",
 		center(stPlat.Bold(true).Render("Dunvex")+stDim.Render(" by ")+stPlat.Bold(true).Render("Pedram"), w),
 		center(stDim.Render(Version), w),
 		"",
-		row("service", svc+stDim.Render("  up "+since(s.since))),
+		row("service", svc),
 		row("xray", coreWord(s.xray, s.needX)),
 		row("sing-box", coreWord(s.sbox, s.needS)),
 		"",
@@ -1081,10 +1196,12 @@ func (m *model) viewServer(w int) string {
 		row("memory", stText.Render(human(s.memTotal))),
 		row("booted", stMuted.Render(since(time.Now().Add(-time.Duration(s.uptime)*time.Second))+" ago")),
 		"",
-		ss("panel"),
-		stElec.Render(trunc(m.panel, w)),
-		"",
-		ss("cpu · last minutes"),
+		ss("panel"))
+	for _, l := range strings.Split(ansi.Hardwrap(m.panel, w, true), "\n") {
+		lines = append(lines, stElec.Render(l))
+	}
+	lines = append(lines, "",
+		ss(fmt.Sprintf("cpu · last %ds", min(len(m.cpuH), w))),
 		spark(m.cpuH, w, colPlat2),
 	)
 	return strings.Join(lines, "\n")
