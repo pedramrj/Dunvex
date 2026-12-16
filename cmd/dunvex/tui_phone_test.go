@@ -669,6 +669,92 @@ func TestPhoneKeyboards(t *testing.T) {
 	t.Errorf("Reza was not added: %s", m.toast)
 }
 
+// A search finds a name whatever digits were typed, or stand in the note.
+func TestPhoneFindsWithAnyDigits(t *testing.T) {
+	m := phoneMenus(t)(40, 30)
+	m.snap.users[3].Name, m.snap.users[4].Note = "user12", "قرارداد ۱۲"
+	press(m, "2")
+	for _, typed := range []string{"12", "۱۲", "١٢"} {
+		press(m, "/")
+		write(m, typed)
+		press(m, "enter")
+		names := []string{}
+		for _, u := range m.visibleUsers() {
+			names = append(names, u.Name)
+		}
+		if len(names) != 2 {
+			t.Errorf("%q finds %v, want user12 and the one with the note", typed, names)
+		}
+		shows(t, m, "2 of 12", "user12", m.snap.users[4].Name)
+		press(m, "a")
+	}
+}
+
+// When the database does not answer the menu says so. It keeps what it read
+// before, and it does not tell the owner of hundreds of users that there are
+// none.
+func TestMenuWhenTheDatabaseDoesNotAnswer(t *testing.T) {
+	base := sampleMenu(t, 1)
+	menu := menusOf(base)
+	phone, wide := menu(40, 46), menu(100, 30)
+	press(phone, "2")
+	press(wide, "2")
+	never := func(w, h int) *model { // a menu that was opened after the database had stopped
+		m := newModel(base.home, base.st)
+		m.Update(tea.WindowSizeMsg{Width: w, Height: h})
+		return m
+	}
+	phone2, wide2 := never(40, 46), never(100, 30)
+	base.st.Close()
+	for _, m := range []*model{phone, wide, phone2, wide2} {
+		m.Update(m.snapCmd()())
+	}
+	const said = "atabase does not answer"
+	shows(t, phone, said, "taraneh", "12")
+	shows(t, wide, said, "taraneh")
+	showsNot(t, phone, "No users yet")
+	showsNot(t, wide, "o users yet", "0 users")
+	press(phone, "h")
+	shows(t, phone, said, "of 12 users online")
+	for i := range sections {
+		press(phone, sectionKey(i))
+		shows(t, phone, said)
+		press(phone, "h")
+	}
+	for _, m := range []*model{phone2, wide2} {
+		shows(t, m, said)
+		showsNot(t, m, "0 of 0", "of 0 users", "0 users", "No admin yet")
+		for i := range sections {
+			press(m, sectionKey(i))
+			shows(t, m, said)
+			showsNot(t, m, "0 of 0", "of 0 users", "0 users", "o users yet")
+			press(m, "h")
+		}
+	}
+	// on every screen the words fit, and none but "reading" stands for a list
+	for _, size := range [][2]int{{pageW, pageH}, {40, 12}, {64, 18}, {80, 24}} {
+		m := never(size[0], size[1])
+		m.Update(m.snapCmd()())
+		for i := range sections {
+			press(m, sectionKey(i))
+			shows(t, m, "atabase")
+			press(m, "h")
+		}
+		press(m, "2")
+		shows(t, m, "reading…")
+		if top := strings.TrimSpace(screenOf(t, m)[0]); m.phone() && top != "‹ Users" {
+			t.Errorf("the top line counts the users: %q", top)
+		}
+	}
+	// and when it answers again, that goes
+	for _, m := range []*model{phone, wide, phone2, wide2} {
+		m.Update(snapMsg(base.snap))
+		showsNot(t, m, said)
+		press(m, "2")
+		shows(t, m, "taraneh")
+	}
+}
+
 // On the smallest screen one row of buttons is left: the ones people look for
 // are in it.
 func TestPhoneSmallestBar(t *testing.T) {
@@ -824,6 +910,61 @@ func TestTinyScreen(t *testing.T) {
 		screenOf(t, menu(size[0], size[1]))
 	}
 	shows(t, menu(26, 12), "smaller")
+}
+
+// Then the page behind those words cannot be seen, so keys and taps do nothing
+// to it. Only q steps back and Ctrl+C leaves, and q is not typed into a field
+// either.
+func TestTinyScreenRunsNothing(t *testing.T) {
+	menu := phoneMenus(t)
+	for _, p := range phonePages {
+		t.Run(p.name, func(t *testing.T) {
+			for _, small := range [][2]int{{90, 7}, {27, 30}} {
+				m := menu(40, 14)
+				press(m, p.keys...)
+				resize := func(w, h int) string {
+					m.Update(tea.WindowSizeMsg{Width: w, Height: h})
+					return strings.Join(screenOf(t, m), "\n")
+				}
+				before := resize(40, 14)
+				resize(small[0], small[1])
+				for _, k := range append(strings.Split("rucpabmdxnelzyjkfsh1234567890/:?", ""), "enter", "space", "back") {
+					if cmd := press(m, k); cmd != nil {
+						t.Errorf("%v: %s starts something", small, k)
+					}
+				}
+				for y := 0; y < small[1]; y++ {
+					for i := 0; i < 2; i++ {
+						if cmd := tapAt(m, 10, y); cmd != nil {
+							t.Errorf("%v: a tap on row %d starts something", small, y)
+						}
+					}
+				}
+				swipe(m, true, 5)
+				if after := resize(40, 14); after != before {
+					t.Fatalf("%v: the page changed from\n%s\nto\n%s", small, before, after)
+				}
+				// q is one step back, unless it would be typed
+				resize(small[0], small[1])
+				typing, first := m.palette || m.filtering || m.modal != nil && m.modal.kind == "input" && m.modal.focus < len(m.modal.inputs), m.navFocus && m.modal == nil && !m.palette
+				cmd := press(m, "q")
+				quit := false
+				if cmd != nil {
+					_, quit = cmd().(tea.QuitMsg)
+				}
+				if after := resize(40, 14); quit != first || !first && (after == before) != typing {
+					t.Errorf("%v: q quits: %v, the first page: %v, typing: %v; it leaves\n%s", small, quit, first, typing, after)
+				}
+				resize(small[0], small[1])
+				_, cmd = m.Update(tea.KeyMsg{Type: tea.KeyCtrlC})
+				if cmd == nil {
+					t.Fatal("Ctrl+C does nothing")
+				} else if _, quit := cmd().(tea.QuitMsg); !quit {
+					t.Error("Ctrl+C does not quit")
+				}
+			}
+		})
+	}
 }
 
 // The database page borrows the terminal, and the library turns touch off when

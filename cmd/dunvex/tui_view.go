@@ -280,12 +280,15 @@ func (m *model) viewDash(w int) string {
 	}
 	pct := func(v float64) string { return fmt.Sprintf("%.0f%%", v) }
 	cpus, users, active := fmt.Sprintf("%d vCPU", m.snap.cores), fmt.Sprintf("of %d", len(m.snap.users)), fmt.Sprintf(" · %d active", st[store.StatusActive])
+	online, of := strconv.Itoa(m.snap.online), []string{users + " users" + active, users + active, users + " users", users}
+	if !m.snap.ready {
+		online, of = "—", []string{"reading…"}
+	}
 	cards := lipgloss.JoinHorizontal(lipgloss.Top,
 		gauge("cpu", []string{cpus + " · live", cpus}, pct(m.cpu), metal, m.cpu, true), " ",
 		gauge("memory", ram, pct(m.ram), metal, m.ram, true), " ",
 		gauge("disk", []string{"root file system", "file system", "root"}, pct(m.disk), metal, m.disk, true), " ",
-		gauge("online", []string{users + " users" + active, users + active, users + " users", users}, strconv.Itoa(m.snap.online),
-			[]string{"#7CF0B5", "#3AD48A", "#25A56A"}, pctOf(m.snap.online, len(m.snap.users)), false))
+		gauge("online", of, online, []string{"#7CF0B5", "#3AD48A", "#25A56A"}, pctOf(m.snap.online, len(m.snap.users)), false))
 	lines := []string{cards, ""}
 
 	// live throughput, download and upload side by side
@@ -525,7 +528,14 @@ func (m *model) viewUsers(w, h int) string {
 		lines = append(lines, row(w, false, head("name", 16), head("state", 12), head("usage", bw+21), head("ends", 13), head("devices", w-66-bw)))
 	}
 	if len(list) == 0 {
-		lines = append(lines, "", stDim.Render(" no users yet · press n to add one"))
+		none := " no users yet · press n to add one"
+		switch {
+		case !m.snap.ready:
+			none = " reading…"
+		case len(m.snap.users) > 0:
+			none = " nobody has that in their name"
+		}
+		lines = append(lines, "", stDim.Render(none))
 		return strings.Join(lines, "\n")
 	}
 	room := max(3, h-4)
@@ -1100,8 +1110,13 @@ func (m *model) statusBar() string {
 	left := seg(colSel, colPlat, true, "DUNVEX") +
 		lipgloss.NewStyle().Background(colSurface).Foreground(svcFg).Padding(0, 0, 0, 1).Render("●") + seg(colSurface, colMuted, false, orDash(m.snap.service)) +
 		seg(colSurface, colElec, false, "down "+human(uint64(m.down))+"/s") +
-		seg(colSurface, colOK, false, "up "+human(uint64(m.up))+"/s") +
-		seg(colSurface, colMuted, false, fmt.Sprintf("%d users · %d online", len(m.snap.users), m.snap.online))
+		seg(colSurface, colOK, false, "up "+human(uint64(m.up))+"/s")
+	switch {
+	case m.snap.silent:
+		left += seg(colSurface, colBad, false, fit(m.w-lipgloss.Width(left)-2, "database does not answer", "no database"))
+	case m.snap.ready:
+		left += seg(colSurface, colMuted, false, fmt.Sprintf("%d users · %d online", len(m.snap.users), m.snap.online))
+	}
 	right := seg(colSurface, colDim, false, keyHint("1-0", "sections", "?", "keys", "^p", "commands", "q", "quit"))
 	gap := m.w - lipgloss.Width(left) - lipgloss.Width(right)
 	if gap < 0 {

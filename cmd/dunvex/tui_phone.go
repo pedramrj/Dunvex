@@ -35,6 +35,17 @@ const sectionLetters = "duapslbvng"
 // phone tells whether the menu shows pages instead of panes.
 func (m *model) phone() bool { return m.w > 0 && (m.w < panesW || m.h < panesH) }
 
+// tiny tells whether not even a page fits: only a hint is on the screen then.
+func (m *model) tiny() bool { return m.w < pageW || m.h < pageH }
+
+// typing tells whether a letter goes into a text field.
+func (m *model) typing() bool {
+	if md := m.modal; md != nil {
+		return md.kind == "input" && md.focus < len(md.inputs)
+	}
+	return m.palette || m.filtering
+}
+
 // ---------------------------------------------------------------- pages
 
 type action func(m *model) tea.Cmd
@@ -69,12 +80,13 @@ type page struct {
 	items   [][2]int // the lines of each thing to choose from
 	sel     int      // the chosen one; -1 when there is nothing to choose
 	pick    func(m *model, i int)
+	yes     int // the line that says yes to a question; -1 when nothing is asked
 	buttons []button
 }
 
 // page is the page on the screen now.
 func (m *model) page() *page {
-	p := &page{w: max(pageW, m.w) - 2, top: &m.top, sel: -1, noteCol: colDim}
+	p := &page{w: max(pageW, m.w) - 2, top: &m.top, sel: -1, yes: -1, noteCol: colDim}
 	switch {
 	case m.modal != nil:
 		p.top = &m.modal.top
@@ -83,14 +95,32 @@ func (m *model) page() *page {
 		p.top = &m.ptop
 		m.commandsPage(p)
 	case m.navFocus:
+		m.databaseState(p)
 		m.firstPage(p)
 	default:
+		m.databaseState(p)
 		p.name = sections[m.sec].name
-		p.back = pressing("h")
-		p.buttons = []button{keyed("h", "home")}
+		p.back = goHome
+		p.buttons = []button{{key: "h", word: "home", tap: goHome}}
 		m.sectionPage(p)
 	}
 	return p
+}
+
+// databaseState says that the readings are old, above those of every section.
+func (m *model) databaseState(p *page) {
+	if m.snap.silent {
+		p.fixed = append(p.fixed, line{text: " " + stWarn.Render("Database does not answer")})
+	}
+}
+
+// goHome shows the first page. A search that is being typed ends and keeps its
+// text, as with Enter.
+func goHome(m *model) tea.Cmd {
+	m.filtering = false
+	m.filter.Blur()
+	m.navFocus = true
+	return nil
 }
 
 func (p *page) add(rows ...string) {
@@ -175,16 +205,16 @@ func (p *page) qr(text string, rows int) {
 // entry is a thing in a list: its key or its lamp, its name, a word at the far
 // end, and its details below (beside the name on a wide screen).
 type entry struct {
-	key     string
-	lamp    lipgloss.Color
-	name    string
-	lit     string // a letter in the name that is a key too
-	red     bool
-	end     string
-	endCol  lipgloss.Color
-	more    string
-	moreCol lipgloss.Color
-	tap     action
+	key    string
+	lamp   lipgloss.Color
+	name   string
+	lit    string // a letter in the name that is a key too
+	red    bool
+	end    string
+	endCol lipgloss.Color
+	more   string
+	now    string // said for the moment in the room of the details
+	tap    action
 }
 
 // lead is the room before the name.
@@ -203,7 +233,11 @@ func (e entry) below(w int) []string {
 	if e.more == "" || w >= panesW && e.lead()+26+lipgloss.Width(e.more)+lipgloss.Width(e.end)+3 <= w {
 		return nil
 	}
-	return wrap(e.more, w-e.lead()-1)
+	rows := wrap(e.more, w-e.lead()-1)
+	if e.now != "" { // as many rows as before: the lines below stay under a finger
+		rows = append([]string{e.now}, make([]string, len(rows)-1)...)
+	}
+	return rows
 }
 
 func (e entry) draw(w int, chosen bool) []string {
@@ -243,13 +277,13 @@ func (e entry) draw(w int, chosen bool) []string {
 	} else {
 		first += name.Render(text)
 	}
-	more := st(colDim)
-	if e.moreCol != "" {
-		more = st(e.moreCol)
+	more, beside := st(colDim), e.more
+	if e.now != "" {
+		more, beside = st(colElec), e.now
 	}
 	below := e.below(w)
 	if e.more != "" && below == nil {
-		first += st(colText).Render(strings.Repeat(" ", max(2, 26-lipgloss.Width(text)))) + more.Render(e.more)
+		first += st(colText).Render(strings.Repeat(" ", max(2, 26-lipgloss.Width(text)))) + more.Render(beside)
 	}
 	first += st(colText).Render(strings.Repeat(" ", max(0, w-lipgloss.Width(first)-lipgloss.Width(end)-1)))
 	endCol := e.endCol
@@ -280,6 +314,14 @@ func (p *page) item(e entry) {
 	p.put(e, len(p.items) == p.sel)
 	p.items = append(p.items, [2]int{from, len(p.lines)})
 }
+
+// accept adds the answer that says yes.
+func (p *page) accept(e entry) {
+	p.yes = len(p.lines)
+	p.item(e)
+}
+
+func (p *page) blank(n int) { p.add(make([]string, n)...) }
 
 // together keeps the last two items in view at once: the answers to a question.
 func (p *page) together() {
@@ -324,7 +366,9 @@ func (m *model) firstPage(p *page) {
 	}
 	p.flow(reading("cpu", m.cpu), reading("memory", m.ram), reading("disk", m.disk))
 	p.flow(stElec.Render("down "+human(uint64(m.down))+"/s"), stOK.Render("up "+human(uint64(m.up))+"/s"))
-	p.add(stMuted.Render(fmt.Sprintf("%d of %d users online", m.snap.online, len(m.snap.users))))
+	if m.snap.ready {
+		p.add(stMuted.Render(fmt.Sprintf("%d of %d users online", m.snap.online, len(m.snap.users))))
+	}
 	p.add(stPlat.Render("Dunvex") + stDim.Render(" by ") + stPlat.Bold(true).Render("Pedram") + stDim.Render("  "+Version))
 }
 
@@ -391,7 +435,7 @@ func (m *model) sectionPage(p *page) {
 		p.say(stDim, "A backup is a copy of the database in /root. Restore one in the web panel: Settings › Backup.")
 	case secService:
 		p.note, p.noteCol = m.serviceState()
-		p.buttons = append(p.buttons, keyed("enter", "run"))
+		p.buttons = append(p.buttons, button{key: "enter", word: "run", tap: tapLit})
 		p.sel, p.pick = m.itemSel, func(m *model, i int) { m.itemSel = i }
 		for i, a := range serviceActions {
 			p.item(m.twice(entry{key: a.key, name: a.name, red: i == len(serviceActions)-1, more: m.serviceDesc(a)},
@@ -410,7 +454,11 @@ func (m *model) dashPage(p *page) {
 	p.meter("cpu", m.cpu)
 	p.meter("memory", m.ram)
 	p.meter("disk", m.disk)
-	p.add(stMuted.Render(padTo("online", 8)) + stBold.Render(strconv.Itoa(m.snap.online)) + stDim.Render(fmt.Sprintf(" of %d users", len(m.snap.users))))
+	online := stDim.Render("reading…")
+	if m.snap.ready {
+		online = stBold.Render(strconv.Itoa(m.snap.online)) + stDim.Render(fmt.Sprintf(" of %d users", len(m.snap.users)))
+	}
+	p.add(stMuted.Render(padTo("online", 8)) + online)
 
 	p.head("download", stBold.Render(human(uint64(m.down))+"/s"), stDim.Render("peak "+human(uint64(peak(m.downH)))+"/s"))
 	p.add(areaChart(m.downH, p.w, 3, colElec, lipgloss.Color("#1E3B6E"))...)
@@ -463,9 +511,15 @@ func (m *model) dashPage(p *page) {
 
 func (m *model) usersPage(p *page) {
 	list := m.visibleUsers()
-	p.note = strconv.Itoa(len(list))
-	if m.filtering || m.filter.Value() != "" {
+	search := m.filtering || m.filter.Value() != ""
+	switch {
+	case !m.snap.ready:
+	case search:
 		p.note = fmt.Sprintf("%d of %d", len(list), len(m.snap.users))
+	default:
+		p.note = strconv.Itoa(len(list))
+	}
+	if search {
 		p.fixed = append(p.fixed, line{text: " " + m.filter.View(), tap: startFilter})
 	}
 	if m.filtering {
@@ -619,7 +673,7 @@ func (m *model) commandsPage(p *page) {
 	closed := func(m *model) tea.Cmd { m.palette = false; return nil }
 	p.name, p.back = "Commands", closed
 	p.fixed = []line{{text: " " + m.pfilter.View()}, {text: " " + stDim.Render(trunc("Backspace on an empty line ends this", p.w))}}
-	p.buttons = []button{keyed("enter", "run"), {word: "Close", tap: closed}}
+	p.buttons = []button{{key: "enter", word: "run", tap: tapLit}, {word: "Close", tap: closed}}
 	p.sel, p.pick = m.psel, func(m *model, i int) { m.psel = i }
 	list := m.filteredCommands()
 	for i, c := range list {
@@ -647,7 +701,7 @@ func (m *model) boxPage(p *page) {
 			p.item(m.twice(entry{key: it.key, name: it.name, red: it.danger, more: it.desc},
 				func(*model) { md.choice = i }, func(m *model) tea.Cmd { m.modal = nil; return it.run(m) }))
 		}
-		p.buttons = []button{keyed("q", "back"), keyed("enter", "run")}
+		p.buttons = []button{keyed("q", "back"), {key: "enter", word: "run", tap: tapLit}}
 	case "confirm":
 		if lipgloss.Width(md.title) > p.w-2 {
 			p.say(stBold, md.title)
@@ -657,11 +711,19 @@ func (m *model) boxPage(p *page) {
 		if md.danger {
 			yes = "Yes, remove"
 		}
-		p.sel, p.pick = md.choice, choose
-		p.add("")
-		p.item(entry{key: "n", name: "Cancel", tap: closed})
-		p.add("")
-		p.item(entry{key: "y", name: yes, red: md.danger, tap: pressing("y")})
+		no, ok := entry{key: "n", name: "Cancel", tap: closed}, entry{key: "y", name: yes, red: md.danger, tap: pressing("y")}
+		p.blank(1 + md.stand.above)
+		if md.stand.swap {
+			p.sel, p.pick = 1-md.choice, func(_ *model, i int) { md.choice = 1 - i }
+			p.accept(ok)
+			p.blank(1 + md.stand.between)
+			p.item(no)
+		} else {
+			p.sel, p.pick = md.choice, choose
+			p.item(no)
+			p.blank(1)
+			p.accept(ok)
+		}
 		p.together()
 	case "input":
 		m.formPage(p)
@@ -718,7 +780,7 @@ func (m *model) formPage(p *page) {
 		p.lines = append(p.lines, line{text: " " + stDim.Render(trunc(label, p.w)), tap: focus(i)}, line{text: " " + in.View(), tap: focus(i)})
 		p.items = append(p.items, [2]int{from, len(p.lines)})
 	}
-	p.add("")
+	p.blank(1 + md.stand.above)
 	save, cancel := entry{name: "Save"}, entry{name: "Cancel"}
 	if md.focus >= n { // a field takes no letters now
 		save.key, cancel.key = "y", "n"
@@ -726,7 +788,7 @@ func (m *model) formPage(p *page) {
 		p.buttons = []button{keyed("enter", "next line, then Save")}
 	}
 	save.tap, cancel.tap = func(m *model) tea.Cmd { return m.submit() }, p.back
-	p.item(save)
+	p.accept(save)
 	p.item(cancel)
 	p.together()
 }
@@ -735,6 +797,16 @@ func (m *model) formPage(p *page) {
 
 // keyed is a button that does what its key does.
 func keyed(key, word string) button { return button{key: key, word: word, tap: pressing(key)} }
+
+// tapLit is a tap on the button for Enter. It does what a tap on the lit line
+// does, so it takes a second one too: that line may be lit only because it is
+// the first.
+func tapLit(m *model) tea.Cmd {
+	if p := m.page(); p.sel >= 0 && p.sel < len(p.items) {
+		return p.lines[p.items[p.sel][0]].tap(m)
+	}
+	return nil
+}
 
 func pressing(key string) action {
 	msg := tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(key)}
@@ -750,8 +822,12 @@ func pressing(key string) action {
 // twice makes an entry that takes two taps: what it does is not undone with
 // another tap, and a finger on a small screen slips.
 func (m *model) twice(e entry, pick func(m *model), run action) entry {
-	if m.tapped == e.name {
-		e.more, e.moreCol = "tap again to run it", colElec
+	switch {
+	case m.tapped != e.name:
+	case e.more == "":
+		e.end, e.endCol = "tap again", colElec
+	default:
+		e.now = "tap again to run it"
 	}
 	e.tap = func(m *model) tea.Cmd {
 		if m.tapped == e.name {
@@ -912,7 +988,7 @@ func (m *model) screen() (rows []string, spots []spot) {
 }
 
 func (m *model) viewPhone() string {
-	if m.w < pageW || m.h < pageH {
+	if m.tiny() {
 		rows := wrap("Make the text smaller, or turn the phone.", m.w)
 		for len(rows) < m.h {
 			rows = append(rows, "")
@@ -971,7 +1047,7 @@ func (m *model) settle() {
 // phoneKey does what a key means on a page. A key it leaves (done is false)
 // means the same as on a large screen.
 func (m *model) phoneKey(k tea.KeyMsg) (_ tea.KeyMsg, cmd tea.Cmd, done bool) {
-	m.toast, m.tapped = "", "" // the next key ends a message, and the wait for a second tap
+	m.toast, m.tapped, m.from = "", "", 0 // the next key ends a message, and the wait for a second tap
 	s, md := k.String(), m.modal
 	switch {
 	case md != nil && md.kind == "input":
@@ -1154,17 +1230,34 @@ func (m *model) scroll(n int) {
 	}
 }
 
+// place is the page a finger is on.
+type place struct {
+	box          *modal
+	palette, nav bool
+	sec          section
+}
+
 // touch is a finger on a page: a tap, or a swipe, which comes as the wheel.
+//
+// On a slow line people tap again before the screen answers, so the taps after
+// the one that opened a page come down on a page they have not seen. There the
+// first one on the same row only lights a line, and the answer that accepts a
+// question is never near that row.
 func (m *model) touch(e tea.MouseMsg) tea.Cmd {
+	if m.tiny() {
+		return nil
+	}
 	switch {
 	case e.Button == tea.MouseButtonWheelUp:
+		m.from = 0
 		m.scroll(-1)
 	case e.Button == tea.MouseButtonWheelDown:
+		m.from = 0
 		m.scroll(1)
 	case e.Button == tea.MouseButtonLeft && e.Action == tea.MouseActionPress:
 		_, spots := m.screen() // as it was when the finger came down
-		before := m.tapped
-		m.toast = ""
+		here, waited, said, from := m.place(), m.tapped, m.toast, m.from
+		m.toast, m.from = "", 0
 		var cmd tea.Cmd
 		for _, s := range spots {
 			if e.Y == s.y && e.X >= s.x && e.X < s.x+s.w {
@@ -1172,12 +1265,65 @@ func (m *model) touch(e tea.MouseMsg) tea.Cmd {
 				break
 			}
 		}
-		if m.tapped == before {
-			m.tapped = "" // a tap elsewhere is not the second one
+		switch {
+		case m.tapped == "":
+		case m.tapped == waited, from > 0 && near(e.Y, from):
+			m.tapped = "" // a tap elsewhere, or still the hand that opened the page: not the first of two
+		default:
+			m.toast = said // it goes with the second tap: nothing may move between the two
+		}
+		if m.place() != here {
+			m.from = e.Y
+			m.keepOff(e.Y)
 		}
 		return cmd
 	}
 	return nil
+}
+
+func (m *model) place() place { return place{m.modal, m.palette, m.navFocus, m.sec} }
+
+// near tells whether two taps can be meant for one spot.
+func near(a, b int) bool { return a-b <= 1 && b-a <= 1 }
+
+// stand is where the two answers to a question stand: how many empty rows more
+// than usual are above and between them, and whether the one that accepts comes
+// first.
+type stand struct {
+	above, between int
+	swap           bool
+}
+
+// keepOff stands the answers so that the one that accepts is not near row y,
+// where a finger has just opened the question: lower, or, where the screen has
+// no room for that, the other way round.
+func (m *model) keepOff(y int) {
+	md := m.modal
+	if md == nil {
+		return
+	}
+	best, most := stand{}, -1
+	for _, s := range []stand{{}, {above: 1}, {above: 2}, {above: 3}, {swap: true}, {above: -1, between: 1, swap: true}} {
+		md.stand = s
+		p, _, _, room := m.layout()
+		if p.yes < 0 {
+			break
+		}
+		row, far := p.yes-p.window(room), m.h // out of view is far enough
+		if row >= 0 && row < room {
+			far = max(1+len(p.fixed)+row-y, y-1-len(p.fixed)-row)
+		}
+		if s.above > 0 && md.kind == "confirm" && len(p.lines) > room {
+			continue // the question itself would leave the screen
+		}
+		if far > most {
+			best, most = s, far
+		}
+		if far > 1 {
+			break
+		}
+	}
+	md.stand = best
 }
 
 // latinDigits writes Persian and Arabic digits as 0 to 9.
