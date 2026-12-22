@@ -260,6 +260,56 @@ func TestPhoneSwipeKeepsTheAnswer(t *testing.T) {
 	}
 }
 
+// At Save and Cancel a letter is a key, "y" or "n". A swipe leaves the light
+// there: back in a field the same letter would be typed.
+func TestPhoneSwipeStaysAtSave(t *testing.T) {
+	menu := phoneMenus(t)
+	for _, c := range []struct {
+		name string
+		keys []string
+	}{
+		{"New user", []string{"2", "n"}},
+		{"Add data", []string{"2", "enter", "d"}},
+		{"Change panel port", []string{"8", "p"}},
+		{"Reset admin login", []string{"8", "a"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			for _, size := range smallScreens() {
+				for _, key := range []string{"y", "n"} {
+					m, saved := menu(size[0], size[1]), false
+					press(m, c.keys...)
+					md := m.modal
+					md.inputs[0].SetValue("12")
+					md.onOK = func(*model, []string) tea.Cmd { saved = true; return nil }
+					fields := func() (all string) {
+						for _, in := range md.inputs {
+							all += "/" + in.Value()
+						}
+						return all
+					}
+					for md.focus < len(md.inputs) {
+						press(m, "enter")
+					}
+					if key == "n" {
+						press(m, "j") // from Save to Cancel
+					}
+					lit, typed := md.focus, fields()
+					for i, down := range []bool{false, false, true, true, false} {
+						if swipe(m, down, 1+i); md.focus != lit {
+							t.Errorf("%v: swipe %d leads from line %d of the form to %d", size, i+1, lit+1, md.focus+1)
+							break
+						}
+						shows(t, m, "Save", "Cancel")
+					}
+					if press(m, key); fields() != typed || m.modal != nil || saved != (key == "y") {
+						t.Errorf("%v: %q after a swipe: the fields were %s and are %s, saved %v, still there %v", size, key, typed, fields(), saved, m.modal != nil)
+					}
+				}
+			}
+		})
+	}
+}
+
 // The buttons that lead through a form are gone at Save and Cancel. A finger
 // that comes down again where one of them was, or a row beside it, does not
 // save the form and does not throw away what was typed. Both answers are in
@@ -403,6 +453,53 @@ func TestPhoneTwoTapsOnHomeStay(t *testing.T) {
 	}
 }
 
+// "quit" takes one tap, whatever was tapped before. Only for a moment after a
+// tap that led to the first page it takes one more, as that one may be the first
+// of two: "home" and "close" stand where "quit" comes up.
+func TestPhoneQuitTakesOneTap(t *testing.T) {
+	const ms = time.Millisecond
+	clock, menu, tried := time.Now(), phoneMenus(t), map[string]int{}
+	quits := func(m *model, x, y int) bool {
+		page := m.place()
+		cmd := tapAt(m, x, y)
+		return cmd != nil && m.place() == page && cmd() == tea.Quit()
+	}
+	for _, size := range append([][2]int{{28, 8}}, phoneSizes...) {
+		for _, c := range []struct{ key, button string }{ // the page that is opened, and what is tapped there
+			{"8", "home"}, {"?", "close"}, {":", "Close"}, {"", "more"},
+		} {
+			for _, wait := range []time.Duration{0, 400 * ms, 900 * ms, 1900 * ms, 2100 * ms, time.Hour} {
+				m := menu(size[0], size[1])
+				m.now = func() time.Time { return clock }
+				if c.key != "" {
+					press(m, c.key)
+				}
+				x, y, ok := findButton(t, m, c.button)
+				if !ok {
+					continue
+				}
+				tried[c.button]++
+				tapAt(m, x, y)
+				clock = clock.Add(wait)
+				if c.key != "" && wait < 2*time.Second {
+					if quits(m, x, y) {
+						t.Errorf("%v: two taps on %q, %v apart, close the menu", size, c.button, wait)
+					}
+					continue
+				}
+				if x, y, ok = findButton(t, m, "quit"); !ok || !quits(m, x, y) {
+					t.Errorf("%v: %v after a tap on %q one tap on quit does not leave the menu", size, wait, c.button)
+				}
+			}
+		}
+	}
+	for _, button := range []string{"home", "close", "Close", "more"} {
+		if tried[button] < 24 {
+			t.Errorf("%q was there only %d times", button, tried[button])
+		}
+	}
+}
+
 // The taps that follow the one that opened a page fall on its lines. They may
 // light one of them, but as long as they come one right after the other they do
 // not run it, however many they are: it would turn a user off who was only to
@@ -464,9 +561,10 @@ func TestPhoneQuickTapsOnlyOpen(t *testing.T) {
 			tapAt(m, 9, 8)
 		}
 		showsNot(t, m, "tap again")
-		clock = clock.Add(1100 * time.Millisecond)
+		clock = clock.Add(2100 * time.Millisecond)
 		tapAt(m, 9, 8)
 		shows(t, m, "tap again")
+		clock = clock.Add(300 * time.Millisecond)
 		if tapAt(m, 9, 8); m.modal == nil || m.modal.title != "Saving" {
 			t.Errorf("the line under the finger can never be run: %+v", m.modal)
 		}
@@ -477,6 +575,108 @@ func TestPhoneQuickTapsOnlyOpen(t *testing.T) {
 	tap(t, m, "Back up now")
 	if tap(t, m, "Back up now"); m.modal == nil || m.modal.kind != "busy" {
 		t.Error("two taps do not run a line of a page that a key opened")
+	}
+}
+
+// A line that hangs holds the taps up and lets them through together, long
+// after the one that opened the page. They run nothing either: nobody had the
+// time to read "tap again" between two of them.
+func TestPhoneHeldUpTapsOnlyOpen(t *testing.T) {
+	const ms = time.Millisecond
+	clock, menus := time.Now(), phoneMenus(t)
+	menu := func(w, h int, keys ...string) *model {
+		m := menus(w, h)
+		m.now = func() time.Time { return clock }
+		press(m, keys...)
+		return m
+	}
+	for _, waits := range [][]time.Duration{ // before the second tap, the third and so on
+		{1200 * ms, 5 * ms},
+		{1200 * ms, 1200 * ms},
+		{1900 * ms, 1900 * ms, 1900 * ms, 5 * ms, 1900 * ms},
+		{2500 * ms, 5 * ms, 5 * ms, 5 * ms, 5 * ms, 5 * ms, 5 * ms, 5 * ms},
+		{time.Minute, 5 * ms, 100 * ms, 290 * ms, 5 * ms},
+	} {
+		t.Run(fmt.Sprint(waits), func(t *testing.T) {
+			try := func(m *model, name string, y int) {
+				before := m.place()
+				tapAt(m, 9, y)
+				page := m.place()
+				if page == before {
+					t.Fatalf("%dx%d: a tap on %s, on row %d, opens nothing", m.w, m.h, name, y)
+				}
+				for i, wait := range waits {
+					clock = clock.Add(wait)
+					if cmd := tapAt(m, 9, y); cmd != nil || m.place() != page {
+						t.Errorf("%dx%d: tap %d on row %d, where %s was, came %v after the one before and ran something: %+v", m.w, m.h, i+2, y, name, wait, m.modal)
+						return
+					}
+				}
+			}
+			for _, size := range [][2]int{{32, 18}, {40, 14}, {40, 22}, {40, 46}, {46, 24}, {60, 12}, {80, 12}} {
+				w, h := size[0], size[1]
+				list := menu(w, h, "2")
+				for i, u := range list.visibleUsers() {
+					for _, y := range rowsOf(list, i) {
+						try(menu(w, h, "2"), u.Name, y)
+					}
+				}
+				first := menu(w, h)
+				try(first, "Service", rowsOf(first, int(secService))[0])
+				ask := menu(w, h, "8", "x") // Service comes back when it is answered
+				try(ask, "Cancel", rowsOf(ask, ask.page().sel)[0])
+			}
+		})
+	}
+	// nor when the first of them slips off the line, to a row where nothing is
+	for _, size := range [][2]int{{32, 12}, {36, 11}, {40, 8}, {40, 12}, {46, 10}, {63, 11}} {
+		m, x, y := menu(size[0], size[1], "2"), size[0]-1, size[1]-2 // the end of the last line above the buttons
+		tapAt(m, x, y)
+		user := m.modal
+		if user == nil || user.kind != "menu" {
+			t.Fatalf("%v: a tap on row %d opens no user", size, y)
+		}
+		clock = clock.Add(2500 * ms)
+		for i, row := range []int{y + 1, y, y, y} {
+			if cmd := tapAt(m, x, row); cmd != nil || m.modal != user {
+				t.Errorf("%v: tap %d, on row %d after one on row %d beside it, ran something: %+v", size, i+2, row, y+1, m.modal)
+				break
+			}
+			clock = clock.Add(5 * ms)
+		}
+	}
+	// what the line says is true: one tap more runs it, once it could be read
+	for _, read := range []time.Duration{300 * ms, 1500 * ms, 10 * time.Second} {
+		m := menu(40, 22, "2")
+		tapAt(m, 9, 8) // a user, and on their page "Reset usage"
+		m.say("Saved", nil)
+		clock = clock.Add(2500 * ms)
+		tapAt(m, 9, 8)
+		shows(t, m, "tap again", "Saved")
+		before := strings.Join(screenOf(t, m), "\n")
+		clock = clock.Add(5 * ms)
+		tapAt(m, 9, 8)
+		if after := strings.Join(screenOf(t, m), "\n"); after != before {
+			t.Errorf("a tap that came together with the first changed the screen from\n%s\nto\n%s", before, after)
+		}
+		clock = clock.Add(read)
+		if tapAt(m, 9, 8); m.modal == nil || m.modal.title != "Saving" {
+			t.Errorf("a tap %v later does not run the line: %+v", read, m.modal)
+		}
+	}
+	// and so is what the line beside it says, when that one is tapped instead
+	m := menu(80, 12, "2")
+	tapAt(m, 9, 4)
+	clock = clock.Add(2100 * ms)
+	for _, y := range []int{4, 5} { // "Reset usage" on a user's page, and "Turn off" below it
+		tapAt(m, 9, y)
+		clock = clock.Add(500 * ms)
+	}
+	if m.tapped != "Turn off" {
+		t.Errorf("%q waits for the second tap, not the line that was tapped last", m.tapped)
+	}
+	if tapAt(m, 9, 5); m.modal == nil || m.modal.title != "Saving" {
+		t.Errorf("the line beside the first one cannot be run: %+v", m.modal)
 	}
 }
 

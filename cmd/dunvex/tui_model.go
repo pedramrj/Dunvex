@@ -185,8 +185,8 @@ type model struct {
 
 	// a phone's page: the section it shows (-1: the list of them), the first line
 	// in view of it and of the palette, what waits for a second tap, the row where
-	// a tap opened the page (0: a key did, or it has been used since) and when a
-	// finger was there last
+	// a tap opened the page (0: a key did, or it has been used elsewhere since) and
+	// when a finger was there last
 	at, top, ptop int
 	tapped        string
 	from          int
