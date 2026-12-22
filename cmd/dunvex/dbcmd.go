@@ -484,12 +484,13 @@ func goOn() {
 // whatever happens. It does that before a word is said of how it went: there may
 // be nobody to read it. A service that did not run stays stopped.
 func withoutService(home string, work func(hold *os.File) error) error {
-	goOn()
-	hold, err := lockWork(home, os.Stdout)
+	signal.Ignore(syscall.SIGHUP, syscall.SIGPIPE) // a lost connection does not end it,
+	hold, err := lockWork(home, os.Stdout)         // and Ctrl+C does as long as it only waits here
 	if err != nil {
 		return err
 	}
 	defer hold.Close()
+	goOn()
 	active := serviceActive(home)
 	if mark := stoppedMark(home); active || util.FileExists(mark) {
 		os.WriteFile(mark, nil, 0o600)
