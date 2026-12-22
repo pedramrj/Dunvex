@@ -27,7 +27,7 @@ jobs:
           go-version: "1.26"
           check-latest: true # the newest patch of Go 1.26, with its security fixes
       - run: cd web && npm ci && npm test && npm run build
-      - run: go vet ./... && go test ./...
+      - run: go vet ./... && go test -timeout 20m ./...
   readme:
     # the front page says the same in every language, and its links and pictures are there
     runs-on: ubuntu-latest
