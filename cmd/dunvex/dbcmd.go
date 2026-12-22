@@ -86,10 +86,25 @@ func dbTarget(home string) string {
 var devDatabase func(home string) (string, error)
 
 // openService opens the database for the service itself (the panel, or a node's
-// agent), and first does a restore staged for it (Settings › Backup, or a
-// `dunvex db restore` that was killed). Other commands leave that to the
-// service: one that runs while it stops would swap the database under it.
+// agent), and first does the restores that wait for it: those asked for in
+// Settings › Backup, and those of a command that was killed. Other commands
+// leave them to the service: one that runs while it stops would swap the
+// database under it.
 func openService(home string) (*store.Store, error) {
+	os.Remove(stoppedMark(home)) // it runs again
+	if pglocal.ReadPending(home) != nil {
+		hold, err := lockWork(home, log.Writer())
+		if err != nil {
+			return nil, err
+		}
+		how, err := momentRestore(home, hold, log.Writer())
+		hold.Close()
+		if err != nil {
+			log.Print("point-in-time recovery: ", err) // openStore waits a while for a PostgreSQL that somebody repairs
+		} else if how.Error != "" {
+			log.Print("point-in-time recovery: ", how.Error)
+		}
+	}
 	if backup.Staged(home) {
 		st, err := openToRestore(home)
 		if err != nil {
@@ -100,7 +115,12 @@ func openService(home string) (*store.Store, error) {
 		}
 		st.Close()
 	}
-	return openStore(home)
+	st, err := openStore(home)
+	if err == nil {
+		os.Remove(pglocal.PendingFile(home)) // nothing from before may come over a panel that works
+		st.SetSetting(store.KeyRelease, Version)
+	}
+	return st, err
 }
 
 // openToRestore is openStore for a restore. It also opens a database whose
@@ -139,18 +159,12 @@ func openStore(home string) (*store.Store, error) {
 	} else if pglocal.Root() && dbRole == "panel" && !util.FileExists(extrasMark(home)) {
 		upgradeLocal(home, dsn, os.Stderr)
 	}
-	pitrNote := ""
-	if b, err := os.ReadFile(pglocal.PendingFile(home)); err == nil {
-		os.Remove(pglocal.PendingFile(home)) // once: a restore that fails must not run at every start
-		pitrNote = applyPending(home, dsn, strings.TrimSpace(string(b)))
-	}
 	st, err := openWait(dsn)
 	if err != nil {
+		if p := pglocal.ReadPending(home); p != nil {
+			err = fmt.Errorf("%w (%s)", err, unfinishedMoment(p))
+		}
 		return nil, err
-	}
-	if pitrNote != "" {
-		st.SetSetting(keyPITRLast, pitrNote)
-		logPITR(st, pitrNote)
 	}
 	if err := importLegacy(home, st, false, os.Stderr); err != nil {
 		st.Close()
@@ -411,13 +425,16 @@ func dbStatus(home string) error {
 // ---------------------------------------------------------------- the service
 
 // serviceActive says whether dunvex.service runs from this home (the one to
-// stop while data moves); a service of another home is left alone.
+// stop while data moves), or keeps failing and is started again and again; a
+// service of another home is left alone.
 func serviceActive(home string) bool {
 	if runtime.GOOS != "linux" {
 		return false
 	}
-	out, err := exec.Command("systemctl", "is-active", "dunvex").Output()
-	if err != nil || strings.TrimSpace(string(out)) != "active" {
+	out, _ := exec.Command("systemctl", "is-active", "dunvex").Output() // an error with all but "active"
+	switch strings.TrimSpace(string(out)) {
+	case "active", "activating", "reloading", "deactivating", "failed":
+	default:
 		return false
 	}
 	svcHome := "/usr/local/dunvex"
@@ -439,6 +456,57 @@ func serviceDo(verb string) error {
 		fmt.Printf("  ! systemctl %s dunvex: %v %s\n", verb, err, strings.TrimSpace(string(out)))
 	}
 	return err
+}
+
+// stoppedMark is there while a command has the service stopped for its work: a
+// command that is killed leaves it behind, and the next one starts the service
+// again as if it had stopped it itself.
+func stoppedMark(home string) string { return filepath.Join(home, "service.stopped") }
+
+// lockWork waits until no other process works on the panel's database with the
+// service stopped (nor a pgBackRest that a killed one left behind).
+func lockWork(home string, out io.Writer) (*os.File, error) {
+	wait := time.AfterFunc(2*time.Second, func() { fmt.Fprintln(out, "• Another restore is at work: this one waits for it ...") })
+	defer wait.Stop()
+	return util.LockFile(filepath.Join(home, "service.lock"))
+}
+
+// goOn has the process outlive its terminal. The panel is down while it works,
+// so nothing may end that half way: not a lost SSH connection (it hangs up, or
+// leaves a pipe that nobody reads), and not Ctrl+C.
+func goOn() {
+	signal.Ignore(syscall.SIGHUP, syscall.SIGPIPE)
+	signal.Notify(make(chan os.Signal, 1), os.Interrupt, syscall.SIGTERM)
+}
+
+// withoutService does work on the database with the service stopped, one such
+// work at a time (it gets the lock for that), and starts the service again
+// whatever happens. It does that before a word is said of how it went: there may
+// be nobody to read it. A service that did not run stays stopped.
+func withoutService(home string, work func(hold *os.File) error) error {
+	goOn()
+	hold, err := lockWork(home, os.Stdout)
+	if err != nil {
+		return err
+	}
+	defer hold.Close()
+	active := serviceActive(home)
+	if mark := stoppedMark(home); active || util.FileExists(mark) {
+		os.WriteFile(mark, nil, 0o600)
+		defer func() {
+			fmt.Println("• Starting the service ...")
+			if serviceDo("start") == nil {
+				os.Remove(mark)
+			}
+		}()
+	}
+	if active {
+		fmt.Println("• Stopping the service: this goes on to its end now, also when the connection is lost ...")
+		if serviceDo("stop") != nil {
+			return errors.New("the service did not stop")
+		}
+	}
+	return work(hold)
 }
 
 // detectRole: a node's service runs `dunvex node serve`.
@@ -503,27 +571,23 @@ func migrateToPostgres(home, dsn string, force bool) error {
 		fmt.Println("• Nothing to move: no data.db here.", engineLine(st))
 		return nil
 	}
-	was := serviceActive(home)
-	if was {
-		fmt.Println("• Stopping the service while the data moves ...")
-		serviceDo("stop")
-	}
-	st, err := openStore(home) // sets PostgreSQL up when needed; imports when it is empty
-	if err == nil && force {
-		err = importLegacy(home, st, true, os.Stdout)
-	}
-	if err == nil && util.FileExists(db) {
-		// asked for a move, and none happened: the database holds data already
-		err = fmt.Errorf("%s was not moved: PostgreSQL already holds Dunvex data (--force replaces it with data.db)", db)
-	}
-	if st != nil {
-		st.Close()
-	}
-	if was {
-		fmt.Println("• Starting the service ...")
-		serviceDo("start")
-	}
-	return err
+	return withoutService(home, func(*os.File) error {
+		st, err := openStore(home) // sets PostgreSQL up when needed; imports when it is empty
+		if err != nil {
+			return err
+		}
+		defer st.Close()
+		if force {
+			if err := importLegacy(home, st, true, os.Stdout); err != nil {
+				return err
+			}
+		}
+		if util.FileExists(db) {
+			// asked for a move, and none happened: the database holds data already
+			return fmt.Errorf("%s was not moved: PostgreSQL already holds Dunvex data (--force replaces it with data.db)", db)
+		}
+		return nil
+	})
 }
 
 func dbBackup(home, file string) error {
@@ -589,9 +653,11 @@ func dbRestore(home, file string) error {
 	return nil
 }
 
-// restoreNow does a restore with the service stopped, and starts it again
-// before a word is said of how it went: there may be nobody to read it.
-func restoreNow(home string, st *store.Store, plain []byte, from string) (*backup.Outcome, error) {
+// restoreNow does a restore with the service stopped (see withoutService). Ctrl+C
+// still makes pg_restore give up: then nothing is changed. What cannot be caught
+// (the server loses power) leaves the restore staged: the service does it at its
+// next start.
+func restoreNow(home string, st *store.Store, plain []byte, from string) (how *backup.Outcome, err error) {
 	// One at a time, from the copy of the database to the start of the service: a
 	// second command would work under the service that this one starts.
 	wait := time.AfterFunc(2*time.Second, func() { fmt.Println("• Another restore is at work: this one waits for it ...") })
@@ -607,20 +673,11 @@ func restoreNow(home string, st *store.Store, plain []byte, from string) (*backu
 		return nil, fmt.Errorf("no restore: the safety copy failed: %w", err)
 	}
 	fmt.Println("• A copy of the database as it is now:", safety)
-	// The panel is down from here to the end, so nothing may end this half way:
-	// not a lost SSH connection (it hangs up, or leaves a pipe that nobody reads),
-	// and not Ctrl+C, which still makes pg_restore give up (then nothing is
-	// changed). What cannot be caught (the server loses power) leaves the restore
-	// staged: the service does it at its next start.
-	signal.Ignore(syscall.SIGHUP, syscall.SIGPIPE)
-	signal.Notify(make(chan os.Signal, 1), os.Interrupt, syscall.SIGTERM)
-	if serviceActive(home) {
-		defer serviceDo("start")
-		if serviceDo("stop") != nil {
-			return nil, errors.New("no restore, and nothing was changed: the service did not stop")
-		}
-	}
-	how, err := backup.RestoreNow(home, st, plain, from, safety)
+	err = withoutService(home, func(*os.File) (err error) {
+		os.Remove(pglocal.PendingFile(home)) // of two restores asked for, the last one counts
+		how, err = backup.RestoreNow(home, st, plain, from, safety)
+		return err
+	})
 	if err != nil {
 		return nil, fmt.Errorf("no restore, and nothing was changed: %w", err)
 	}
@@ -816,6 +873,9 @@ func pitrCmd(home string, args []string, flag func(string) bool, value func(stri
 		if err != nil {
 			return err
 		}
+		if p := pglocal.ReadPending(home); p != nil {
+			fmt.Println("•", unfinishedMoment(p))
+		}
 		return pitrStatus(c)
 	case "enable":
 		c, err := localCluster(home)
@@ -890,82 +950,113 @@ func pitrRestore(home, to string, yes bool) error {
 	if err != nil {
 		return err
 	}
-	c, err := localCluster(home)
-	if err != nil {
+	if _, err := localCluster(home); err != nil {
 		return err
+	}
+	if backup.Staged(home) { // it would come over the moment at the service's next start
+		return errors.New("a restore of a backup is at work, or was cut off: the service finishes it when it starts (systemctl start dunvex). Then run this again")
 	}
 	fmt.Printf("The database goes back to %s: what changed after it is undone (a pg_dump copy of it as it is now is kept first, in the backups: restoring it undoes this).\n",
 		target.Format("2006-01-02 15:04:05 MST"))
 	if !yes && !confirm() {
 		return errors.New("not restored")
 	}
-	was := serviceActive(home)
-	if was {
-		fmt.Println("• Stopping the service ...")
-		serviceDo("stop")
+	var how *pitrResult
+	err = withoutService(home, func(hold *os.File) error {
+		// from here on the next start of the service finishes it, if this is cut off
+		p := &pglocal.Pending{To: target.Unix()}
+		if cut := pglocal.ReadPending(home); cut != nil && cut.Tries > 0 {
+			// this one replaces one that was cut off: the copy from before that one
+			// is the one from before this one, and what it has put back may do
+			p.Tries, p.Safety = 1, cut.Safety
+		}
+		if err := p.Save(home); err != nil {
+			return fmt.Errorf("not restored: %w", err)
+		}
+		how, err = momentRestore(home, hold, os.Stdout)
+		return err
+	})
+	if how != nil && how.Error != "" {
+		return errors.New(how.Error)
 	}
-	note := applyPITR(home, dbTarget(home), &c, target, os.Stdout)
-	st, oerr := openWait(dbTarget(home))
-	if oerr == nil {
-		st.SetSetting(keyPITRLast, note)
-		logPITR(st, note)
-		st.Close()
-	}
-	if was {
-		fmt.Println("• Starting the service ...")
-		serviceDo("start")
-	}
-	var res pitrResult
-	json.Unmarshal([]byte(note), &res)
-	if res.Error != "" {
-		return errors.New(res.Error)
+	if err != nil {
+		return err
 	}
 	fmt.Println("✓ the database is back to", target.Format("2006-01-02 15:04:05 MST"))
-	return oerr
+	return nil
 }
 
-// applyPending applies a restore the panel staged (pitr.pending holds the
-// moment), at the start before the database opens. It returns how it went.
-func applyPending(home, dsn, to string) string {
-	target, err := pglocal.ParseTarget(to)
-	if err != nil {
-		return pitrNote(time.Time{}, err)
+// unfinishedMoment says what a restore to a moment that waits means.
+func unfinishedMoment(p *pglocal.Pending) string {
+	return fmt.Sprintf("a restore to %s is at work, or was cut off: the service goes on with it when it starts (systemctl start dunvex)",
+		time.Unix(p.To, 0).Format("2006-01-02 15:04:05 MST"))
+}
+
+// momentRestore does the restore to a moment that waits in home, or goes on with
+// one that was cut off, and says how it went, also to the panel. It waits there
+// until it has come to its end: with an error PostgreSQL has no files to start
+// with, and the next start tries again. Its caller holds the lock (lockWork).
+func momentRestore(home string, hold *os.File, out io.Writer) (*pitrResult, error) {
+	p := pglocal.ReadPending(home)
+	if p == nil { // the process this one waited for has done it
+		return &pitrResult{}, nil
 	}
+	p.Tries++
+	p.Save(home) // on a full disk it goes on all the same: this try may be what makes PostgreSQL start
+	dsn := dbTarget(home)
 	c, ok := pglocal.ForDSN(dsn)
-	if !ok {
-		return pitrNote(target, errors.New("the database is not on this server"))
+	err := errors.New("the database is not on this server")
+	if ok {
+		err = applyPITR(home, dsn, &c, p, hold, out)
 	}
-	log.Printf("point-in-time recovery: the database goes back to %s", target.Format(time.RFC3339))
-	return applyPITR(home, dsn, &c, target, log.Writer())
+	if err != nil && ok && c.Unfinished() {
+		p.Save(home) // with why it failed
+		return nil, fmt.Errorf("%w. PostgreSQL cannot start until a restore goes through: the service tries again when it starts, or run dunvex db pitr restore again, also with another moment", err)
+	}
+	how := &pitrResult{At: time.Now().Unix(), Target: p.To}
+	if err != nil {
+		how.Error = err.Error()
+	}
+	st, err := openWait(dsn)
+	if err == nil {
+		note, _ := json.Marshal(how)
+		st.SetSetting(keyPITRLast, string(note))
+		logPITR(st, how)
+		st.Close()
+	}
+	os.Remove(pglocal.PendingFile(home))
+	return how, err
 }
 
-// applyPITR keeps a pg_dump copy of the database as it is, then restores it
-// to the moment. It returns how it went (JSON for the panel).
-func applyPITR(home, dsn string, c *pglocal.Cluster, target time.Time, out io.Writer) string {
-	if err := c.Ensure(); err != nil {
-		return pitrNote(target, err)
-	}
-	if st, err := openWait(dsn); err == nil {
-		// a safety copy the backups list shows: restoring it undoes the restore
-		safety := filepath.Join(home, "backups", "before-restore-pitr-"+time.Now().Format("20060102-150405")+".dump")
-		os.MkdirAll(filepath.Dir(safety), 0o700)
-		err := st.Backup(safety)
-		st.Close()
-		if err != nil {
-			return pitrNote(target, fmt.Errorf("no restore: the copy of the database as it is failed: %w", err))
+// applyPITR keeps a pg_dump copy of the database as it is, then restores it to
+// the moment p asks for.
+func applyPITR(home, dsn string, c *pglocal.Cluster, p *pglocal.Pending, hold *os.File, out io.Writer) error {
+	if p.Safety == "" && p.Tries <= pglocal.MaxTries && !c.Unfinished() {
+		if err := c.Ensure(); err != nil {
+			return err
 		}
-		fmt.Fprintln(out, "• A copy of the database as it is now:", safety)
-	} else {
-		// the archive still holds it; the restore is what can repair such a database
-		fmt.Fprintln(out, "  ! no pg_dump copy of the database as it is: it does not open:", err)
+		if st, err := openWait(dsn); err == nil {
+			// a safety copy the backups list shows: restoring it undoes the restore
+			safety := backup.FreeName(filepath.Join(home, "backups", "before-restore-pitr-"+time.Now().Format("20060102-150405")), ".dump")
+			os.MkdirAll(filepath.Dir(safety), 0o700)
+			err := st.Backup(safety)
+			st.Close()
+			if err != nil {
+				return fmt.Errorf("no restore: the copy of the database as it is failed: %w", err)
+			}
+			fmt.Fprintln(out, "• A copy of the database as it is now:", safety)
+			p.Safety = safety // one is enough: after a cut-off the database may be another one
+			p.Save(home)
+		} else {
+			// the archive still holds it; the restore is what can repair such a database
+			fmt.Fprintln(out, "  ! no pg_dump copy of the database as it is: it does not open:", err)
+		}
 	}
-	err := c.RestorePITR(target, out)
-	if err != nil {
-		log.Printf("point-in-time recovery failed: %v", err)
-	} else {
+	err := c.RestorePITR(p, hold, out)
+	if !c.Unfinished() {
 		keepPassword(c, dsn)
 	}
-	return pitrNote(target, err)
+	return err
 }
 
 // keepPassword sets the dunvex user's password to the one in the address
@@ -982,27 +1073,13 @@ func keepPassword(c *pglocal.Cluster, dsn string) {
 
 // logPITR puts the restore in the panel's log (after it: the restored
 // database's log does not hold what came later).
-func logPITR(st *store.Store, note string) {
-	var r pitrResult
-	json.Unmarshal([]byte(note), &r)
-	when := time.Unix(r.Target, 0).UTC().Format("2006-01-02 15:04:05 UTC")
-	if r.Error != "" {
-		st.Log("settings", "point-in-time recovery to %s failed: %s", when, r.Error)
+func logPITR(st *store.Store, how *pitrResult) {
+	when := time.Unix(how.Target, 0).UTC().Format("2006-01-02 15:04:05 UTC")
+	if how.Error != "" {
+		st.Log("settings", "point-in-time recovery to %s failed: %s", when, how.Error)
 		return
 	}
 	st.Log("settings", "the database was put back to %s (point-in-time recovery)", when)
-}
-
-func pitrNote(target time.Time, err error) string {
-	r := pitrResult{At: time.Now().Unix()}
-	if !target.IsZero() {
-		r.Target = target.Unix()
-	}
-	if err != nil {
-		r.Error = err.Error()
-	}
-	b, _ := json.Marshal(r)
-	return string(b)
 }
 
 func confirm() bool {
@@ -1065,6 +1142,7 @@ func standbyJoin(home, join, cluster string, yes bool) error {
 	if !yes && !confirm() {
 		return errors.New("not changed")
 	}
+	goOn() // half a copy of the primary is no PostgreSQL; the copying gives up on Ctrl+C, and puts back what was here
 	if serviceActive(home) {
 		fmt.Println("• Stopping Dunvex here: a standby takes no writes until it is promoted")
 		serviceDo("stop")

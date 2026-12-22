@@ -229,6 +229,17 @@ A restore, from the panel or the command line:
 
 After a restore, the history is the moment chosen and what came after the restore: a later restore reaches those.
 
+A restore is **all or nothing**, and one that has begun goes to its end:
+
+- A lost SSH connection does not stop `dunvex db pitr restore`, and neither does Ctrl+C once the copy (1) is made; before
+  that it gives up, and nothing is changed. It starts the service again whatever happens.
+- One that fails (a full disk, a damaged backup) is undone: the database goes back to what it was before, and the panel
+  and the command say why.
+- One that is cut off all the same (the command killed, the service stopped, the server without power) leaves files that
+  PostgreSQL cannot start with. The service goes on with it by itself at its next start (`systemctl start dunvex`): three
+  times at most, then it puts the database back to what it was. `dunvex db pitr` says when one waits, and
+  `dunvex db pitr restore` can be run again too, with the same moment or another one.
+
 When WAL archiving fails, the panel shows it and refuses a restore (the changes since the failure could not be
 reached). pgBackRest's own logs are in `/var/log/pgbackrest`.
 
@@ -316,6 +327,8 @@ at the same time (shared sessions and limits).
 - بازگردانی به هر لحظه (pgBackRest): هر تغییر حداکثر ۵ دقیقه بعد بایگانی می‌شود، هر هفته پشتیبان کامل و هر روز
   پشتیبان تفاضلی گرفته می‌شود، و پایگاه داده را می‌توان از پنل (تنظیمات › پشتیبان) یا با
   `dunvex db pitr restore --to "<زمان>"` به هر ثانیه‌ای در یک تا دو هفتهٔ اخیر برگرداند. پیش از آن یک نسخه از وضع
-  کنونی نگه داشته می‌شود.
+  کنونی نگه داشته می‌شود؛ بعد از آن نه قطع شدن SSH کار را متوقف می‌کند و نه Ctrl+C. اگر بازگردانی ناموفق بماند،
+  پایگاه داده به وضع قبلش برمی‌گردد؛ و اگر وسط کار بریده شود (مثلاً سرور خاموش شود)، سرویس در شروع بعدی خودش آن را
+  تمام می‌کند (`systemctl start dunvex`).
 - سرور آماده‌به‌کار: `dunvex db standby-setup` روی سرور اصلی، `dunvex db standby` روی سرور دوم، و
   `dunvex db promote` برای جابه‌جایی. Valkey فقط وقتی لازم است که دو پنل یا بیشتر هم‌زمان کار کنند.

@@ -72,7 +72,7 @@ A restore is **all or nothing**:
 - The whole file is checked first. One that is not a Dunvex backup, is cut off or damaged, has no owner account in it (it
   was made before the panel was set up: it would leave the panel empty and ask for a new owner), or was made by a newer
   version of Dunvex (v1.47 on v1.46; a later fix, v1.46.3 on v1.46.1, is fine) is refused, with the reason. Nothing
-  changes and the panel does not restart.
+  changes and the panel does not restart. After an update that was taken back, the panel's own backups stay its own.
 - The database and the files go in together. If either cannot, both stay as they were, and the page says why. A restore
   cut off in the middle (the server lost power, say) runs again from the beginning at the next start, three times at
   most.
@@ -80,8 +80,9 @@ A restore is **all or nothing**:
   not know your sign-in, the sign-in page says that the backup is restored and asks for the username and password from it.
 
 The same holds for `dunvex db restore <file>`: it refuses such a file before it stops the service, and once the service
-is stopped it finishes even if the SSH connection is lost. If the server goes down in the middle, the service finishes
-it at its next start. A second restore asked for meanwhile waits for the first.
+is stopped it finishes even if the SSH connection is lost. If the server goes down or the command is killed in the
+middle, the service finishes it at its next start, and running the command again starts the service too. A second restore
+asked for meanwhile waits for the first.
 
 On a **new server**: install Dunvex, sign in, open Settings › Backup › Restore from a file, and pick the backup. Then
 point the domain (or the users' links) at the new address: links follow the server's address in Settings.
@@ -123,8 +124,9 @@ the same page puts the database back to any second of the last one to two weeks,
 mistake. It shows the window, when the last change was archived and its own backups (a full one weekly, a
 differential one daily; **Back up now** takes one). Pick a moment and **Restore to this moment**: the panel keeps a
 copy of the database as it is (`before-restore-pitr-…` in the list above: restoring it undoes this), restarts, and
-restores before it serves again. These backups stay on the server: the
-ones above, sent off it, are what a lost server needs. See [DATABASE.md](DATABASE.md).
+restores before it serves again. The page waits for it and says how it went. A restore that fails is undone, and one that
+is cut off is finished at the panel's next start. These backups stay on the server: the ones above, sent off it, are what
+a lost server needs. See [DATABASE.md](DATABASE.md).
 
 A pg_dump backup holds the panel's own tables; the analytics series are left out (point-in-time recovery keeps them).
 
@@ -134,13 +136,14 @@ All owner only.
 
 | Method | Path | |
 | --- | --- | --- |
-| GET | `/backups` | Settings (secrets left out), the backups on the server, recent runs, the next one (0 until the panel has an owner), and `lastRestore`: `at`, `from`, `rows`, or the `error` that stopped it (nothing was changed, unless it is `broken` too: then the database from before did not go back either, or files of the backup are still here) |
+| GET | `/backups` | Settings (secrets left out), the backups on the server, recent runs, the next one (0 until the panel has an owner), and `lastRestore`: `at`, `from`, `rows`, or the `error` that stopped it (nothing was changed, unless it is `broken` too: then the database from before did not go back either, or files of the backup are still here). `lastMoment` is the last restore to a moment (`at`, `target`, `error`), and `restoring` says whether a restore of either kind is being prepared or waits for the restart: ask for it when the answer to one got lost |
 | PUT | `/backups/settings` | `hours`, `keep`, `telegram`, `passphrase` / `clearPassphrase`, `s3` (`endpoint`, `region`, `bucket`, `prefix`, `access`, `secret`) / `clearS3` |
 | POST | `/backups` | Make one now; `{"offsite": true}` sends it too |
 | POST | `/backups/check-bucket` | Write a test file to a bucket (the saved secret when none is given) |
 | GET | `/backups/{name}` | Download one |
 | DELETE | `/backups/{name}` | Delete one |
 | POST | `/backups/{name}/restore` | Restore it (`{"passphrase": …}` when it is encrypted with another one). 200 means that the file is good and the panel restarts to restore it; `lastRestore` then says how it went |
+| GET | `/restore` | Whether a restore may begin: 200, or 403 with `code` `step_up` when the password has to be confirmed first (`POST /account/step-up`, `{"password": …, "code": …}`). Ask before you send a large file: over plain HTTP a refusal in the middle of it gets lost |
 | POST | `/restore` | Restore an uploaded file (form fields `file`, `passphrase`). A file that cannot be restored is a 400, and nothing changes: `needPassphrase` when it does not open, `panel`, `title` and `users` when it is another panel's (give it to `/migrate/read`) |
 | GET | `/backup` | A fresh plain `.db`, as before |
 | GET | `/backups/pitr` | Point-in-time recovery: `enabled` (or `reason`), the window `from`–`to`, `archived` / `failed` (when WAL was last archived, the last failure), `backups`, a `pending` restore, the `last` one |

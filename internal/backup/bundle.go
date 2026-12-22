@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/pedramrj/dunvex/internal/store"
+	"github.com/pedramrj/dunvex/internal/util"
 )
 
 // A full backup is a bundle: a plain tar (`tar -tf` lists it) with
@@ -35,23 +36,6 @@ import (
 
 // BundleFormat is the bundle layout's version.
 const BundleFormat = 1
-
-// Version is the running Dunvex ("v1.46.0"), set by main: backups say which one
-// made them.
-var Version string
-
-// newer says whether a release is of a later version than the running one. Later
-// fixes of the same version (v1.46.3 on v1.46.1) are not.
-func newer(release string) bool {
-	var a, b, x, y int
-	if _, err := fmt.Sscanf(release, "v%d.%d.", &a, &b); err != nil {
-		return false // a development build, or not known
-	}
-	if _, err := fmt.Sscanf(Version, "v%d.%d.", &x, &y); err != nil {
-		return false
-	}
-	return a > x || a == x && b > y
-}
 
 // Manifest describes a bundle.
 type Manifest struct {
@@ -127,7 +111,7 @@ func makeBundle(db []byte, dirs map[string]string, media bool, server string, no
 			return nil, Manifest{}, fmt.Errorf("reading %s: %v", n, err)
 		}
 	}
-	man := Manifest{Format: BundleFormat, Dunvex: Version, Created: now.Unix(), Server: server, MediaSkipped: skipped}
+	man := Manifest{Format: BundleFormat, Dunvex: store.Release, Created: now.Unix(), Server: server, MediaSkipped: skipped}
 	for _, e := range entries {
 		sum := sha256.Sum256(e.data)
 		man.Files = append(man.Files, BundleFile{Path: e.name, Size: int64(len(e.data)), SHA256: hex.EncodeToString(sum[:])})
@@ -206,7 +190,7 @@ func Unpack(data []byte, pass string) (*Unpacked, error) {
 	if man == nil {
 		return nil, store.ErrNotDunvex
 	}
-	if man.Format > BundleFormat || newer(man.Dunvex) {
+	if newer, _ := store.Newer(man.Dunvex); newer || man.Format > BundleFormat {
 		return nil, store.ErrNewer
 	}
 	for _, f := range man.Files {
@@ -290,7 +274,7 @@ func place(ps []placed) error {
 		if p.Kept != "" {
 			cur, err := os.ReadFile(p.Path)
 			if err == nil {
-				err = replaceFile(p.Kept, cur)
+				err = util.ReplaceFile(p.Kept, cur)
 			}
 			if err != nil {
 				return fmt.Errorf("keeping the current %s: %v", filepath.Base(p.Path), err)
@@ -302,7 +286,7 @@ func place(ps []placed) error {
 		dirs[dir] = true
 	}
 	for dir := range dirs {
-		flush(dir)
+		util.Flush(dir)
 	}
 	return nil
 }

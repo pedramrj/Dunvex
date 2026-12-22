@@ -96,6 +96,10 @@ func TestOnlyThePanelDoesAStagedRestore(t *testing.T) {
 	if o := backup.LastRestore(st3); o == nil || o.Error != "" || o.From != "monday.db" {
 		t.Errorf("%+v", o)
 	}
+	// its backups say which release made them (store.Newer), whatever the restored one said
+	if got := st3.GetSetting(store.KeyRelease, ""); got != Version {
+		t.Errorf("the release that runs: %q, want %q", got, Version)
+	}
 }
 
 // What `dunvex db restore` cannot restore, it refuses before it copies, stops
@@ -220,8 +224,8 @@ func withService(t *testing.T, stop string) (home string, st *store.Store, env [
 	did = filepath.Join(bin, "did")
 	os.WriteFile(filepath.Join(bin, "systemctl"), fmt.Appendf(nil, `#!/bin/sh
 case "$1" in
-is-active) echo active ;;
-show) echo DUNVEX_HOME=%s ;;
+is-active) [ "$(tail -n 1 %[2]s 2>/dev/null)" != stop ] && echo active || { echo inactive; exit 3; } ;;
+show) echo DUNVEX_HOME=%[1]s ;;
 stop) echo stop >>%[2]s; %[3]s ;;
 *) echo "$1" >>%[2]s ;;
 esac
@@ -300,6 +304,64 @@ exec "${real:-pg_restore}" "$@"
 	}
 	if o := backup.LastRestore(st2); o == nil || o.Error != "" || o.From != "monday.dump" {
 		t.Errorf("%+v", o)
+	}
+}
+
+// A command that was killed had stopped the service, and nobody started it: the
+// same command again does, when it is done. That holds for one killed before
+// anything was staged too (the kernel ends it when the memory runs out).
+func TestADBRestoreRunAgainStartsTheServiceAKilledOneStopped(t *testing.T) {
+	home, st, env, did := withService(t, `[ -e "$KILLED" ] || { : >"$KILLED"; kill -KILL $PPID; sleep 0.2; }`)
+	env = append(env, "KILLED="+filepath.Join(t.TempDir(), "killed"))
+	file := oldDatabase(t, theirs...)
+	if out, err := runRestore(t, env, home, file); err == nil || !strings.Contains(err.Error(), "killed") {
+		t.Fatalf("the first one: %v\n%s", err, out)
+	}
+	if out, err := runRestore(t, env, home, file); err != nil {
+		t.Fatalf("the second one: %v\n%s", err, out)
+	}
+	if b, _ := os.ReadFile(did); !strings.HasPrefix(string(b), "stop\n") || !strings.HasSuffix(string(b), "start\n") {
+		t.Errorf("the service: %q", b)
+	}
+	if has(st, "mine") || !has(st, "theirs") {
+		t.Error("not restored")
+	}
+	// a service that the owner stopped himself stays stopped
+	os.WriteFile(did, []byte("stop\n"), 0o600)
+	if out, err := runRestore(t, env, home, file); err != nil {
+		t.Fatalf("the third one: %v\n%s", err, out)
+	}
+	if b, _ := os.ReadFile(did); string(b) != "stop\n" {
+		t.Errorf("the service of an owner who had stopped it: %q", b)
+	}
+}
+
+// Moving data.db stops the service too, and a lost connection must not leave it
+// stopped.
+func TestMovingTheOldDatabaseOutlivesItsTerminal(t *testing.T) {
+	if home := os.Getenv("DUNVEX_TEST_MOVE_HOME"); home != "" { // the command, in a process of its own
+		if err := migrateToPostgres(home, "", true); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	home, st, env, did := withService(t, "kill -HUP $PPID; kill -INT $PPID; sleep 0.2")
+	old, err := os.ReadFile(oldDatabase(t, theirs...))
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, _, _ := paths(home)
+	os.WriteFile(db, old, 0o600)
+	cmd := exec.Command(os.Args[0], "-test.run=^TestMovingTheOldDatabaseOutlivesItsTerminal$")
+	cmd.Env = append(append(os.Environ(), env...), "DUNVEX_TEST_POSTGRES="+pgtest.Server(), "DUNVEX_TEST_MOVE_HOME="+home)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Errorf("the command: %v\n%s", err, out)
+	}
+	if b, _ := os.ReadFile(did); string(b) != "stop\nstart\n" {
+		t.Errorf("the service: %q", b)
+	}
+	if !has(st, "theirs") {
+		t.Error("not moved")
 	}
 }
 

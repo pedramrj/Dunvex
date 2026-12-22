@@ -82,12 +82,13 @@ Role: **R** any admin (resellers see only their own users), **A** admin or owner
 | POST | `/broadcasts/{id}/cancel` | R | Stop the running broadcast |
 | POST | `/broadcasts/app/{id}/cancel` | R | Take back a notification to the Dunvex app; see [NOTIFICATIONS.md](NOTIFICATIONS.md) |
 | GET / PUT | `/notify/settings` | O | The app's automatic notifications and how often it checks |
-| GET | `/backups` | O | Backup settings, the backups on the server and recent runs; see [BACKUP.md](BACKUP.md) |
+| GET | `/backups` | O | Backup settings, the backups on the server, recent runs, whether a restore is under way and how the last ones went; see [BACKUP.md](BACKUP.md) |
 | PUT | `/backups/settings` | O | Schedule, rotation, Telegram, passphrase, S3 bucket |
 | POST | `/backups` | O | Make a backup now (`{"offsite": true}` sends it to Telegram and the bucket) |
 | POST | `/backups/check-bucket` | O | Write a test file to an S3-compatible bucket |
 | GET / DELETE | `/backups/{name}` | O | Download or delete a stored backup |
 | POST | `/backups/{name}/restore` | O | Restore a stored backup (the panel restarts) |
+| GET / POST | `/restore` | O | Whether a restore may begin (the password may have to be confirmed first), or restore an uploaded backup (the panel restarts) |
 | GET / PUT | `/trial` | O | The bot's free trial: settings, numbers and the latest trials; see [TRIAL.md](TRIAL.md) |
 | GET | `/support` | R | The support inbox: conversations, counts and the bot's state; the rest is in [SUPPORT.md](SUPPORT.md) |
 | GET | `/support/threads/{id}` | R | One conversation with the user beside it and its messages |

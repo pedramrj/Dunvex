@@ -12,9 +12,11 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/pedramrj/dunvex/internal/backup"
 	"github.com/pedramrj/dunvex/internal/engine"
+	"github.com/pedramrj/dunvex/internal/pglocal"
 	"github.com/pedramrj/dunvex/internal/pgtest"
 	"github.com/pedramrj/dunvex/internal/protocol"
 	"github.com/pedramrj/dunvex/internal/store"
@@ -174,5 +176,114 @@ func TestBackupAPI(t *testing.T) {
 	}
 	if _, err := backup.Unpack(enc, "long enough pass"); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// Over plain HTTP the answer "confirm your password" gets lost in the middle of a
+// large upload: the page asks whether a restore may begin before it sends the file.
+func TestARestoreAsksForThePasswordBeforeItsFile(t *testing.T) {
+	srv, _, owner, base := safetyServer(t)
+	may := func(want int, code any) {
+		t.Helper()
+		if got, out := owner.do("GET", "/restore", nil); got != want || out["code"] != code {
+			t.Errorf("%d %v, want %d %v", got, out, want, code)
+		}
+	}
+	may(200, nil) // signing in counts
+	_, out := owner.do("POST", "/account/keys", map[string]any{"name": "automation"})
+	for k := range srv.steps.at {
+		srv.steps.at[k] = time.Now().Add(-stepUpFor - time.Minute)
+	}
+	may(403, "step_up")
+	owner.do("POST", "/account/step-up", map[string]string{"password": "owner-pass-1"})
+	may(200, nil)
+
+	req, _ := http.NewRequest("GET", base+"/dunvex/api/restore", nil)
+	req.Header.Set("Authorization", "Bearer "+out["token"].(string))
+	if res, err := http.DefaultClient.Do(req); err != nil || res.StatusCode != 403 {
+		t.Errorf("an API key may restore: %v %v", res, err)
+	}
+}
+
+// The answer to a restore can get lost on its way to the page. The list of the
+// backups then says whether one is under way: from when its whole file is here to
+// the start of the panel that does it.
+func TestTheBackupsSayWhetherARestoreIsUnderWay(t *testing.T) {
+	srv, st, owner, _ := safetyServer(t)
+	is := func(want bool, when string) {
+		t.Helper()
+		if _, out := owner.do("GET", "/backups", nil); out["restoring"] != want {
+			t.Errorf("%s: restoring %v, want %v", when, out["restoring"], want)
+		}
+	}
+	is(false, "before there is one")
+
+	if st.CheckTools() == nil { // while the copy from before it is made, which can take minutes
+		dump, bin := filepath.Join(t.TempDir(), "monday.dump"), t.TempDir()
+		if err := st.Backup(dump); err != nil {
+			t.Fatal(err)
+		}
+		began, end := filepath.Join(bin, "began"), filepath.Join(bin, "end")
+		os.WriteFile(filepath.Join(bin, "pg_dump"), []byte("#!/bin/sh\ntouch "+began+"\nwhile [ ! -e "+end+" ]; do sleep 0.05; done\nexit 1\n"), 0o755)
+		t.Setenv("DUNVEX_PG_BIN", bin)
+		code := make(chan int, 1)
+		go func() {
+			data, _ := os.ReadFile(dump)
+			var buf bytes.Buffer
+			mw := multipart.NewWriter(&buf)
+			f, _ := mw.CreateFormFile("file", "monday.dump")
+			f.Write(data)
+			mw.Close()
+			req, _ := http.NewRequest("POST", owner.base+"/restore", &buf)
+			req.Header.Set("Content-Type", mw.FormDataContentType())
+			req.Header.Set("X-Dunvex", "1")
+			res, err := owner.hc.Do(req)
+			if err != nil {
+				code <- 0
+				return
+			}
+			res.Body.Close()
+			code <- res.StatusCode
+		}()
+		for i := 0; ; i++ {
+			if _, err := os.Stat(began); err == nil {
+				break
+			}
+			if i == 200 {
+				t.Fatal("the copy from before was not begun")
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+		is(true, "while its copy from before is made")
+		os.WriteFile(end, nil, 0o600)
+		if c := <-code; c != 500 {
+			t.Errorf("a restore without its copy from before: %d", c)
+		}
+		is(false, "after one that did not begin")
+	}
+
+	if err := backup.Stage(srv.Home, []byte("a backup"), "monday.tar", ""); err != nil {
+		t.Fatal(err)
+	}
+	is(true, "one that waits for the restart")
+	os.Remove(filepath.Join(srv.Home, "restore.pending"))
+	is(false, "after it")
+	if err := (&pglocal.Pending{To: 1}).Save(srv.Home); err != nil {
+		t.Fatal(err)
+	}
+	is(true, "one to a moment that waits for the restart")
+}
+
+// How the last restore to a moment went is in the list of the backups too: the page
+// that asked for it waits for that, and its forms start over with what came back.
+func TestTheBackupsSayHowTheLastMomentRestoreWent(t *testing.T) {
+	_, st, owner, _ := safetyServer(t)
+	if _, out := owner.do("GET", "/backups", nil); out["lastMoment"] != nil {
+		t.Errorf("one before there was one: %v", out["lastMoment"])
+	}
+	st.SetSetting(keyPITRLast, `{"at":1700000100,"target":1700000000,"error":"no space"}`)
+	_, out := owner.do("GET", "/backups", nil)
+	if last, _ := out["lastMoment"].(map[string]any); last["at"] != 1700000100.0 || last["target"] != 1700000000.0 || last["error"] != "no space" {
+		t.Errorf("the last one: %v", out["lastMoment"])
 	}
 }

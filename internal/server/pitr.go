@@ -4,7 +4,7 @@ package server
 // pgBackRest can restore to, a backup now, and a restore to a moment. The
 // restore needs PostgreSQL stopped, so it is staged (pitr.pending) and done
 // at the restart that follows, before the panel opens the database
-// (cmd/dunvex: applyPending); a pg_dump copy of the database as it was is
+// (cmd/dunvex: momentRestore); a pg_dump copy of the database as it was is
 // kept first, and the outcome is in the setting pitr_last.
 
 import (
@@ -12,8 +12,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"os"
-	"strconv"
 	"time"
 
 	"github.com/pedramrj/dunvex/internal/pglocal"
@@ -53,12 +51,9 @@ type pitrView struct {
 }
 
 func (s *Server) getPITR(w http.ResponseWriter, r *http.Request) {
-	v := pitrView{Backups: []pglocal.PITRBackup{}, Every: int(pglocal.ArchiveTimeout.Seconds())}
-	if last := s.St.GetSetting(keyPITRLast, ""); json.Valid([]byte(last)) {
-		v.Last = json.RawMessage(last)
-	}
-	if b, err := os.ReadFile(pglocal.PendingFile(s.Home)); err == nil {
-		v.Pending, _ = strconv.ParseInt(string(b), 10, 64)
+	v := pitrView{Backups: []pglocal.PITRBackup{}, Every: int(pglocal.ArchiveTimeout.Seconds()), Last: s.lastMoment()}
+	if p := pglocal.ReadPending(s.Home); p != nil {
+		v.Pending = p.To
 	}
 	c, reason := s.pitrCluster()
 	if reason != "" {
@@ -79,6 +74,14 @@ func (s *Server) getPITR(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, v)
 }
 
+// lastMoment is how the last restore to a moment went (nil: there was none).
+func (s *Server) lastMoment() json.RawMessage {
+	if last := s.St.GetSetting(keyPITRLast, ""); json.Valid([]byte(last)) {
+		return json.RawMessage(last)
+	}
+	return nil
+}
+
 func unixOr0(t time.Time) int64 {
 	if t.IsZero() {
 		return 0
@@ -88,6 +91,8 @@ func unixOr0(t time.Time) int64 {
 
 // restorePITR stages a restore to the moment given and restarts the panel.
 func (s *Server) restorePITR(w http.ResponseWriter, r *http.Request) {
+	s.restoring.Add(1)
+	defer s.restoring.Add(-1)
 	var in struct {
 		To int64 `json:"to"`
 	}
@@ -113,7 +118,7 @@ func (s *Server) restorePITR(w http.ResponseWriter, r *http.Request) {
 		fail(w, 409, "WAL archiving fails now, so a restore could lose the changes since: see /var/log/pgbackrest on the server")
 		return
 	}
-	if err := os.WriteFile(pglocal.PendingFile(s.Home), []byte(strconv.FormatInt(in.To, 10)), 0o600); err != nil {
+	if err := (&pglocal.Pending{To: in.To}).Save(s.Home); err != nil {
 		fail(w, 500, err.Error())
 		return
 	}

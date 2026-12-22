@@ -63,7 +63,7 @@ func scopeAllows(role, pattern string) bool { return scopes[role][pattern] }
 
 // sensitive routes ask for the password again (see stepUpFresh).
 var sensitive = map[string]bool{
-	"POST /restore": true, "POST /backups/{name}/restore": true, "POST /backups/pitr/restore": true,
+	"GET /restore": true, "POST /restore": true, "POST /backups/{name}/restore": true, "POST /backups/pitr/restore": true,
 	"POST /admins": true, "PUT /admins/{id}": true, "DELETE /admins/{id}": true,
 	"POST /account/keys": true, "POST /account/2fa/disable": true,
 	"POST /billing/wallets/{id}": true,

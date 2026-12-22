@@ -29,12 +29,17 @@ type Cluster struct {
 	Port    int
 	Data    string // the data directory
 	Online  bool
+
+	// The lock of the work on its files that must come to its end (RestorePITR):
+	// while it is set, pgBackRest holds it too, away from the terminal.
+	hold *os.File
 }
 
 func (c Cluster) String() string { return c.Version + "/" + c.Name }
 
-// Root says whether this process can run PostgreSQL here (root on Linux).
-func Root() bool { return runtime.GOOS == "linux" && os.Geteuid() == 0 }
+// Root says whether this process can run PostgreSQL here (root on Linux; tests
+// put stand-ins for its commands on PATH and say yes).
+var Root = func() bool { return runtime.GOOS == "linux" && os.Geteuid() == 0 }
 
 // Command is the first of the commands on PATH ("" when none is).
 func Command(names ...string) string {
@@ -57,19 +62,26 @@ func Installed() bool {
 	return Command("postgres", "postmaster") != "" || exists("/usr/bin/postgresql-setup")
 }
 
+// rhelData is where RHEL and the like keep PostgreSQL's files.
+var rhelData = "/var/lib/pgsql/data"
+
 // Clusters lists the PostgreSQL servers here.
 func Clusters() ([]Cluster, error) {
 	if !debian() { // RHEL and the like: one server on 5432
-		ver := ""
+		c := Cluster{Name: "main", Port: 5432, Data: rhelData, Online: true}
 		if out, err := AsPostgres("psql", "-XtAc", "SHOW server_version_num").Output(); err == nil {
 			if n, _ := strconv.Atoi(strings.TrimSpace(string(out))); n > 0 {
-				ver = strconv.Itoa(n / 10000)
+				c.Version = strconv.Itoa(n / 10000)
 			}
 		}
-		if ver == "" {
-			return nil, errors.New("PostgreSQL does not answer")
+		if c.Version == "" { // down, or still starting: its files say which version it is
+			b, _ := os.ReadFile(filepath.Join(c.Data, "PG_VERSION"))
+			if c.Version = strings.TrimSpace(string(b)); c.Version == "" {
+				return nil, errors.New("PostgreSQL does not answer")
+			}
+			c.Online = exec.Command("systemctl", "is-active", "--quiet", "postgresql").Run() == nil
 		}
-		return []Cluster{{Version: ver, Name: "main", Port: 5432, Data: "/var/lib/pgsql/data", Online: true}}, nil
+		return []Cluster{c}, nil
 	}
 	out, err := exec.Command("pg_lsclusters", "--no-header").Output()
 	if err != nil {
@@ -172,7 +184,8 @@ func (c *Cluster) Ensure() error {
 	return nil
 }
 
-// Ctl starts, stops, restarts, reloads or promotes the cluster.
+// Ctl starts, stops, restarts, reloads or promotes the cluster (to the end, also
+// when the terminal goes away or somebody presses Ctrl+C).
 func (c Cluster) Ctl(action string) error {
 	var cmd *exec.Cmd
 	switch {
@@ -183,6 +196,7 @@ func (c Cluster) Ctl(action string) error {
 	default:
 		cmd = exec.Command("systemctl", action, "postgresql")
 	}
+	ownSession(cmd)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("PostgreSQL %s %s: %v %s", c, action, err, LastLine(out))
 	}
@@ -201,6 +215,7 @@ func AsPostgres(name string, args ...string) *exec.Cmd {
 // command line.
 func (c Cluster) PSQL(db, sql string) error {
 	cmd := AsPostgres("psql", "-X", "-q", "-v", "ON_ERROR_STOP=1", "-p", strconv.Itoa(c.Port), "-d", db)
+	ownSession(cmd)
 	cmd.Stdin = strings.NewReader(sql)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("%v: %s", err, strings.TrimSpace(string(out)))
@@ -211,6 +226,7 @@ func (c Cluster) PSQL(db, sql string) error {
 // Query is one value (or rows, "|" between columns) from SQL run as postgres.
 func (c Cluster) Query(db, sql string) (string, error) {
 	cmd := AsPostgres("psql", "-X", "-tA", "-v", "ON_ERROR_STOP=1", "-p", strconv.Itoa(c.Port), "-d", db)
+	ownSession(cmd)
 	cmd.Stdin = strings.NewReader(sql)
 	out, err := cmd.Output()
 	if err != nil {
@@ -494,7 +510,7 @@ func download(src, dst string) error {
 // LastLine is a command's output's last line.
 func LastLine(b []byte) string {
 	lines := strings.Split(strings.TrimSpace(string(b)), "\n")
-	return lines[len(lines)-1]
+	return strings.TrimSpace(lines[len(lines)-1])
 }
 
 func exists(p string) bool {

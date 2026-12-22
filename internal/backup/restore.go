@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/pedramrj/dunvex/internal/store"
+	"github.com/pedramrj/dunvex/internal/util"
 )
 
 // Dirs are the folders of the panel in home that a full backup carries, by
@@ -136,7 +137,7 @@ func Stage(home string, plain []byte, from, safety string) error {
 	if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
 		return err
 	}
-	if err := replaceFile(file, plain); err != nil {
+	if err := util.ReplaceFile(file, plain); err != nil {
 		return err
 	}
 	sg := &staged{File: file, From: from, Safety: safety}
@@ -160,31 +161,7 @@ func (sg *staged) save(home string) error {
 	if err != nil {
 		return err
 	}
-	return replaceFile(filepath.Join(home, pendingName), b)
-}
-
-// replaceFile writes a file whole or not at all, also when the power goes.
-func replaceFile(p string, b []byte) error {
-	part := p + ".part"
-	f, err := os.OpenFile(part, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
-	if err != nil {
-		return err
-	}
-	if _, err = f.Write(b); err == nil {
-		err = f.Sync()
-	}
-	if e := f.Close(); err == nil {
-		err = e
-	}
-	if err == nil {
-		err = os.Rename(part, p)
-	}
-	if err != nil {
-		os.Remove(part)
-		return err
-	}
-	flush(filepath.Dir(p)) // its name too
-	return nil
+	return util.ReplaceFile(filepath.Join(home, pendingName), b)
 }
 
 // pending reads what is staged (nil: nothing is).
