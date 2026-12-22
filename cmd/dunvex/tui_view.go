@@ -137,6 +137,9 @@ func (m *model) viewNav(w int) string {
 			edge, mark, text, count := "▌", on.Foreground(colLight), on.Foreground(colText).Bold(true), on.Foreground(colMuted)
 			if m.navFocus {
 				edge, mark, text, count = " ", stBadge, stBadge, stBadge
+				if noColours() {
+					edge = "›"
+				}
 			}
 			lines = append(lines, mark.Render(edge+key+"  ")+text.Render(s.name)+
 				count.Render(strings.Repeat(" ", gap)+c+strings.Repeat(" ", room+1-gap-lipgloss.Width(c))))
@@ -431,7 +434,7 @@ func (m *model) viewDash(w int) string {
 		mx := float64(m.snap.top[0].Bytes)
 		for _, t := range m.snap.top {
 			val := human(uint64(t.Bytes))
-			left = append(left, stText.Render(fmt.Sprintf("%-14s", trunc(t.Name, 14)))+" "+bar(float64(t.Bytes)/mx*100, max(6, lw-27), colLight)+" "+stMuted.Render(fmt.Sprintf("%9s", val)))
+			left = append(left, stText.Render(padTo(trunc(t.Name, 14), 14))+" "+bar(float64(t.Bytes)/mx*100, max(6, lw-27), colLight)+" "+stMuted.Render(fmt.Sprintf("%9s", val)))
 		}
 	}
 	right = append(right, heading(lw, "protocols", stBold.Render(fmt.Sprintf("%d/%d", m.protocolsOn(), len(m.snap.inbounds)))+stDim.Render(" on"))...)
@@ -530,16 +533,8 @@ func stack(w int, parts []float64, cols []lipgloss.Color) string {
 	return b.String()
 }
 
-func trunc(s string, n int) string {
-	r := []rune(s)
-	if n <= 0 {
-		return ""
-	}
-	if len(r) <= n {
-		return s
-	}
-	return string(r[:n-1]) + "…"
-}
+// trunc cuts a text to n columns: some letters take two, some none.
+func trunc(s string, n int) string { return ansi.Truncate(s, max(0, n), "…") }
 
 // fit is the first of some texts that fits in w columns. They say the same, the
 // fullest first; when none fits, the last one is cut.
@@ -1050,7 +1045,11 @@ func row(w int, selected bool, cells ...cell) string {
 		}
 		t += strings.Repeat(" ", max(0, cw-lipgloss.Width(t)))
 		if i < len(cells)-1 {
-			t += " "
+			gap := " "
+			if i == 0 && selected && noColours() {
+				gap = "›" // nothing else shows it there
+			}
+			t += gap
 			cw++
 		}
 		used += cw
@@ -1288,7 +1287,7 @@ func (m *model) viewPalette() string {
 	list := m.filteredCommands()
 	title := ss("commands") + " " + stripes(inner-lipgloss.Width(ss("commands"))-1, 0, 0)
 	lines := []string{title, "", m.pfilter.View(), ""}
-	room := 12
+	room := max(1, min(12, m.h-10)) // beside its own eight rows
 	off := 0
 	if m.psel >= room {
 		off = m.psel - room + 1
@@ -1382,6 +1381,9 @@ func (m *model) viewModal() string {
 			st := lipgloss.NewStyle().Padding(0, 2).Foreground(colMuted).Background(colBar)
 			if on {
 				st = st.Foreground(colGround).Background(c).Bold(true)
+				if noColours() {
+					text = "› " + text
+				}
 			}
 			return st.Render(text)
 		}

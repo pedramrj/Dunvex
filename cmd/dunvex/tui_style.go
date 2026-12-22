@@ -301,6 +301,9 @@ func overlay(bg, fg string, x, y int) string {
 			left += strings.Repeat(" ", pad)
 		}
 		right := ansi.TruncateLeft(b, x+fw, "")
+		if lipgloss.Width(right) > max(0, lipgloss.Width(b)-x-fw) { // the box covers half of a letter two columns wide
+			right = " " + ansi.TruncateLeft(b, x+fw+1, "")
+		}
 		bl[row] = left + "\x1b[0m" + f + "\x1b[0m" + right
 	}
 	return strings.Join(bl, "\n")

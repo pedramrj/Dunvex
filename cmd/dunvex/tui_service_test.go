@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -115,5 +116,29 @@ func TestCoreThatRunsFromItsOldFile(t *testing.T) {
 	m.Update(m.snapCmd()())
 	if !m.snap.xray || m.snap.sbox {
 		t.Errorf("Xray runs from its old file and sing-box does not run; the menu says %v and %v", m.snap.xray, m.snap.sbox)
+	}
+}
+
+// "Uninstall" fetches the installer: when that fails nothing is removed, and the menu does not say so.
+func TestUninstallThatCannotBeFetched(t *testing.T) {
+	if _, err := exec.LookPath("bash"); err != nil {
+		t.Skip("no bash")
+	}
+	for name, c := range map[string]struct {
+		curl string
+		fine bool
+	}{
+		"no way to GitHub": {"echo 'curl: (6) Could not resolve host' >&2; exit 6", false},
+		"it stops":         {"echo 'exit 3'", false},
+		"done":             {"echo '[ \"$1\" = uninstall ]'", true},
+	} {
+		c1 := exec.Command("bash", "-c", "curl() { "+c.curl+"; }; "+uninstallScript)
+		got := uninstalled(c1.Run())
+		if (got.err == nil) != c.fine || !got.quit {
+			t.Errorf("%s: %+v", name, got)
+		}
+		if !c.fine && !strings.Contains(got.err.Error(), "not removed") {
+			t.Errorf("%s: the menu says %q", name, got.err)
+		}
 	}
 }

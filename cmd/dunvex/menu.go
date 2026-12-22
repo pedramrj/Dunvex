@@ -41,7 +41,7 @@ func menu(home string) error {
 	}
 	defer st.Close()
 	m := newModel(home, st)
-	p := tea.NewProgram(m, tea.WithAltScreen(), tea.WithMouseCellMotion())
+	p := tea.NewProgram(m, tea.WithAltScreen(), tea.WithMouseCellMotion(), tea.WithFilter(m.hold))
 	_, err = p.Run()
 	m.stop()
 	return err

@@ -13,6 +13,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/muesli/termenv"
 )
 
 // The menu's disturbances: as it opens the picture comes apart for a moment, and
@@ -22,6 +23,7 @@ import (
 // there, after the first picture; without an answer in quickLine all stands still.
 const (
 	quickLine       = 300 * time.Millisecond
+	slowLine        = time.Second // an answer that takes longer does not come any more
 	openingPictures = 8
 	shakingPictures = 5
 )
@@ -29,6 +31,7 @@ const (
 type (
 	askMsg    struct{}
 	glitchMsg struct{}
+	lateMsg   struct{}
 )
 
 func after(d time.Duration, msg tea.Msg) tea.Cmd {
@@ -37,19 +40,32 @@ func after(d time.Duration, msg tea.Msg) tea.Cmd {
 
 // startGlitches asks the terminal, unless the owner wants a plain output.
 func startGlitches() tea.Cmd {
-	if os.Getenv("NO_COLOR") != "" || os.Getenv("DUNVEX_PLAIN") != "" || lipgloss.ColorProfile().Color("1") == nil {
+	if os.Getenv("NO_COLOR") != "" || os.Getenv("DUNVEX_PLAIN") != "" || noColours() {
 		return nil
 	}
 	return after(150*time.Millisecond, askMsg{})
 }
 
+// noColours tells whether the terminal shows none: what is chosen gets a sign there.
+func noColours() bool { return lipgloss.ColorProfile() == termenv.Ascii }
+
 // ask sends the question that every terminal answers with "I am well".
 func (m *model) ask() tea.Cmd {
 	m.asked = time.Now()
-	return func() tea.Msg {
+	return tea.Batch(after(slowLine, lateMsg{}), func() tea.Msg {
 		os.Stdout.WriteString("\x1b[5n")
 		return nil
+	})
+}
+
+// hold keeps the menu open while the answer is on its way, as it would go to the
+// shell. It is there in a moment, and the menu ends with it.
+func (m *model) hold(_ tea.Model, msg tea.Msg) tea.Msg {
+	if _, quit := msg.(tea.QuitMsg); !quit || m.asked.IsZero() || time.Since(m.asked) > slowLine {
+		return msg
 	}
+	m.leaving = true
+	return nil
 }
 
 // heard takes a message that nobody else has a use for: Bubble Tea has no name
@@ -61,6 +77,9 @@ func (m *model) heard(msg tea.Msg) tea.Cmd {
 	}
 	quick := time.Since(m.asked) < quickLine
 	m.asked = time.Time{}
+	if m.leaving {
+		return tea.Quit
+	}
 	if !quick {
 		return nil
 	}

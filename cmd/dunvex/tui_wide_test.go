@@ -114,7 +114,7 @@ func TestWideMenuColumnCutsNoCount(t *testing.T) {
 					screen := screenOf(t, m)
 					for i, s := range sections {
 						row, _, _ := strings.Cut(screen[headRows+2+i], "││")
-						got := strings.Join(strings.Fields(strings.Trim(row, "│▌ ")), " ")
+						got := strings.Join(strings.Fields(strings.Trim(row, "│▌› ")), " ")
 						if text := strings.TrimSpace(sectionKey(i) + " " + s.name + " " + want[section(i)]); got != text {
 							t.Errorf("%d columns, %s open: the menu says %q, want %q", w, sections[at].name, got, text)
 						}
@@ -453,6 +453,99 @@ func TestLoginCodeIsWholeOrSaysWhatItNeeds(t *testing.T) {
 			if wide < 25 || code != (wide+1)/2 || asks() != nil {
 				t.Errorf("%v, at %dx%d: the code is %d columns wide and %d rows high:\n%s", size, m.w, m.h, wide, code, strings.Join(content(t, m), "\n"))
 			}
+		}
+	}
+}
+
+// On the smallest screen with a menu column the commands have fewer rows, and the chosen one is
+// always among them.
+func TestWidePaletteFits(t *testing.T) {
+	menu := wideMenus(t)
+	for _, h := range []int{panesH, panesH + 1, 20, 22, 24, 40} {
+		m := menu(80, h)
+		m.Update(tea.KeyMsg{Type: tea.KeyCtrlP})
+		if !m.palette {
+			t.Fatal("no list of commands")
+		}
+		for i, c := range m.filteredCommands() {
+			m.psel = i
+			got := strings.Join(screenOf(t, m), "\n")
+			if !strings.Contains(got, "▌ "+c.name) || !strings.Contains(got, "choose") {
+				t.Errorf("%d rows: %q is chosen, and not on the screen:\n%s", h, c.name, got)
+				break
+			}
+		}
+	}
+}
+
+// Names of any length, in scripts whose letters are two columns wide or have no width of their own:
+// no row is wider than the screen, in either layout.
+func TestNamesNeverWidenTheScreen(t *testing.T) {
+	menu := wideMenus(t)
+	names := []string{strings.Repeat("family-", 9) + "x", strings.Repeat("用户名字非常长的", 4), strings.Repeat("خانه‌ی‌ما-", 7), "a", "عمو", "张伟"}
+	for _, size := range [][2]int{{40, 40}, {41, 36}, {47, 46}, {64, 12}, {65, 14}, {66, 16}, {85, 16}, {120, 14}, {64, 18}, {80, 24}, {126, 46}, {132, 46}, {180, 50}} {
+		m := menu(size[0], size[1])
+		m.snap.users, m.snap.inbounds, m.snap.nodes = slices.Clone(m.snap.users[:12]), slices.Clone(m.snap.inbounds), slices.Clone(m.snap.nodes)
+		for i := range m.snap.users {
+			u := *m.snap.users[i]
+			u.Name = names[i%len(names)]
+			m.snap.users[i] = &u
+		}
+		for i := range m.snap.inbounds {
+			in := *m.snap.inbounds[i]
+			in.Remark = names[i%len(names)]
+			m.snap.inbounds[i] = &in
+		}
+		for i := range m.snap.nodes {
+			n := *m.snap.nodes[i]
+			n.Name = names[i%len(names)]
+			m.snap.nodes[i] = &n
+		}
+		for i := range m.snap.top {
+			m.snap.top[i].Name = names[i%len(names)]
+		}
+		for _, keys := range [][]string{{"1"}, {"2"}, {"2", "?"}, {"2", ":"}, {"3"}, {"4"}, {"5"}, {"7"}} {
+			m.modal, m.palette = nil, false
+			press(m, keys...)
+			rows := screenOf(t, m)
+			for i, l := range rows {
+				if w := lipgloss.Width(l); w > m.w && i > 0 && i < len(rows)-1 {
+					t.Errorf("%v, %v: row %d is %d columns wide: %q", size, keys, i+1, w, l)
+					break
+				}
+			}
+		}
+	}
+}
+
+// The shares of the top users begin in one column, whatever script their names are in.
+func TestTopUsersStandInColumns(t *testing.T) {
+	m := wideMenus(t)(120, 60)
+	for i, name := range []string{"ali", "用户名字非常长的用户", "张伟"} {
+		m.snap.top = append(m.snap.top[:i:i], append([]store.TopUser{{Name: name, Bytes: int64(3-i) << 30}}, m.snap.top[min(i+1, len(m.snap.top)):]...)...)
+	}
+	press(m, "1")
+	at, n := 0, 0
+	for _, l := range content(t, m) {
+		if i := strings.Index(l, "━"); i > 0 && regexp.MustCompile(`^ (ali|用户名|张伟)`).MatchString(l) {
+			if n++; at == 0 {
+				at = lipgloss.Width(l[:i])
+			}
+			if w := lipgloss.Width(l[:i]); w != at {
+				t.Errorf("a share begins at column %d, the first one at %d: %q", w, at, l)
+			}
+		}
+	}
+	if n != 3 {
+		t.Errorf("%d of the three users are on the page", n)
+	}
+}
+
+// A box over a text of letters two columns wide may cover half of one on both sides.
+func TestBoxOverWideLetters(t *testing.T) {
+	for x := range 34 {
+		if got := overlay(strings.Repeat("字", 20), "│box│", x, 0); lipgloss.Width(got) != 40 || !strings.Contains(got, "│box│") {
+			t.Errorf("at %d the row is %d columns wide, not 40: %q", x, lipgloss.Width(got), ansi.Strip(got))
 		}
 	}
 }

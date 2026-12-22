@@ -197,6 +197,7 @@ type model struct {
 	// there, the pictures still to come of the opening and of the name, and the
 	// number of the next one
 	asked                   time.Time
+	leaving                 bool // the menu ends with the answer
 	opening, shaking, shake int
 
 	// what the menu does to the server; a test has its own
@@ -494,11 +495,21 @@ func (m *model) runService(i int) tea.Cmd {
 		m.modal = &modal{kind: "confirm", title: "Uninstall Dunvex", danger: true,
 			msg: "This stops the service and removes Dunvex from this server.\nThe database is copied to /root first.",
 			onOK: func(m *model, _ []string) tea.Cmd {
-				c := exec.Command("bash", "-c", "curl -fsSL https://raw.githubusercontent.com/pedramrj/Dunvex/main/install.sh | bash -s uninstall")
-				return tea.ExecProcess(c, func(err error) tea.Msg { return actionMsg{note: "Dunvex removed", err: err, quit: true} })
+				return tea.ExecProcess(exec.Command("bash", "-c", uninstallScript), func(err error) tea.Msg { return uninstalled(err) })
 			}}
 	}
 	return nil
+}
+
+// uninstallScript has the installer remove Dunvex. Without pipefail a download
+// that fails counts as an empty script that did its work.
+const uninstallScript = "set -o pipefail; curl -fsSL https://raw.githubusercontent.com/pedramrj/Dunvex/main/install.sh | bash -s uninstall"
+
+func uninstalled(err error) actionMsg {
+	if err != nil {
+		err = fmt.Errorf("Dunvex is not removed: the installer did not come from GitHub, or it stopped (%w)", err)
+	}
+	return actionMsg{note: "Dunvex removed", err: err, quit: true}
 }
 
 // program is one that "Update cores" fetches.
@@ -731,6 +742,12 @@ func (m *model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case askMsg:
 		return m, m.ask()
+
+	case lateMsg:
+		if m.leaving {
+			return m, tea.Quit
+		}
+		return m, nil
 
 	case glitchMsg:
 		return m, m.glitch()
