@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -18,6 +19,7 @@ import (
 	"github.com/pedramrj/dunvex/internal/pglocal"
 	"github.com/pedramrj/dunvex/internal/pgtest"
 	"github.com/pedramrj/dunvex/internal/store"
+	"github.com/pedramrj/dunvex/internal/util"
 )
 
 // momentServer is a panel whose PostgreSQL runs on the same server, as a restore
@@ -209,6 +211,11 @@ func TestMomentRestoreProcess(t *testing.T) {
 // It leads a process group of its own, as in a terminal: what the terminal sends
 // goes to all of the group.
 func (m *momentServer) run(what string) (string, error) {
+	out, err := m.command(what).CombinedOutput()
+	return string(out), err
+}
+
+func (m *momentServer) command(what string) *exec.Cmd {
 	if what == "command" {
 		what = strconv.FormatInt(m.to, 10)
 	}
@@ -216,8 +223,7 @@ func (m *momentServer) run(what string) (string, error) {
 	cmd.Env = append(os.Environ(), "DUNVEX_TEST_POSTGRES="+pgtest.Server(), "DUNVEX_TEST_MOMENT="+what, "DUNVEX_TEST_MOMENT_HOME="+m.home, "DUNVEX_TEST_MOMENT_CONF="+m.dir)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.WaitDelay = 5 * time.Second
-	out, err := cmd.CombinedOutput()
-	return string(out), err
+	return cmd
 }
 
 // ended checks that the server came through: PostgreSQL has its files and runs,
@@ -601,5 +607,34 @@ func TestAFailedMomentRestoreAfterAnotherOne(t *testing.T) {
 			}
 			m.ended("replay")
 		})
+	}
+}
+
+// A command that only waits for another one can be given up: it has not begun.
+func TestAWaitingMomentRestoreCanBeGivenUp(t *testing.T) {
+	m := newMomentServer(t)
+	other, err := util.LockFile(filepath.Join(m.home, "service.lock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Close()
+	cmd := m.command("command")
+	out, err := cmd.StdoutPipe()
+	if err == nil {
+		err = cmd.Start()
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	for lines := bufio.NewScanner(out); lines.Scan() && !strings.Contains(lines.Text(), "waits for it"); {
+	}
+	syscall.Kill(-cmd.Process.Pid, syscall.SIGINT)
+	kill := time.AfterFunc(10*time.Second, func() { cmd.Process.Kill() })
+	defer kill.Stop()
+	if err := cmd.Wait(); err == nil || strings.Contains(err.Error(), "killed") {
+		t.Errorf("Ctrl+C: %v", err)
+	}
+	if did := m.did(); did != "" || !m.is("active") || util.FileExists(pglocal.PendingFile(m.home)) {
+		t.Errorf("it did something: %q", did)
 	}
 }
