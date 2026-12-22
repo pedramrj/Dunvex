@@ -37,8 +37,15 @@ export function markDown(error: string) {
   notify();
 }
 
-/** Gateway answers: the panel's server is behind them and did not reply. */
-export const unavailable = (status: number) => status === 502 || status === 503 || status === 504;
+/** Gateway answers (52x: Cloudflare's): the panel's server is behind them and did not reply. */
+export const unavailable = (status: number) => (status >= 502 && status <= 504) || (status >= 520 && status <= 530);
+
+/** The message of an error without the panel's own words: a proxy or CDN in front of the panel
+ *  answered in its place, with a page. (Its status alone has no words either over HTTP/2.) */
+export const noReason = (status: number) =>
+  unavailable(status) ? `${NO_ANSWER} (status ${status})`
+    : status === 413 ? "something in front of the panel refused the request as too large (status 413)"
+      : `the server answered with status ${status} and no reason`;
 
 export function useConnection(): Conn {
   return useSyncExternalStore(

@@ -23,6 +23,9 @@ export default {
   suPassword: "كلمة المرور",
   suCode: "رمز من ٦ أرقام من تطبيق المصادقة",
   suConfirm: "التأكيد والمتابعة",
+  suWrongPassword: "كلمة المرور غير صحيحة",
+  suWrongCode: "الرمز غير صحيح",
+  suTooMany: "محاولات كثيرة؛ حاول مرة أخرى بعد بضع دقائق",
   spWeb: "صفحة الاشتراك",
   spWebHint: "جاءت هذه المحادثة من صفحة الاشتراك؛ يظهر الرد هناك ولا يحتاج إلى بوت Telegram.",
 } satisfies Partial<Dict>;

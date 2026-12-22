@@ -22,7 +22,11 @@ export class ApiError extends Error {
   }
 }
 
-import { markDown, markOk, NO_ANSWER, unavailable } from "./conn";
+import { markDown, markOk, NO_ANSWER, noReason, unavailable } from "./conn";
+
+/** Whether the answer to a request got lost: none came, or a gateway answered for the panel.
+ *  The panel may have done what it was asked all the same. */
+export const answerLost = (e: unknown) => e instanceof ApiError && (e.status === 0 || (unavailable(e.status) && !e.data?.error));
 
 let onUnauthorized: () => void = () => {};
 let onStepUp: (() => Promise<boolean>) | null = null;
@@ -64,7 +68,7 @@ export async function api<T = unknown>(path: string, opts: { method?: string; bo
   }
   // a sensitive action: confirm the password, then the same request once more
   if (res.status === 403 && data?.code === "step_up" && onStepUp && !opts.again && (await onStepUp())) return api<T>(path, { ...opts, again: true });
-  if (!res.ok) throw new ApiError(res.status, (data && data.error) || res.statusText, data);
+  if (!res.ok) throw new ApiError(res.status, (data && data.error) || noReason(res.status), data);
   return data as T;
 }
 
@@ -344,12 +348,18 @@ export interface BackupInfo {
   runs: BackupRun[];
   next: number;
   telegram: { configured: boolean; admins: number };
+  /** a restore, of either kind, is being prepared or waits for the restart that does it */
+  restoring: boolean;
   lastRestore: RestoreOutcome | null;
+  lastMoment: MomentOutcome | null;
 }
 
-/** How the last restore went. It runs while the panel restarts; with an error, nothing was changed. */
+/** How the last restore of a backup went. It runs while the panel restarts. */
 /** With an error nothing was changed, unless it is broken too: then the old database did not go back either, or files of the backup are still here. */
 export interface RestoreOutcome { at: number; from: string; rows?: number; error?: string; broken?: boolean }
+
+/** How the last restore to a moment (target) went; with an error, nothing was changed. */
+export interface MomentOutcome { at: number; target: number; error?: string }
 
 /** One pgBackRest backup (point-in-time recovery). */
 export interface PITRBackup { label: string; type: "full" | "diff" | "incr"; start: number; stop: number; size: number; repo: number; error: boolean }
@@ -367,7 +377,7 @@ export interface PITRInfo {
   every: number;
   backups: PITRBackup[];
   pending: number;
-  last?: { at: number; target: number; error?: string };
+  last?: MomentOutcome;
 }
 
 export type BroadcastAudience = "all" | "active" | "ending" | "ended" | "selected" | "tag" | "plan";

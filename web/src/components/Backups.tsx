@@ -1,7 +1,7 @@
 import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { CircleAlert, CircleCheck, Cloud, Download, HardDriveDownload, History, KeyRound, Loader2, Lock, RotateCcw, Send, ShieldCheck, Timer, Trash2, Upload } from "lucide-react";
-import { api, BASE, type BackupFile, type BackupInfo, type BackupRun, type PITRInfo, type RestoreOutcome } from "../lib/api";
-import { fill } from "../lib/errors";
+import { answerLost, api, BASE, type BackupFile, type BackupInfo, type BackupRun, type PITRInfo, type RestoreOutcome } from "../lib/api";
+import { fill, readable } from "../lib/errors";
 import { ago, bytes, cx, dateTime, until } from "../lib/format";
 import { useI18n, type Key } from "../lib/i18n";
 import { forgetRestore, noteRestore } from "../lib/restored";
@@ -17,33 +17,107 @@ const touch = "max-sm:w-full max-sm:h-11";
 const half = "max-sm:h-11 max-sm:px-2 max-sm:grow max-sm:basis-[calc(50%-.25rem)]";
 const framed = "max-sm:bg-fg/[.035] max-sm:border max-sm:border-hair";
 
+interface Outcome { at: number; error?: string; broken?: boolean }
+
+/** When a restore changed the panel (0: it did not, it was undone). */
+const changedAt = (x: Outcome | null) => (x && (!x.error || x.broken) ? x.at : 0);
+
 /** Settings › Backup: the schedule, where copies go, the backups kept here, restore. */
 export function BackupsTab() {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const [info, setInfo] = useState<BackupInfo | null>(null);
   const [err, setErr] = useState("");
+  // the last restore that changed the panel: it brought its own settings
+  const [restored, setRestored] = useState(0);
+  const take = useCallback((r: BackupInfo) => {
+    setInfo(r);
+    setErr("");
+    setRestored((x) => Math.max(x, changedAt(r.lastRestore), changedAt(r.lastMoment)));
+  }, []);
   // another panel's backup given to Restore: the import reads it
   const [theirs, setTheirs] = useState<File | null>(null);
-  const load = useCallback(() => api<BackupInfo>("backups").then((r) => { setInfo(r); setErr(""); }).catch((e) => setErr(e.message)), []);
+  const load = useCallback(() => api<BackupInfo>("backups").then(take).catch((e) => setErr(e.message)), [take]);
   useEffect(() => { load(); }, [load]);
+  const backup = useRestore<string>({ info, take, last: (r) => r.lastRestore, note: () => noteRestore(), done: () => t("bkRestored") });
+  const moment = useRestore<number>({ info, take, last: (r) => r.lastMoment, note: noteRestore, done: (to) => t("pitrRestored").replace("{when}", dateTime(to, lang)) });
+  const locked = backup.busy || moment.busy; // nothing is saved and no second one begins: it would be lost, or undo the restore
   if (!info) return err ? <ErrText raw={err} className="text-bad" /> : <div className="grid gap-4"><Skeleton className="h-64" /><Skeleton className="h-48" /></div>;
   return (
     <div className="flex flex-col gap-[var(--gap)]">
-      {/* a restore brings its own settings: the forms start over with them, or Save would write the old ones back */}
-      <Fragment key={info.lastRestore?.at ?? 0}>
-        <Schedule info={info} onSaved={setInfo} />
-        <BucketPanel info={info} onSaved={setInfo} />
+      {/* the forms start over with what a restore brought, or Save would write the old settings back;
+          after one that changed nothing they keep what was typed */}
+      <Fragment key={restored}>
+        <Schedule info={info} locked={locked} onSaved={take} />
+        <BucketPanel info={info} locked={locked} onSaved={take} />
       </Fragment>
-      <Stored info={info} onInfo={setInfo} reload={load} onTheirs={setTheirs} />
+      <Stored info={info} restore={backup} locked={locked} reload={load} onTheirs={setTheirs} />
       <MigratePanel given={theirs} />
-      <PointInTime />
+      <PointInTime info={info} restore={moment} locked={locked} />
       {info.runs.length > 0 && <Runs runs={info.runs} />}
       <p className="text-[12px] text-ink3 leading-relaxed px-1">{t("bkWhat")}</p>
     </div>
   );
 }
 
-function Schedule({ info, onSaved }: { info: BackupInfo; onSaved: (i: BackupInfo) => void }) {
+/** One kind of restore: of a backup (W: its file), or to a moment (W: which). It runs while the panel
+ *  restarts, so the page waits for the panel, then for its word on how it went. (A panel that does not
+ *  know this browser any more says so on its sign-in page.) */
+function useRestore<W>({ info, take, last, note, done }: {
+  info: BackupInfo | null;
+  take: (r: BackupInfo) => void;
+  last: (r: BackupInfo) => Outcome | null; // how the last one of its kind went
+  note: (what: W) => void; // for the sign-in page
+  done: (what: W) => string; // what to say when it went through
+}) {
+  const toast = useToast();
+  const [sending, setSending] = useState(false);
+  // since: when the one before it ran; lost: why its answer did not come
+  const [running, setRunning] = useState<{ what: W; since: number; lost: string } | null>(null);
+  const [err, setErr] = useState("");
+  useEffect(() => {
+    if (!running) return;
+    let timer = 0, gone = false, none = 0;
+    const again = () => { if (!gone) timer = window.setTimeout(look, 2500); };
+    const look = () => {
+      api<BackupInfo>("backups").then((r) => {
+        if (gone) return;
+        const l = last(r), ran = (l?.at ?? 0) !== running.since;
+        none = r.restoring ? 0 : none + 1;
+        if (!ran && none < 2) return again();
+        forgetRestore();
+        setRunning(null);
+        take(r);
+        if (!ran) setErr(running.lost); // the panel knows of none: the request never got there
+        else if (!l?.error) toast(done(running.what));
+      }).catch(again);
+    };
+    again();
+    return () => { gone = true; window.clearTimeout(timer); };
+  }, [running]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  /** Asks the panel for it (send), after what has to go well before anything is sent (first). When the
+   *  answer gets lost the panel may be doing it all the same: only the panel can tell. */
+  const begin = async (what: W, send: () => Promise<unknown>, first?: () => Promise<unknown>) => {
+    setErr("");
+    setSending(true);
+    try {
+      await first?.();
+      let lost = "";
+      await send().catch((e) => {
+        if (!answerLost(e)) throw e;
+        lost = e.message;
+      });
+      note(what);
+      setRunning({ what, since: (info && last(info)?.at) ?? 0, lost });
+    } finally {
+      setSending(false);
+    }
+  };
+  return { begin, sending, running: running?.what, busy: sending || !!running, err, setErr };
+}
+type Restore<W> = ReturnType<typeof useRestore<W>>;
+
+function Schedule({ info, locked, onSaved }: { info: BackupInfo; locked: boolean; onSaved: (i: BackupInfo) => void }) {
   const { t, lang, n } = useI18n();
   const toast = useToast();
   const confirm = useConfirm();
@@ -91,7 +165,7 @@ function Schedule({ info, onSaved }: { info: BackupInfo; onSaved: (i: BackupInfo
             <Input type="password" autoComplete="new-password" dir="ltr" value={pass} onChange={(e) => setPass(e.target.value)} placeholder={t("bkPassMin")} />
           </label>
           {s.encrypted && (
-            <Button variant="quiet" className={cx(touch, framed)} disabled={busy} onClick={async () => {
+            <Button variant="quiet" className={cx(touch, framed)} disabled={busy || locked} onClick={async () => {
               if (await confirm({ title: t("bkRemovePass"), body: t("bkRemovePassBody"), confirmLabel: t("bkRemovePass") })) save({ clearPassphrase: true });
             }}>{t("bkRemovePass")}</Button>
           )}
@@ -99,12 +173,12 @@ function Schedule({ info, onSaved }: { info: BackupInfo; onSaved: (i: BackupInfo
         {pass && <p className="mt-2 text-[12px] text-warn leading-relaxed max-w-[72ch]">{t("bkPassWarn")}</p>}
       </div>
 
-      <div className="mt-6 flex justify-end"><Button variant="primary" className={touch} loading={busy} onClick={() => save()}>{t("save")}</Button></div>
+      <div className="mt-6 flex justify-end"><Button variant="primary" className={touch} loading={busy} disabled={locked} onClick={() => save()}>{t("save")}</Button></div>
     </Panel>
   );
 }
 
-function BucketPanel({ info, onSaved }: { info: BackupInfo; onSaved: (i: BackupInfo) => void }) {
+function BucketPanel({ info, locked, onSaved }: { info: BackupInfo; locked: boolean; onSaved: (i: BackupInfo) => void }) {
   const { t } = useI18n();
   const toast = useToast();
   const b = info.settings.s3;
@@ -127,11 +201,11 @@ function BucketPanel({ info, onSaved }: { info: BackupInfo; onSaved: (i: BackupI
         <div className="sm:col-span-2">{field("prefix", t("bkPrefix"), "panel-1")}</div>
       </div>
       <div className="mt-6 flex flex-wrap sm:items-center sm:justify-end gap-2">
-        {on && <ConfirmButton size="md" className={cx(touch, framed, "max-sm:order-last")} icon={<Trash2 className="size-4" />} title={t("bkBucketRemove")} body={t("bkBucketRemoveBody")}
+        {on && <ConfirmButton size="md" className={cx(touch, framed, "max-sm:order-last")} icon={<Trash2 className="size-4" />} title={t("bkBucketRemove")} body={t("bkBucketRemoveBody")} disabled={locked}
           onConfirm={() => api<BackupInfo>("backups/settings", { method: "PUT", body: { clearS3: true } }).then((r) => { onSaved(r); setF({ endpoint: "", region: "", bucket: "", prefix: "", access: "", secret: "" }); toast(t("saved")); }).catch((e) => toast(e.message, "error"))}>{t("bkBucketRemove")}</ConfirmButton>}
         <Button className={half} icon={<ShieldCheck className="size-4" />} loading={busy === "check"} disabled={!!busy || !f.endpoint || !f.bucket}
           onClick={() => { setBusy("check"); api("backups/check-bucket", { body: f }).then(() => toast(t("bkBucketOK"))).catch((e) => toast(e.message, "error")).finally(() => setBusy("")); }}>{t("bkCheck")}</Button>
-        <Button variant="primary" className={half} loading={busy === "save"} disabled={!!busy || !f.endpoint || !f.bucket}
+        <Button variant="primary" className={half} loading={busy === "save"} disabled={!!busy || locked || !f.endpoint || !f.bucket}
           onClick={() => { setBusy("save"); api<BackupInfo>("backups/settings", { method: "PUT", body: { s3: f } }).then((r) => { onSaved(r); setF({ ...f, secret: "" }); toast(t("saved")); }).catch((e) => toast(e.message, "error")).finally(() => setBusy("")); }}>{t("save")}</Button>
       </div>
     </Panel>
@@ -161,38 +235,15 @@ function Notice({ tone, icon, show, children }: { tone: "bad" | "info"; icon: Re
 
 const WEEK = 7 * 86400;
 
-function Stored({ info, onInfo, reload, onTheirs }: { info: BackupInfo; onInfo: (i: BackupInfo) => void; reload: () => void; onTheirs: (f: File) => void }) {
+function Stored({ info, restore, locked, reload, onTheirs }: { info: BackupInfo; restore: Restore<string>; locked: boolean; reload: () => void; onTheirs: (f: File) => void }) {
   const { t, lang, n } = useI18n();
   const toast = useToast();
   const confirm = useConfirm();
   const file = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState("");
   const [ask, setAsk] = useState<{ run: (pass: string) => Promise<unknown> } | null>(null);
-  const [err, setErr] = useState("");
-  // a restore on its way: its file, and when the one before it ran
-  const [running, setRunning] = useState<{ name: string; since: number } | null>(null);
   const offsiteOn = info.settings.telegram && info.telegram.configured || !!info.settings.s3.endpoint;
   const last = info.lastRestore;
-
-  // it runs while the panel restarts: wait for the panel, then say how it went
-  // (a panel that does not know this browser any more says so on its sign-in page)
-  useEffect(() => {
-    if (!running) return;
-    let timer = 0, gone = false;
-    const again = () => { if (!gone) timer = window.setTimeout(look, 2500); };
-    const look = () => {
-      api<BackupInfo>("backups").then((r) => {
-        if (gone) return;
-        if ((r.lastRestore?.at ?? 0) === running.since) return again();
-        forgetRestore();
-        onInfo(r);
-        setRunning(null);
-        if (!r.lastRestore?.error) toast(t("bkRestored"));
-      }).catch(again);
-    };
-    again();
-    return () => { gone = true; window.clearTimeout(timer); };
-  }, [running]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const make = (offsite: boolean) => {
     setBusy(offsite ? "off" : "here");
@@ -202,14 +253,14 @@ function Stored({ info, onInfo, reload, onTheirs }: { info: BackupInfo; onInfo: 
   };
   // a restore that needs the passphrase asks for it, then tries again
   const restoreWith = (name: string, send: (pass: string) => Promise<unknown>, fl?: File) => {
-    const run = (pass: string) => send(pass).then(() => { noteRestore(); setRunning({ name, since: last?.at ?? 0 }); });
-    setErr("");
-    setBusy("restore");
+    // whether a restore may begin is asked before a file is sent: over plain HTTP the answer that
+    // wants the password first would get lost in the middle of a large one
+    const run = (pass: string) => restore.begin(name, () => send(pass), fl && (() => api("restore")));
     run("").catch((e: any) => {
       if (e?.data?.needPassphrase) setAsk({ run });
       else if (e?.data?.panel && fl) onTheirs(fl); // 3X-UI, Marzban or Hiddify: its users come in below
-      else setErr(e.message);
-    }).finally(() => setBusy(""));
+      else restore.setErr(e.message);
+    });
   };
   const sure = (f: { name: string; size: number }) => confirm({
     title: t("bkRestoreTitle"), body: t("bkRestoreBody"), danger: true, confirmLabel: t("restore"),
@@ -220,7 +271,7 @@ function Stored({ info, onInfo, reload, onTheirs }: { info: BackupInfo; onInfo: 
   };
   // choosing a file changes nothing by itself: the restore waits for an explicit yes
   const upload = async (fl: File) => {
-    setErr("");
+    restore.setErr("");
     if (await notOurs(fl).catch(() => false)) return onTheirs(fl);
     if (!(await sure(fl))) return;
     restoreWith(fl.name, (pass) => {
@@ -233,21 +284,21 @@ function Stored({ info, onInfo, reload, onTheirs }: { info: BackupInfo; onInfo: 
 
   return (
     <Panel icon={<HardDriveDownload className="size-4" />} title={t("bkStored")} sub={info.files.length ? t("bkFiles").replace("{n}", n(info.files.length)) : undefined}>
-      {running ? (
+      {restore.running ? (
         <Notice show tone="info" icon={<Loader2 className="size-4 animate-spin" />}>
           <span className="block font-medium text-ink">{t("bkRestoring")}</span>
-          <FileName name={running.name} />
+          <FileName name={restore.running} />
           <span className="block text-[12.5px] text-ink2">{t("bkRestoringHint")}</span>
         </Notice>
-      ) : err ? (
-        <Notice show tone="bad" icon={<CircleAlert className="size-4" />}><ErrText raw={err} /></Notice>
+      ) : restore.err ? (
+        <Notice show tone="bad" icon={<CircleAlert className="size-4" />}><ErrText raw={restore.err} /></Notice>
       ) : last?.error && (last.broken || Date.now() / 1000 - last.at < WEEK) ? (
         <Notice tone="bad" icon={<CircleAlert className="size-4" />}><LastFailed last={last} /></Notice>
       ) : null}
       <div className="flex flex-wrap gap-2 mb-3">
-        <Button size="sm" variant="primary" className={offsiteOn ? touch : half} icon={<HardDriveDownload className="size-4" />} loading={busy === "here"} disabled={!!busy || !!running} onClick={() => make(false)}>{t("bkNow")}</Button>
-        {offsiteOn && <Button size="sm" className={half} icon={<Send className="size-4" />} loading={busy === "off"} disabled={!!busy || !!running} onClick={() => make(true)}>{t("bkNowOffsite")}</Button>}
-        <Button size="sm" className={half} icon={<Upload className="size-4" />} loading={busy === "restore"} disabled={!!busy || !!running} onClick={() => file.current?.click()}>{t("bkUpload")}</Button>
+        <Button size="sm" variant="primary" className={offsiteOn ? touch : half} icon={<HardDriveDownload className="size-4" />} loading={busy === "here"} disabled={!!busy || locked} onClick={() => make(false)}>{t("bkNow")}</Button>
+        {offsiteOn && <Button size="sm" className={half} icon={<Send className="size-4" />} loading={busy === "off"} disabled={!!busy || locked} onClick={() => make(true)}>{t("bkNowOffsite")}</Button>}
+        <Button size="sm" className={half} icon={<Upload className="size-4" />} loading={restore.sending} disabled={!!busy || locked} onClick={() => file.current?.click()}>{t("bkUpload")}</Button>
       </div>
       {/* no list of endings: phones grey out the ones they do not know, and the content is checked anyway */}
       <input ref={file} type="file" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) upload(f); }} />
@@ -275,7 +326,7 @@ function Stored({ info, onInfo, reload, onTheirs }: { info: BackupInfo; onInfo: 
               </div>
               <div className="flex flex-wrap gap-2 sm:items-center sm:gap-1">
                 <a href={BASE + "backups/" + encodeURIComponent(f.name)} download className={buttonClass("quiet", "sm", cx(half, framed))}><Download className="size-4" />{t("download")}</a>
-                <Button size="sm" variant="quiet" className={cx(half, framed)} icon={<RotateCcw className="size-4" />} disabled={!!busy || !!running} onClick={() => restoreStored(f)}>{t("restore")}</Button>
+                <Button size="sm" variant="quiet" className={cx(half, framed)} icon={<RotateCcw className="size-4" />} disabled={!!busy || locked} onClick={() => restoreStored(f)}>{t("restore")}</Button>
                 {/* on a phone a bin in the corner: the row has room for two words */}
                 <ConfirmButton className="max-sm:absolute max-sm:top-2.5 max-sm:end-0 max-sm:size-11 max-sm:px-0 max-sm:gap-0 max-sm:text-ink3" icon={<Trash2 className="size-4" />} title={t("delete")} body={t("bkDeleteBody")}
                   onConfirm={() => api(`backups/${encodeURIComponent(f.name)}`, { method: "DELETE" }).then(reload).catch((e) => toast(e.message, "error"))}><span className="max-sm:sr-only">{t("delete")}</span></ConfirmButton>
@@ -284,7 +335,7 @@ function Stored({ info, onInfo, reload, onTheirs }: { info: BackupInfo; onInfo: 
           ))}
         </ul>
       )}
-      {last && !last.error && !running && (
+      {last && !last.error && !restore.running && (
         <div className="mt-3 pt-3 border-t border-hair text-[12px] leading-6 text-ink3">{t("bkRestoreOK").replace("{ago}", ago(last.at, lang))}<FileName name={last.from} /></div>
       )}
       <PassDialog open={!!ask} onClose={() => setAsk(null)} onSubmit={(pass) => ask!.run(pass).then(() => setAsk(null))} />
@@ -342,7 +393,7 @@ const localInput = (unix: number) => {
 };
 
 /** Point-in-time recovery (pgBackRest): the window, WAL archiving, the backups, and a restore to a moment. */
-function PointInTime() {
+function PointInTime({ info, restore, locked }: { info: BackupInfo; restore: Restore<number>; locked: boolean }) {
   const { t, lang, n } = useI18n();
   const toast = useToast();
   const confirm = useConfirm();
@@ -350,11 +401,12 @@ function PointInTime() {
   const [at, setAt] = useState("");
   const [busy, setBusy] = useState("");
   const load = useCallback(() => api<PITRInfo>("backups/pitr").then((r) => { setP(r); setAt((v) => v || localInput(Math.max(r.from, r.to - 3600))); }).catch(() => {}), []);
-  useEffect(() => { load(); }, [load]);
+  const l = info.lastMoment;
+  useEffect(() => { load(); }, [load, l?.at]); // again when one has run
   if (!p) return null;
-  const last = p.last && p.last.target ? (p.last.error
-    ? <p className="mt-3 text-[12.5px] text-bad [overflow-wrap:anywhere]">{fill(t("pitrLastFailed"), lang, { err: p.last.error }, { when: dateTime(p.last.target, lang) })}</p>
-    : <p className="mt-3 text-[12.5px] text-ink2">{t("pitrLastOK").replace("{when}", dateTime(p.last.target, lang)).replace("{ago}", ago(p.last.at, lang))}</p>) : null;
+  const last = l?.target ? (l.error
+    ? <p className="mt-3 text-[12.5px] text-bad [overflow-wrap:anywhere]">{fill(t("pitrLastFailed"), lang, { err: readable(l.error, lang).text }, { when: dateTime(l.target, lang) })}</p>
+    : <p className="mt-3 text-[12.5px] text-ink2">{t("pitrLastOK").replace("{when}", dateTime(l.target, lang)).replace("{ago}", ago(l.at, lang))}</p>) : null;
   if (!p.enabled) {
     return (
       <Panel icon={<History className="size-4" />} title={t("pitrTitle")} action={<Badge color="var(--color-ink3)">{t("off")}</Badge>}>
@@ -370,11 +422,10 @@ function PointInTime() {
   }
   const failing = p.failed > 0 && p.failed >= p.archived;
   const target = at ? Math.floor(new Date(at).getTime() / 1000) : 0;
-  const restore = async () => {
+  const goBack = async () => {
     if (!target || target < p.from || target > Date.now() / 1000) { toast(t("pitrOutOfRange").replace("{from}", dateTime(p.from, lang)), "error"); return; }
     if (!(await confirm({ title: t("pitrRestoreTitle"), body: t("pitrRestoreBody").replace("{when}", dateTime(target, lang)), danger: true, confirmLabel: t("pitrRestore") }))) return;
-    setBusy("restore");
-    api("backups/pitr/restore", { body: { to: target } }).then(() => toast(t("restartPanel"))).catch((e) => toast(e.message, "error")).finally(() => setBusy(""));
+    restore.begin(target, () => api("backups/pitr/restore", { body: { to: target } })).catch((e) => restore.setErr(e.message));
   };
   const backupNow = () => {
     setBusy("backup");
@@ -385,6 +436,15 @@ function PointInTime() {
       action={failing
         ? <Badge color="var(--bad)" icon={<CircleAlert className="size-3.5" />}>{t("pitrArchiveFailing")}</Badge>
         : <Badge color="var(--ok)" icon={<CircleCheck className="size-3.5" />}>{p.archived ? t("pitrArchived").replace("{ago}", ago(p.archived, lang)) : t("on")}</Badge>}>
+      {restore.running ? (
+        <Notice show tone="info" icon={<Loader2 className="size-4 animate-spin" />}>
+          <span className="block font-medium text-ink">{t("bkRestoring")}</span>
+          <span className="block text-[12px] text-ink3">{dateTime(restore.running, lang)}</span>
+          <span className="block text-[12.5px] text-ink2">{t("pitrRestoringHint")}</span>
+        </Notice>
+      ) : restore.err ? (
+        <Notice show tone="bad" icon={<CircleAlert className="size-4" />}><ErrText raw={restore.err} /></Notice>
+      ) : null}
       <p className="text-[12.5px] text-ink2 leading-relaxed max-w-[72ch]">{t("pitrHelp").replace("{min}", n(Math.round(p.every / 60)))}</p>
       {p.pending > 0 && <p className="mt-3 text-[12.5px] text-warn">{t("pitrPending").replace("{when}", dateTime(p.pending, lang))}</p>}
       {last}
@@ -393,8 +453,8 @@ function PointInTime() {
           <Label>{t("pitrMoment")}</Label>
           <Input type="datetime-local" step={1} dir="ltr" className="num" value={at} min={localInput(p.from)} max={localInput(p.to)} onChange={(e) => setAt(e.target.value)} />
         </label>
-        <Button variant="danger" className={half} icon={<RotateCcw className="size-4" />} loading={busy === "restore"} disabled={!!busy || !at || p.pending > 0} onClick={restore}>{t("pitrRestore")}</Button>
-        <Button className={half} icon={<HardDriveDownload className="size-4" />} loading={busy === "backup"} disabled={!!busy} onClick={backupNow}>{t("pitrBackupNow")}</Button>
+        <Button variant="danger" className={half} icon={<RotateCcw className="size-4" />} loading={restore.sending} disabled={!!busy || locked || !at || p.pending > 0} onClick={goBack}>{t("pitrRestore")}</Button>
+        <Button className={half} icon={<HardDriveDownload className="size-4" />} loading={busy === "backup"} disabled={!!busy || locked} onClick={backupNow}>{t("pitrBackupNow")}</Button>
       </div>
       {p.backups.length > 0 && (
         <ul className="mt-5 flex flex-col divide-y divide-hair border-t border-hair">

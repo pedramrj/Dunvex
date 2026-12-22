@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import { ShieldCheck } from "lucide-react";
 import { api, setStepUpHandler } from "../lib/api";
+import { said } from "../lib/errors";
 import { useI18n } from "../lib/i18n";
 import { Button, Dialog, Input, Label } from "./ui";
 
 /** Asks for the password (and the two-step code) again before a sensitive
  * action; the action that asked is sent once more after a confirmation. */
 export function StepUp({ totp }: { totp: boolean }) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const [open, setOpen] = useState(false);
   const [password, setPassword] = useState("");
   const [code, setCode] = useState("");
@@ -50,7 +51,7 @@ export function StepUp({ totp }: { totp: boolean }) {
           <Input type="password" autoComplete="current-password" className="mt-1.5" value={password} onChange={(e) => setPassword(e.target.value)} autoFocus /></label>
         {totp && <label><Label>{t("suCode")}</Label>
           <Input inputMode="numeric" autoComplete="one-time-code" dir="ltr" className="mt-1.5 num" maxLength={6} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} /></label>}
-        {err && <p role="alert" className="text-[13px] text-bad">{err}</p>}
+        {err && <p role="alert" className="text-[13px] text-bad">{said(err, lang)}</p>}
         <button type="submit" hidden />
       </form>
     </Dialog>

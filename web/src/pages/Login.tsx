@@ -8,6 +8,7 @@ import { Button, Input, Label } from "../components/ui";
 import { Logo } from "../components/Logo";
 import { Signature } from "../components/Signature";
 import { passkeyErrorKey, passkeysPossible, signInWithPasskey } from "../lib/passkey";
+import { dateTime } from "../lib/format";
 import { forgetRestore, justRestored } from "../lib/restored";
 
 /** The sign-in and setup cards: a console module, not a floating glass sheet. */
@@ -106,7 +107,7 @@ export function Login({ onDone: signedIn }: { onDone: () => void }) {
               title={need2fa ? t("twoFactor") : t("signIn")} sub={need2fa ? t("enterCode") : t("signInSub")} />
 
             {restored && !need2fa && (
-              <p role="status" className="mb-5 rounded-xl border border-primary/30 bg-primary/[.07] px-3.5 py-3 text-[13px] leading-6 text-ink">{t("bkRestoredSignIn")}</p>
+              <p role="status" className="mb-5 rounded-xl border border-primary/30 bg-primary/[.07] px-3.5 py-3 text-[13px] leading-6 text-ink">{restored.to ? t("pitrRestoredSignIn").replace("{when}", dateTime(restored.to, lang)) : t("bkRestoredSignIn")}</p>
             )}
             {!need2fa ? (
               <>

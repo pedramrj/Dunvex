@@ -23,6 +23,9 @@ export default {
   suPassword: "Parola",
   suCode: "Doğrulayıcı uygulamanızdaki 6 haneli kod",
   suConfirm: "Onayla ve devam et",
+  suWrongPassword: "Parola doğru değil",
+  suWrongCode: "Kod doğru değil",
+  suTooMany: "Çok fazla deneme; birkaç dakika sonra yeniden deneyin",
   spWeb: "Abonelik sayfası",
   spWebHint: "Bu konuşma abonelik sayfasından geldi; yanıt orada görünür ve Telegram botu gerekmez.",
 } satisfies Partial<Dict>;

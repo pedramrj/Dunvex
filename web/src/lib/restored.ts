@@ -4,12 +4,16 @@
 const KEY = "dvx-restored";
 const FRESH = 15 * 60_000;
 
-export const noteRestore = () => {
-  try { sessionStorage.setItem(KEY, String(Date.now())); } catch { /* storage blocked */ }
+/** to: the moment the database goes back to (Unix seconds); 0: a backup is restored. */
+export const noteRestore = (to = 0) => {
+  try { sessionStorage.setItem(KEY, JSON.stringify({ at: Date.now(), to })); } catch { /* storage blocked */ }
 };
 export const forgetRestore = () => {
   try { sessionStorage.removeItem(KEY); } catch { /* storage blocked */ }
 };
-export const justRestored = () => {
-  try { return Date.now() - Number(sessionStorage.getItem(KEY)) < FRESH; } catch { return false; }
+export const justRestored = (): { to: number } | null => {
+  try {
+    const n = JSON.parse(sessionStorage.getItem(KEY) ?? "null");
+    return n && Date.now() - n.at < FRESH ? { to: n.to } : null;
+  } catch { return null; }
 };

@@ -31,10 +31,21 @@ function target(raw: string): string {
   return m ? m[1] : "";
 }
 
-const rules: Rule[] = [
-  // the panel's own: its server gave no answer, or the password prompt was closed
-  [/^no answer from the panel's server$/, () => ({ k: "connNoAnswer" })],
+// What any action can end in: no answer, or not the panel's; the password prompt, closed or not
+// passed. Whole sentences only: they are also looked for in texts that may be the page's (see said).
+const anywhere: Rule[] = [
+  [/^no answer from the panel's server( \(status \d+\))?$/, () => ({ k: "connNoAnswer" })],
+  [/^something in front of the panel refused the request as too large \(status 413\)$/, () => ({ k: "errProxyTooLarge", fix: "errProxyTooLargeFix" })],
+  [/^the server answered with status (\d+) and no reason$/, (m) => ({ k: "errNoReason", fix: "errNoReasonFix", n: { n: m[1] } })],
   [/^confirm your password to do this$/, () => ({ k: "errNotConfirmed" })],
+  [/^the password is not right$/, () => ({ k: "suWrongPassword" })],
+  [/^the code is not right$/, () => ({ k: "suWrongCode" })],
+  [/^enter the 6-digit code from your authenticator app$/, () => ({ k: "enterCode" })],
+  [/^too many attempts, try again in a few minutes$/, () => ({ k: "suTooMany" })],
+];
+
+const rules: Rule[] = [
+  ...anywhere,
   // putting a backup back
   [/the database from before could not be put back/i, () => ({ k: "errNotPutBack", fix: "errNotPutBackFix" })],
   [/files of the backup could not be taken out again/i, () => ({ k: "errFilesStay", fix: "errRestoreCutOffFix" })],
@@ -47,7 +58,7 @@ const rules: Rule[] = [
   [/the database is not on this server: its own server keeps its backups/i, () => ({ k: "errPitrElsewhere" })],
   [/(pg_\w+) is not installed on this server/i, (m) => ({ k: "errPgTool", fix: "errPgToolFix", v: { core: m[1] } })],
   [/^no restore: /i, () => ({ k: "errRestoreNotBegun", fix: "errRestoreNotBegunFix" })],
-  [/the restore was interrupted (\d+) times/i, (m) => ({ k: "errRestoreCutOff", fix: "errRestoreCutOffFix", n: { n: m[1] } })],
+  [/the restore was (?:interrupted|cut off) (\d+) times/i, (m) => ({ k: "errRestoreCutOff", fix: "errRestoreCutOffFix", n: { n: m[1] } })],
   [/the backup is damaged|the (?:backup|database|JSON file|\.\w+ file) cannot be (?:read|opened)|the backup's manifest is damaged|the backup has a file outside its folders/i, () => ({ k: "errBackupDamaged", fix: "errBackupDamagedFix" })],
   // bringing users from another panel
   [/this is a Dunvex backup/i, () => ({ k: "errDunvexBackup", fix: "errDunvexBackupFix" })],
@@ -92,8 +103,19 @@ export function fill(text: string, lang: Lang, v?: Record<string, string>, n?: R
 
 /** A raw error as a readable sentence for lang. */
 export function readable(raw: string, lang: Lang, about?: ErrAbout): Readable {
+  return find(rules, raw, lang, about);
+}
+
+/** What a message or a prompt says: the errors any action can end in, in lang. Another text
+ *  stays as it is: it may be one of the page's. */
+export function said(text: string, lang: Lang): string {
+  const r = find(anywhere, text, lang);
+  return r.known ? r.text + (r.fix ? (lang === "zh" ? "。" : ". ") + r.fix : "") : text;
+}
+
+function find(list: Rule[], raw: string, lang: Lang, about?: ErrAbout): Readable {
   const s = (raw ?? "").trim();
-  for (const [re, f] of rules) {
+  for (const [re, f] of list) {
     const m = re.exec(s);
     if (m) {
       const r = f(m, about);
