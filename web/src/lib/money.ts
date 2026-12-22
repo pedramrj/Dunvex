@@ -4,6 +4,7 @@
 
 import { useMemo } from "react";
 import { useSession } from "../App";
+import { latinDigits } from "./digits";
 import { useI18n } from "./i18n";
 import { numberTag, type Lang } from "./langs";
 
@@ -89,8 +90,7 @@ export function inputText(v: number, c: Currency): string {
 
 /** What someone typed, in the currency's smallest unit: "5.5" → 550 (any digits, either decimal mark). */
 export function parseAmount(text: string, c: Currency): number {
-  let s = text.replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x06f0)).replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x0660));
-  s = s.replace(/[٫,](?=\d{1,2}$)/, ".").replace(/[^\d.]/g, "");
+  const s = latinDigits(text).replace(/[٫,](?=\d{1,2}$)/, ".").replace(/[^\d.]/g, "");
   const [i, f = ""] = s.split(".");
   const frac = c.decimals ? (f + "0".repeat(c.decimals)).slice(0, c.decimals) : "";
   return Math.max(0, parseInt((i || "0") + frac, 10) || 0);

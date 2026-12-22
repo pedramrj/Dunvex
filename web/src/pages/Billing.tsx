@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { BadgeCheck, CalendarDays, Check, ChevronLeft, ChevronRight, Clock, CreditCard, Download, ExternalLink, Pencil, Plus, Receipt, Search, ShoppingBag, Trash2, Wallet, X } from "lucide-react";
 import { api, BASE, type BillingSettings, type BillingSummary, type Inbound, type Order, type OrderStatus, type OrderTotals, type Plan, type WalletTx } from "../lib/api";
+import { digits } from "../lib/digits";
 import { ago, bytes, cx, date, dateTime, GB } from "../lib/format";
 import { monthLabel, monthRange, periodBounds, type Period } from "../lib/period";
 import { usePaged } from "../lib/usePaged";
@@ -323,7 +324,7 @@ function PlanSheet({ plan, onClose, onSaved }: { plan: Plan; onClose: () => void
       .catch((e) => toast(e.message, "error"))
       .finally(() => setBusy(false));
   };
-  const num = (v: string) => Math.max(0, parseInt(v.replace(/[^\d]/g, ""), 10) || 0);
+  const num = (v: string) => Math.max(0, parseInt(digits(v), 10) || 0);
   return (
     <Sheet open onClose={onClose} title={p.id ? t("editPlan") : t("newPlan")}
       footer={<div className="flex gap-2"><Button variant="primary" loading={busy} onClick={save}>{t("save")}</Button><Button onClick={onClose}>{t("cancel")}</Button></div>}>
@@ -407,7 +408,7 @@ function Payments({ initial, onSaved }: { initial: BillingSettings; onSaved: () 
           </div>
           {s.currencyCode !== initial.currencyCode && <p role="status" className="text-[12.5px] leading-6 text-warn">{t("baseCurrencyWarn")}</p>}
           <label><Label>{t("supportLink")}</Label><Input dir="ltr" className="sensitive" value={s.support} onChange={(e) => set("support", e.target.value)} /></label>
-          <label><Label>{t("orderHours")}</Label><Input inputMode="numeric" dir="ltr" className="num w-32" value={String(s.orderHours)} onChange={(e) => set("orderHours", parseInt(e.target.value, 10) || 0)} /></label>
+          <label><Label>{t("orderHours")}</Label><Input inputMode="numeric" dir="ltr" className="num w-32" value={String(s.orderHours)} onChange={(e) => set("orderHours", parseInt(digits(e.target.value), 10) || 0)} /></label>
         </div>
       </Panel>
       <Panel title={t("currencies")} sub={t("currenciesHint")} icon={<Wallet className="size-4" />}>
@@ -426,7 +427,7 @@ function Payments({ initial, onSaved }: { initial: BillingSettings; onSaved: () 
               <div key={i} className="grid grid-cols-[1fr_1fr_88px_auto] gap-2 items-center">
                 <Input dir="ltr" className="mono" aria-label={t("currencyCode")} placeholder={t("currencyCode")} maxLength={5} value={c.code} onChange={(e) => own(i, "code", e.target.value.toUpperCase().replace(/[^A-Z]/g, ""))} />
                 <Input dir="auto" aria-label={t("currencySymbol")} placeholder={t("currencySymbol")} maxLength={12} value={c.symbol ?? ""} onChange={(e) => own(i, "symbol", e.target.value)} />
-                <Input dir="ltr" className="num" inputMode="numeric" aria-label={t("currencyDecimals")} placeholder={t("currencyDecimals")} value={String(c.decimals)} onChange={(e) => own(i, "decimals", Math.min(6, parseInt(e.target.value, 10) || 0))} />
+                <Input dir="ltr" className="num" inputMode="numeric" aria-label={t("currencyDecimals")} placeholder={t("currencyDecimals")} value={String(c.decimals)} onChange={(e) => own(i, "decimals", Math.min(6, parseInt(digits(e.target.value), 10) || 0))} />
                 <IconButton label={t("delete")} tone="danger" onClick={() => setS((x) => ({ ...x, customCurrencies: x.customCurrencies.filter((_, j) => j !== i), currencies: x.currencies.filter((code) => code !== c.code || code === x.currencyCode) }))}><Trash2 className="size-4" /></IconButton>
               </div>
             ))}
@@ -484,7 +485,7 @@ function Payments({ initial, onSaved }: { initial: BillingSettings; onSaved: () 
       <Panel title={t("resellerWallet")} icon={<Wallet className="size-4" />}>
         <div className="flex flex-col gap-4">
           <Toggle checked={s.wallet} onChange={(v) => set("wallet", v)} label={t("resellerWallet")} hint={t("resellerWalletHint")} />
-          <label><Label>{t("discount")}</Label><Input inputMode="numeric" dir="ltr" className="num w-32" value={String(s.discount)} onChange={(e) => set("discount", Math.min(90, parseInt(e.target.value, 10) || 0))} /></label>
+          <label><Label>{t("discount")}</Label><Input inputMode="numeric" dir="ltr" className="num w-32" value={String(s.discount)} onChange={(e) => set("discount", Math.min(90, parseInt(digits(e.target.value), 10) || 0))} /></label>
         </div>
       </Panel>
       <div className="xl:col-span-2 flex justify-end"><Button variant="primary" loading={busy} onClick={save}>{t("save")}</Button></div>

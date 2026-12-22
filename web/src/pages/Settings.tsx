@@ -4,6 +4,7 @@ import {
   Languages, Search, UserCog, Users as UsersIcon, Waves, Webhook,
 } from "lucide-react";
 import { api, VERSION, type Admin, type CoreStatus, type Role } from "../lib/api";
+import { digits } from "../lib/digits";
 import { GB, bytes, cx, date, duration } from "../lib/format";
 import { useI18n, type Calendar, type Key, type Lang } from "../lib/i18n";
 import { langInfo } from "../lib/langs";
@@ -310,7 +311,7 @@ function SecurityTab() {
               <p className="text-[13.5px] text-ink2">{t("scanQr")}</p>
               <bdi dir="ltr" className="mono text-[12px] text-ink3 break-all select-all sensitive">{setup.secret}</bdi>
               <div className="flex gap-2">
-                <Input value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))} inputMode="numeric" dir="ltr" placeholder="123456" className="mono text-center tracking-[.3em] max-w-44" aria-label={t("code")} />
+                <Input value={code} onChange={(e) => setCode(digits(e.target.value, 6))} inputMode="numeric" dir="ltr" placeholder="123456" className="mono text-center tracking-[.3em] max-w-44" aria-label={t("code")} />
                 <Button variant="primary" disabled={code.length !== 6} onClick={() => api("account/2fa/enable", { method: "POST", body: { code } }).then(() => { toast(t("saved")); setSetup(null); setCode(""); reload(); }).catch((e) => toast(e.message, "error"))}>{t("enable2fa")}</Button>
               </div>
             </div>
@@ -319,7 +320,7 @@ function SecurityTab() {
         {on && (
           <div className="grid sm:grid-cols-[1fr_1fr_auto] gap-3 items-end">
             <label><Label>{t("currentPassword")}</Label><Input type="password" dir="ltr" value={off.password} onChange={(e) => setOff({ ...off, password: e.target.value })} /></label>
-            <label><Label>{t("code")}</Label><Input dir="ltr" inputMode="numeric" className="mono" value={off.code} onChange={(e) => setOff({ ...off, code: e.target.value.replace(/\D/g, "").slice(0, 6) })} /></label>
+            <label><Label>{t("code")}</Label><Input dir="ltr" inputMode="numeric" className="mono" value={off.code} onChange={(e) => setOff({ ...off, code: digits(e.target.value, 6) })} /></label>
             <Button variant="danger" icon={<ShieldOff className="size-4" />} disabled={!off.password} onClick={() => api("account/2fa/disable", { method: "POST", body: off }).then(() => { toast(t("saved")); setOff({ password: "", code: "" }); reload(); }).catch((e) => toast(e.message, "error"))}>{t("disable2fa")}</Button>
           </div>
         )}

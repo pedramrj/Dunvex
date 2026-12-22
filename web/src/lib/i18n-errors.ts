@@ -73,6 +73,10 @@ export const errorsFa = {
   errReset: "اتصال وسط کار قطع شد",
   errAuth: "درخواست رد شد: کلید یا توکن نادرست است",
   errNotConfirmed: "کاری انجام نشد، چون رمز عبور تأیید نشد",
+  errSetupLink: "این لینک راه‌اندازی معتبر نیست",
+  errSetupLinkFix: "برای لینک درست، روی سرور dunvex info را اجرا کنید",
+  errSetupDone: "راه‌اندازی قبلاً انجام شده است؛ صفحه را دوباره باز کنید و وارد شوید",
+  errPassIsName: "رمز عبور نباید همان نام کاربری باشد",
 };
 
 export const errorsEn: typeof errorsFa = {
@@ -147,4 +151,8 @@ export const errorsEn: typeof errorsFa = {
   errReset: "The connection dropped midway",
   errAuth: "Rejected: the key or token is wrong",
   errNotConfirmed: "Nothing was done: the password was not confirmed",
+  errSetupLink: "This setup link is not valid",
+  errSetupLinkFix: "Run dunvex info on the server for the right one",
+  errSetupDone: "The setup is already done: load the page again and sign in",
+  errPassIsName: "The password must not be the same as the username",
 };

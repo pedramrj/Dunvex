@@ -72,4 +72,8 @@ export default {
   errReset: "连接在中途断开",
   errAuth: "被拒绝：密钥或令牌错误",
   errNotConfirmed: "未执行任何操作：密码未经确认",
+  errSetupLink: "此设置链接无效",
+  errSetupLinkFix: "请在服务器上运行 dunvex info 获取正确的链接",
+  errSetupDone: "设置已经完成：请刷新页面并登录",
+  errPassIsName: "密码不能与用户名相同",
 } satisfies Partial<Dict>;
