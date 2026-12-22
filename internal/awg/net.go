@@ -1,6 +1,7 @@
 package awg
 
 import (
+	"errors"
 	"fmt"
 	"net"
 	"os"
@@ -49,14 +50,30 @@ type natRules struct {
 
 var private = []string{"10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10", "169.254.0.0/16"}
 
+// addNAT adds the rules with iptables, else with nft. Enterprise Linux 10 has an iptables
+// that can do nothing: the kernel's part for it is a package of its own there.
 func addNAT(iface, subnet string) (natRules, error) {
-	if _, err := exec.LookPath("iptables"); err == nil {
-		return iptablesNAT(iface, subnet)
+	var failed error
+	for _, way := range []struct {
+		tool string
+		add  func(iface, subnet string) (natRules, error)
+	}{{"iptables", iptablesNAT}, {"nft", nftNAT}} {
+		if _, err := exec.LookPath(way.tool); err != nil {
+			continue
+		}
+		rules, err := way.add(iface, subnet)
+		if err == nil {
+			return rules, nil
+		}
+		if failed != nil {
+			err = fmt.Errorf("%w; %w", failed, err)
+		}
+		failed = err
 	}
-	if _, err := exec.LookPath("nft"); err == nil {
-		return nftNAT(iface, subnet)
+	if failed == nil {
+		failed = errors.New("neither iptables nor nft is installed; AmneziaWG needs one of them for NAT")
 	}
-	return natRules{}, fmt.Errorf("neither iptables nor nft is installed; AmneziaWG needs one of them for NAT")
+	return natRules{}, failed
 }
 
 func iptablesNAT(iface, subnet string) (natRules, error) {
