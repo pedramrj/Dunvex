@@ -17,6 +17,7 @@ type Pending struct {
 	To     int64  `json:"to"`               // the moment (Unix seconds)
 	Tries  int    `json:"tries,omitempty"`  // how often it was begun
 	Safety string `json:"safety,omitempty"` // the pg_dump copy of the database from before it
+	NoCopy string `json:"noCopy,omitempty"` // why there is none: the database was damaged
 	Line   uint64 `json:"line,omitempty"`   // the timeline the database was on when pgBackRest began (0: it has not)
 	Failed string `json:"failed,omitempty"` // why the last try failed, where it could not be undone either
 }
@@ -41,6 +42,9 @@ func ReadPending(home string) *Pending {
 	}
 	return p
 }
+
+// Begun says whether pgBackRest may have been at work on the database's files for it.
+func (p *Pending) Begun() bool { return p.Tries > 1 || p.Line > 0 }
 
 // Save keeps the restore for the next start of the service.
 func (p *Pending) Save(home string) error {

@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/pedramrj/dunvex/internal/backup"
+	"github.com/pedramrj/dunvex/internal/pgtest"
 	"github.com/pedramrj/dunvex/internal/store"
 	_ "modernc.org/sqlite"
 )
@@ -124,6 +125,29 @@ func TestRestoreRefusesWhatIsNotADunvexBackup(t *testing.T) {
 	}
 	if backup.RestoreStaged(srv.Home, st) != nil {
 		t.Error("a restore is staged for the next start")
+	}
+}
+
+// A damaged database cannot be copied first, so the page restores nothing over it, and
+// it says what does (the same words as dunvex db restore).
+func TestNoRestoreOverADamagedDatabase(t *testing.T) {
+	srv, st, owner, _ := safetyServer(t)
+	if err := st.CheckTools(); err != nil {
+		t.Skip("no pg_dump / pg_restore here (embedded PostgreSQL has none): ", err)
+	}
+	file := filepath.Join(t.TempDir(), "monday.dump")
+	if err := st.Backup(file); err != nil {
+		t.Fatal(err)
+	}
+	data, _ := os.ReadFile(file)
+	pgtest.Damage(t, st.DSN(), "events")
+	code, out := owner.restore("monday.dump", data)
+	msg, _ := out["error"].(string)
+	if code != 500 || !strings.HasPrefix(msg, "no restore: the database is damaged: ERROR: invalid page") || !strings.Contains(msg, "dunvex db restore --no-copy <file>") {
+		t.Errorf("%d %q", code, msg)
+	}
+	if left, _ := filepath.Glob(filepath.Join(srv.Home, "backups", "*")); len(left) != 0 || backup.Staged(srv.Home) {
+		t.Errorf("staged: %v, in the backups: %v", backup.Staged(srv.Home), left)
 	}
 }
 

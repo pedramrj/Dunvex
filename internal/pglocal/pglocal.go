@@ -35,6 +35,7 @@ type Cluster struct {
 	hold *os.File
 	was  uint64 // the timeline the database was on before that work (0: not known)
 	lost bool   // it is neither what it was nor at the moment (see replay)
+	dead bool   // it is of no use any more: it did not start (Ensure), or it lets nobody in
 }
 
 func (c Cluster) String() string { return c.Version + "/" + c.Name }
@@ -178,6 +179,7 @@ func Newest() (Cluster, error) {
 func (c *Cluster) Ensure() error {
 	if !c.Online {
 		if err := c.Ctl("start"); err != nil {
+			c.dead = true
 			return err
 		}
 		c.Online = true

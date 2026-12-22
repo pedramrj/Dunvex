@@ -24,6 +24,7 @@ import (
 	"sync"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 // Magic bytes of the files a restore takes.
@@ -65,6 +66,10 @@ func (s *Store) Empty() (bool, error) {
 	return true, nil
 }
 
+// ErrDamaged is a database that PostgreSQL cannot read any more, or not all of it (a
+// bad sector, a power cut): no copy of it can be made, and a restore is what repairs it.
+var ErrDamaged = errors.New("the database is damaged")
+
 // Backup writes the panel's tables to path (which must not exist) with
 // pg_dump. The panel keeps writing meanwhile: pg_dump reads one consistent
 // snapshot. The analytics series (they can be large; point-in-time recovery
@@ -91,9 +96,57 @@ func (s *Store) dumpTables(path string, tables []string) error {
 	}
 	if out, err := cmd.CombinedOutput(); err != nil {
 		os.Remove(tmp)
+		if damage := s.damaged(tables); damage != nil {
+			return damage
+		}
 		return fmt.Errorf("pg_dump: %v: %s", err, toolError(out))
 	}
 	return os.Rename(tmp, path)
+}
+
+// Damaged is what PostgreSQL says where it cannot read what a backup holds, as
+// ErrDamaged (nil: it reads it all).
+func (s *Store) Damaged() error { return s.damaged(Tables()) }
+
+// damaged reads what pg_dump reads of the tables. pg_dump's own words do not tell damage
+// from any other failure: they have no code in them, and may be in the server's language.
+func (s *Store) damaged(tables []string) error {
+	ctx := context.Background()
+	conn, err := pgx.Connect(ctx, s.dsn)
+	if err == nil {
+		defer conn.Close(ctx)
+		var names []string // the catalogs, these tables, and the counters of their ids
+		rows, _ := conn.Query(ctx, `SELECT c.oid::regclass::text FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+			WHERE (n.nspname = 'pg_catalog' AND c.relkind = 'r' OR n.nspname = 'public' AND (c.relkind = 'S' OR c.relname = ANY($1)))
+			AND has_table_privilege(c.oid, 'SELECT')`, tables)
+		names, err = pgx.CollectRows(rows, pgx.RowTo[string])
+		for i := 0; err == nil && i < len(names); i++ {
+			_, err = conn.PgConn().CopyTo(ctx, io.Discard, `COPY (SELECT * FROM `+names[i]+`) TO STDOUT`)
+		}
+	}
+	return damage(err)
+}
+
+// damage is err as ErrDamaged, where PostgreSQL says with it that it cannot use its data
+// or cannot read it, or that a file is gone (nil: it says something else; a library that
+// is not installed has that last code too, and is no data).
+func damage(err error) error {
+	var pe *pgconn.PgError
+	if errors.As(err, &pe) && (strings.HasPrefix(pe.Code, "XX") || pe.Code == "58030" || pe.Code == "58P01" && pe.File != "dfmgr.c") {
+		return fmt.Errorf("%w: %w", ErrDamaged, pe)
+	}
+	return nil
+}
+
+// Unusable is what PostgreSQL says where a database does not open because of the database
+// itself (nil: its data is there, and something else is wrong: the password, too many
+// connections, a full disk).
+func Unusable(err error) error {
+	var pe *pgconn.PgError
+	if errors.As(err, &pe) && !strings.HasPrefix(pe.Code, "28") && !strings.HasPrefix(pe.Code, "53") && pe.Code != "42501" {
+		return pe
+	}
+	return nil
 }
 
 // Release is the running Dunvex ("v1.46.0"), set by main. The service also notes
@@ -400,6 +453,17 @@ func (s *Store) RestoreFile(path string) ([]TableCount, error) {
 // the backup's other files in place): it runs when the new database is there
 // and usable, and its failure brings the old one back.
 func (s *Store) RestoreFileThen(path string, then func() error) ([]TableCount, error) {
+	return s.restoreFile(path, then, true)
+}
+
+// RestoreWithoutCopy is RestoreFileThen for a damaged database, of which no copy can be
+// made first. What does not load still changes nothing, but a failure after that cannot
+// be undone (ErrNotPutBack).
+func (s *Store) RestoreWithoutCopy(path string, then func() error) ([]TableCount, error) {
+	return s.restoreFile(path, then, false)
+}
+
+func (s *Store) restoreFile(path string, then func() error, copied bool) ([]TableCount, error) {
 	if then == nil {
 		then = func() error { return nil }
 	}
@@ -423,9 +487,11 @@ func (s *Store) RestoreFileThen(path string, then func() error) ([]TableCount, e
 		return nil, err
 	}
 	old := filepath.Join(dir, "before.dump")
-	if err := s.Backup(old); err != nil {
-		os.RemoveAll(dir)
-		return nil, fmt.Errorf("no restore: the safety copy of the current database failed: %w", err)
+	if copied {
+		if err := s.Backup(old); err != nil {
+			os.RemoveAll(dir)
+			return nil, fmt.Errorf("no restore: the safety copy of the current database failed: %w", err)
+		}
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -442,7 +508,9 @@ func (s *Store) RestoreFileThen(path string, then func() error) ([]TableCount, e
 			}
 		}
 	}
-	if loaded {
+	if loaded && !copied {
+		err = fmt.Errorf("%w; and %w: there is no copy of it", err, ErrNotPutBack)
+	} else if loaded {
 		all := map[string]bool{}
 		for _, t := range Tables() {
 			all[t] = true

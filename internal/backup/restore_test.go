@@ -126,7 +126,7 @@ func TestRestoreBundleIsAllOrNothing(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := up.restore(st, Dirs(home), unlisted); err == nil || !strings.Contains(err.Error(), c.want) {
+		if _, err := up.restore(st.RestoreFileThen, Dirs(home), unlisted); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: %v", c.name, err)
 		}
 		untouched(t, c.name, st, home)
@@ -140,7 +140,7 @@ func TestRestoreBundleIsAllOrNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	untouched(t, "only checked", st, home)
-	if _, err := up.restore(st, Dirs(home), unlisted); err != nil {
+	if _, err := up.restore(st.RestoreFileThen, Dirs(home), unlisted); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := st.UserByName("theirs"); err != nil || countAdmins(st) != 1 {
@@ -428,6 +428,42 @@ func TestARestoreOverOneThatWasCutOff(t *testing.T) {
 		}
 		leftovers(t, home)
 	}
+}
+
+// A damaged database cannot be copied first (dunvex db restore --no-copy). When such a
+// restore is cut off and then fails, nobody knows what is here: "nothing was changed"
+// would be wrong, and there is no copy to look for.
+func TestARestoreWithoutACopy(t *testing.T) {
+	st, home := myPanel(t)
+	pgtest.Damage(t, st.DSN(), "events")
+	monday := bundleOf(t, oldPanel(t, theirOwner, theirUser))
+	if o, err := RestoreNow(home, st, monday, "monday.tar", NoCopy); err != nil || o.Error != "" {
+		t.Fatalf("%+v %v", o, err)
+	}
+	if _, err := st.UserByName("theirs"); err != nil || st.Damaged() != nil {
+		t.Errorf("after it: %v %v", err, st.Damaged())
+	}
+	leftovers(t, home)
+
+	st, home = myPanel(t)
+	if err := Stage(home, monday, "monday.tar", NoCopy); err != nil {
+		t.Fatal(err)
+	}
+	cutOff(t, st, home)
+	os.Truncate(filepath.Join(home, "backups", "restore-staged"), 100)
+	if o := RestoreStaged(home, st); o == nil || !o.Broken || !strings.Contains(o.Error, "there is no copy of it") || strings.Contains(o.String(), "nothing was changed") {
+		t.Errorf("%+v: %s", o, o)
+	}
+	leftovers(t, home)
+
+	// the one that replaces it has a copy: of what the first one left
+	Stage(home, monday, "monday.tar", NoCopy)
+	cutOff(t, st, home)
+	copied := copyOfMine(t, home)
+	if o, err := RestoreNow(home, st, oldPanel(t, theirUser), "no owner.db", copied); err != nil || o.Error == "" || o.Broken {
+		t.Errorf("%+v %v", o, err)
+	}
+	untouched(t, "back to the copy", st, home)
 }
 
 // Two that would do the same restore (`dunvex db restore`, and the service that

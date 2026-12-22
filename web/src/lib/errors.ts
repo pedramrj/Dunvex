@@ -47,8 +47,11 @@ const anywhere: Rule[] = [
 const rules: Rule[] = [
   ...anywhere,
   // putting a backup back
-  [/the database from before could not be put back/i, () => ({ k: "errNotPutBack", fix: "errNotPutBackFix" })],
+  [/the database from before could not be put back(.*there is no copy of it)?/i, (m) => ({ k: "errNotPutBack", fix: m[1] ? "errNotPutBackNoCopy" : "errNotPutBackFix" })],
   [/files of the backup could not be taken out again/i, () => ({ k: "errFilesStay", fix: "errRestoreCutOffFix" })],
+  [/^no restore: the database is damaged/i, () => ({ k: "errDamaged", fix: "errDamagedFix" })],
+  [/^choose an earlier moment: at this one too, the database is damaged/i, () => ({ k: "errStillDamaged", fix: "errStillDamagedFix" })],
+  [/^there is no copy of the database from before this restore/i, () => ({ k: "errNoCopy" })],
   [/this is a backup of (.+?), not of Dunvex: bring its (\d+) users/i, (m) => ({ k: "errOtherPanel", fix: "errOtherPanelFix", v: { panel: m[1] }, n: { n: m[2] } })],
   [/this is not a Dunvex backup/i, () => ({ k: "errNotDunvex", fix: "errNotDunvexFix" })],
   [/this backup has no owner account in it/i, () => ({ k: "errNoOwner", fix: "errNoOwnerFix" })],

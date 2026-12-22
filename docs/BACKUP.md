@@ -76,6 +76,9 @@ A restore is **all or nothing**:
 - The database and the files go in together. If either cannot, both stay as they were, and the page says why. A restore
   cut off in the middle (the server lost power, say) runs again from the beginning at the next start, three times at
   most.
+- When the database is damaged, no copy of it can be kept, so the restore is refused and the page says that. Go back to a
+  moment from before the damage (below), or run `dunvex db restore --no-copy <file>` on the server to restore the backup
+  without that copy.
 - The page shows how the last restore went, and the events keep it. The accounts come from the backup too: when it does
   not know your sign-in, the sign-in page says that the backup is restored and asks for the username and password from it.
 
@@ -138,8 +141,9 @@ mistake. It shows the window, when the last change was archived and its own back
 differential one daily; **Back up now** takes one). Pick a moment and **Restore to this moment**: the panel keeps a
 copy of the database as it is (`before-restore-pitr-…` in the list above: restoring it undoes this), restarts, and
 restores before it serves again. The page waits for it and says how it went. A restore that fails is undone, and one that
-is cut off is finished at the panel's next start. These backups stay on the server: the ones above, sent off it, are what
-a lost server needs. See [DATABASE.md](DATABASE.md).
+is cut off is finished at the panel's next start. A database that is damaged cannot be copied: it goes back without that
+copy, and the page says so. These backups stay on the server: the ones above, sent off it, are what a lost server needs.
+See [DATABASE.md](DATABASE.md).
 
 A pg_dump backup holds the panel's own tables; the analytics series are left out (point-in-time recovery keeps them).
 
@@ -149,7 +153,7 @@ All owner only.
 
 | Method | Path | |
 | --- | --- | --- |
-| GET | `/backups` | Settings (secrets left out), the backups on the server, recent runs, the next one (0 until the panel has an owner), and `lastRestore`: `at`, `from`, `rows`, or the `error` that stopped it (nothing was changed, unless it is `broken` too: then the database from before did not go back either, or files of the backup are still here). `lastMoment` is the last restore to a moment (`at`, `target`, `error`), and `restoring` says whether a restore of either kind is being prepared or waits for the restart: ask for it when the answer to one got lost |
+| GET | `/backups` | Settings (secrets left out), the backups on the server, recent runs, the next one (0 until the panel has an owner), and `lastRestore`: `at`, `from`, `rows`, or the `error` that stopped it (nothing was changed, unless it is `broken` too: then the database from before did not go back either, or files of the backup are still here). `lastMoment` is the last restore to a moment (`at`, `target`, `error`, and a `note` when there is no copy of the database from before it), and `restoring` says whether a restore of either kind is being prepared or waits for the restart: ask for it when the answer to one got lost |
 | PUT | `/backups/settings` | `hours`, `keep`, `telegram`, `passphrase` / `clearPassphrase`, `s3` (`endpoint`, `region`, `bucket`, `prefix`, `access`, `secret`) / `clearS3` |
 | POST | `/backups` | Make one now; `{"offsite": true}` sends it too |
 | POST | `/backups/check-bucket` | Write a test file to a bucket (the saved secret when none is given) |

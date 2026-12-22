@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -52,7 +53,8 @@ esac`,
 echo "17 main $PORT $is postgres $S/data $S/log"`,
 	"pg_ctlcluster": `did pg "$3"
 case "$3" in
-start) [ -e $S/data/global/pg_control ] || { echo 'could not open file "global/pg_control"' >&2; exit 1; }
+start) rm -f $S/data/postmaster.pid
+	case "$(cat $S/data/global/pg_control)" in ''|*[!0-9]*) echo 'incorrect checksum in control file' >&2; exit 1 ;; esac
 	touch $S/online
 	at start
 	[ -e $S/online ] && [ -e $S/data/recovery.signal ] || exit 0
@@ -63,11 +65,11 @@ start) [ -e $S/data/global/pg_control ] || { echo 'could not open file "global/p
 	at last
 	echo $n >$S/data/global/pg_control
 	at ended ;;
-stop) rm -f $S/online ;;
+stop) at stop; rm -f $S/online ;;
 esac`,
 	"runuser": `shift 3; exec "$@"`,
 	"psql": `q=$(cat)
-[ -e $S/online ] || { echo 'connection refused' >&2; exit 2; }
+[ -e $S/online ] && [ ! -e $S/deaf ] || { echo 'connection refused' >&2; exit 2; }
 case "$q" in
 *pg_is_in_recovery*) [ -e $S/data/recovery.signal ] && echo t || echo f ;;
 *pg_control_checkpoint*) cat $S/data/global/pg_control ;;
@@ -87,9 +89,9 @@ repo-ls) at ls
 	done
 	echo '}' ;;
 repo-get) cat "$S/repo/$path" || exit 55 ;;
-check) did check; [ -e $S/online ] || exit 56; at check ;;
+check) did check; [ -e $S/online ] && [ ! -e $S/deaf ] || exit 56; at check ;;
 backup) did backup $type; at backup ;;
-restore) [ ! -e $S/online ] || { echo 'ERROR: [038]: unable to restore while PostgreSQL is running' >&2; exit 38; }
+restore) [ ! -e $S/online ] && [ ! -e $S/data/postmaster.pid ] || { echo 'ERROR: [038]: unable to restore while PostgreSQL is running' >&2; exit 38; }
 	exec 8>$S/restoring; flock -n 8 || { echo 'ERROR: [050]: unable to acquire lock on file' >&2; exit 50; }
 	did restore $type $target
 	echo "$type $set $line" >>$S/way
@@ -557,7 +559,7 @@ func TestOnlyThePanelDoesAWaitingMomentRestore(t *testing.T) {
 func TestDBRestoreReplacesAWaitingMomentRestore(t *testing.T) {
 	m := newMomentServer(t)
 	os.WriteFile(pglocal.PendingFile(m.home), []byte(strconv.FormatInt(m.to, 10)), 0o600)
-	if err := dbRestore(m.home, oldDatabase(t, theirs...)); err != nil {
+	if err := dbRestore(m.home, oldDatabase(t, theirs...), false); err != nil {
 		t.Fatal(err)
 	}
 	m.did()
@@ -582,7 +584,7 @@ func TestNoDBRestoreIntoAnUnfinishedMoment(t *testing.T) {
 	}
 	m.put("online", "") // PostgreSQL's own service
 	m.did()
-	err := dbRestore(m.home, oldDatabase(t, theirs...))
+	err := dbRestore(m.home, oldDatabase(t, theirs...), false)
 	if err == nil || !strings.Contains(err.Error(), "is at work, or was cut off: the service goes on with it when it starts") {
 		t.Errorf("%v", err)
 	}
@@ -619,6 +621,328 @@ func (m *momentServer) undid(backups ...kept) {
 	m.archived("0000000200000000/000000020000000000000008-0a1b.zst", 5, "")
 	m.archived("00000002.history", 1000, "1\t0/7000000\tbefore 2026-12-01 10:00:00+00\n")
 	m.on(2)
+}
+
+// down is PostgreSQL gone down with damaged files (its control file holds what is
+// given; "": there is none).
+func (m *momentServer) down(control string) {
+	os.Remove(filepath.Join(m.dir, "online"))
+	m.put("data/global/pg_control", control)
+	if control == "" {
+		os.Remove(filepath.Join(m.dir, "data/global/pg_control"))
+	}
+	m.put("data/postmaster.pid", "4711\n")
+}
+
+// shut is a PostgreSQL that runs with damaged files and lets nobody in, until pgBackRest puts
+// them back.
+func (m *momentServer) shut() {
+	m.t.Helper()
+	db, err := sql.Open("pgx", pgtest.Server())
+	if err != nil {
+		m.t.Fatal(err)
+	}
+	m.t.Cleanup(func() { db.Close() })
+	dsn, _ := url.Parse(m.st.DSN())
+	let := func(in bool) error {
+		_, err := db.Exec(fmt.Sprintf(`ALTER DATABASE "%s" ALLOW_CONNECTIONS %v`, strings.TrimPrefix(dsn.Path, "/"), in))
+		return err
+	}
+	if err := let(false); err != nil {
+		m.t.Fatal(err)
+	}
+	m.put("deaf", "")
+	m.repairs(func() {
+		os.Remove(filepath.Join(m.dir, "deaf"))
+		let(true)
+	})
+}
+
+// repairs has f run while pgBackRest puts the files back.
+func (m *momentServer) repairs(f func()) {
+	m.put("at-restore", "touch $S/now; until [ -e $S/repaired ]; do sleep 0.02; done\n")
+	go func() {
+		for !m.is("now") {
+			time.Sleep(20 * time.Millisecond)
+		}
+		f()
+		os.WriteFile(filepath.Join(m.dir, "repaired"), nil, 0o600)
+	}()
+}
+
+// noted is what the panel says of the last restore, beside an error.
+func (m *momentServer) noted() string {
+	var how struct{ Note string }
+	json.Unmarshal([]byte(m.st.GetSetting(keyPITRLast, "")), &how)
+	return how.Note
+}
+
+// A damaged database is what a restore to a moment can repair: its archive is whole.
+// pg_dump makes no copy of such a one, and where PostgreSQL does not start any more
+// nothing is left to be archived. The restore goes on without, and says so.
+func TestAMomentRestoreOfADamagedDatabase(t *testing.T) {
+	const down = "restore time\npg start\nbackup diff"
+	for _, c := range []struct {
+		name   string
+		damage func(m *momentServer)
+		did    string
+		note   string
+	}{
+		{"a page of a table", func(m *momentServer) {
+			file, size := pgtest.Damage(m.t, m.st.DSN(), "events")
+			m.put("at-restore", fmt.Sprintf("truncate -s %d '%s'\n", size, file))
+		}, wholeMomentRestore, "the database is damaged: ERROR: invalid page"},
+		{"it was damaged at that moment already", func(m *momentServer) { pgtest.Damage(m.t, m.st.DSN(), "events") },
+			wholeMomentRestore, "choose an earlier moment: at this one too, the database is damaged"},
+		{"its control file", func(m *momentServer) { m.down("damaged") }, "pg start\n" + down, "PostgreSQL does not start"},
+		{"its control file is empty", func(m *momentServer) { m.down("\n") }, "pg start\n" + down, "PostgreSQL does not start"},
+		{"its control file is gone", func(m *momentServer) { m.down("") }, down, "PostgreSQL does not start"},
+	} {
+		for _, what := range []string{"command", "service"} {
+			t.Run(c.name+", "+what, func(t *testing.T) {
+				m := newMomentServer(t)
+				m.t = t
+				c.damage(m)
+				if what == "service" { // as the page asks for it
+					(&pglocal.Pending{To: m.to}).Save(m.home)
+				}
+				out, err := m.run(what)
+				if err != nil {
+					t.Errorf("%v\n%s", err, out)
+				}
+				want := c.did
+				if what == "command" {
+					want = "stop\n" + want + "\nstart"
+				}
+				if did := m.did(); did != want {
+					t.Errorf("done:\n%s\nwant:\n%s", did, want)
+				}
+				if copies, _ := filepath.Glob(filepath.Join(m.home, "backups", "*")); len(copies) != 0 {
+					t.Errorf("copies of a damaged database: %v", copies)
+				}
+				m.ended("")
+				if note := m.noted(); !strings.Contains(note, c.note) || !strings.Contains(out, c.note) {
+					t.Errorf("the panel says %q, the command:\n%s\nwant %q", note, out, c.note)
+				}
+			})
+		}
+	}
+}
+
+// PostgreSQL may run with damaged files and still let nobody in: one of its own is gone, and
+// it crashes over and over. Then nothing can be copied or archived either, and it must end
+// for the restore: it does not stop when it is asked to.
+func TestAMomentRestoreOfADatabaseThatLetsNobodyIn(t *testing.T) {
+	m := newMomentServer(t)
+	m.put("postgres", "#!/bin/sh\nwhile :; do sleep 0.1; done\n")
+	os.Chmod(filepath.Join(m.dir, "postgres"), 0o755)
+	server := exec.Command(filepath.Join(m.dir, "postgres"))
+	server.Dir = filepath.Join(m.dir, "data")
+	if err := server.Start(); err != nil {
+		t.Fatal(err)
+	}
+	go server.Wait()
+	defer server.Process.Kill()
+	m.put("data/postmaster.pid", fmt.Sprintf("%d\n%s\n", server.Process.Pid, server.Dir))
+	m.put("at-stop", "[ ! -e /proc/$(head -1 $S/data/postmaster.pid)/cwd ] || { echo 'server does not shut down' >&2; exit 1; }\nrm $S/data/postmaster.pid\n")
+	m.shut()
+	if out, err := m.run("command"); err != nil {
+		t.Errorf("%v\n%s", err, out)
+	}
+	if did := m.did(); did != "stop\n"+wholeMomentRestore+"\nstart" {
+		t.Errorf("done:\n%s", did)
+	}
+	m.ended("")
+	if note := m.noted(); !strings.Contains(note, "it does not open") {
+		t.Errorf("the panel says %q", note)
+	}
+}
+
+// Cut off before pgBackRest began, it has changed nothing yet: the next one does not wait for
+// a PostgreSQL that never answers.
+func TestAMomentRestoreThatIsCutOffBeforeItsFiles(t *testing.T) {
+	m := newMomentServer(t)
+	m.shut()
+	m.put("at-begin", "kill -KILL $PPID; kill -KILL $$\n")
+	if out, err := m.run("command"); err == nil {
+		t.Fatalf("it was not cut off:\n%s", out)
+	}
+	m.put("online", "") // PostgreSQL's own service
+	cmd := m.command("service")
+	late := time.AfterFunc(40*time.Second, func() { syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) })
+	if out, err := cmd.CombinedOutput(); err != nil || !late.Stop() {
+		t.Errorf("%v\n%s", err, out)
+	}
+	m.ended("")
+}
+
+// PostgreSQL does not start any more, and it had not archived all of its WAL (the archive
+// was full, say): the restore cannot reach a moment from after the archive's end, and must
+// not say that it did. For an earlier one that WAL is not needed.
+func TestAMomentAfterTheArchivesEnd(t *testing.T) {
+	for _, c := range []struct {
+		ago  int
+		want string
+	}{{1000, "Choose a moment before that"}, {2500, ""}} {
+		m := newMomentServer(t)
+		m.archived("0000000100000000/000000010000000000000009-0a1b.zst", 2000, "")
+		os.MkdirAll(filepath.Join(m.dir, "data/pg_wal/archive_status"), 0o755)
+		for _, f := range []string{"00000001000000000000000A", "archive_status/00000001000000000000000A.ready", "archive_status/000000010000000000000009.done"} {
+			m.put("data/pg_wal/"+f, "")
+		}
+		m.to = time.Now().Unix() - int64(c.ago)
+		m.down("damaged")
+		out, err := m.run("command")
+		if (err != nil) != (c.want != "") || !strings.Contains(out, c.want) || strings.Contains(out, "it is not in the archive") == (c.want != "") {
+			t.Errorf("%d s ago: %v\n%s", c.ago, err, out)
+		}
+		if ways := m.ways(); (ways != "") == (c.want != "") {
+			t.Errorf("%d s ago, the ways there: %s", c.ago, ways)
+		}
+		if util.FileExists(pglocal.PendingFile(m.home)) {
+			t.Errorf("%d s ago: it still waits", c.ago)
+		}
+	}
+}
+
+// Nothing was begun for a moment that cannot be reached, so nothing is undone either, also
+// when PostgreSQL has not all of its files to begin with: they stay as they are.
+func TestNoMomentThereForADamagedDatabase(t *testing.T) {
+	m := newMomentServer(t)
+	m.to = time.Now().Unix() - 5000
+	m.down("")
+	out, err := m.run("command")
+	if err == nil || !strings.Contains(out, "the earliest moment a restore can reach is ") {
+		t.Errorf("%v\n%s", err, out)
+	}
+	if did := m.did(); did != "stop\npg start\nstart" || util.FileExists(pglocal.PendingFile(m.home)) {
+		t.Errorf("done:\n%s", did)
+	}
+}
+
+// Only damage does that. Any other reason for which the copy cannot be made (no room on
+// the disk, no pg_dump) goes away, and the copy is the way back.
+func TestNoMomentRestoreWithoutItsCopy(t *testing.T) {
+	for want, with := range map[string]func(m *momentServer){
+		"No space left on device": func(m *momentServer) {
+			bin := t.TempDir()
+			os.WriteFile(filepath.Join(bin, "pg_dump"), []byte("#!/bin/sh\necho 'pg_dump: error: could not write to output file: No space left on device' >&2\nexit 1\n"), 0o755)
+			t.Setenv("DUNVEX_PG_BIN", bin)
+		},
+		"password authentication failed": func(m *momentServer) { // the address in db.dsn is wrong, and the database is sound
+			dsn, _ := url.Parse(m.st.DSN())
+			dsn.User = url.UserPassword(dsn.User.Username(), "another")
+			t.Setenv("DUNVEX_DB", dsn.String())
+		},
+	} {
+		m := newMomentServer(t)
+		with(m)
+		out, err := m.run("command")
+		if err == nil || !strings.Contains(out, "no restore: ") || !strings.Contains(out, want) {
+			t.Errorf("%s: %v\n%s", want, err, out)
+		}
+		if did := m.did(); did != "stop\nstart" || util.FileExists(pglocal.PendingFile(m.home)) {
+			t.Errorf("%s, done:\n%s", want, did)
+		}
+	}
+}
+
+// The tables may be another version's, after an update that was taken back: their copy is
+// made all the same.
+func TestAMomentRestoreOverTablesOfAnotherVersion(t *testing.T) {
+	m := newMomentServer(t)
+	sql := func(q string) {
+		if _, err := m.st.DB.Exec(q); err != nil {
+			t.Error(err)
+		}
+	}
+	sql("DROP INDEX sub_aliases_user")
+	sql("ALTER TABLE sub_aliases RENAME COLUMN user_id TO theirs")
+	m.repairs(func() { sql("ALTER TABLE sub_aliases RENAME COLUMN theirs TO user_id") })
+	if out, err := m.run("command"); err != nil {
+		t.Errorf("%v\n%s", err, out)
+	}
+	m.ended("")
+	if made, _ := filepath.Glob(filepath.Join(m.home, "backups", "before-restore-pitr-*.dump")); len(made) != 1 || m.noted() != "" {
+		t.Errorf("copies: %v, and the panel says %q", made, m.noted())
+	}
+}
+
+// What the database was goes along when such a restore is cut off: that there is no copy
+// of it, and which timeline it was on, though PostgreSQL could not tell. But a PostgreSQL
+// that is only down is started first: it has WAL that is not archived.
+func TestAMomentRestoreOfADamagedDatabaseThatIsCutOff(t *testing.T) {
+	dead := func(m *momentServer) { m.down("damaged") }
+	page := func(m *momentServer) {
+		file, size := pgtest.Damage(m.t, m.st.DSN(), "events")
+		m.put("at-restore", fmt.Sprintf("truncate -s %d '%s'\n", size, file))
+	}
+	for _, c := range []struct {
+		name          string
+		damage        func(m *momentServer)
+		at, next, did string
+		note          string
+	}{
+		{"half way", dead, "at-restore", "service", "restore time\npg start\nbackup diff", "PostgreSQL does not start"},
+		{"half way, then another moment", dead, "at-restore", "command", "restore time\npg start\nbackup diff\nstart", "PostgreSQL does not start"},
+		{"in the last checkpoint", dead, "at-last", "service", "pg start\npg stop\nrestore time\npg start\nbackup diff", "PostgreSQL does not start"},
+		{"before PostgreSQL stops", page, "at-check", "service", "pg start\n" + wholeMomentRestore, "the database is damaged"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			m := newMomentServer(t)
+			m.undid(kept{"daily", 2000, 1, 8}, kept{"after", 990, 2, 8})
+			m.to = time.Now().Unix() - 1500
+			c.damage(m)
+			m.put(c.at, "rm -f $S/online; kill -KILL $PPID; kill -KILL $$\n")
+			if out, err := m.run("command"); err == nil || !strings.Contains(err.Error(), "killed") {
+				t.Fatalf("%v\n%s", err, out)
+			}
+			m.did()
+			if c.next == "command" {
+				m.to -= 100
+			}
+			if out, err := m.run(c.next); err != nil {
+				t.Errorf("%v\n%s", err, out)
+			}
+			if did := m.did(); did != c.did {
+				t.Errorf("the next one did:\n%s\nwant:\n%s", did, c.did)
+			}
+			m.ended("")
+			if note := m.noted(); !strings.Contains(note, "there is no copy of the database from before this restore: "+c.note) {
+				t.Errorf("the panel says %q", note)
+			}
+		})
+	}
+}
+
+// A PostgreSQL that does not start, or lets nobody in, makes no last change, as one that is
+// stopped for a restore does. What it did in the minutes before its last WAL was archived may all be
+// in there with nothing after it: the replay then finds no place to stop, and fails.
+func TestAMomentInTheLastMinutesOfADamagedDatabase(t *testing.T) {
+	down := func(m *momentServer) { m.down("damaged") }
+	for _, c := range []struct {
+		ago          int
+		damage       func(m *momentServer)
+		ways, failed string
+	}{
+		{400, down, "time full current\ndefault full current", ""},
+		{400, (*momentServer).shut, "time full current\ndefault full current", ""},
+		{600, down, "time full current\ndefault full current", "replay"}, // there the WAL goes on: it is another failure, and undone
+	} {
+		m := newMomentServer(t)
+		m.archived("0000000100000000/000000010000000000000009-0a1b.zst", 200, "")
+		m.to = time.Now().Unix() - int64(c.ago)
+		c.damage(m)
+		m.put("always-start", "grep -q default $S/way || rm -f $S/online\n")
+		out, err := m.run("command")
+		if (err != nil) != (c.failed != "") || strings.Contains(out, "The archive has no change from after that moment") != (c.failed == "") {
+			t.Errorf("%d s ago: %v\n%s", c.ago, err, out)
+		}
+		if ways := m.ways(); ways != c.ways {
+			t.Errorf("%d s ago, the ways there:\n%s\nwant:\n%s", c.ago, ways, c.ways)
+		}
+		m.ended(c.failed)
+	}
 }
 
 // A restore to a moment leaves what it undid within reach: whoever chose the wrong
