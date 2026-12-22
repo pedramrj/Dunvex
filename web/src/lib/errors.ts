@@ -52,6 +52,7 @@ const rules: Rule[] = [
   [/^no restore: the database is damaged/i, () => ({ k: "errDamaged", fix: "errDamagedFix" })],
   [/^choose an earlier moment: at this one too, the database is damaged/i, () => ({ k: "errStillDamaged", fix: "errStillDamagedFix" })],
   [/^there is no copy of the database from before this restore/i, () => ({ k: "errNoCopy" })],
+  [/^no restore: the replay of the WAL up to that moment needs about (.+?) more on the disk of .+, and (.+?) is free/i, (m) => ({ k: "errPitrRoom", fix: "errPitrRoomFix", v: { need: m[1], free: m[2] } })],
   [/this is a backup of (.+?), not of Dunvex: bring its (\d+) users/i, (m) => ({ k: "errOtherPanel", fix: "errOtherPanelFix", v: { panel: m[1] }, n: { n: m[2] } })],
   [/this is not a Dunvex backup/i, () => ({ k: "errNotDunvex", fix: "errNotDunvexFix" })],
   [/this backup has no owner account in it/i, () => ({ k: "errNoOwner", fix: "errNoOwnerFix" })],

@@ -234,8 +234,9 @@ type PITRBackup struct {
 	Repo  int64  `json:"repo"`  // in the repository (compressed)
 	Error bool   `json:"error"` // pgBackRest found a problem in it
 
-	line uint64 // the timeline it was taken on
-	end  uint64 // where in the WAL it ended
+	first string // the segment of the WAL that it began in
+	line  uint64 // the timeline it was taken on
+	end   uint64 // where in the WAL it ended
 }
 
 // PITRInfo is what point-in-time recovery can do now.
@@ -286,7 +287,7 @@ func (c Cluster) PITRInfo() (PITRInfo, error) {
 	}
 	for _, b := range r.Backup {
 		info.Backups = append(info.Backups, PITRBackup{Label: b.Label, Type: b.Type, Start: b.Timestamp.Start, Stop: b.Timestamp.Stop,
-			Size: b.Info.Size, Repo: b.Info.Repository.Delta, Error: b.Error, line: timeline(b.Archive.Start), end: lsn(b.LSN.Stop)})
+			Size: b.Info.Size, Repo: b.Info.Repository.Delta, Error: b.Error, first: b.Archive.Start, line: timeline(b.Archive.Start), end: lsn(b.LSN.Stop)})
 		if !b.Error && (info.From == 0 || b.Timestamp.Stop < info.From) {
 			info.From = b.Timestamp.Stop
 		}
@@ -628,6 +629,11 @@ func (c *Cluster) restoreTo(home string, p *Pending, when string, out io.Writer)
 		return fmt.Errorf("the earliest moment a restore can reach is %s", time.Unix(info.From, 0).Format("2006-01-02 15:04:05 MST"))
 	default:
 		return errors.New("no backup leads to that moment: an earlier restore undid the ones from before it. Choose another moment")
+	}
+	if !c.Unfinished() || !p.Begun() {
+		if err := c.room(p.To, set, follow, info, wal); err != nil {
+			return err
+		}
 	}
 	if p.Line == 0 || !c.Unfinished() {
 		if p.Line = c.line(); p.Line == 0 { // PostgreSQL is down: it was on the newest one

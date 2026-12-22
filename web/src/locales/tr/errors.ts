@@ -33,6 +33,8 @@ export default {
   errStillDamagedFix: "Daha erken bir an seçin",
   errNoCopy: "Bu geri yüklemeden önceki bir kopya yok, çünkü veritabanı artık okunamıyordu",
   errNotPutBackNoCopy: "Kopyası yok: başka bir yedeği geri yükleyin",
+  errPitrRoom: "Sunucunun diskinde bu geri yükleme için yer yok ve hiçbir şey değişmedi: yaklaşık {need} daha gerekiyor, boş alan {free}",
+  errPitrRoomFix: "Sunucuda yer açın ya da yedeklerden birinin hemen sonrasındaki bir anı seçin",
   errRestoreCutOff: "Geri yükleme {n} kez yarıda kaldı: panel veya sunucu işlem sırasında durdu",
   errRestoreCutOffFix: "Sunucunun belleğini ve diskini denetleyip yeniden deneyin",
   errNotPutBack: "Geri yükleme yarıda kaldı ve önceki veritabanı yerine konamadı",

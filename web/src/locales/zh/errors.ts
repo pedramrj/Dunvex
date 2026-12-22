@@ -33,6 +33,8 @@ export default {
   errStillDamagedFix: "请选择更早的时刻",
   errNoCopy: "没有这次恢复之前的副本，因为当时已无法读取数据库",
   errNotPutBackNoCopy: "没有它的副本：请恢复其他备份",
+  errPitrRoom: "服务器磁盘空间不足以完成这次恢复，任何内容都没有改变：还需要约 {need}，可用空间为 {free}",
+  errPitrRoomFix: "请在服务器上腾出空间，或选择某个备份之后不久的时刻",
   errRestoreCutOff: "恢复中断了 {n} 次：面板或服务器在过程中停止了",
   errRestoreCutOffFix: "请检查服务器的内存和磁盘，然后重试",
   errNotPutBack: "恢复中断，之前的数据库也未能放回",

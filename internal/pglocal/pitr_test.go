@@ -55,6 +55,35 @@ func TestPick(t *testing.T) {
 	}
 }
 
+// The replay needs the WAL from where the backup began to the first segment that was archived
+// after the moment.
+func TestReplayed(t *testing.T) {
+	const mb = 1 << 20
+	segs := map[string]int64{
+		"0000000200000000000000FE-1f.zst": 100, "0000000200000000000000FE.00000028.backup": 101,
+		"0000000200000000000000FF-1f.zst": 400, "000000020000000100000000-1f.zst": 700, "000000020000000100000001-1f.zst": 1000,
+	}
+	for _, c := range []struct {
+		name  string
+		first string // of the backup
+		at    int64
+		segs  map[string]int64
+		size  int64
+		want  int64
+	}{
+		{"in the segment after the backup", "0000000200000000000000FE", 200, segs, 16 * mb, 2},
+		{"in the next part of the WAL", "0000000200000000000000FE", 500, segs, 16 * mb, 3},
+		{"at the end", "0000000200000000000000FE", 2000, segs, 16 * mb, 4},
+		{"from a backup of an older timeline", "0000000100000000000000F0", 50, segs, 16 * mb, 15},
+		{"larger segments", "00000002000000000000003E", 500, map[string]int64{"00000002000000000000003F-1f.zst": 400, "000000020000000100000000-1f.zst": 700}, 64 * mb, 3},
+		{"nothing archived since", "0000000200000000000000FE", 200, nil, 16 * mb, 1},
+	} {
+		if n := replayed(c.first, c.at, c.segs, c.size); n != c.want {
+			t.Errorf("%s: %d segments, want %d", c.name, n, c.want)
+		}
+	}
+}
+
 func TestPlacesInTheWAL(t *testing.T) {
 	if n := timeline("0000002B.history"); n != 43 {
 		t.Errorf("timeline %d", n)

@@ -140,8 +140,9 @@ the same page puts the database back to any second of the last one to two weeks,
 mistake. It shows the window, when the last change was archived and its own backups (a full one weekly, a
 differential one daily; **Back up now** takes one). Pick a moment and **Restore to this moment**: the panel keeps a
 copy of the database as it is (`before-restore-pitr-…` in the list above: restoring it undoes this), restarts, and
-restores before it serves again. The page waits for it and says how it went. A restore that fails is undone, and one that
-is cut off is finished at the panel's next start. A database that is damaged cannot be copied: it goes back without that
+restores before it serves again. The page waits for it and says how it went. A restore that the server's disk has no room
+for does not begin (the page says how much it needs), one that fails is undone, and one that is cut off is finished at the
+panel's next start. A database that is damaged cannot be copied: it goes back without that
 copy, and the page says so. These backups stay on the server: the ones above, sent off it, are what a lost server needs.
 See [DATABASE.md](DATABASE.md).
 
@@ -164,5 +165,5 @@ All owner only.
 | POST | `/restore` | Restore an uploaded file (form fields `file`, `passphrase`). A file that cannot be restored is a 400, and nothing changes: `needPassphrase` when it does not open, `panel`, `title` and `users` when it is another panel's (give it to `/migrate/read`) |
 | GET | `/backup` | A fresh plain `.db`, as before |
 | GET | `/backups/pitr` | Point-in-time recovery: `enabled` (or `reason`), the window `from`–`to`, `archived` / `failed` (when WAL was last archived, the last failure), `backups`, a `pending` restore, the `last` one |
-| POST | `/backups/pitr/restore` | `{"to": <Unix seconds>}`: restore to that moment at the restart that follows |
+| POST | `/backups/pitr/restore` | `{"to": <Unix seconds>}`: restore to that moment at the restart that follows (409: WAL archiving fails now, or the disk has no room for it) |
 | POST | `/backups/pitr/backup` | `{"type": "full" \| "diff" \| "incr"}`: a backup now (in the background) |
