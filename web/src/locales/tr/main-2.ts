@@ -13,6 +13,7 @@ export default {
   bkFiles: "{n} dosya",
   bkRestoring: "Geri yükleniyor…",
   bkRestoringHint: "Panel bunun için yeniden başlar; bu sayfayı açık tutun. İki dakika içinde geri gelmezse panelin adresi artık yedekteki adrestir: görmek için sunucuda dunvex çalıştırın.",
+  bkRestoringOther: "Panel geri yükleniyor ve bunun için yeniden başlıyor. Şimdi kaydedilenler kaybolurdu; bu yüzden düğmeler iş bitene kadar kilitli.",
   bkRestored: "Yedek geri yüklendi.",
   bkRestoredSignIn: "Yedek geri yüklendi. O yedekteki kullanıcı adı ve parolayla giriş yapın.",
   bkRestoreOK: "Son geri yükleme: {ago}",

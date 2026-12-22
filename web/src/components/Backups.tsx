@@ -1,6 +1,7 @@
 import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { CircleAlert, CircleCheck, Cloud, Download, HardDriveDownload, History, KeyRound, Loader2, Lock, RotateCcw, Send, ShieldCheck, Timer, Trash2, Upload } from "lucide-react";
 import { answerLost, api, BASE, type BackupFile, type BackupInfo, type BackupRun, type PITRInfo, type RestoreOutcome } from "../lib/api";
+import { useConnection } from "../lib/conn";
 import { fill, readable } from "../lib/errors";
 import { ago, bytes, cx, dateTime, until } from "../lib/format";
 import { useI18n, type Key } from "../lib/i18n";
@@ -22,9 +23,26 @@ interface Outcome { at: number; error?: string; broken?: boolean }
 /** When a restore changed the panel (0: it did not, it was undone). */
 const changedAt = (x: Outcome | null) => (x && (!x.error || x.broken) ? x.at : 0);
 
+/** While on, asks the panel about its backups every few seconds, also while it is away: until seen
+ *  says that it has what it waits for. */
+function useAsking(on: boolean, seen: (r: BackupInfo) => boolean) {
+  const look = useRef(seen);
+  look.current = seen;
+  useEffect(() => {
+    if (!on) return;
+    let timer = 0, gone = false;
+    const again = () => { if (!gone) timer = window.setTimeout(ask, 2500); };
+    const ask = () => { api<BackupInfo>("backups").then((r) => { if (!gone && !look.current(r)) again(); }).catch(again); };
+    again();
+    return () => { gone = true; window.clearTimeout(timer); };
+  }, [on]);
+}
+
 /** Settings › Backup: the schedule, where copies go, the backups kept here, restore. */
 export function BackupsTab() {
   const { t, lang } = useI18n();
+  const toast = useToast();
+  const { down } = useConnection();
   const [info, setInfo] = useState<BackupInfo | null>(null);
   const [err, setErr] = useState("");
   // the last restore that changed the panel: it brought its own settings
@@ -37,13 +55,41 @@ export function BackupsTab() {
   // another panel's backup given to Restore: the import reads it
   const [theirs, setTheirs] = useState<File | null>(null);
   const load = useCallback(() => api<BackupInfo>("backups").then(take).catch((e) => setErr(e.message)), [take]);
-  useEffect(() => { load(); }, [load]);
-  const backup = useRestore<string>({ info, take, last: (r) => r.lastRestore, note: () => noteRestore(), done: () => t("bkRestored") });
-  const moment = useRestore<number>({ info, take, last: (r) => r.lastMoment, note: noteRestore, done: (to) => t("pitrRestored").replace("{when}", dateTime(to, lang)) });
-  const locked = backup.busy || moment.busy; // nothing is saved and no second one begins: it would be lost, or undo the restore
+  // also when the panel answers again, and when the page comes back into view: a restore may have run
+  useEffect(() => {
+    if (down) return;
+    load();
+    const seen = () => { if (!document.hidden) load(); };
+    document.addEventListener("visibilitychange", seen);
+    return () => document.removeEventListener("visibilitychange", seen);
+  }, [down, load]);
+  const says = (to: number) => (to ? t("pitrRestored").replace("{when}", dateTime(to, lang)) : t("bkRestored"));
+  const backup = useRestore<string>({ take, last: (r) => r.lastRestore, note: () => noteRestore(), done: () => says(0) });
+  const moment = useRestore<number>({ take, last: (r) => r.lastMoment, note: noteRestore, done: says });
+  const busy = backup.busy || moment.busy;
+  // one that another page asked for, or this one before it was loaded again
+  const other = !!info?.restoring && !busy;
+  useAsking(other, (r) => { take(r); return !r.restoring; });
+  const locked = busy || other; // nothing is saved and no second one begins: it would be lost, or undo the restore
+  const since = useRef(-1); // while it runs: the restore before it
+  useEffect(() => {
+    const before = since.current;
+    since.current = other ? restored : -1;
+    if (other || before < 0 || restored === before) return;
+    const m = info?.lastMoment, to = m && changedAt(m) === restored ? m.target : 0;
+    if (!(to ? m : info?.lastRestore)?.error) toast(says(to));
+  }, [other]); // eslint-disable-line react-hooks/exhaustive-deps
+  const loaded = !!info;
+  useEffect(() => { if (info && !info.restoring) forgetRestore(); }, [loaded]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!info) return err ? <ErrText raw={err} className="text-bad" /> : <div className="grid gap-4"><Skeleton className="h-64" /><Skeleton className="h-48" /></div>;
   return (
     <div className="flex flex-col gap-[var(--gap)]">
+      {other && (
+        <Notice show className="" tone="info" icon={<Loader2 className="size-4 animate-spin" />}>
+          <span className="block font-medium text-ink">{t("bkRestoring")}</span>
+          <span className="block text-[12.5px] text-ink2">{t("bkRestoringOther")}</span>
+        </Notice>
+      )}
       {/* the forms start over with what a restore brought, or Save would write the old settings back;
           after one that changed nothing they keep what was typed */}
       <Fragment key={restored}>
@@ -51,7 +97,7 @@ export function BackupsTab() {
         <BucketPanel info={info} locked={locked} onSaved={take} />
       </Fragment>
       <Stored info={info} restore={backup} locked={locked} reload={load} onTheirs={setTheirs} />
-      <MigratePanel given={theirs} />
+      <MigratePanel given={theirs} locked={locked} />
       <PointInTime info={info} restore={moment} locked={locked} />
       {info.runs.length > 0 && <Runs runs={info.runs} />}
       <p className="text-[12px] text-ink3 leading-relaxed px-1">{t("bkWhat")}</p>
@@ -62,8 +108,7 @@ export function BackupsTab() {
 /** One kind of restore: of a backup (W: its file), or to a moment (W: which). It runs while the panel
  *  restarts, so the page waits for the panel, then for its word on how it went. (A panel that does not
  *  know this browser any more says so on its sign-in page.) */
-function useRestore<W>({ info, take, last, note, done }: {
-  info: BackupInfo | null;
+function useRestore<W>({ take, last, note, done }: {
   take: (r: BackupInfo) => void;
   last: (r: BackupInfo) => Outcome | null; // how the last one of its kind went
   note: (what: W) => void; // for the sign-in page
@@ -74,26 +119,18 @@ function useRestore<W>({ info, take, last, note, done }: {
   // since: when the one before it ran; lost: why its answer did not come
   const [running, setRunning] = useState<{ what: W; since: number; lost: string } | null>(null);
   const [err, setErr] = useState("");
-  useEffect(() => {
-    if (!running) return;
-    let timer = 0, gone = false, none = 0;
-    const again = () => { if (!gone) timer = window.setTimeout(look, 2500); };
-    const look = () => {
-      api<BackupInfo>("backups").then((r) => {
-        if (gone) return;
-        const l = last(r), ran = (l?.at ?? 0) !== running.since;
-        none = r.restoring ? 0 : none + 1;
-        if (!ran && none < 2) return again();
-        forgetRestore();
-        setRunning(null);
-        take(r);
-        if (!ran) setErr(running.lost); // the panel knows of none: the request never got there
-        else if (!l?.error) toast(done(running.what));
-      }).catch(again);
-    };
-    again();
-    return () => { gone = true; window.clearTimeout(timer); };
-  }, [running]); // eslint-disable-line react-hooks/exhaustive-deps
+  const none = useRef(0); // answers in a row that know of no restore
+  useAsking(!!running, (r) => {
+    const l = last(r), ran = (l?.at ?? 0) !== running!.since;
+    none.current = r.restoring ? 0 : none.current + 1;
+    if (r.restoring || (!ran && none.current < 2)) return false;
+    forgetRestore();
+    setRunning(null);
+    take(r);
+    if (!ran) setErr(running!.lost); // the panel knows of none: the request never got there
+    else if (!l?.error) toast(done(running!.what));
+    return true;
+  });
 
   /** Asks the panel for it (send), after what has to go well before anything is sent (first). When the
    *  answer gets lost the panel may be doing it all the same: only the panel can tell. */
@@ -102,13 +139,20 @@ function useRestore<W>({ info, take, last, note, done }: {
     setSending(true);
     try {
       await first?.();
+      // the panel's own word on the last one: another may have run since this page was opened
+      const now = await api<BackupInfo>("backups");
+      if (now.restoring) return take(now); // one is under way already: the page says so and waits for it
+      note(what); // before it is sent: a page that is loaded again in the middle needs it too
       let lost = "";
       await send().catch((e) => {
-        if (!answerLost(e)) throw e;
+        if (!answerLost(e)) {
+          forgetRestore();
+          throw e;
+        }
         lost = e.message;
       });
-      note(what);
-      setRunning({ what, since: (info && last(info)?.at) ?? 0, lost });
+      none.current = 0;
+      setRunning({ what, since: last(now)?.at ?? 0, lost });
     } finally {
       setSending(false);
     }
@@ -221,12 +265,12 @@ const notOurs = async (f: File) => {
 
 /** A line that stays on the page: a restore that runs, or how the last one went. An answer to a
  *  button (show) comes into view: on a phone the button can be screens further down the list. */
-function Notice({ tone, icon, show, children }: { tone: "bad" | "info"; icon: ReactNode; show?: boolean; children: ReactNode }) {
+function Notice({ tone, icon, show, className = "mb-4", children }: { tone: "bad" | "info"; icon: ReactNode; show?: boolean; className?: string; children: ReactNode }) {
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => { if (show) box.current?.scrollIntoView({ block: "nearest" }); }, [show]);
   return (
     <div ref={box} role={tone === "bad" ? "alert" : "status"}
-      className={cx("scroll-my-24 mb-4 flex items-start gap-3 rounded-xl border px-3.5 py-3 text-[13px] leading-6", tone === "bad" ? "border-bad/35 bg-bad/[.06]" : "border-primary/30 bg-primary/[.07]")}>
+      className={cx("scroll-my-24 flex items-start gap-3 rounded-xl border px-3.5 py-3 text-[13px] leading-6", className, tone === "bad" ? "border-bad/35 bg-bad/[.06]" : "border-primary/30 bg-primary/[.07]")}>
       <span className={cx("shrink-0 mt-1", tone === "bad" ? "text-bad" : "text-primary2")}>{icon}</span>
       <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">{children}</div>
     </div>
@@ -234,6 +278,7 @@ function Notice({ tone, icon, show, children }: { tone: "bad" | "info"; icon: Re
 }
 
 const WEEK = 7 * 86400;
+const LARGEST = 512 * 2 ** 20; // what the panel takes; of a larger one the answer would come after all of it
 
 function Stored({ info, restore, locked, reload, onTheirs }: { info: BackupInfo; restore: Restore<string>; locked: boolean; reload: () => void; onTheirs: (f: File) => void }) {
   const { t, lang, n } = useI18n();
@@ -273,6 +318,7 @@ function Stored({ info, restore, locked, reload, onTheirs }: { info: BackupInfo;
   const upload = async (fl: File) => {
     restore.setErr("");
     if (await notOurs(fl).catch(() => false)) return onTheirs(fl);
+    if (fl.size > LARGEST) return restore.setErr("the file is larger than 512 MB");
     if (!(await sure(fl))) return;
     restoreWith(fl.name, (pass) => {
       const form = new FormData();

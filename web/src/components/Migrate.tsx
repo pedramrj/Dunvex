@@ -60,8 +60,9 @@ const touch = "max-sm:w-full max-sm:h-11";
 const toPanel = () => document.getElementById("migrate")?.scrollIntoView({ behavior: "smooth", block: "start" });
 
 /** Settings › Backup › Bring users from another panel. given: a file that went to
- *  Restore and is another panel's; it is read at once. */
-export function MigratePanel({ given }: { given?: File | null }) {
+ *  Restore and is another panel's; it is read at once. locked: a restore is under way, and what
+ *  changes now would be lost. */
+export function MigratePanel({ given, locked = false }: { given?: File | null; locked?: boolean }) {
   const { t, n, lang } = useI18n();
   const toast = useToast();
   const confirm = useConfirm();
@@ -154,13 +155,13 @@ export function MigratePanel({ given }: { given?: File | null }) {
       {done ? <Done done={done} onAgain={reset} />
         : preview ? (
           <PreviewView p={preview} onClash={onClash} setOnClash={setOnClash} certs={certs} setCerts={setCerts}
-            busy={busy} onBack={reset} onBring={bring} />
+            busy={busy} locked={locked} onBack={reset} onBring={bring} />
         ) : (
           <Pick file={file} setFile={(f) => { setFile(f); setErr(""); }} links={links} setLinks={setLinks}
             withLinks={withLinks} setWithLinks={setWithLinks} busy={busy === "read"} onRead={() => read(file, links)} />
         )}
       {err && <div className="mt-4 rounded-xl border border-bad/35 bg-bad/[.06] px-4 py-3" role="alert"><ErrText raw={err} /></div>}
-      {sources && sources.length > 0 && <Sources list={sources} ip={ip} onRemove={remove} />}
+      {sources && sources.length > 0 && <Sources list={sources} ip={ip} locked={locked} onRemove={remove} />}
     </Panel>
   );
 }
@@ -267,9 +268,9 @@ function Mark({ id, size = "md" }: { id: string; size?: "md" | "sm" }) {
 
 // ---------------------------------------------------------------- 2. what is in it
 
-function PreviewView({ p, onClash, setOnClash, certs, setCerts, busy, onBack, onBring }: {
+function PreviewView({ p, onClash, setOnClash, certs, setCerts, busy, locked, onBack, onBring }: {
   p: Preview; onClash: OnClash; setOnClash: (v: OnClash) => void; certs: boolean; setCerts: (v: boolean) => void;
-  busy: string; onBack: () => void; onBring: () => void;
+  busy: string; locked: boolean; onBack: () => void; onBring: () => void;
 }) {
   const { t, n, lang } = useI18n();
   // a code this panel has no words for is shown as the server sent it
@@ -389,7 +390,7 @@ function PreviewView({ p, onClash, setOnClash, certs, setCerts, busy, onBack, on
         <Button className={cx("max-sm:order-last", touch)} variant="quiet" icon={<RotateCcw className="size-4" />} disabled={!!busy} onClick={onBack}>{t("mgChange")}</Button>
         <Safe />
         <Button className={cx("sm:ms-auto", touch)} variant="primary" icon={<ArrowLeftRight className="size-4" />} loading={busy === "import"}
-          disabled={!!busy || coming <= 0} onClick={onBring}>{t("mgImport").replace("{n}", n(coming))}</Button>
+          disabled={!!busy || locked || coming <= 0} onClick={onBring}>{t("mgImport").replace("{n}", n(coming))}</Button>
       </div>
     </div>
   );
@@ -585,7 +586,7 @@ function Done({ done, onAgain }: { done: { r: Result; p: Preview }; onAgain: () 
 
 // ---------------------------------------------------------------- the panels whose links are kept
 
-function Sources({ list, ip, onRemove }: { list: Source[]; ip: string; onRemove: (s: Source) => Promise<unknown> }) {
+function Sources({ list, ip, locked, onRemove }: { list: Source[]; ip: string; locked: boolean; onRemove: (s: Source) => Promise<unknown> }) {
   const { t, n, lang } = useI18n();
   return (
     <section className="mt-7 pt-6 border-t border-hair">
@@ -609,7 +610,7 @@ function Sources({ list, ip, onRemove }: { list: Source[]; ip: string; onRemove:
                   <Badge color="var(--ok)" icon={<Link2 className="size-3.5" />}>{t("mgSourceLinks").replace("{n}", n(s.links))}</Badge>
                 </span>
                 <ConfirmButton className={cx(touch, "max-sm:bg-fg/[.035] max-sm:border max-sm:border-hair")} icon={<Unlink className="size-4" />} title={t("mgRemove")} body={t("mgRemoveBody").replace("{panel}", name)}
-                  onConfirm={() => { onRemove(s); }}>{t("mgRemove")}</ConfirmButton>
+                  disabled={locked} onConfirm={() => { onRemove(s); }}>{t("mgRemove")}</ConfirmButton>
               </div>
               {s.routes.length > 0 && <div className="mt-3"><Routes list={s.routes} ip={ip} /></div>}
             </li>
