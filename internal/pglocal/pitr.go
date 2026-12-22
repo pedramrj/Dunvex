@@ -7,6 +7,7 @@ package pglocal
 // WAL after the older one) are kept.
 
 import (
+	_ "embed"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -20,7 +21,12 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/pedramrj/dunvex/internal/show"
 )
+
+//go:embed pitr.go
+var pitrSource string // for the installer's screen
 
 // Stanza is pgBackRest's name for the database.
 const Stanza = "dunvex"
@@ -88,15 +94,19 @@ pg1-socket-path=/var/run/postgresql
 
 // pgbackrest runs a pgBackRest command for the cluster as postgres.
 func (c Cluster) pgbackrest(args ...string) ([]byte, error) {
-	cmd := AsPostgres("pgbackrest", append([]string{"--config=" + ConfPath(c), "--stanza=" + Stanza}, args...)...)
+	base := []string{"--config=" + ConfPath(c), "--stanza=" + Stanza}
+	if show.On {
+		base = append(base, "--log-level-console=info")
+	}
+	cmd := AsPostgres("pgbackrest", append(base, args...)...)
 	if c.hold != nil {
 		// it goes on when this process is killed, and holds the lock until it is done
 		ownSession(cmd)
 		cmd.ExtraFiles = []*os.File{c.hold}
 	}
-	out, err := cmd.CombinedOutput()
+	out, err := show.Run(cmd)
 	if err != nil {
-		return out, fmt.Errorf("pgbackrest %s: %v: %s", args[len(args)-1], err, LastLine(out))
+		return out, fmt.Errorf("pgbackrest %s: %v: %s", args[len(args)-1], err, complaint(out))
 	}
 	return out, nil
 }
@@ -110,6 +120,18 @@ func (c Cluster) ask(command string, args ...string) ([]byte, error) {
 		return nil, fmt.Errorf("pgbackrest %s: %v", command, err)
 	}
 	return out, nil
+}
+
+// complaint is the line in which pgBackRest says what is wrong: hints and the
+// end of the command may come after it.
+func complaint(out []byte) string {
+	lines := strings.Split(string(out), "\n")
+	for i := len(lines) - 1; i >= 0; i-- {
+		if _, what, ok := strings.Cut(lines[i], "ERROR: "); ok {
+			return strings.TrimSpace(what)
+		}
+	}
+	return LastLine(out)
 }
 
 // AddPgBackRest installs pgBackRest.
@@ -177,6 +199,7 @@ func (c Cluster) archiving() (restart bool, err error) {
 // its config, WAL archiving (PostgreSQL restarts when it was off), the
 // stanza, a check that WAL arrives, and the first full backup.
 func (c *Cluster) EnablePITR(out io.Writer) error {
+	show.Source("pitr.go", pitrSource, "EnablePITR")
 	if err := AddPgBackRest(); err != nil {
 		return err
 	}

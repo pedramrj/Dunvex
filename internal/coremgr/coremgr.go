@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"crypto/sha256"
+	_ "embed"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -21,7 +22,11 @@ import (
 
 	"github.com/pedramrj/dunvex/internal/geoip"
 	"github.com/pedramrj/dunvex/internal/selfupdate"
+	"github.com/pedramrj/dunvex/internal/show"
 )
+
+//go:embed coremgr.go
+var source string // for the installer's screen
 
 // Repo of Dunvex itself (its releases also carry a sing-box build with per-user stats).
 const Repo = "pedramrj/Dunvex"
@@ -83,6 +88,7 @@ func LatestVersion(core string) (string, error) {
 }
 
 func download(a asset) ([]byte, error) {
+	show.Get(proxyURL(a.URL))
 	resp, err := client.Get(proxyURL(a.URL))
 	if err != nil {
 		return nil, err
@@ -91,7 +97,7 @@ func download(a asset) ([]byte, error) {
 	if resp.StatusCode != 200 {
 		return nil, fmt.Errorf("download %s: %s", a.Name, resp.Status)
 	}
-	data, err := io.ReadAll(resp.Body)
+	data, err := io.ReadAll(show.Body(resp.Body, resp.ContentLength))
 	if err != nil {
 		return nil, err
 	}
@@ -110,6 +116,7 @@ func goarch() string {
 
 // InstallXray downloads the latest Xray-core with geo files into binDir.
 func InstallXray(binDir string) (string, error) {
+	show.Source("coremgr.go", source, "InstallXray")
 	r, err := latest("XTLS/Xray-core")
 	if err != nil {
 		return "", err
@@ -166,6 +173,7 @@ func InstallXray(binDir string) (string, error) {
 
 // InstallSingBox installs sing-box: first the Dunvex build (with per-user stats), then upstream.
 func InstallSingBox(binDir string) (string, error) {
+	show.Source("coremgr.go", source, "InstallSingBox")
 	name := fmt.Sprintf("sing-box-%s-%s", runtime.GOOS, goarch())
 	if r, err := latest(Repo); err == nil {
 		for _, a := range r.Assets {
@@ -389,6 +397,7 @@ const GeoIPFile = "geoip-country.bin.gz"
 // InstallGeoIP downloads the country data published with the latest Dunvex
 // release (built from DB-IP's free database) into dir, checking it first.
 func InstallGeoIP(dir string) (string, error) {
+	show.Source("coremgr.go", source, "InstallGeoIP")
 	r, err := latest(Repo)
 	if err != nil {
 		return "", err
@@ -452,6 +461,7 @@ func installGeoCity(r *release, dir string) (string, error) {
 // InstallMTG downloads the latest mtg (MTProto proxy for Telegram, by
 // 9seconds, MIT) into binDir. Its release archives hold one binary in a folder.
 func InstallMTG(binDir string) (string, error) {
+	show.Source("coremgr.go", source, "InstallMTG")
 	r, err := latest("9seconds/mtg")
 	if err != nil {
 		return "", err
@@ -481,6 +491,7 @@ func InstallMTG(binDir string) (string, error) {
 // InstallAWG downloads amneziawg-go (the AmneziaWG server, by Amnezia, MIT),
 // built for Linux and published with the latest Dunvex release, into binDir.
 func InstallAWG(binDir string) (string, error) {
+	show.Source("coremgr.go", source, "InstallAWG")
 	if runtime.GOOS != "linux" {
 		return "", fmt.Errorf("AmneziaWG runs on Linux servers only")
 	}
@@ -509,6 +520,7 @@ func InstallAWG(binDir string) (string, error) {
 // InstallMita downloads mita, the Mieru server (by enfein, GPL-3.0), from the
 // latest Mieru release into binDir. Its archives hold the single binary.
 func InstallMita(binDir string) (string, error) {
+	show.Source("coremgr.go", source, "InstallMita")
 	if runtime.GOOS != "linux" {
 		return "", fmt.Errorf("mita (Mieru) runs on Linux servers only")
 	}
@@ -537,6 +549,7 @@ func InstallMita(binDir string) (string, error) {
 // InstallTrustTunnel downloads the TrustTunnel endpoint (by AdGuard,
 // Apache-2.0) from its latest release into binDir, as "trusttunnel".
 func InstallTrustTunnel(binDir string) (string, error) {
+	show.Source("coremgr.go", source, "InstallTrustTunnel")
 	if runtime.GOOS != "linux" {
 		return "", fmt.Errorf("the TrustTunnel endpoint runs on Linux servers only")
 	}

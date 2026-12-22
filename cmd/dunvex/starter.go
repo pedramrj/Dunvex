@@ -1,6 +1,7 @@
 package main
 
 import (
+	_ "embed"
 	"fmt"
 	"math/rand/v2"
 	"os"
@@ -11,8 +12,12 @@ import (
 
 	"github.com/pedramrj/dunvex/internal/awg"
 	"github.com/pedramrj/dunvex/internal/protocol"
+	"github.com/pedramrj/dunvex/internal/show"
 	"github.com/pedramrj/dunvex/internal/store"
 )
+
+//go:embed starter.go
+var starterSource string // for the installer's screen
 
 // A fresh install turns on every protocol that needs no domain, with as few
 // open ports as possible: the TCP ones share the panel's port 443 by server
@@ -45,6 +50,7 @@ type starterItem struct {
 
 // starterInbounds creates the starter set on an empty server and describes it.
 func starterInbounds(st *store.Store, env starterEnv) []starterItem {
+	show.Source("starter.go", starterSource, "starterInbounds")
 	pp, _ := strconv.Atoi(st.GetSetting("panel_port", "0"))
 	shared := pp == 443 // the panel's router hands TCP 443 out by server name
 	var made []starterItem
@@ -206,6 +212,17 @@ func starterLine(items []starterItem) string {
 	}
 	parts = append(parts, none...)
 	return strings.Join(parts, " + ")
+}
+
+// starterItems describes the protocols that are there already.
+func starterItems(list []*store.Inbound) []starterItem {
+	var items []starterItem
+	for _, in := range list {
+		if p := protocol.Get(in.Preset); p != nil && in.Enabled {
+			items = append(items, starterItem{name: firstNonEmpty(in.Remark, p.Name), port: in.Port, udp: p.Network == "udp", none: p.ID == "vless-xicmp"})
+		}
+	}
+	return items
 }
 
 // starterDetails lists each protocol with its port, for the record.

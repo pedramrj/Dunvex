@@ -7,6 +7,7 @@ package pglocal
 
 import (
 	"bufio"
+	_ "embed"
 	"errors"
 	"fmt"
 	"io"
@@ -20,7 +21,12 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/pedramrj/dunvex/internal/show"
 )
+
+//go:embed pglocal.go
+var source string // for the installer's screen
 
 // Cluster is one PostgreSQL server here.
 type Cluster struct {
@@ -201,7 +207,7 @@ func (c Cluster) Ctl(action string) error {
 		cmd = exec.Command("systemctl", action, "postgresql")
 	}
 	ownSession(cmd)
-	if out, err := cmd.CombinedOutput(); err != nil {
+	if out, err := show.Run(cmd); err != nil {
 		return fmt.Errorf("PostgreSQL %s %s: %v %s", c, action, err, LastLine(out))
 	}
 	return nil
@@ -276,11 +282,26 @@ func (c Cluster) WaitReady(primary bool, limit time.Duration) error {
 
 // ---------------------------------------------------------------- packages
 
-// Apt runs apt-get without questions; the error carries its last line.
+// Apt runs apt-get without questions; the error carries its last line. A new
+// server is often still busy with its own updates: it waits for them. And where
+// an installation was cut off, dpkg finishes that first.
 func Apt(args ...string) error {
-	c := exec.Command("apt-get", append([]string{"-y", "-qq", "-o", "Dpkg::Options::=--force-confold"}, args...)...)
-	c.Env = append(os.Environ(), "DEBIAN_FRONTEND=noninteractive")
-	if o, err := c.CombinedOutput(); err != nil {
+	quiet := "-qq"
+	if show.On {
+		quiet = "-q"
+	}
+	run := func(name string, args ...string) ([]byte, error) {
+		c := exec.Command(name, args...)
+		c.Env = append(os.Environ(), "DEBIAN_FRONTEND=noninteractive")
+		return show.Run(c)
+	}
+	all := append([]string{"-y", quiet, "-o", "DPkg::Lock::Timeout=600", "-o", "Dpkg::Options::=--force-confold"}, args...)
+	o, err := run("apt-get", all...)
+	if err != nil && strings.Contains(string(o), "dpkg --configure -a") {
+		run("dpkg", "--force-confold", "--configure", "-a")
+		o, err = run("apt-get", all...)
+	}
+	if err != nil {
 		return fmt.Errorf("apt-get %s: %v: %s", args[0], err, LastLine(o))
 	}
 	return nil
@@ -290,14 +311,16 @@ func Apt(args ...string) error {
 // (apt.postgresql.org) for a panel, this system's packages for a node or a
 // relay (or a panel where that repository cannot be reached).
 func InstallPackages(role string, out io.Writer) error {
+	show.Source("pglocal.go", source, "InstallPackages")
 	switch {
 	case Command("apt-get") != "":
 		if role == "panel" {
+			Apt("update") // a new server has no lists of packages yet, or old ones
 			err := Apt("install", "postgresql-common", "ca-certificates", "curl")
 			if err == nil {
 				c := exec.Command("/usr/share/postgresql-common/pgdg/apt.postgresql.org.sh", "-y")
 				c.Env = append(os.Environ(), "DEBIAN_FRONTEND=noninteractive")
-				if o, e := c.CombinedOutput(); e != nil {
+				if o, e := show.Run(c); e != nil {
 					err = fmt.Errorf("adding apt.postgresql.org: %v %s", e, LastLine(o))
 				}
 			}
@@ -312,7 +335,7 @@ func InstallPackages(role string, out io.Writer) error {
 		return Apt("install", "postgresql", "postgresql-client")
 	case Command("dnf", "yum") != "":
 		pm := Command("dnf", "yum")
-		if o, err := exec.Command(pm, "install", "-y", "-q", "postgresql-server", "postgresql").CombinedOutput(); err != nil {
+		if o, err := show.Run(exec.Command(pm, "install", "-y", "-q", "postgresql-server", "postgresql")); err != nil {
 			return fmt.Errorf("%s install postgresql-server: %v %s", filepath.Base(pm), err, LastLine(o))
 		}
 		exec.Command("postgresql-setup", "--initdb").Run()
@@ -398,6 +421,7 @@ func (c Cluster) TimescaleVersion(db string) string {
 // (it says when a restart is needed), and turns its telemetry off. version
 // asks for one release (a standby matching its primary).
 func (c Cluster) AddTimescale(version string, out io.Writer) (restart bool, err error) {
+	show.Source("pglocal.go", source, "AddTimescale")
 	if !c.TimescaleAvailable() || version != "" {
 		if err := installTimescale(c.Version, version, out); err != nil {
 			return false, err
@@ -493,6 +517,7 @@ func osRelease() (id, codename string) {
 }
 
 func download(src, dst string) error {
+	show.Get(src)
 	cl := &http.Client{Timeout: time.Minute}
 	resp, err := cl.Get(src)
 	if err != nil {

@@ -54,6 +54,10 @@ func TestStarterSet(t *testing.T) {
 	if len(ins) != 8 || len(items) != 8 {
 		t.Fatalf("starter set: %d inbounds, %v", len(ins), items)
 	}
+	// an installation that was cut off after this says the same when it goes on
+	if again, first := starterLine(starterItems(ins)), starterLine(items); again != first {
+		t.Errorf("described as %q, and later as %q", first, again)
+	}
 	by := map[string]*store.Inbound{}
 	for _, in := range ins {
 		by[in.Preset] = in

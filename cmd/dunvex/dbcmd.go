@@ -25,6 +25,7 @@ import (
 	"github.com/pedramrj/dunvex/internal/backup"
 	"github.com/pedramrj/dunvex/internal/migrate"
 	"github.com/pedramrj/dunvex/internal/pglocal"
+	"github.com/pedramrj/dunvex/internal/show"
 	"github.com/pedramrj/dunvex/internal/store"
 	"github.com/pedramrj/dunvex/internal/util"
 )
@@ -712,16 +713,22 @@ func setupLocalPostgres(home, role string, out io.Writer) (string, error) {
 	if !pglocal.Root() {
 		return "", errors.New("PostgreSQL is set up by root on a Linux server")
 	}
-	unlock, err := lockFile(filepath.Join(home, "db-setup.lock"))
+	wait := time.AfterFunc(2*time.Second, func() {
+		fmt.Fprintln(out, "• Another installation is setting the database up: this one waits for it ...")
+	})
+	hold, err := util.LockFile(filepath.Join(home, "db-setup.lock"))
+	wait.Stop()
 	if err != nil {
 		return "", err
 	}
-	defer unlock()
+	defer hold.Close()
 	if dsn := dbTarget(home); dsn != "" { // another process finished it meanwhile
 		return dsn, nil
 	}
-	fresh := false
-	if !pglocal.Installed() {
+	mark := filepath.Join(home, "db-setup.begun") // one that was cut off still has the packages and the tuning to finish
+	fresh := util.FileExists(mark)
+	if fresh || !pglocal.Installed() {
+		os.WriteFile(mark, nil, 0o600)
 		fmt.Fprintln(out, "• Installing PostgreSQL ...")
 		if err := pglocal.InstallPackages(role, out); err != nil {
 			return "", err
@@ -737,6 +744,7 @@ func setupLocalPostgres(home, role string, out io.Writer) (string, error) {
 	restart := false
 	if fresh {
 		fmt.Fprintf(out, "• Tuning PostgreSQL %s for a %s (%d MB of memory) ...\n", c.Version, role, pglocal.MemMB())
+		show.SQL("tuning.sql", pglocal.Tuning(role))
 		if err := c.PSQL("postgres", pglocal.Tuning(role)); err != nil {
 			return "", fmt.Errorf("tuning: %w", err)
 		}
@@ -772,6 +780,7 @@ func setupLocalPostgres(home, role string, out io.Writer) (string, error) {
 	if err := writeDSN(home, dsn); err != nil {
 		return "", err
 	}
+	os.Remove(mark)
 	fmt.Fprintf(out, "  ✓ PostgreSQL %s on 127.0.0.1:%d, database and user dunvex, a new password in %s (root only)\n", c.Version, c.Port, dsnFile(home))
 	return dsn, nil
 }
@@ -1263,21 +1272,4 @@ Next:
   3. Point the panel's domain (and the nodes' panel address) at this server.
 `, c, dsnFile(home))
 	return nil
-}
-
-// lockFile keeps two processes (the service and a command) from setting the
-// database up at the same moment.
-func lockFile(path string) (func(), error) {
-	for i := 0; i < 1800; i++ {
-		f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
-		if err == nil {
-			f.Close()
-			return func() { os.Remove(path) }, nil
-		}
-		if fi, err := os.Stat(path); err == nil && time.Since(fi.ModTime()) > 30*time.Minute {
-			os.Remove(path)
-		}
-		time.Sleep(time.Second)
-	}
-	return nil, errors.New("another process is setting the database up (" + path + ")")
 }
