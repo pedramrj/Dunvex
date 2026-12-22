@@ -36,7 +36,9 @@ var conPrograms = map[string]string{
 	"iptables":     `:`,
 	"ufw":          `exit 1`,
 	"firewall-cmd": `exit 1`,
-	"systemctl":    `:`,
+	"systemctl":    `echo "systemctl $*" >>"$W/calls"`,
+	"mktemp":       `[[ " ${FAIL:-} " != *" tmp "* ]] || [ "$1" != -d ] || { echo "mktemp: failed to create directory: No space left on device" >&2; exit 1; }; exec /usr/bin/mktemp "$@"`,
+	"head":         `[[ " ${FAIL:-} " != *" full "* ]] || [ "$1" != -c ] || { echo "head: write error: No space left on device" >&2; exit 1; }; exec /usr/bin/head "$@"`,
 	"curl": `
 T=$W/dunvex-linux-$A.tar.gz; o="" u=""
 for a in "$@"; do [ "${p:-}" = -o ] && o=$a; p=$a; u=$a; done
@@ -52,6 +54,11 @@ fails() { [[ " ${FAIL:-} " == *" $1 "* ]]; }
 case $1 in
 version) echo "Dunvex v1.46.0" ;;
 db)
+  if [ "$2" = backup ]; then
+    echo "dunvex db backup" >>"$W/calls"
+    if fails backup; then echo "pg_dump: error: connection to server failed" >&2; exit 1; fi
+    echo dump >"$3"; exit 0
+  fi
   echo "• Installing PostgreSQL ..."
   say '@ pglocal.go InstallPackages' '| func InstallPackages(role string, out io.Writer) error {' '|   return Apt("install", "postgresql")' '| }'
   say '+ pglocal.go Later' '| func Later() {' '|   if written := "` + conLater + `"; len(written) > 0 {' '|     return' '|   }' '| }'
@@ -71,7 +78,17 @@ db)
   echo "  ✓ PostgreSQL 17 on 127.0.0.1:5432, database and user dunvex, a new password in db.dsn (root only)"
   touch "$W/db-done" "$DUNVEX_HOME/db.dsn"
   ;;
+node)
+  if [ "$2" = init ] && ! printf '%s\n' "${@:3}" >"$W/args"; then exit 1; fi
+  if [ "$2" = serve ] || [ -e "$W/owner" ]; then echo "This node is paired with a panel."; exit 0; fi
+  printf '    Agent:     198.51.100.7:62050\n    Token:     %s\n' '` + conToken + `'
+  ;;
+info)
+  printf '    Panel:     %s\n' '` + instPanel + `'
+  if [ -e "$W/owner" ]; then echo "    Username:  owner"; else printf '    Setup:     %s\n' '` + instLink + `'; fi
+  ;;
 setup)
+  printf '%s\n' "${@:2}" >"$W/args"
   for c in Xray-core sing-box "mtg (Telegram proxy)" "amneziawg-go (AmneziaWG)" "mita (Mieru)" "the TrustTunnel endpoint" "GeoIP country data"; do
     echo "• Downloading $c ..."
     say '> GET https://github.com/someone/something/releases/download/v1.2.3/'"${c%% *}"'-linux-64.zip' '% 1000000 9000000'
@@ -90,6 +107,7 @@ esac`,
 
 const (
 	conSecret = "correct-horse-battery"
+	conToken  = "dvxnode1.c3RhbmQtaW4tdG9rZW4"
 	conLater  = "this is written while the work lasts"
 )
 
@@ -114,6 +132,8 @@ func conWorld(t *testing.T) string {
 		{`UNIT="/etc/systemd/system/dunvex.service"`, `UNIT="` + dir + `/dunvex.service"`},
 		{`/tmp/dunvex-install`, dir + `/tmp/dunvex-install`},
 		{`/etc/sysctl.d/99-dunvex.conf`, dir + `/sysctl.conf`},
+		{`/etc/profile.d/dunvex.sh`, dir + `/profile.sh`},
+		{`/root/dunvex-backup`, dir + `/dunvex-backup`},
 		{`/etc/os-release`, dir + `/os-release`},
 	} {
 		if !strings.Contains(src, c[0]) {
@@ -156,6 +176,7 @@ type conTerm struct {
 	last       string          // how it looked when it closed
 	seen       map[string]bool // the words that were looked for and were there at some time
 	wrong      []string
+	asked      int  // how often it was asked whether it is there
 	between    bool // the window has just got another size: the picture on its way is still the old one
 }
 
@@ -222,7 +243,11 @@ func (s *conTerm) feed(text string) (asked int) {
 			case "m":
 			case "n":
 				asked++
+				s.asked++
 			case "H":
+				if m[1] == "" {
+					n = []int{1, 1}
+				}
 				if len(n) < 2 || n[0] < 1 || n[1] < 1 || n[0] > s.h || n[1] > s.w {
 					s.bad("a place outside of %dx%d: %q", s.w, s.h, m[1])
 					continue
@@ -237,6 +262,9 @@ func (s *conTerm) feed(text string) (asked int) {
 				}
 			case "J":
 				if s.between = false; s.on {
+					if now := s.text(); strings.TrimSpace(now) != "" {
+						s.last = now
+					}
 					s.full = nil
 				}
 			case "h", "l":
@@ -244,8 +272,8 @@ func (s *conTerm) feed(text string) (asked int) {
 				case 25:
 					s.hidden = m[2] == "l"
 				case 1049:
-					if s.on && m[2] == "l" {
-						s.last = s.text()
+					if s.on && m[2] == "l" && strings.TrimSpace(s.text()) != "" {
+						s.bad("its last picture stays on a terminal without a second screen")
 					}
 					s.on, s.past = m[2] == "h", false
 					if s.on {
@@ -302,6 +330,8 @@ type conRun struct {
 	env    []string
 	key    bool                      // a key is pressed at once: no pauses for the eye
 	mute   bool                      // the terminal never answers
+	late   time.Duration             // its answers take this long
+	untold bool                      // no signal says that the connection is broken
 	words  []string                  // looked for on the whole screen while it is there
 	during func(s *conTerm, tty int) // asked after every piece
 }
@@ -334,10 +364,13 @@ func conInstall(t *testing.T, dir string, o conRun) (*conTerm, error) {
 		t.Fatal(err)
 	}
 	c := exec.Command("bash", append([]string{filepath.Join(dir, "install.sh")}, o.args...)...)
+	if o.untold {
+		c.Args = append([]string{"bash", "-c", `trap '' HUP; exec bash "$0" "$@"`}, c.Args[1:]...)
+	}
 	c.Stdin, c.Stdout, c.Stderr = line, line, line
 	c.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: true}
 	c.Env = append(append(os.Environ(), "PATH="+dir+"/fake:"+os.Getenv("PATH"), "TERM=xterm-256color", "LC_ALL=C.UTF-8",
-		"DUNVEX_DB=", "DUNVEX_PLAIN=", "NO_COLOR=", "DUNVEX_VERSION=", "DUNVEX_GITHUB_PROXY=", "COLUMNS=", "LINES="), o.env...)
+		"TMPDIR="+dir+"/tmp", "DUNVEX_DB=", "DUNVEX_PLAIN=", "NO_COLOR=", "DUNVEX_VERSION=", "DUNVEX_GITHUB_PROXY=", "COLUMNS=", "LINES="), o.env...)
 	if err := c.Start(); err != nil {
 		t.Fatal(err)
 	}
@@ -346,6 +379,7 @@ func conInstall(t *testing.T, dir string, o conRun) (*conTerm, error) {
 
 	s := &conTerm{w: o.w, h: o.h, seen: map[string]bool{}}
 	buf, over, limit := make([]byte, 1<<16), false, time.Now().Add(2*time.Minute)
+	var due []time.Time // the answers on their way
 	if o.key {
 		unix.Write(tty, []byte("x"))
 	}
@@ -357,6 +391,9 @@ func conInstall(t *testing.T, dir string, o conRun) (*conTerm, error) {
 		default:
 		}
 		for {
+			for ; len(due) > 0 && !time.Now().Before(due[0]); due = due[1:] {
+				unix.Write(tty, []byte("\x1b[0n"))
+			}
 			fds := []unix.PollFd{{Fd: int32(tty), Events: unix.POLLIN}}
 			if k, _ := unix.Poll(fds, 20); k <= 0 || fds[0].Revents&unix.POLLIN == 0 {
 				break
@@ -366,7 +403,7 @@ func conInstall(t *testing.T, dir string, o conRun) (*conTerm, error) {
 				break
 			}
 			for asked := s.feed(string(buf[:k])); asked > 0 && !o.mute; asked-- {
-				unix.Write(tty, []byte("\x1b[0n"))
+				due = append(due, time.Now().Add(o.late))
 			}
 			if now := s.text(); s.on {
 				for _, w := range o.words {
@@ -412,10 +449,36 @@ func conInstall(t *testing.T, dir string, o conRun) (*conTerm, error) {
 	for _, w := range s.wrong {
 		t.Errorf("at %dx%d: %s", o.w, o.h, w)
 	}
-	if left, _ := filepath.Glob(filepath.Join(dir, "tmp", "dunvex-install*")); len(left) > 0 {
+	conLeft(t, dir)
+	return s, err
+}
+
+// hangUp breaks the connection as the login shell of an SSH session sees it: everything that runs there is told so.
+func hangUp(tty int) {
+	if group, err := unix.IoctlGetInt(tty, unix.TIOCGPGRP); err == nil && group > 1 {
+		unix.Kill(-group, unix.SIGHUP)
+	}
+	unix.Close(tty)
+}
+
+// conLeft reports files that an installation has forgotten.
+func conLeft(t *testing.T, dir string) {
+	t.Helper()
+	if left, _ := filepath.Glob(filepath.Join(dir, "tmp", "[^.]*")); len(left) > 0 {
 		t.Errorf("files stay behind: %v", left)
 	}
-	return s, err
+}
+
+// conCode is what the installer ended with.
+func conCode(err error) int {
+	var end *exec.ExitError
+	switch {
+	case err == nil:
+		return 0
+	case errors.As(err, &end):
+		return end.ExitCode()
+	}
+	return -1
 }
 
 // conMust reports what of these words is missing on a screen.
@@ -485,6 +548,25 @@ func TestInstallerConsoleOnEveryScreen(t *testing.T) {
 					t.Errorf("the step %s is not in what stays:\n%s", step, after)
 				}
 			}
+		})
+	}
+}
+
+// A window with more rows than the opening has code for: it writes two lines at
+// a time, and their number may be even or odd.
+func TestInstallerConsoleOnAHighWindow(t *testing.T) {
+	t.Parallel()
+	for _, more := range []string{"", "  :\n"} {
+		t.Run(fmt.Sprintf("%d more", len(more)), func(t *testing.T) {
+			t.Parallel()
+			dir := conWorld(t)
+			b, _ := os.ReadFile(filepath.Join(dir, "install.sh"))
+			os.WriteFile(filepath.Join(dir, "install.sh"), []byte(strings.Replace(string(b), "\ndo_install() {\n", "\ndo_install() {\n"+more, 1)), 0o755)
+			s, err := conInstall(t, dir, conRun{w: 130, h: 150})
+			if err != nil {
+				t.Fatalf("%v\n%s", err, s.text())
+			}
+			conMust(t, "afterwards", s.text(), "ACCESS GRANTED", instPanel)
 		})
 	}
 }
@@ -561,11 +643,20 @@ func TestInstallerConsoleGoesOn(t *testing.T) {
 // there.
 func TestInstallerConsoleLosesItsConnection(t *testing.T) {
 	t.Parallel()
+	for _, untold := range []bool{false, true} {
+		t.Run(fmt.Sprintf("untold %v", untold), func(t *testing.T) {
+			t.Parallel()
+			conLoses(t, untold)
+		})
+	}
+}
+
+func conLoses(t *testing.T, untold bool) {
 	dir := conWorld(t)
-	o := conRun{w: 46, h: 34, key: true, env: []string{"SLOW=3"}, words: []string{"Get:60 noble/main"}}
+	o := conRun{w: 46, h: 34, key: true, untold: untold, env: []string{"SLOW=3"}, words: []string{"Get:60 noble/main"}}
 	o.during = func(s *conTerm, tty int) {
 		if s.seen[o.words[0]] {
-			unix.Close(tty)
+			hangUp(tty)
 		}
 	}
 	if _, err := conInstall(t, dir, o); err == nil {
@@ -581,9 +672,7 @@ func TestInstallerConsoleLosesItsConnection(t *testing.T) {
 			t.Fatal("the database's step ended with the connection")
 		}
 	}
-	if left, _ := filepath.Glob(filepath.Join(dir, "tmp", "dunvex-install*")); len(left) > 0 {
-		t.Errorf("files stay behind: %v", left)
-	}
+	conLeft(t, dir)
 	s, err := conInstall(t, dir, conRun{w: 46, h: 34, key: true})
 	if err != nil {
 		t.Fatalf("again: %v\n%s", err, s.text())
@@ -653,6 +742,222 @@ func TestInstallerConsoleIsStopped(t *testing.T) {
 		t.Fatalf("it ends with %v", err)
 	}
 	conMust(t, "afterwards", s.text(), "Stopped at DB", "Run the same command again")
+}
+
+// Signals and keys at the wrong moment. A trap that ends the script while it reads brings some
+// versions of bash down, and a second Ctrl+C must not break into the closing of the screen.
+func TestInstallerConsoleTakesKeysCalmly(t *testing.T) {
+	t.Parallel()
+	const db, end = "Get:60 noble/main", "Dunvex is online"
+	for _, c := range []struct {
+		name, at string
+		keys     []string
+		code     int
+		after    string
+	}{
+		{"Ctrl+C twice", db, []string{"\x03", "\x03"}, 130, "Stopped at DB"},
+		{"Ctrl+C in the download", "MB/s", []string{"\x03"}, 130, "Stopped at FETCH"},
+		{"Ctrl+C when all is done", end, []string{"\x03", "\x03"}, 0, "ACCESS GRANTED"}, // nothing is left to stop: the login data come at once
+		{"Ctrl+S and Ctrl+Z", db, []string{"\x13", "\x1a"}, 0, "ACCESS GRANTED"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			o, n, next := conRun{w: 46, h: 34, key: c.at == db, env: []string{"SLOW=2"}, words: []string{c.at}}, 0, time.Time{}
+			o.during = func(s *conTerm, tty int) {
+				if s.seen[c.at] && n < len(c.keys) && time.Now().After(next) {
+					unix.Write(tty, []byte(c.keys[n]))
+					n, next = n+1, time.Now().Add(60*time.Millisecond)
+				}
+			}
+			s, err := conInstall(t, conWorld(t), o)
+			if conCode(err) != c.code || n == 0 {
+				t.Fatalf("it ends with %v after %d keys:\n%s", err, n, s.text())
+			}
+			conMust(t, "afterwards", s.text(), c.after)
+		})
+	}
+}
+
+// The window changes its size all the time, as when its edge is dragged or a phone's keyboard comes
+// and goes: no step fails because of that.
+func TestInstallerConsoleInAMovingWindow(t *testing.T) {
+	t.Parallel()
+	for i := range 4 {
+		t.Run(strconv.Itoa(i), func(t *testing.T) {
+			t.Parallel()
+			small, next := false, time.Time{}
+			s, err := conInstall(t, conWorld(t), conRun{w: 120, h: 36, key: true, during: func(s *conTerm, tty int) {
+				if now := time.Now(); now.After(next) { // the terminal of this test keeps the larger size
+					small, next = !small, now.Add(15*time.Millisecond)
+					size := unix.Winsize{Row: 36, Col: 120}
+					if small {
+						size = unix.Winsize{Row: 34, Col: 118}
+					}
+					unix.IoctlSetWinsize(tty, unix.TIOCSWINSZ, &size)
+				}
+			}})
+			if err != nil {
+				t.Fatalf("%v\n%s", err, s.text())
+			}
+			conMust(t, "afterwards", s.text(), "ACCESS GRANTED", instPanel)
+		})
+	}
+}
+
+// Over a slow line the pictures go on waiting for the terminal: they would pile up on it.
+func TestInstallerConsoleOnASlowLine(t *testing.T) {
+	t.Parallel()
+	s, err := conInstall(t, conWorld(t), conRun{w: 80, h: 24, late: 600 * time.Millisecond})
+	if err != nil {
+		t.Fatalf("%v\n%s", err, s.text())
+	}
+	if s.asked < 20 {
+		t.Errorf("the terminal was asked %d times only", s.asked)
+	}
+}
+
+// Nobody saw the end: the connection broke just then. The same command shows the way in again, as
+// long as nobody has used it.
+func TestInstallerShowsTheLoginAgain(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name, last, want string
+		args             []string
+	}{
+		{"panel", "Dunvex is online", instLink, nil},
+		{"node", "waiting for its panel", conToken, []string{"node"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			dir := conWorld(t)
+			o := conRun{w: 120, h: 36, key: true, args: c.args, words: []string{c.last}}
+			o.during = func(s *conTerm, tty int) {
+				if s.seen[c.last] {
+					hangUp(tty)
+				}
+			}
+			if s, _ := conInstall(t, dir, o); strings.Contains(s.text(), c.want) {
+				t.Fatal("the end was there: this shows nothing")
+			}
+			again := conRun{w: 120, h: 36, key: true, args: c.args}
+			s, err := conInstall(t, dir, again)
+			if err != nil {
+				t.Fatalf("%v\n%s", err, s.text())
+			}
+			conMust(t, "again", s.text(), "UPDATED", c.want)
+			os.WriteFile(filepath.Join(dir, "owner"), nil, 0o600)
+			if s, err = conInstall(t, dir, again); err != nil || strings.Contains(s.text(), c.want) {
+				t.Errorf("once it is used (%v):\n%s", err, s.text())
+			}
+			if strings.Contains(s.text(), "dunvex info") != (c.args == nil) { // where the panel is, for its owner
+				t.Errorf("%s: the way to its address:\n%s", c.name, s.text())
+			}
+		})
+	}
+}
+
+// What the installer itself cannot do is not lost with its screen.
+func TestInstallerSaysWhatItCannotDo(t *testing.T) {
+	t.Parallel()
+	for name, o := range map[string]conRun{
+		"a picture": {w: 46, h: 34, key: true, env: []string{"FAIL=tmp"}},
+		"lines":     {w: 80, h: 24, env: []string{"FAIL=tmp", "DUNVEX_PLAIN=1"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s, err := conInstall(t, conWorld(t), o)
+			if conCode(err) != 1 {
+				t.Errorf("it ends with %v", err)
+			}
+			text := strings.ReplaceAll(s.text(), "│", " ") // on a phone it takes two lines
+			conMust(t, "afterwards", strings.Join(strings.Fields(text), " "), "No space left on device")
+		})
+	}
+	t.Run("no room at all", func(t *testing.T) {
+		t.Parallel()
+		s, err := conInstall(t, conWorld(t), conRun{w: 46, h: 34, key: true, env: []string{"FAIL=full"}})
+		if conCode(err) != 1 {
+			t.Errorf("it ends with %v", err)
+		}
+		conMust(t, "afterwards", s.text(), "No space left in /tmp")
+	})
+	t.Run("a program that does not run", func(t *testing.T) {
+		t.Parallel()
+		dir := conWorld(t)
+		file := filepath.Join(dir, "copied-by-hand")
+		os.WriteFile(file, []byte("x"), 0o644)
+		s, err := conInstall(t, dir, conRun{w: 120, h: 36, key: true, env: []string{"DUNVEX_BINARY=" + file}})
+		if conCode(err) != 1 {
+			t.Errorf("it ends with %v", err)
+		}
+		conMust(t, "afterwards", s.text(), "not an executable file")
+	})
+}
+
+// A name and a password reach the program as they were written.
+func TestInstallerPassesThePasswordOn(t *testing.T) {
+	t.Parallel()
+	dir, pass := conWorld(t), "Pa$$w0rd it's (a) \"b\" > c; d & e `f` *"
+	s, err := conInstall(t, dir, conRun{w: 80, h: 24, key: true, env: []string{"DUNVEX_USER=the owner", "DUNVEX_PASS=" + pass}})
+	if err != nil {
+		t.Fatalf("%v\n%s", err, s.text())
+	}
+	if got, _ := os.ReadFile(filepath.Join(dir, "args")); string(got) != "--user\nthe owner\n--pass\n"+pass+"\n" {
+		t.Errorf("the program got %q", got)
+	}
+}
+
+// Without the screen a step goes on too when the connection breaks.
+func TestInstallerLinesLoseTheirConnection(t *testing.T) {
+	t.Parallel()
+	dir := conWorld(t)
+	conInstall(t, dir, conRun{w: 80, h: 24, env: []string{"DUNVEX_PLAIN=1", "SLOW=2"}, during: func(s *conTerm, tty int) {
+		if strings.Contains(s.text(), "DB database") {
+			time.Sleep(400 * time.Millisecond) // the step is on its way
+			hangUp(tty)
+		}
+	}})
+	for end := time.Now().Add(20 * time.Second); ; time.Sleep(100 * time.Millisecond) {
+		if _, err := os.Stat(filepath.Join(dir, "db-done")); err == nil {
+			break
+		} else if time.Now().After(end) {
+			t.Fatal("the database's step ended with the connection")
+		}
+	}
+	conLeft(t, dir)
+}
+
+// Uninstall makes its copy first: when that fails, everything stays as it is.
+func TestUninstallCopiesFirst(t *testing.T) {
+	t.Parallel()
+	for _, fails := range []bool{false, true} {
+		t.Run(fmt.Sprintf("fails %v", fails), func(t *testing.T) {
+			t.Parallel()
+			dir := conWorld(t)
+			if s, err := conInstall(t, dir, conRun{w: 80, h: 24, key: true}); err != nil {
+				t.Fatalf("%v\n%s", err, s.text())
+			}
+			calls := filepath.Join(dir, "calls")
+			os.Remove(calls)
+			o := conRun{w: 80, h: 24, key: true, args: []string{"uninstall"}}
+			if fails {
+				o.env = []string{"FAIL=backup"}
+			}
+			s, err := conInstall(t, dir, o)
+			b, _ := os.ReadFile(calls)
+			_, there := os.Stat(filepath.Join(dir, "bin", "dunvex"))
+			if fails {
+				if conCode(err) != 1 || strings.Contains(string(b), "disable") || there != nil {
+					t.Errorf("without a copy: %v, still there: %v\n%s\n%s", err, there == nil, b, s.text())
+				}
+				return
+			}
+			copied, stopped := strings.Index(string(b), "db backup"), strings.Index(string(b), "systemctl disable")
+			if err != nil || copied < 0 || stopped < copied || there == nil {
+				t.Errorf("%v, still there: %v\n%s\n%s", err, there == nil, b, s.text())
+			}
+		})
+	}
 }
 
 // Too small a screen, no colours, an update: the lines are the look, as before.

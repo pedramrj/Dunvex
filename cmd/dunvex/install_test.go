@@ -38,6 +38,7 @@ id() { echo root; }
 hostname() { echo "$HOST"; }
 date() { echo "2026-12-15 20:15 UTC"; }
 sed() { command sed "${@//\/usr\/local\/dunvex/$TDIR}"; }
+cat() { command cat "${@//\/usr\/local\/dunvex/$TDIR}"; }
 for c in systemctl apt-get dnf yum pacman apk zypper ufw firewall-cmd sysctl install mv cp chmod mkdir; do eval "$c() { :; }"; done
 curl() { # a download that takes a moment
   case " $* " in
