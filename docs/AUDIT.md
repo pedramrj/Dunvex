@@ -1,6 +1,6 @@
 # Audit trail
 
-[فارسی در پایین ↓](#گزارش-کارهای-ادمینها)
+[فارسی در پایین ↓](#گزارش-کارهای-ادمین‌ها)
 
 **Security › Admin audit trail** (owners) lists every change made in the panel or through the API, and every refused
 attempt, newest first. Each line says:

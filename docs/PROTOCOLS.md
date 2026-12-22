@@ -1,6 +1,6 @@
 # Protocols (research as of November 2026)
 
-[فارسی در پایین ↓](#پروتکلها)
+[فارسی در پایین ↓](#پروتکل‌ها)
 
 Versions checked: Xray-core **v26.11.9**, sing-box **v1.14.4**, mtg **v2.3.0**, amneziawg-go **v3.1.20261116**, Hysteria **v2.14.0**, Mieru (mita) **v3.39.0**, TrustTunnel **v1.3.1**, dnstt **v1.20260501.0**, Slipstream **v0.1.1**; the SSH server is built in (golang.org/x/crypto/ssh **v0.59.0**).
 Status: ✅ = built into Dunvex (passes the core config test) · 🧪 = experimental · 🗺 = on the roadmap

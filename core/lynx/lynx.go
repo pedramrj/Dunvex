@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // Package lynx is Dunvex Lynx, the brain. It does not probe the network
-// itself: the relay already has a shutdown detector (shutdown-relays' work)
-// and the engines already measure every carrier. Lynx fuses the two, names
-// the censorship tier the evidence shows, and decides which engine carries
+// itself: the relay already has a shutdown detector (internal/relay) and the
+// engines already measure every carrier. Lynx fuses the two, names the
+// censorship tier the evidence shows, and decides which engine carries
 // traffic — Velox on open days, Nox when the border closes — moving between
 // them with hysteresis so it never flaps, and keeping the idle engine in
 // standby so a switch is instant.

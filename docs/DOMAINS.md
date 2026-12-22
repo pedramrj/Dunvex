@@ -1,6 +1,6 @@
 # Domains
 
-[فارسی در پایین ↓](#دامنهها)
+[فارسی در پایین ↓](#دامنه‌ها)
 
 The **Domains** page (owner only) holds every name of the panel in one ordered list, with each name's DNS, its
 certificate and what uses it. The CDN helper lives here too, inside each CDN name.
