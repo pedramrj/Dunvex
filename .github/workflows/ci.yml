@@ -25,6 +25,7 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: "1.26"
+          check-latest: true # the newest patch of Go 1.26, with its security fixes
       - run: cd web && npm ci && npm run build
       - run: go vet ./... && go test ./...
   race:
@@ -40,8 +41,9 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: "1.26"
+          check-latest: true
       - run: cd web && npm ci && npm run build
-      - run: go test -race ./...
+      - run: go test -race -timeout 20m ./... # the panel's own tests take half of the usual ten minutes with it
   security:
     runs-on: ubuntu-latest
     steps:
@@ -54,6 +56,7 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: "1.26"
+          check-latest: true
       - run: cd web && npm ci && npm run build
       # known vulnerabilities in the code paths Dunvex actually calls
       - run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
