@@ -873,11 +873,7 @@ func (m *model) message(w int) []string {
 	if m.toastErr {
 		word, c = "● failed ", colBad
 	}
-	rows := wrap(word+strings.Join(strings.Fields(m.toast), " "), w)
-	if most := max(2, m.h/2-2); len(rows) > most {
-		rows = rows[:most]
-		rows[most-1] = trunc(rows[most-1], w-1) + "…"
-	}
+	rows := m.toastRows(word, w)
 	st := lipgloss.NewStyle().Background(colBar)
 	for i, r := range rows {
 		if i == 0 && strings.HasPrefix(r, word) {

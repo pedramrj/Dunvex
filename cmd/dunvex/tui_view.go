@@ -1243,13 +1243,25 @@ func (m *model) statusBar() string {
 	return left + lipgloss.NewStyle().Background(colSurface).Render(strings.Repeat(" ", gap)) + right
 }
 
+// toastRows is what the last action said, after its first word, in rows of w
+// columns: whole, or as much of it as half the screen takes.
+func (m *model) toastRows(word string, w int) []string {
+	rows := wrap(word+strings.Join(strings.Fields(m.toast), " "), w)
+	if most := max(2, m.h/2-2); len(rows) > most {
+		rows = rows[:most]
+		rows[most-1] = trunc(rows[most-1], w-1) + "…"
+	}
+	return rows
+}
+
 func (m *model) drawToast(screen string) string {
 	bc, word := colOK, "done"
 	if m.toastErr {
 		bc, word = colBad, "failed"
 	}
+	text := stText.Render(strings.Join(m.toastRows("", min(70, m.w-16)), "\n"))
 	box := lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(colLine2).Padding(0, 1).
-		Render(pill(word, bc) + "  " + stText.Render(trunc(m.toast, min(70, m.w-16))))
+		Render(lipgloss.JoinHorizontal(lipgloss.Top, pill(word, bc)+"  ", text))
 	return overlay(screen, box, m.w-lipgloss.Width(box)-2, m.h-1-lipgloss.Height(box))
 }
 

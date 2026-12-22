@@ -1,0 +1,119 @@
+package main
+
+import (
+	"errors"
+	"fmt"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/charmbracelet/x/ansi"
+)
+
+// The Service section on a server that exists only in the test: there is no
+// systemd, and nothing is downloaded.
+
+// fakeServer stands behind a menu.
+type fakeServer struct {
+	did   []string         // what the menu did to it, in order
+	fails map[string]error // what does not work there: a program, or a command
+}
+
+func (s *fakeServer) behind(m *model) {
+	m.shell = func(name string, args ...string) (string, error) {
+		c := name + " " + strings.Join(args, " ")
+		s.did = append(s.did, c)
+		return "", s.fails[c]
+	}
+	m.programs = nil
+	for i, p := range corePrograms {
+		p.install = func(string) (string, error) {
+			if err := s.fails[p.name]; err != nil {
+				return "", err
+			}
+			s.did = append(s.did, p.name)
+			return fmt.Sprintf("%d.0", i+1), nil
+		}
+		m.programs = append(m.programs, p)
+	}
+}
+
+// squeeze takes the spaces and frames out of a text: a message goes on in the
+// next row wherever there is no room.
+func squeeze(s string) string {
+	return strings.Join(strings.Fields(strings.ReplaceAll(s, "│", " ")), "")
+}
+
+// said is what the message on the screen says, squeezed.
+func said(t *testing.T, m *model) string {
+	t.Helper()
+	rows := screenOf(t, m)
+	if !m.phone() { // a box over the page: drawn without the page here
+		rows = strings.Split(ansi.Strip(m.drawToast(strings.Repeat("\n", m.h-1))), "\n")
+	}
+	return squeeze(strings.Join(rows, " "))
+}
+
+// "Update cores" never stops the service. An owner who reaches the server
+// through his own VPN is cut off by the stop, a phone loses its connection in
+// the minutes of the downloads, and the menu ends with the connection: then
+// nobody starts the service again. A restart is finished by systemd.
+func TestUpdateCoresNeverStopsTheService(t *testing.T) {
+	menu := phoneMenus(t)
+	why := errors.New(`Get "https://api.example.com/releases/latest": dial tcp: lookup api.example.com on 127.0.0.53:53: no such host`)
+	restart := "systemctl restart dunvex"
+	for _, c := range []struct {
+		name  string
+		fails map[string]error
+		did   []string
+		says  string
+	}{
+		{"all of it works", nil,
+			[]string{"Xray", "sing-box", "Telegram proxy", "AmneziaWG", "Mieru", "TrustTunnel", restart},
+			"done Xray 1.0 · sing-box 2.0"},
+		{"the first download fails", map[string]error{"Xray": why}, nil,
+			"failed Xray not updated, nothing was stopped: " + why.Error()},
+		{"the second one fails", map[string]error{"sing-box": why}, []string{"Xray"},
+			"failed sing-box not updated, nothing was stopped: " + why.Error() + "; the next restart uses Xray 1.0"},
+		{"some fail that not everybody needs", map[string]error{"AmneziaWG": why, "TrustTunnel": why},
+			[]string{"Xray", "sing-box", "Telegram proxy", "Mieru", restart},
+			"done Xray 1.0 · sing-box 2.0 · not updated: AmneziaWG, TrustTunnel"},
+		{"the restart fails", map[string]error{restart: errors.New("exit status 5: Unit dunvex.service not found.")},
+			[]string{"Xray", "sing-box", "Telegram proxy", "AmneziaWG", "Mieru", "TrustTunnel", restart},
+			"failed exit status 5: Unit dunvex.service not found."},
+	} {
+		for _, size := range [][2]int{{40, 22}, {80, 24}, {140, 42}} {
+			t.Run(fmt.Sprintf("%s, %dx%d", c.name, size[0], size[1]), func(t *testing.T) {
+				m, s := menu(size[0], size[1]), fakeServer{fails: c.fails}
+				s.behind(m)
+				finish(t, m, press(m, "8", "c"))
+				if !slices.Equal(s.did, c.did) {
+					t.Errorf("the menu did:\n  %s\nwant:\n  %s", strings.Join(s.did, "\n  "), strings.Join(c.did, "\n  "))
+				}
+				word := "done "
+				if m.toastErr {
+					word = "failed "
+				}
+				if got := word + m.toast; got != c.says {
+					t.Errorf("the message: %s\nwant: %s", got, c.says)
+				}
+				if got := said(t, m); !strings.Contains(got, squeeze(c.says)) {
+					t.Errorf("on the screen: %s\nwant: %s", got, squeeze(c.says))
+				}
+			})
+		}
+	}
+}
+
+// Until that restart a core runs on from its old file, and Linux says so in its
+// path. It is not a core that stopped.
+func TestCoreThatRunsFromItsOldFile(t *testing.T) {
+	m := sampleMenu(t, 2)
+	_, bin, _ := paths(m.home)
+	m.running = func(path string) bool { return path == filepath.Join(bin, "xray")+" (deleted)" }
+	m.Update(m.snapCmd()())
+	if !m.snap.xray || m.snap.sbox {
+		t.Errorf("Xray runs from its old file and sing-box does not run; the menu says %v and %v", m.snap.xray, m.snap.sbox)
+	}
+}
