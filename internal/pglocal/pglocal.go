@@ -33,6 +33,8 @@ type Cluster struct {
 	// The lock of the work on its files that must come to its end (RestorePITR):
 	// while it is set, pgBackRest holds it too, away from the terminal.
 	hold *os.File
+	was  uint64 // the timeline the database was on before that work (0: not known)
+	lost bool   // it is neither what it was nor at the moment (see replay)
 }
 
 func (c Cluster) String() string { return c.Version + "/" + c.Name }

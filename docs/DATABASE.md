@@ -225,7 +225,7 @@ A restore, from the panel or the command line:
 2. archives the WAL up to now (`pgbackrest check`: a moment of the last few minutes may still be in WAL not archived);
 3. stops PostgreSQL, puts back the files of the last backup before the moment (only those that differ), starts it,
    replays the archived WAL up to the moment, and promotes it (a new timeline);
-4. takes a differential backup as the new starting point, and writes the outcome to the panel's log.
+4. writes the outcome to the panel's log, then takes a differential backup as the new starting point.
 
 After a restore, every moment of the window stays within reach, also one that the restore undid: a later restore puts the
 database back to what it was then. So a moment that turns out to be the wrong one is no loss: choose another.
@@ -236,10 +236,11 @@ A restore is **all or nothing**, and one that has begun goes to its end:
   that it gives up, and nothing is changed. It starts the service again whatever happens.
 - One that fails (a full disk, a damaged backup) is undone: the database goes back to what it was before, and the panel
   and the command say why.
-- One that is cut off all the same (the command killed, the service stopped, the server without power) leaves files that
-  PostgreSQL cannot start with. The service goes on with it by itself at its next start (`systemctl start dunvex`): three
-  times at most, then it puts the database back to what it was. `dunvex db pitr` says when one waits, and
-  `dunvex db pitr restore` can be run again too, with the same moment or another one.
+- One that is cut off all the same (the command killed, the service stopped, the server without power) leaves a database
+  that is neither what it was nor what it was at that moment, and that PostgreSQL mostly cannot start with. The service
+  goes on with it by itself at its next start (`systemctl start dunvex`): three times at most, then it puts the database
+  back to what it was. `dunvex db pitr` says when one waits, and `dunvex db pitr restore` can be run again too, with the
+  same moment or another one. `dunvex db restore <file>` is refused until then.
 
 When WAL archiving fails, the panel shows it and refuses a restore (the changes since the failure could not be
 reached). pgBackRest's own logs are in `/var/log/pgbackrest`.

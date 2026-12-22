@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/url"
 	"os"
 	"os/exec"
@@ -27,7 +28,8 @@ import (
 // clusters and for pgBackRest, which leave the cluster's files as the real ones
 // do. pgBackRest takes pg_control away first and puts it back last, PostgreSQL
 // does not start without it, and recovery.signal is there until the WAL is
-// replayed. (The panel's own database is the tests' one: it answers all the time.)
+// replayed. The checkpoint after that begins a new timeline: pg_control holds its
+// number here. (The panel's own database is the tests' one: it answers all the time.)
 type momentServer struct {
 	t    *testing.T
 	home string // the panel's folder
@@ -53,7 +55,14 @@ case "$3" in
 start) [ -e $S/data/global/pg_control ] || { echo 'could not open file "global/pg_control"' >&2; exit 1; }
 	touch $S/online
 	at start
-	[ ! -e $S/online ] || rm -f $S/data/recovery.signal ;;
+	[ -e $S/online ] && [ -e $S/data/recovery.signal ] || exit 0
+	n=$(($(cat $S/newest)+1)) wal=$S/repo/archive/dunvex/17-1
+	echo $n >$S/newest
+	mkdir -p $wal; printf '1\t0/7000000\tbefore\n' >$wal/0000000$n.history
+	rm $S/data/recovery.signal
+	at last
+	echo $n >$S/data/global/pg_control
+	at ended ;;
 stop) rm -f $S/online ;;
 esac`,
 	"runuser": `shift 3; exec "$@"`,
@@ -61,6 +70,7 @@ esac`,
 [ -e $S/online ] || { echo 'connection refused' >&2; exit 2; }
 case "$q" in
 *pg_is_in_recovery*) [ -e $S/data/recovery.signal ] && echo t || echo f ;;
+*pg_control_checkpoint*) cat $S/data/global/pg_control ;;
 *'RESET recovery_target_time'*) : >$S/data/postgresql.auto.conf ;;
 esac`,
 	"pgbackrest": `type= target= set= line= cmd= path=
@@ -88,7 +98,7 @@ restore) [ ! -e $S/online ] || { echo 'ERROR: [038]: unable to restore while Pos
 	at restore
 	echo "restore_command = 'x'" >$S/data/postgresql.auto.conf
 	[ $type != time ] || echo "recovery_target_time = '$target'" >>$S/data/postgresql.auto.conf
-	touch $S/data/recovery.signal $S/data/global/pg_control ;;
+	touch $S/data/recovery.signal; echo 1 >$S/data/global/pg_control ;; # the backup's timeline
 esac`,
 }
 
@@ -114,14 +124,22 @@ at() { if [ -e $S/always-$1 ]; then . $S/always-$1; elif [ -e $S/at-$1 ]; then m
 	for name, body := range momentTools {
 		os.WriteFile(filepath.Join(m.dir, "bin", name), []byte(head+body+"\n"), 0o755)
 	}
-	for _, f := range []string{"online", "active", "did", "data/global/pg_control", "data/postgresql.auto.conf", "pgbackrest.conf"} {
+	for _, f := range []string{"online", "active", "did", "data/postgresql.auto.conf", "pgbackrest.conf"} {
 		m.put(f, "")
 	}
+	m.on(1)
 	os.WriteFile(extrasMark(home), nil, 0o600) // set up long ago
-	m.has(kept{"20261201-000000F", 3600, 1, 5})
+	m.has(kept{"full", 3600, 1, 5})
 	t.Setenv("PATH", filepath.Join(m.dir, "bin")+":"+os.Getenv("PATH"))
 	asRootWith(t, m.dir)
 	return m
+}
+
+// on says which timeline the database is on, the newest one there is.
+func (m *momentServer) on(line int) {
+	for _, f := range []string{"data/global/pg_control", "newest"} {
+		m.put(f, strconv.Itoa(line))
+	}
 }
 
 // kept is a backup in the repository: when it ended (seconds ago), on which
@@ -155,9 +173,8 @@ func (m *momentServer) archived(file string, ago int, content string) {
 // ways are the backup and the timeline of each restore of the files, in order
 // (and forgets them).
 func (m *momentServer) ways() string {
-	b, _ := os.ReadFile(filepath.Join(m.dir, "way"))
-	os.Remove(filepath.Join(m.dir, "way"))
-	return strings.TrimSpace(string(b))
+	defer os.Remove(filepath.Join(m.dir, "way"))
+	return m.read("way")
 }
 
 // asRootWith is a root process with the stand-ins' pgBackRest config.
@@ -174,6 +191,11 @@ func (m *momentServer) put(file, content string) {
 	}
 }
 
+func (m *momentServer) read(file string) string {
+	b, _ := os.ReadFile(filepath.Join(m.dir, file))
+	return strings.TrimSpace(string(b))
+}
+
 func (m *momentServer) is(file string) bool {
 	_, err := os.Stat(filepath.Join(m.dir, file))
 	return err == nil
@@ -181,9 +203,9 @@ func (m *momentServer) is(file string) bool {
 
 // did is what was done on the server, in order (and forgets it).
 func (m *momentServer) did() string {
-	b, _ := os.ReadFile(filepath.Join(m.dir, "did"))
+	did := m.read("did")
 	m.put("did", "")
-	return strings.ReplaceAll(strings.TrimSpace(string(b)), time.Unix(m.to, 0).UTC().Format(" 2006-01-02 15:04:05-07"), "")
+	return strings.ReplaceAll(did, time.Unix(m.to, 0).UTC().Format(" 2006-01-02 15:04:05-07"), "")
 }
 
 // TestMomentRestoreProcess is `dunvex db pitr restore`, or the start of the
@@ -234,11 +256,14 @@ func (m *momentServer) ended(failed string) {
 	if !m.is("data/global/pg_control") || m.is("data/recovery.signal") || !m.is("online") {
 		m.t.Errorf("PostgreSQL: pg_control %v, recovery.signal %v, online %v", m.is("data/global/pg_control"), m.is("data/recovery.signal"), m.is("online"))
 	}
+	if line, newest := m.read("data/global/pg_control"), m.read("newest"); line != newest {
+		m.t.Errorf("the database is on timeline %s, and the newest is %s", line, newest)
+	}
 	if b, err := os.ReadFile(pglocal.PendingFile(m.home)); err == nil {
 		m.t.Errorf("still waiting: %s", b)
 	}
-	if b, _ := os.ReadFile(filepath.Join(m.dir, "data/postgresql.auto.conf")); len(b) > 0 {
-		m.t.Errorf("the settings of the recovery stay: %s", b)
+	if set := m.read("data/postgresql.auto.conf"); set != "" {
+		m.t.Errorf("the settings of the recovery stay: %s", set)
 	}
 	var how pitrResult
 	json.Unmarshal([]byte(m.st.GetSetting(keyPITRLast, "")), &how)
@@ -283,10 +308,9 @@ func TestAMomentRestoreThatIsCutOffIsFinished(t *testing.T) {
 		{"the power goes, then the same command", "command", "at-restore", both, "command", "restore time\npg start\nbackup diff\nstart"},
 		{"the service is stopped in the page's restore", "service", "at-restore", both, "service", "restore time\npg start\nbackup diff"},
 		{"the page's restore, then the command", "service", "at-restore", both, "command", "stop\nrestore time\npg start\nbackup diff\nstart"},
-		{"kill -9, and pgBackRest goes on by itself", "command", "at-restore", "kill -KILL $PPID; sleep 1\n", "service", "pg start\nbackup diff"},
 		{"before PostgreSQL stops", "command", "at-check", both, "command", wholeMomentRestore + "\nstart"},
 		{"while PostgreSQL replays the WAL", "command", "at-start", "kill -KILL $PPID\n", "command", "pg start\nbackup diff\nstart"},
-		{"in the backup after it", "service", "at-backup", both, "service", "pg start\nbackup diff"},
+		{"in the backup after it", "service", "at-backup", both, "service", ""}, // it is over by then
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			m := newMomentServer(t)
@@ -313,6 +337,106 @@ func TestAMomentRestoreThatIsCutOffIsFinished(t *testing.T) {
 			}
 		})
 	}
+}
+
+// PostgreSQL removes recovery.signal when it has replayed the WAL, and the checkpoint
+// after that begins the new timeline. Where the server goes down between the two,
+// PostgreSQL comes up on the timeline it followed, with all the WAL that lay there:
+// the database is then neither what it was at the moment nor what it was before the
+// restore, which begins again.
+func TestAMomentRestoreThatIsCutOffInItsLastCheckpoint(t *testing.T) {
+	const again = "pg stop\nrestore time\npg start\nbackup diff"
+	for _, c := range []struct {
+		name    string
+		undid   bool   // an earlier restore went back already: this one follows an older timeline
+		between string // what happens before the next one
+		next    string
+		later   int64 // how much later the moment is that the next one goes to
+		ways    string
+	}{
+		{"then the service starts", false, "", "service", 0, "time full current\ntime full current"},
+		{"then the same command", false, "", "command", 0, "time full current\ntime full current"},
+		{"then another moment", false, "", "command", 20, "time full current\ntime full current"},
+		{"PostgreSQL's own service was first", false, "$S/bin/pg_ctlcluster 17 main start", "service", 0, "time full current\ntime full current"},
+		{"after an earlier restore", true, "", "service", 0, "time daily current\ntime daily current"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			m := newMomentServer(t)
+			if c.undid {
+				m.undid(kept{"daily", 2000, 1, 8}, kept{"after", 990, 2, 8})
+				m.to = time.Now().Unix() - 1500
+			}
+			m.put("at-last", "rm -f $S/online; kill -KILL $PPID; kill -KILL $$\n")
+			if out, err := m.run("command"); err == nil || !strings.Contains(err.Error(), "killed") {
+				t.Fatalf("the first one: %v\n%s", err, out)
+			}
+			if c.between != "" {
+				m.put("between", c.between)
+				exec.Command("sh", "-c", "S="+m.dir+"; . $S/between").Run()
+			}
+			m.did()
+			m.to += c.later
+			if out, err := m.run(c.next); err != nil {
+				t.Errorf("the next one: %v\n%s", err, out)
+			}
+			want := "pg start\n" + again
+			if c.next == "command" {
+				want += "\nstart"
+			}
+			if did := m.did(); did != want {
+				t.Errorf("the next one did:\n%s\nwant:\n%s", did, want)
+			}
+			if ways := m.ways(); ways != c.ways {
+				t.Errorf("the ways there:\n%s\nwant:\n%s", ways, c.ways)
+			}
+			m.ended("")
+		})
+	}
+}
+
+// The same where PostgreSQL alone goes down there (a full disk): the restore is
+// undone, to the end of the timeline that the database was on, not of the one that
+// was only begun. When it goes down after that checkpoint, all is done.
+func TestPostgreSQLGoesDownAtTheEndOfAMomentRestore(t *testing.T) {
+	for _, c := range []struct{ name, at, does, ways, failed string }{
+		{"before its last checkpoint", "at-last", "rm -f $S/online; exit 0\n", "time full current\ndefault full current", "stopped while it replayed the WAL"},
+		{"after it", "at-ended", "rm -f $S/online\n", "time full current", ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			m := newMomentServer(t)
+			m.put(c.at, c.does)
+			if out, err := m.run("command"); (err != nil) != (c.failed != "") {
+				t.Errorf("%v\n%s", err, out)
+			}
+			if ways := m.ways(); ways != c.ways {
+				t.Errorf("the ways:\n%s\nwant:\n%s", ways, c.ways)
+			}
+			m.ended(c.failed)
+		})
+	}
+}
+
+// A restore that waits since an older version does not say which timeline the
+// database was on: it goes on from the files as that version did.
+func TestAWaitingMomentRestoreOfAnOlderVersion(t *testing.T) {
+	m := newMomentServer(t)
+	m.put("at-start", "rm -f $S/online; kill -KILL $PPID; kill -KILL $$\n")
+	if out, err := m.run("command"); err == nil {
+		t.Fatalf("it was not cut off:\n%s", out)
+	}
+	p := pglocal.ReadPending(m.home)
+	if p == nil || p.Safety == "" {
+		t.Fatalf("waiting: %+v", p)
+	}
+	os.WriteFile(pglocal.PendingFile(m.home), []byte(fmt.Sprintf(`{"to":%d,"tries":1,"safety":%q}`, p.To, p.Safety)), 0o600)
+	m.did()
+	if out, err := m.run("service"); err != nil {
+		t.Errorf("%v\n%s", err, out)
+	}
+	if did := m.did(); did != "pg start\nbackup diff" {
+		t.Errorf("done:\n%s", did)
+	}
+	m.ended("")
 }
 
 // A restore that fails half way is undone, from the same archive: the panel comes
@@ -447,6 +571,26 @@ func TestDBRestoreReplacesAWaitingMomentRestore(t *testing.T) {
 	}
 }
 
+// But not one that pgBackRest has begun: PostgreSQL may run with what is neither the
+// moment nor what was there before, and its archive takes nothing from that one any
+// more. The service brings that to its end first.
+func TestNoDBRestoreIntoAnUnfinishedMoment(t *testing.T) {
+	m := newMomentServer(t)
+	m.put("at-last", "rm -f $S/online; kill -KILL $PPID; kill -KILL $$\n")
+	if out, err := m.run("command"); err == nil {
+		t.Fatalf("it was not cut off:\n%s", out)
+	}
+	m.put("online", "") // PostgreSQL's own service
+	m.did()
+	err := dbRestore(m.home, oldDatabase(t, theirs...))
+	if err == nil || !strings.Contains(err.Error(), "is at work, or was cut off: the service goes on with it when it starts") {
+		t.Errorf("%v", err)
+	}
+	if did := m.did(); did != "start" || pglocal.ReadPending(m.home) == nil {
+		t.Errorf("done:\n%s", did)
+	}
+}
+
 // And the other way round: a backup that waits for the service's next start would
 // come over the moment that is asked for after it.
 func TestNoMomentRestoreUnderAWaitingBackup(t *testing.T) {
@@ -474,6 +618,7 @@ func (m *momentServer) undid(backups ...kept) {
 	m.archived("0000000100000000/000000010000000000000009.00000028.backup", 900, "")
 	m.archived("0000000200000000/000000020000000000000008-0a1b.zst", 5, "")
 	m.archived("00000002.history", 1000, "1\t0/7000000\tbefore 2026-12-01 10:00:00+00\n")
+	m.on(2)
 }
 
 // A restore to a moment leaves what it undid within reach: whoever chose the wrong
@@ -518,7 +663,7 @@ func TestAMomentThatACutOffRestoreUndid(t *testing.T) {
 	m.archived("0000000100000000/000000010000000000000009-0a1b.zst", 0, "")
 	wrong, right := time.Now().Unix()-3000, time.Now().Unix()-1500
 	m.to = wrong
-	m.put("at-start", "mkdir -p $S/repo/archive/dunvex/17-1; printf '1\\t0/7000000\\tbefore\\n' >$S/repo/archive/dunvex/17-1/00000002.history; kill -KILL $PPID\n")
+	m.put("at-ended", "kill -KILL $PPID\n")
 	if out, err := m.run("command"); err == nil {
 		t.Fatalf("it was not cut off:\n%s", out)
 	}
@@ -610,31 +755,91 @@ func TestAFailedMomentRestoreAfterAnotherOne(t *testing.T) {
 	}
 }
 
-// A command that only waits for another one can be given up: it has not begun.
-func TestAWaitingMomentRestoreCanBeGivenUp(t *testing.T) {
-	m := newMomentServer(t)
-	other, err := util.LockFile(filepath.Join(m.home, "service.lock"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer other.Close()
-	cmd := m.command("command")
+// waits starts what run runs, and comes back when that says that it waits for
+// another one (or has ended). ended gives what it says after that.
+func (m *momentServer) waits(what string) (cmd *exec.Cmd, ended func() (string, error)) {
+	m.t.Helper()
+	cmd = m.command(what)
 	out, err := cmd.StdoutPipe()
+	cmd.Stderr = cmd.Stdout
 	if err == nil {
 		err = cmd.Start()
 	}
 	if err != nil {
-		t.Fatal(err)
+		m.t.Fatal(err)
 	}
-	for lines := bufio.NewScanner(out); lines.Scan() && !strings.Contains(lines.Text(), "waits for it"); {
+	r := bufio.NewReader(out)
+	for line := ""; err == nil && !strings.Contains(line, "waits for it"); {
+		line, err = r.ReadString('\n')
 	}
+	return cmd, func() (string, error) {
+		kill := time.AfterFunc(time.Minute, func() { cmd.Process.Kill() })
+		defer kill.Stop()
+		rest, _ := io.ReadAll(r)
+		return string(rest), cmd.Wait()
+	}
+}
+
+// other is another restore, at work until it is closed.
+func (m *momentServer) other() *os.File {
+	m.t.Helper()
+	f, err := util.LockFile(filepath.Join(m.home, "service.lock"))
+	if err != nil {
+		m.t.Fatal(err)
+	}
+	m.t.Cleanup(func() { f.Close() })
+	return f
+}
+
+// A command that is killed (kill -9) leaves its pgBackRest behind. That one goes on by
+// itself, and holds the lock until it is done: whoever comes next would work on the
+// files under it.
+func TestTheNextOneWaitsForAPgBackRestLeftBehind(t *testing.T) {
+	m := newMomentServer(t)
+	m.put("at-restore", "kill -KILL $PPID; while [ ! -e $S/go ]; do sleep 0.1; done\n")
+	if out, err := m.run("command"); err == nil || !strings.Contains(err.Error(), "killed") {
+		t.Fatalf("the first one: %v\n%s", err, out)
+	}
+	m.did()
+	_, ended := m.waits("service")
+	m.put("go", "")
+	if out, err := ended(); err != nil {
+		t.Errorf("the next one: %v\n%s", err, out)
+	}
+	if did := m.did(); did != "pg start\nbackup diff" {
+		t.Errorf("the next one did:\n%s", did)
+	}
+	m.ended("")
+}
+
+// A command that only waits for another one can be given up: it has not begun.
+func TestAWaitingMomentRestoreCanBeGivenUp(t *testing.T) {
+	m := newMomentServer(t)
+	m.other()
+	cmd, ended := m.waits("command")
 	syscall.Kill(-cmd.Process.Pid, syscall.SIGINT)
-	kill := time.AfterFunc(10*time.Second, func() { cmd.Process.Kill() })
-	defer kill.Stop()
-	if err := cmd.Wait(); err == nil || strings.Contains(err.Error(), "killed") {
-		t.Errorf("Ctrl+C: %v", err)
+	if out, err := ended(); err == nil || strings.Contains(err.Error(), "killed") {
+		t.Errorf("Ctrl+C: %v\n%s", err, out)
 	}
 	if did := m.did(); did != "" || !m.is("active") || util.FileExists(pglocal.PendingFile(m.home)) {
 		t.Errorf("it did something: %q", did)
+	}
+}
+
+// The one it waited for may have been a restore of a backup that was cut off: that
+// one waits for the service's next start, and would come over the moment there.
+func TestNoMomentRestoreAfterABackupThatWasCutOff(t *testing.T) {
+	m := newMomentServer(t)
+	other := m.other()
+	_, ended := m.waits("command")
+	if err := backup.Stage(m.home, []byte("a backup"), "monday.db", ""); err != nil {
+		t.Fatal(err)
+	}
+	other.Close()
+	if out, err := ended(); err == nil || !strings.Contains(out, "a restore of a backup is at work") {
+		t.Errorf("%v\n%s", err, out)
+	}
+	if did := m.did(); did != "stop\nstart" || util.FileExists(pglocal.PendingFile(m.home)) {
+		t.Errorf("done:\n%s", did)
 	}
 }
