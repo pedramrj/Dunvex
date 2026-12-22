@@ -17,6 +17,7 @@ type Pending struct {
 	To     int64  `json:"to"`               // the moment (Unix seconds)
 	Tries  int    `json:"tries,omitempty"`  // how often it was begun
 	Safety string `json:"safety,omitempty"` // the pg_dump copy of the database from before it
+	Line   uint64 `json:"line,omitempty"`   // the timeline the database was on when pgBackRest began (0: it has not)
 	Failed string `json:"failed,omitempty"` // why the last try failed, where it could not be undone either
 }
 

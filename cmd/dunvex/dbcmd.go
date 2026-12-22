@@ -675,6 +675,9 @@ func restoreNow(home string, st *store.Store, plain []byte, from string) (how *b
 	}
 	fmt.Println("• A copy of the database as it is now:", safety)
 	err = withoutService(home, func(*os.File) (err error) {
+		if p := pglocal.ReadPending(home); p != nil && p.Line > 0 { // PostgreSQL may run with half of it
+			return errors.New(unfinishedMoment(p))
+		}
 		os.Remove(pglocal.PendingFile(home)) // of two restores asked for, the last one counts
 		how, err = backup.RestoreNow(home, st, plain, from, safety)
 		return err
@@ -946,6 +949,9 @@ func pitrStatus(c pglocal.Cluster) error {
 	return nil
 }
 
+// errBackupWaits: it would come over the moment at the service's next start.
+var errBackupWaits = errors.New("a restore of a backup is at work, or was cut off: the service finishes it when it starts (systemctl start dunvex). Then run this again")
+
 func pitrRestore(home, to string, yes bool) error {
 	target, err := pglocal.ParseTarget(to)
 	if err != nil {
@@ -954,8 +960,8 @@ func pitrRestore(home, to string, yes bool) error {
 	if _, err := localCluster(home); err != nil {
 		return err
 	}
-	if backup.Staged(home) { // it would come over the moment at the service's next start
-		return errors.New("a restore of a backup is at work, or was cut off: the service finishes it when it starts (systemctl start dunvex). Then run this again")
+	if backup.Staged(home) {
+		return errBackupWaits
 	}
 	fmt.Printf("The database goes back to %s: what changed after it is undone (a pg_dump copy of it as it is now is kept first, in the backups: restoring it undoes this).\n",
 		target.Format("2006-01-02 15:04:05 MST"))
@@ -964,12 +970,15 @@ func pitrRestore(home, to string, yes bool) error {
 	}
 	var how *pitrResult
 	err = withoutService(home, func(hold *os.File) error {
+		if backup.Staged(home) { // of one that this one has waited for, and that was cut off
+			return errBackupWaits
+		}
 		// from here on the next start of the service finishes it, if this is cut off
 		p := &pglocal.Pending{To: target.Unix()}
 		if cut := pglocal.ReadPending(home); cut != nil && cut.Tries > 0 {
 			// this one replaces one that was cut off: the copy from before that one
 			// is the one from before this one, and what it has put back may do
-			p.Tries, p.Safety = 1, cut.Safety
+			p.Tries, p.Safety, p.Line = 1, cut.Safety, cut.Line
 		}
 		if err := p.Save(home); err != nil {
 			return fmt.Errorf("not restored: %w", err)
@@ -1026,6 +1035,9 @@ func momentRestore(home string, hold *os.File, out io.Writer) (*pitrResult, erro
 		st.Close()
 	}
 	os.Remove(pglocal.PendingFile(home))
+	if how.Error == "" {
+		c.StartingPoint(hold, out)
+	}
 	return how, err
 }
 
@@ -1053,7 +1065,7 @@ func applyPITR(home, dsn string, c *pglocal.Cluster, p *pglocal.Pending, hold *o
 			fmt.Fprintln(out, "  ! no pg_dump copy of the database as it is: it does not open:", err)
 		}
 	}
-	err := c.RestorePITR(p, hold, out)
+	err := c.RestorePITR(home, p, hold, out)
 	if !c.Unfinished() {
 		keepPassword(c, dsn)
 	}
