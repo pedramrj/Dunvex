@@ -441,6 +441,20 @@ func serve(home string) error {
 	return nil
 }
 
+// goodSite tests a site for Reality's camouflage; tests stand in for it.
+var goodSite = func(host string) bool { return tlsmgr.TestSNI(host).OK }
+
+// oneSetup lets one installation at a time fetch the programs and make the
+// protocols: one whose connection broke goes on to the end of its step, beside
+// the next one that the owner has begun meanwhile.
+func oneSetup(home string) (*os.File, error) {
+	wait := time.AfterFunc(2*time.Second, func() {
+		fmt.Println("• Another installation is still at this step: this one waits for it ...")
+	})
+	defer wait.Stop()
+	return util.LockFile(filepath.Join(home, "setup.lock"))
+}
+
 func setup(home string, args []string) error {
 	fsf := flag.NewFlagSet("setup", flag.ExitOnError)
 	port := fsf.Int("port", 0, "panel port (443 when free, else random; shared with Reality)")
@@ -455,7 +469,12 @@ func setup(home string, args []string) error {
 		return err
 	}
 	defer st.Close()
-	fresh := st.NoAdmin()
+	one, err := oneSetup(home)
+	if err != nil {
+		return err
+	}
+	defer one.Close()
+	first := *starter && starterOpen(st)
 	u, p, _ := ensureDefaults(st)
 	if *port > 0 {
 		if err := checkPanelPort(st, *port); err != nil {
@@ -524,26 +543,25 @@ func setup(home string, args []string) error {
 			fmt.Println("  ✓", src)
 		}
 	}
-	if fresh && *starter {
-		if list, _ := st.Inbounds(); len(list) > 0 { // an installation that goes on: the installer opens their ports
-			fmt.Println("  ✓ starter inbounds:", starterLine(starterItems(list)))
-		} else {
-			fmt.Println("• Turning on the protocols that need no domain ...")
-			items := starterInbounds(st, starterEnv{
-				binDir: binDir,
-				free: func(port int, udp bool) bool {
-					if udp {
-						return util.FreeUDPPort(port)
-					}
-					return util.FreePort(port)
-				},
-				goodSNI:  func(h string) bool { return tlsmgr.TestSNI(h).OK },
-				icmpOK:   engine.XICMPReady,
-				randPort: starterPort,
-			})
-			fmt.Println("  ✓ starter inbounds:", starterLine(items))
-			fmt.Println("    " + starterDetails(items))
-		}
+	if first {
+		fmt.Println("• Turning on the protocols that need no domain ...")
+		items := starterInbounds(st, starterEnv{
+			binDir: binDir,
+			free: func(port int, udp bool) bool {
+				if udp {
+					return util.FreeUDPPort(port)
+				}
+				return util.FreePort(port)
+			},
+			goodSNI:  goodSite,
+			icmpOK:   engine.XICMPReady,
+			randPort: starterPort,
+		})
+		st.SetSetting("starter_set", "")
+		fmt.Println("  ✓ starter inbounds:", starterLine(items))
+		fmt.Println("    " + starterDetails(items))
+	} else if list, _ := st.Inbounds(); *starter && len(list) > 0 { // an installation that goes on: the installer opens their ports
+		fmt.Println("  ✓ starter inbounds:", starterLine(starterItems(list)))
 	}
 	printInfo(st, u, p)
 	return nil
