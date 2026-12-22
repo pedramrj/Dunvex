@@ -788,6 +788,12 @@ func (s *Server) importMigration(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "bad request")
 		return
 	}
+	for _, a := range append(slices.Collect(maps.Values(in.Answers)), in.OnClash) {
+		if !slices.Contains([]string{"", "link", "rename", "skip"}, a) { // it would join two people
+			fail(w, 400, "bad request")
+			return
+		}
+	}
 	s.old.change.Lock()
 	defer s.old.change.Unlock()
 	p := s.takePending(in.ID, false)

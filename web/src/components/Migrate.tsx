@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useRef, useState, type DragEvent, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState, type DragEvent, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import { ArrowLeftRight, ArrowRight, CircleCheck, CircleMinus, CircleX, FileUp, Info, Link2, Lock, RotateCcw, ShieldCheck, TriangleAlert, Unlink } from "lucide-react";
 import { navigate } from "../App";
 import { api } from "../lib/api";
@@ -22,15 +22,21 @@ interface Sample {
 /** Something in the backup that does not come over, and how much of it (see Left in internal/migrate). */
 interface Left { code: string; n: number }
 interface Example { link: string; user?: string; error?: string }
+/** Somebody of the backup who may be the user `as` here (before: the owner joined them once). */
+interface Asked { user: number; name: string; as: string; before: boolean; answer: OnClash }
 interface Preview {
   id: string; panel: string; title: string; file: string; users: number; enabled: number; withLink: number; limited: number;
   expiring: number; waiting: number; used: number; skipped: number; clashes: number; here: number; renamed: number; left: Left[];
-  sample: Sample[]; routes: RouteView[];
+  asked: Asked[]; sample: Sample[]; routes: RouteView[];
   examples: Example[]; warnings: string[]; certMode: string; serverIp: string;
 }
 interface Result { created: number; linked: number; skipped: number; renamed: number; left: Left[]; certificate: string }
 interface Source { id: string; panel: string; title: string; file: string; added: number; users: number; links: number; routes: RouteView[] }
 type OnClash = "link" | "rename" | "skip";
+/** What the owner says about each of those asked about, by their place in the backup. */
+type Answers = Record<number, OnClash>;
+/** How many of the backup come in: all but those left out. */
+const comingOf = (p: Preview, answers: Answers) => p.users - p.asked.filter((a) => answers[a.user] === "skip").length;
 
 const OPEN_FLAG = "dvx-open-migrate";
 
@@ -72,7 +78,7 @@ export function MigratePanel({ given, locked = false }: { given?: File | null; l
   const [links, setLinks] = useState("");
   const [withLinks, setWithLinks] = useState(false);
   const [preview, setPreview] = useState<Preview | null>(null);
-  const [onClash, setOnClash] = useState<OnClash>("link");
+  const [answers, setAnswers] = useState<Answers>({});
   const [certs, setCerts] = useState(true);
   const [done, setDone] = useState<{ r: Result; p: Preview } | null>(null);
   const [err, setErr] = useState("");
@@ -108,7 +114,7 @@ export function MigratePanel({ given, locked = false }: { given?: File | null; l
     api<Preview>("migrate/read", { form })
       .then((p) => {
         setPreview(p);
-        setOnClash("link");
+        setAnswers(Object.fromEntries(p.asked.map((a) => [a.user, a.answer])));
         // a certificate by default, unless the panel's own one is set by hand
         setCerts(p.certMode !== "custom" && p.routes.some(needsCert));
       })
@@ -124,7 +130,7 @@ export function MigratePanel({ given, locked = false }: { given?: File | null; l
   }, [given]); // eslint-disable-line react-hooks/exhaustive-deps
   const bring = async () => {
     if (!preview) return;
-    const coming = preview.users - (onClash === "skip" ? preview.clashes : 0);
+    const coming = comingOf(preview, answers);
     const ok = await confirm({
       title: t("mgImportTitle").replace("{panel}", panelOf(preview.panel).name),
       body: t("mgImportBody").replace("{n}", n(coming)),
@@ -135,7 +141,7 @@ export function MigratePanel({ given, locked = false }: { given?: File | null; l
     if (!ok) return;
     setBusy("import");
     setErr("");
-    api<Result>("migrate/import", { body: { id: preview.id, onClash, domains: certs } })
+    api<Result>("migrate/import", { body: { id: preview.id, answers, domains: certs } })
       .then((r) => { setDone({ r, p: preview }); setPreview(null); setFile(null); setLinks(""); loadSources(); })
       .catch((e) => setErr(e.message)).finally(() => setBusy(""));
   };
@@ -154,7 +160,7 @@ export function MigratePanel({ given, locked = false }: { given?: File | null; l
       )}
       {done ? <Done done={done} onAgain={reset} />
         : preview ? (
-          <PreviewView p={preview} onClash={onClash} setOnClash={setOnClash} certs={certs} setCerts={setCerts}
+          <PreviewView p={preview} answers={answers} setAnswers={setAnswers} certs={certs} setCerts={setCerts}
             busy={busy} locked={locked} onBack={reset} onBring={bring} />
         ) : (
           <Pick file={file} setFile={(f) => { setFile(f); setErr(""); }} links={links} setLinks={setLinks}
@@ -268,15 +274,15 @@ function Mark({ id, size = "md" }: { id: string; size?: "md" | "sm" }) {
 
 // ---------------------------------------------------------------- 2. what is in it
 
-function PreviewView({ p, onClash, setOnClash, certs, setCerts, busy, locked, onBack, onBring }: {
-  p: Preview; onClash: OnClash; setOnClash: (v: OnClash) => void; certs: boolean; setCerts: (v: boolean) => void;
+function PreviewView({ p, answers, setAnswers, certs, setCerts, busy, locked, onBack, onBring }: {
+  p: Preview; answers: Answers; setAnswers: Dispatch<SetStateAction<Answers>>; certs: boolean; setCerts: (v: boolean) => void;
   busy: string; locked: boolean; onBack: () => void; onBring: () => void;
 }) {
   const { t, n, lang } = useI18n();
   // a code this panel has no words for is shown as the server sent it
   const word = (k: string, raw: string) => { const s = t(k as Key); return s === k ? raw : s; };
   const name = panelOf(p.panel).name;
-  const coming = p.users - (onClash === "skip" ? p.clashes : 0);
+  const coming = comingOf(p, answers);
   const anyCert = p.routes.some(needsCert);
   const stats: [string, number | string, boolean?][] = [
     [t("mgStatActive"), n(p.enabled)],
@@ -366,16 +372,12 @@ function PreviewView({ p, onClash, setOnClash, certs, setCerts, busy, locked, on
         </section>
       )}
 
-      {(p.clashes > 0 || anyCert) && (
+      {(p.asked.length > 0 || anyCert) && (
         <section className="flex flex-col gap-5 rounded-2xl border border-hair p-4 sm:p-5 bg-fg/[.02]">
           <h3 className="text-[13px] font-semibold text-ink -mb-1">{t("mgOptions")}</h3>
-          {p.clashes > 0 && (
-            <div>
-              <div className="text-[12.5px] text-ink2 mb-2">{t("mgClashLabel").replace("{n}", n(p.clashes))}</div>
-              <Segmented value={onClash} onChange={setOnClash} options={(["link", "rename", "skip"] as OnClash[]).map((v) => ({ value: v, label: t(("mgClash_" + v) as Key) }))} />
-              <p className="text-[12px] text-ink3 mt-2">{t(("mgClash_" + onClash + "Hint") as Key)}</p>
-            </div>
-          )}
+          {[false, true].map((before) => (
+            <WhoIsWho key={String(before)} before={before} list={p.asked.filter((a) => a.before === before)} answers={answers} setAnswers={setAnswers} />
+          ))}
           {anyCert && (
             <div>
               <Toggle checked={certs} onChange={setCerts} label={t("mgCert")} hint={t("mgCertHint")} />
@@ -392,6 +394,43 @@ function PreviewView({ p, onClash, setOnClash, certs, setCerts, busy, locked, on
         <Button className={cx("sm:ms-auto", touch)} variant="primary" icon={<ArrowLeftRight className="size-4" />} loading={busy === "import"}
           disabled={!!busy || locked || coming <= 0} onClick={onBring}>{t("mgImport").replace("{n}", n(coming))}</Button>
       </div>
+    </div>
+  );
+}
+
+const choices: OnClash[] = ["link", "rename", "skip"];
+const few = 5; // rows of the list below before "show more"
+
+/** Those of the backup who may be a user here: one answer for all of them, or one for each.
+ *  before: the owner joined them in an earlier import. */
+function WhoIsWho({ list, before, answers, setAnswers }: { list: Asked[]; before: boolean; answers: Answers; setAnswers: Dispatch<SetStateAction<Answers>> }) {
+  const { t, n, lang } = useI18n();
+  const [open, setOpen] = useState(false);
+  if (!list.length) return null;
+  const said = new Set(list.map((a) => answers[a.user]));
+  const all = said.size === 1 ? answers[list[0].user] : undefined; // undefined: not the same for all
+  const label = t(before ? "mgBeforeLabel" : "mgClashLabel").replace("{n}", n(list.length));
+  const options = choices.map((v) => ({ value: v, label: t(("mgClash_" + v) as Key) }));
+  const say = (who: Asked[], v: OnClash) => setAnswers((old) => ({ ...old, ...Object.fromEntries(who.map((a) => [a.user, v])) }));
+  return (
+    <div>
+      <div className="text-[12.5px] text-ink2 mb-2">{label}</div>
+      {list.length > 1 && <Segmented label={label} value={all} onChange={(v) => say(list, v)} options={options} />}
+      <p className="text-[12px] text-ink3 mt-2 leading-6">{t(!all ? "mgClashEach" : before && all === "link" ? "mgBeforeHint" : ("mgClash_" + all + "Hint") as Key)}</p>
+      <ul className="mt-2.5 flex flex-col divide-y divide-hair rounded-xl border border-hair overflow-hidden">
+        {(open ? list : list.slice(0, few)).map((a) => (
+          <li key={a.user} className="flex flex-col gap-2.5 px-3.5 py-3 sm:flex-row sm:items-center sm:gap-4 sm:py-2">
+            <span className="min-w-0 sm:flex-1 flex flex-col">
+              <bdi dir="auto" className="name-cut text-[12.5px] leading-6 font-medium text-ink">{a.name}</bdi>
+              <span className="text-[12px] leading-5 text-ink3 truncate">{fill(t(before ? "mgBeforeAs" : "mgClashAs"), lang, { user: a.as })}</span>
+            </span>
+            <Segmented small label={a.name} className="sm:shrink-0" value={answers[a.user]} onChange={(v) => say([a], v)} options={options} />
+          </li>
+        ))}
+      </ul>
+      {list.length > few && !open && (
+        <Button size="sm" variant="quiet" className="mt-2 max-sm:w-full max-sm:h-11" onClick={() => setOpen(true)}>{t("mgClashMore").replace("{n}", n(list.length - few))}</Button>
+      )}
     </div>
   );
 }
