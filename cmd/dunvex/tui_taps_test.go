@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -13,6 +14,15 @@ import (
 
 // A finger on a slow SSH line: the screen does not answer, so it comes down
 // again, and the taps reach a page that its owner has not seen yet.
+
+// once leaves a test that tries every row of every screen to the run without the race detector: it takes minutes there,
+// and nothing in it runs at the same time.
+func once(t *testing.T) {
+	t.Helper()
+	if withRace {
+		t.Skip("the run without the race detector has it")
+	}
+}
 
 func tapAt(m *model, x, y int) tea.Cmd {
 	_, cmd := m.Update(tea.MouseMsg{X: x, Y: y, Action: tea.MouseActionPress, Button: tea.MouseButtonLeft})
@@ -46,6 +56,7 @@ func hammer(m *model, x, y int) (accepted string) {
 // Dunvex or save a form: the answer that accepts never comes up under the
 // finger, or beside it.
 func TestPhoneQuickTapsAcceptNothing(t *testing.T) {
+	once(t)
 	menu := phoneMenus(t)
 	last := func(m *model) int { p, _, _, _ := m.layout(); return len(p.items) - 1 }
 	named := func(name string) func(m *model) int {
@@ -316,6 +327,7 @@ func TestPhoneSwipeStaysAtSave(t *testing.T) {
 // view there and take one tap. A form that was refused, and says why, is no
 // different.
 func TestPhoneFormButtonTappedTooOften(t *testing.T) {
+	once(t)
 	menu := phoneMenus(t)
 	for _, c := range []struct {
 		name string
@@ -576,12 +588,24 @@ func TestPhoneQuickTapsOnlyOpen(t *testing.T) {
 	if tap(t, m, "Back up now"); m.modal == nil || m.modal.kind != "busy" {
 		t.Error("two taps do not run a line of a page that a key opened")
 	}
+	// however fast they are, and also when a finger was there before the key
+	m = menu(40, 22)
+	tapAt(m, 9, rowsOf(m, 1)[0])
+	clock = clock.Add(time.Minute)
+	press(m, "8")
+	line := rowsOf(m, slices.IndexFunc(serviceActions, func(a serviceAction) bool { return a.name == "Back up now" }))[0]
+	tapAt(m, 9, line)
+	clock = clock.Add(120 * time.Millisecond)
+	if tapAt(m, 9, line); m.modal == nil || m.modal.kind != "busy" {
+		t.Errorf("two quick taps do not run a line of a page that a key opened: %+v", m.modal)
+	}
 }
 
 // A line that hangs holds the taps up and lets them through together, long
 // after the one that opened the page. They run nothing either: nobody had the
 // time to read "tap again" between two of them.
 func TestPhoneHeldUpTapsOnlyOpen(t *testing.T) {
+	once(t)
 	const ms = time.Millisecond
 	clock, menus := time.Now(), phoneMenus(t)
 	menu := func(w, h int, keys ...string) *model {
@@ -627,6 +651,77 @@ func TestPhoneHeldUpTapsOnlyOpen(t *testing.T) {
 				try(ask, "Cancel", rowsOf(ask, ask.page().sel)[0])
 			}
 		})
+	}
+	// nor when they fall on other rows than the first, with a swipe between them or without: the wrong user was
+	// tapped, or the finger went for a line of the page that it still saw
+	for _, size := range [][2]int{{32, 18}, {40, 22}, {80, 12}} {
+		w, h := size[0], size[1]
+		for _, from := range []struct {
+			name string
+			keys []string
+		}{{"a user", []string{"2"}}, {"the sections", nil}} {
+			for a := 1; a < h-2; a++ {
+				for b := 1; b < h; b++ {
+					for _, c := range []struct {
+						swiped bool
+						after  time.Duration // the first tap came through, and only the others were held up
+					}{{false, 0}, {true, 0}, {false, 1200 * ms}, {false, 2500 * ms}} {
+						if (c.swiped || c.after > 0) && (a+b)%3 != 0 { // a third of the pairs shows it
+							continue
+						}
+						m := menu(w, h, from.keys...)
+						before := m.place()
+						if tapAt(m, 9, a); m.place() == before || m.modal != nil && m.modal.kind != "menu" {
+							continue
+						}
+						page := m.place()
+						if c.swiped {
+							swipe(m, true, 1)
+						}
+						clock = clock.Add(c.after)
+						for i := 2; i <= 5; i++ {
+							clock = clock.Add(2 * ms)
+							if cmd := tapAt(m, 9, b); m.place() != page { // it led to another page: that is no harm
+								if m.modal != nil && (m.modal.kind == "busy" || m.modal.onOK != nil && m.modal.kind == "confirm") {
+									t.Errorf("%dx%d, %s: tap %d on row %d after one on row %d (%+v) ran something: %+v", w, h, from.name, i, b, a, c, m.modal)
+								}
+								break
+							} else if cmd != nil && m.toast == "" && !m.filtering { // the button that searches is no harm either
+								t.Errorf("%dx%d, %s: tap %d on row %d after one on row %d (%+v) ran something", w, h, from.name, i, b, a, c)
+								break
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+	// and nobody says yes to a question that came up a moment ago
+	for _, size := range [][2]int{{32, 18}, {40, 14}, {40, 22}, {40, 46}, {46, 24}} {
+		w, h := size[0], size[1]
+		for _, q := range []struct{ name, key string }{{"Uninstall", "8"}, {"Reset admin login", "8"}} {
+			m := menu(w, h, q.key)
+			for i := 0; rowsOf(m, slices.IndexFunc(serviceActions, func(a serviceAction) bool { return a.name == q.name })) == nil && i < 20; i++ {
+				swipe(m, true, 1)
+			}
+			tap(t, m, q.name)
+			clock = clock.Add(5 * ms)
+			if tap(t, m, q.name); m.modal == nil || m.modal.onOK == nil {
+				t.Fatalf("%dx%d: two taps do not open %q", w, h, q.name)
+			}
+			said := false
+			m.modal.onOK = func(*model, []string) tea.Cmd { said = true; return nil }
+			_, spots := m.screen()
+			for _, s := range spots {
+				if s.accepts {
+					clock = clock.Add(5 * ms)
+					tapAt(m, 9, s.y)
+				}
+			}
+			if said || m.modal == nil {
+				t.Errorf("%dx%d: a tap that came with the one that opened %q said yes to it", w, h, q.name)
+			}
+		}
 	}
 	// nor when the first of them slips off the line, to a row where nothing is
 	for _, size := range [][2]int{{32, 12}, {36, 11}, {40, 8}, {40, 12}, {46, 10}, {63, 11}} {
@@ -683,6 +778,7 @@ func TestPhoneHeldUpTapsOnlyOpen(t *testing.T) {
 // Nothing moves under a finger between two taps: whatever was tapped before,
 // two taps on a line run that line.
 func TestPhoneTwoTapsRunAnyLine(t *testing.T) {
+	once(t)
 	menu := phoneMenus(t)
 	for _, page := range []struct {
 		name string
@@ -741,6 +837,7 @@ func TestPhoneRunButton(t *testing.T) {
 	menu := phoneMenus(t)
 	button := func(t *testing.T, m *model) tea.Cmd {
 		t.Helper()
+		read(m)
 		lines := screenOf(t, m)
 		for y := len(lines) - 1; y > 0; y-- {
 			if i := strings.Index(lines[y], "run"); i >= 0 {

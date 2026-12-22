@@ -8,6 +8,7 @@ import (
 	"bufio"
 	"fmt"
 	"io"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -313,6 +314,16 @@ func (p *page) item(e entry) {
 func (p *page) accept(e entry) {
 	p.yes = len(p.lines)
 	p.item(e)
+}
+
+// accepts tells whether line l belongs to that answer.
+func (p *page) accepts(l int) bool {
+	for _, it := range p.items {
+		if it[0] == p.yes {
+			return l >= it[0] && l < it[1]
+		}
+	}
+	return false
 }
 
 func (p *page) blank(n int) { p.add(make([]string, n)...) }
@@ -960,6 +971,7 @@ type spot struct {
 	x, y, w int
 	tap     action
 	quits   bool
+	accepts bool // the answer that says yes
 }
 
 // screen draws the page.
@@ -967,7 +979,7 @@ func (m *model) screen() (rows []string, spots []spot) {
 	p, msg, bar, room := m.layout()
 	put := func(text string, tap action) {
 		if tap != nil {
-			spots = append(spots, spot{0, len(rows), p.w + 2, tap, false})
+			spots = append(spots, spot{x: 0, y: len(rows), w: p.w + 2, tap: tap})
 		}
 		rows = append(rows, text)
 	}
@@ -992,7 +1004,9 @@ func (m *model) screen() (rows []string, spots []spot) {
 		if l.draw != nil {
 			l.text = l.draw()
 		}
-		put(l.text, l.tap)
+		if put(l.text, l.tap); l.tap != nil {
+			spots[len(spots)-1].accepts = p.accepts(top + i)
+		}
 	}
 	for _, r := range msg {
 		put(r, nil)
@@ -1000,7 +1014,7 @@ func (m *model) screen() (rows []string, spots []spot) {
 	for _, buttons := range bar {
 		text, x := band.Render(" "), 1
 		for _, b := range buttons {
-			spots = append(spots, spot{x - 1, len(rows), b.width() + 2, b.tap, b.quits})
+			spots = append(spots, spot{x: x - 1, y: len(rows), w: b.width() + 2, tap: b.tap, quits: b.quits})
 			text += b.draw() + band.Render("  ")
 			x += b.width() + 2
 		}
@@ -1070,6 +1084,7 @@ func (m *model) settle() {
 // means the same as on a large screen.
 func (m *model) phoneKey(k tea.KeyMsg) (_ tea.KeyMsg, cmd tea.Cmd, done bool) {
 	m.toast, m.tapped, m.from = "", "", 0 // the next key ends a message, and the wait for a second tap
+	m.fromAt = time.Time{}
 	s, md := k.String(), m.modal
 	switch {
 	case md != nil && md.kind == "input":
@@ -1271,8 +1286,8 @@ const (
 // the one that opened a page come down on a page they have not seen. As long as
 // they follow each other on the same row within sameHand, they only light a
 // line; and the answer that accepts a question is never near that row. A line
-// that hangs for longer lets several taps through at once: the second of them
-// does not run what the first one lit.
+// that hangs for longer lets several taps through at once, on any row: whatever
+// the first of them opened or lit, the others run nothing there.
 func (m *model) touch(e tea.MouseMsg) tea.Cmd {
 	if m.tiny() {
 		return nil
@@ -1287,23 +1302,21 @@ func (m *model) touch(e tea.MouseMsg) tea.Cmd {
 	case e.Button == tea.MouseButtonLeft && e.Action == tea.MouseActionPress:
 		_, spots := m.screen() // as it was when the finger came down
 		here, waited, said, from := m.place(), m.tapped, m.toast, m.from
+		hit := slices.IndexFunc(spots, func(s spot) bool { return e.Y == s.y && e.X >= s.x && e.X < s.x+s.w })
 		again := from > 0 && near(e.Y, from) // where a tap opened this page
-		since := m.now().Sub(m.fromAt)       // the last tap there
-		if again && waited != "" && since < toRead {
+		since := m.now().Sub(m.fromAt)       // that tap, or the last one that lit a line there
+		if since < toRead && (waited != "" || hit >= 0 && spots[hit].accepts) {
 			m.fromAt = m.now()
 			return nil
 		}
 		quick := again && waited == "" && since < sameHand // still the same hand
 		m.toast, m.from = "", 0
 		var cmd tea.Cmd
-		for _, s := range spots {
-			if e.Y == s.y && e.X >= s.x && e.X < s.x+s.w {
-				if s.quits && quick {
-					return nil // "home" was here: the second of two taps on it
-				}
-				cmd = s.tap(m)
-				break
+		if hit >= 0 {
+			if spots[hit].quits && quick {
+				return nil // "home" was here: the second of two taps on it
 			}
+			cmd = spots[hit].tap(m)
 		}
 		switch {
 		case m.tapped == "":
@@ -1318,6 +1331,8 @@ func (m *model) touch(e tea.MouseMsg) tea.Cmd {
 			m.keepOff(e.Y)
 		case again && !here.first(): // there only "quit" waits for a tap more, and once
 			m.from, m.fromAt = from, m.now()
+		case m.tapped != "" && !m.fromAt.IsZero(): // what a key opened was seen: there two taps are two taps
+			m.fromAt = m.now()
 		}
 		return cmd
 	}

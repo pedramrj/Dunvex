@@ -86,6 +86,7 @@ func showsNot(t *testing.T, m *model, texts ...string) {
 // tap puts a finger on a text of the screen.
 func tap(t *testing.T, m *model, text string) tea.Cmd {
 	t.Helper()
+	read(m)
 	lines := screenOf(t, m)
 	for y, l := range lines {
 		if i := strings.Index(l, text); i >= 0 {
@@ -95,6 +96,12 @@ func tap(t *testing.T, m *model, text string) tea.Cmd {
 	}
 	t.Fatalf("no %q on the screen to tap:\n%s", text, strings.Join(lines, "\n"))
 	return nil
+}
+
+// read is the time a person takes to look at the screen before the next tap.
+func read(m *model) {
+	now := m.now
+	m.now = func() time.Time { return now().Add(time.Second) }
 }
 
 // swipe scrolls with a finger: SSH clients send it as the wheel.
