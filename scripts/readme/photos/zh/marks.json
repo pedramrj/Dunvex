@@ -1,0 +1,79 @@
+{
+ "map": {
+  "nav-overview": [25, 243.4, 214, 40],
+  "nav-network": [25, 532.6, 214, 40],
+  "nav-protocols": [25, 448.6, 214, 40],
+  "nav-users": [25, 285.4, 214, 40],
+  "nav-analytics": [25, 164.2, 214, 40],
+  "globe": [890, 336.2, 79, 30],
+  "focus": [584, 319.2, 516, 656.9]
+ },
+ "globe": {
+  "nav-overview": [25, 243.4, 214, 40],
+  "nav-network": [25, 532.6, 214, 40],
+  "nav-protocols": [25, 448.6, 214, 40],
+  "nav-users": [25, 285.4, 214, 40],
+  "nav-analytics": [25, 164.2, 214, 40],
+  "focus": [584, 319.2, 516, 656.9]
+ },
+ "network": {
+  "nav-overview": [25, 243.4, 214, 40],
+  "nav-network": [25, 532.6, 214, 40],
+  "nav-protocols": [25, 448.6, 214, 40],
+  "nav-users": [25, 285.4, 214, 40],
+  "nav-analytics": [25, 164.2, 214, 40]
+ },
+ "protocols": {
+  "nav-overview": [25, 243.4, 214, 40],
+  "nav-network": [25, 532.6, 214, 40],
+  "nav-protocols": [25, 448.6, 214, 40],
+  "nav-users": [25, 285.4, 214, 40],
+  "nav-analytics": [25, 164.2, 214, 40]
+ },
+ "users": {
+  "nav-overview": [25, 243.4, 214, 40],
+  "nav-network": [25, 532.6, 214, 40],
+  "nav-protocols": [25, 448.6, 214, 40],
+  "nav-users": [25, 285.4, 214, 40],
+  "nav-analytics": [25, 164.2, 214, 40],
+  "qr": [1315, 467.7, 35, 36]
+ },
+ "analytics": {
+  "nav-overview": [25, 243.4, 214, 40],
+  "nav-network": [25, 532.6, 214, 40],
+  "nav-protocols": [25, 448.6, 214, 40],
+  "nav-users": [25, 285.4, 214, 40],
+  "nav-analytics": [25, 164.2, 214, 40],
+  "theme": [1231.5, 22, 36, 36]
+ },
+ "phone-overview": {
+  "stops": [473],
+  "height": 1077
+ },
+ "phone-network": {
+  "stops": [518],
+  "height": 1122
+ },
+ "phone-protocols": {
+  "stops": [198, 460],
+  "height": 1064
+ },
+ "phone-users": {
+  "stops": [198],
+  "height": 802,
+  "qr": [321, 469.3, 36, 36]
+ },
+ "phone-analytics": {
+  "stops": [207],
+  "height": 811,
+  "theme": [239, 22, 36, 36]
+ },
+ "phone-light": {
+  "stops": [207],
+  "height": 604
+ },
+ "phone-customer": {
+  "stops": [573],
+  "height": 1177
+ }
+}

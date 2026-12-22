@@ -1,0 +1,79 @@
+{
+ "map": {
+  "nav-overview": [1201, 253.1, 214, 40],
+  "nav-network": [1201, 547.1, 214, 40],
+  "nav-protocols": [1201, 463.1, 214, 40],
+  "nav-users": [1201, 295.1, 214, 40],
+  "nav-analytics": [1201, 169, 214, 40],
+  "globe": [488, 363.4, 55.8, 30],
+  "focus": [340, 346.4, 516, 716.3]
+ },
+ "globe": {
+  "nav-overview": [1201, 253.1, 214, 40],
+  "nav-network": [1201, 547.1, 214, 40],
+  "nav-protocols": [1201, 463.1, 214, 40],
+  "nav-users": [1201, 295.1, 214, 40],
+  "nav-analytics": [1201, 169, 214, 40],
+  "focus": [340, 346.4, 516, 716.3]
+ },
+ "network": {
+  "nav-overview": [1201, 253.1, 214, 40],
+  "nav-network": [1201, 547.1, 214, 40],
+  "nav-protocols": [1201, 463.1, 214, 40],
+  "nav-users": [1201, 295.1, 214, 40],
+  "nav-analytics": [1201, 169, 214, 40]
+ },
+ "protocols": {
+  "nav-overview": [1201, 253.1, 214, 40],
+  "nav-network": [1201, 547.1, 214, 40],
+  "nav-protocols": [1201, 463.1, 214, 40],
+  "nav-users": [1201, 295.1, 214, 40],
+  "nav-analytics": [1201, 169, 214, 40]
+ },
+ "users": {
+  "nav-overview": [1201, 253.1, 214, 40],
+  "nav-network": [1201, 547.1, 214, 40],
+  "nav-protocols": [1201, 463.1, 214, 40],
+  "nav-users": [1201, 295.1, 214, 40],
+  "nav-analytics": [1201, 169, 214, 40],
+  "qr": [91, 481.4, 36, 36]
+ },
+ "analytics": {
+  "nav-overview": [1201, 253.1, 214, 40],
+  "nav-network": [1201, 547.1, 214, 40],
+  "nav-protocols": [1201, 463.1, 214, 40],
+  "nav-users": [1201, 295.1, 214, 40],
+  "nav-analytics": [1201, 169, 214, 40],
+  "theme": [172.9, 22, 36, 36]
+ },
+ "phone-overview": {
+  "stops": [599],
+  "height": 1203
+ },
+ "phone-network": {
+  "stops": [538],
+  "height": 1142
+ },
+ "phone-protocols": {
+  "stops": [201, 481],
+  "height": 1085
+ },
+ "phone-users": {
+  "stops": [201],
+  "height": 805,
+  "qr": [33, 476.5, 36, 36]
+ },
+ "phone-analytics": {
+  "stops": [214],
+  "height": 818,
+  "theme": [115, 22, 36, 36]
+ },
+ "phone-light": {
+  "stops": [214],
+  "height": 604
+ },
+ "phone-customer": {
+  "stops": [573],
+  "height": 1177
+ }
+}

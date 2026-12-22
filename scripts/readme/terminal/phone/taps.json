@@ -1,0 +1,50 @@
+[
+ {
+  "shot": "home-1",
+  "x": 9,
+  "y": 6,
+  "wide": 9
+ },
+ {
+  "shot": "dash-low",
+  "x": 1,
+  "y": 0,
+  "wide": 1
+ },
+ {
+  "shot": "home-2",
+  "x": 9,
+  "y": 10,
+  "wide": 9
+ },
+ {
+  "shot": "analytics-low",
+  "x": 1,
+  "y": 0,
+  "wide": 1
+ },
+ {
+  "shot": "home-3",
+  "x": 7,
+  "y": 8,
+  "wide": 5
+ },
+ {
+  "shot": "users-low",
+  "x": 5,
+  "y": 13,
+  "wide": 5
+ },
+ {
+  "shot": "user",
+  "x": 9,
+  "y": 1,
+  "wide": 9
+ },
+ {
+  "shot": "user-chosen",
+  "x": 9,
+  "y": 1,
+  "wide": 9
+ }
+]
