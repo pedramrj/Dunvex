@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/url"
 	"os"
@@ -60,15 +61,26 @@ case "$q" in
 *pg_is_in_recovery*) [ -e $S/data/recovery.signal ] && echo t || echo f ;;
 *'RESET recovery_target_time'*) : >$S/data/postgresql.auto.conf ;;
 esac`,
-	"pgbackrest": `type= target=
-for a; do case "$a" in --type=*) type=${a#*=} ;; --target=*) target=${a#*=} ;; esac; done
-case "$a" in
-info) echo '[{"backup":[{"label":"20261201-000000F","type":"full","timestamp":{"start":'$BACKUP',"stop":'$BACKUP'}}],"status":{"code":0,"message":"ok"}}]' ;;
+	"pgbackrest": `type= target= set= line= cmd= path=
+for a; do case "$a" in
+--type=*) type=${a#*=} ;; --target=*) target=${a#*=} ;; --set=*) set=${a#*=} ;; --target-timeline=*) line=${a#*=} ;;
+--*) ;; *) [ -z "$cmd" ] && cmd=$a || path=$a ;; esac; done
+case "$cmd" in
+info) cat $S/info ;;
+repo-ls) at ls
+	printf '{".":{"type":"path"}'
+	for f in $S/repo/$path/*; do
+		if [ -d "$f" ]; then printf ',"%s":{"type":"path"}' "${f##*/}"
+		elif [ -e "$f" ]; then printf ',"%s":{"type":"file","size":1,"time":%s}' "${f##*/}" "$(stat -c %Y "$f")"; fi
+	done
+	echo '}' ;;
+repo-get) cat "$S/repo/$path" || exit 55 ;;
 check) did check; [ -e $S/online ] || exit 56; at check ;;
 backup) did backup $type; at backup ;;
 restore) [ ! -e $S/online ] || { echo 'ERROR: [038]: unable to restore while PostgreSQL is running' >&2; exit 38; }
 	exec 8>$S/restoring; flock -n 8 || { echo 'ERROR: [050]: unable to acquire lock on file' >&2; exit 50; }
 	did restore $type $target
+	echo "$type $set $line" >>$S/way
 	at begin
 	rm -f $S/data/global/pg_control
 	at restore
@@ -90,10 +102,10 @@ func newMomentServer(t *testing.T) *momentServer {
 	}
 	m := &momentServer{t: t, home: home, dir: t.TempDir(), st: st, to: time.Now().Unix() - 60}
 	head := fmt.Sprintf(`#!/bin/sh
-S=%s H=%s PORT=%s BACKUP=%d
+S=%s H=%s PORT=%s
 did() { echo "$*" >>$S/did; }
 at() { if [ -e $S/always-$1 ]; then . $S/always-$1; elif [ -e $S/at-$1 ]; then mv $S/at-$1 $S/was-$1; . $S/was-$1; fi; }
-`, m.dir, home, db.Port(), time.Now().Unix()-3600)
+`, m.dir, home, db.Port())
 	for _, d := range []string{"bin", "data/global"} {
 		os.MkdirAll(filepath.Join(m.dir, d), 0o755)
 	}
@@ -104,9 +116,46 @@ at() { if [ -e $S/always-$1 ]; then . $S/always-$1; elif [ -e $S/at-$1 ]; then m
 		m.put(f, "")
 	}
 	os.WriteFile(extrasMark(home), nil, 0o600) // set up long ago
+	m.has(kept{"20261201-000000F", 3600, 1, 5})
 	t.Setenv("PATH", filepath.Join(m.dir, "bin")+":"+os.Getenv("PATH"))
 	asRootWith(t, m.dir)
 	return m
+}
+
+// kept is a backup in the repository: when it ended (seconds ago), on which
+// timeline, and in which segment of the WAL.
+type kept struct {
+	label          string
+	ago, line, seg int
+}
+
+// has says which backups there are.
+func (m *momentServer) has(backups ...kept) {
+	var list []string
+	for _, b := range backups {
+		at := time.Now().Unix() - int64(b.ago)
+		list = append(list, fmt.Sprintf(`{"archive":{"start":"%08X00000000%08X"},"label":"%s","lsn":{"stop":"0/%X000148"},"timestamp":{"start":%d,"stop":%d},"type":"full"}`,
+			b.line, b.seg, b.label, b.seg, at, at))
+	}
+	m.put("info", `[{"archive":[{"id":"17-1"}],"backup":[`+strings.Join(list, ",")+`],"status":{"code":0,"message":"ok"}}]`)
+}
+
+// archived puts a file into the archive, as it was put there that long ago.
+func (m *momentServer) archived(file string, ago int, content string) {
+	m.t.Helper()
+	p := filepath.Join(m.dir, "repo/archive/dunvex/17-1", file)
+	at := time.Now().Add(-time.Duration(ago) * time.Second)
+	if err := errors.Join(os.MkdirAll(filepath.Dir(p), 0o755), os.WriteFile(p, []byte(content), 0o644), os.Chtimes(p, at, at)); err != nil {
+		m.t.Fatal(err)
+	}
+}
+
+// ways are the backup and the timeline of each restore of the files, in order
+// (and forgets them).
+func (m *momentServer) ways() string {
+	b, _ := os.ReadFile(filepath.Join(m.dir, "way"))
+	os.Remove(filepath.Join(m.dir, "way"))
+	return strings.TrimSpace(string(b))
 }
 
 // asRootWith is a root process with the stand-ins' pgBackRest config.
@@ -406,5 +455,151 @@ func TestNoMomentRestoreUnderAWaitingBackup(t *testing.T) {
 	err = pitrRestore(m.home, strconv.FormatInt(m.to, 10), true)
 	if did := m.did(); did != "" || err == nil || !strings.Contains(err.Error(), "a restore of a backup is at work") {
 		t.Errorf("%v; done:\n%s", err, did)
+	}
+}
+
+// undid makes the server one whose database went back once already: 1000 seconds
+// ago, to 3000 seconds ago. What it undid is on timeline 1, and the last of it was
+// archived when PostgreSQL stopped. (The panel's database does not know: the note
+// on that restore is gone when a backup from before it was restored since.)
+func (m *momentServer) undid(backups ...kept) {
+	m.has(append([]kept{{"full", 3600, 1, 5}}, backups...)...)
+	m.archived("0000000100000000/000000010000000000000009-0a1b.zst", 1030, "")
+	m.archived("0000000100000000/000000010000000000000009.00000028.backup", 900, "")
+	m.archived("0000000200000000/000000020000000000000008-0a1b.zst", 5, "")
+	m.archived("00000002.history", 1000, "1\t0/7000000\tbefore 2026-12-01 10:00:00+00\n")
+}
+
+// A restore to a moment leaves what it undid within reach: whoever chose the wrong
+// moment chooses the right one after it. PostgreSQL followed the newest timeline
+// alone, which has none of that: it stopped at the first moment again and said
+// that it was the second one, or, with a backup from the undone part, did not
+// start at all.
+func TestAMomentThatARestoreUndid(t *testing.T) {
+	daily, after := kept{"daily", 2000, 1, 8}, kept{"after", 990, 2, 8}
+	for _, c := range []struct {
+		name    string
+		backups []kept
+		ago     int
+		way     string // what pgBackRest is asked for: type, backup, timeline
+	}{
+		{"a moment it undid", []kept{after}, 1500, "time full current"},
+		{"with the daily backup in between", []kept{daily, after}, 1500, "time daily current"},
+		{"a moment from before the one it went back to", []kept{daily, after}, 3300, "time full current"},
+		{"a moment after it", []kept{daily, after}, 500, "time after current"},
+		{"after it, and the backup after it failed", []kept{daily}, 500, "time full 2"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			m := newMomentServer(t)
+			m.undid(c.backups...)
+			m.to = time.Now().Unix() - int64(c.ago)
+			if out, err := m.run("command"); err != nil {
+				t.Errorf("%v\n%s", err, out)
+			}
+			if way := m.ways(); way != c.way {
+				t.Errorf("the way there: %q, want %q", way, c.way)
+			}
+			m.ended("")
+		})
+	}
+}
+
+// The same where the first restore was cut off as soon as PostgreSQL had come to
+// its moment: nothing but the archive knows of it.
+func TestAMomentThatACutOffRestoreUndid(t *testing.T) {
+	m := newMomentServer(t)
+	m.has(kept{"full", 3600, 1, 5}, kept{"daily", 2000, 1, 8})
+	m.archived("0000000100000000/000000010000000000000009-0a1b.zst", 0, "")
+	wrong, right := time.Now().Unix()-3000, time.Now().Unix()-1500
+	m.to = wrong
+	m.put("at-start", "mkdir -p $S/repo/archive/dunvex/17-1; printf '1\\t0/7000000\\tbefore\\n' >$S/repo/archive/dunvex/17-1/00000002.history; kill -KILL $PPID\n")
+	if out, err := m.run("command"); err == nil {
+		t.Fatalf("it was not cut off:\n%s", out)
+	}
+	m.ways()
+	m.to = right
+	if out, err := m.run("command"); err != nil {
+		t.Errorf("%v\n%s", err, out)
+	}
+	if way := m.ways(); way != "time daily current" {
+		t.Errorf("the way there: %q", way)
+	}
+	m.ended("")
+}
+
+// Nothing was changed any more on the first timeline after the database had gone
+// down for that restore: PostgreSQL finds no place to stop at a moment from then,
+// and fails. The end of that timeline is what the database was. Any other failure
+// is one.
+func TestAMomentWhileTheDatabaseWasDown(t *testing.T) {
+	for _, c := range []struct {
+		name         string
+		ago          int
+		at, do       string // what happens on the way
+		ways, failed string
+	}{
+		{"it was down", 1010, "", "", "time daily current\ndefault daily current", ""},
+		{"it was down, and the restore is cut off", 1010, "start", "rm -f $S/online; kill -KILL $PPID", "time daily current\ntime daily current\ndefault daily current", ""},
+		{"it was down, but pgBackRest fails", 1010, "restore", "exit 41", "time daily current\ndefault after current", "41"},
+		{"it was not", 1100, "", "", "time daily current\ndefault after current", "replay"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			m := newMomentServer(t)
+			m.undid(kept{"daily", 2000, 1, 8}, kept{"after", 990, 2, 8})
+			m.to = time.Now().Unix() - int64(c.ago)
+			if c.at != "" {
+				m.put("at-"+c.at, c.do+"\n")
+			}
+			if c.at == "start" {
+				m.run("command")
+			}
+			m.put("always-start", "grep -q default $S/way || rm -f $S/online\n")
+			if out, err := m.run("command"); (err != nil) != (c.failed != "") {
+				t.Errorf("%v\n%s", err, out)
+			}
+			if ways := m.ways(); ways != c.ways {
+				t.Errorf("the ways there:\n%s\nwant:\n%s", ways, c.ways)
+			}
+			m.ended(c.failed)
+		})
+	}
+}
+
+// Undoing one that fails goes to the end of the timeline the database was on, and
+// a backup from the undone part does not lead there: PostgreSQL would not start
+// any more.
+func TestAFailedMomentRestoreAfterAnotherOne(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		ahead bool // the clock was, by an hour, in the earlier restore
+		ls    string
+		ways  string
+	}{
+		{"the repository can be listed", false, "", "time full 2\ndefault full 2"},
+		{"the clock was ahead", true, "", "time daily current\ndefault full 2"},
+		// then only the backups say where the timelines are, and pgBackRest goes back by itself
+		{"the repository cannot be listed", false, "echo 'ERROR: [031]: invalid command' >&2; exit 31\n", "time daily current\ndefault"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			m := newMomentServer(t)
+			m.undid(kept{"daily", 2000, 1, 8})
+			if at := time.Now().Add(time.Hour); c.ahead {
+				for _, f := range []string{"0000000100000000/000000010000000000000009-0a1b.zst", "00000002.history"} {
+					os.Chtimes(filepath.Join(m.dir, "repo/archive/dunvex/17-1", f), at, at)
+				}
+			}
+			m.to = time.Now().Unix() - 500
+			if c.ls != "" {
+				m.put("always-ls", c.ls)
+			}
+			m.put("at-start", "rm -f $S/online\n")
+			if out, err := m.run("command"); err == nil {
+				t.Errorf("it went through:\n%s", out)
+			}
+			if ways := m.ways(); ways != c.ways {
+				t.Errorf("the ways there and back:\n%s\nwant:\n%s", ways, c.ways)
+			}
+			m.ended("replay")
+		})
 	}
 }
