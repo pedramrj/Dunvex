@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 )
@@ -29,24 +30,51 @@ func say(kind byte, text string) {
 	}
 }
 
-// Source shows the code of a function; src is the file it is in.
+// Source shows the code of a function; src is the file it is in. The functions
+// after it come along: the screen goes on with them while the work lasts.
 func Source(file, src, name string) {
-	if On {
-		page(file, name, cut(src, name))
+	if !On {
+		return
+	}
+	all := functions(src)
+	at := slices.IndexFunc(all, func(f function) bool { return f.name == name })
+	if at < 0 {
+		return
+	}
+	page('@', file, name, all[at].text)
+	lines := 0
+	for i := 1; i < len(all) && lines < ahead; i++ {
+		f := all[(at+i)%len(all)]
+		page('+', file, f.name, f.text)
+		lines += strings.Count(f.text, "\n") + 1
 	}
 }
 
-// cut is a function's text in a Go file ("" when it is not there).
-func cut(src, name string) string {
-	at := regexp.MustCompile(`(?m)^func (\([^)]*\) )?` + regexp.QuoteMeta(name) + `\(`).FindStringIndex(src)
-	if at == nil {
-		return ""
+// ahead is about how many lines are given for later: enough for some minutes
+const ahead = 250
+
+type function struct{ name, text string }
+
+var (
+	head  = regexp.MustCompile(`(?m)^func (?:\([^)]*\) )?(\w+)[(\[].*$`)
+	shows = regexp.MustCompile(`(?m)^\tshow\.Source\(.*\n`)
+)
+
+// functions are those of a Go file, in its order. The line that shows a
+// function is left out of it: it is no part of the work.
+func functions(src string) (all []function) {
+	src = strings.ReplaceAll(src, "\r\n", "\n")
+	for _, m := range head.FindAllStringSubmatchIndex(src, -1) {
+		text := src[m[0]:m[1]]
+		if !strings.HasSuffix(text, "}") { // not all in one line
+			text = src[m[0]:]
+			if end := strings.Index(text, "\n}\n"); end >= 0 {
+				text = text[:end+2]
+			}
+		}
+		all = append(all, function{src[m[2]:m[3]], shows.ReplaceAllString(text, "")})
 	}
-	text := src[at[0]:]
-	if end := strings.Index(text, "\n}\n"); end >= 0 {
-		text = text[:end+2]
-	}
-	return text
+	return all
 }
 
 var password = regexp.MustCompile(`(?i)(password\s+)('[^']*'|\S+)`)
@@ -54,15 +82,16 @@ var password = regexp.MustCompile(`(?i)(password\s+)('[^']*'|\S+)`)
 // SQL shows statements that are about to run, without any password in them.
 func SQL(file, sql string) {
 	if On {
-		page(file, "postgres", password.ReplaceAllString(sql, "$1'…'"))
+		page('@', file, "postgres", password.ReplaceAllString(sql, "$1'…'"))
 	}
 }
 
-func page(file, name, text string) {
+// page shows code now ('@') or keeps it for later ('+').
+func page(when byte, file, name, text string) {
 	if text = strings.TrimSpace(text); text == "" {
 		return
 	}
-	say('@', file+" "+name)
+	say(when, file+" "+name)
 	for _, line := range strings.Split(text, "\n") {
 		say('|', line)
 	}
@@ -74,12 +103,30 @@ func Run(c *exec.Cmd) ([]byte, error) {
 	if !On {
 		return c.CombinedOutput()
 	}
-	say('$', strings.Join(c.Args, " "))
+	say('$', words(c.Args))
 	var b bytes.Buffer
 	c.Stdout = io.MultiWriter(&b, out)
 	c.Stderr = c.Stdout
 	err := c.Run()
 	return b.Bytes(), err
+}
+
+// words is a command without who runs it and without the options that say
+// nothing about the work: a phone's line has room for what is left.
+func words(args []string) string {
+	var w []string
+	for i := 0; i < len(args); i++ {
+		switch a := args[i]; {
+		case i == 0 && a == "runuser" && slices.Contains(args, "--"):
+			i = slices.Index(args, "--")
+		case a == "-o":
+			i++
+		case strings.HasPrefix(a, "--config="), strings.HasPrefix(a, "--log-level-"):
+		default:
+			w = append(w, a)
+		}
+	}
+	return strings.Join(w, " ")
 }
 
 // Get shows a request, without the name and password an address may carry.

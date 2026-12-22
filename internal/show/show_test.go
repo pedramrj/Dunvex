@@ -30,17 +30,33 @@ func One(a int) string {
 }
 
 func (c *Two) Two() {
+	show.Source("x.go", file, "Two")
+	c.n++
+}
+
+func short[T any](v T) T { return v }
+
+func last() {
 }
 `
 
 func TestAFunctionIsShownWhole(t *testing.T) {
 	got := shown(t, true, func() { Source("x.go", file, "One") })
-	want := "\x1e@ x.go One\n\x1e| func One(a int) string {\n\x1e| \tif a > 0 {\n\x1e| \t\treturn \"}\"\n\x1e| \t}\n\x1e| \treturn \"\"\n\x1e| }\n"
+	want := "\x1e@ x.go One\n\x1e| func One(a int) string {\n\x1e| \tif a > 0 {\n\x1e| \t\treturn \"}\"\n\x1e| \t}\n\x1e| \treturn \"\"\n\x1e| }\n" +
+		"\x1e+ x.go Two\n\x1e| func (c *Two) Two() {\n\x1e| \tc.n++\n\x1e| }\n" +
+		"\x1e+ x.go short\n\x1e| func short[T any](v T) T { return v }\n\x1e+ x.go last\n\x1e| func last() {\n\x1e| }\n"
 	if got != want {
 		t.Errorf("got %q\nwant %q", got, want)
 	}
-	if got := shown(t, true, func() { Source("x.go", file, "Two") }); got != "\x1e@ x.go Two\n\x1e| func (c *Two) Two() {\n\x1e| }\n" {
+	// a method; what comes after it starts at the top of the file again
+	got = shown(t, true, func() { Source("x.go", file, "Two") })
+	if now, later, _ := strings.Cut(got, "\x1e+"); now != "\x1e@ x.go Two\n\x1e| func (c *Two) Two() {\n\x1e| \tc.n++\n\x1e| }\n" ||
+		strings.Count(later, "\x1e+") != 2 || !strings.HasSuffix(later, "\x1e+ x.go One\n"+want[len("\x1e@ x.go One\n"):strings.Index(want, "\x1e+")]) {
 		t.Errorf("a method: %q", got)
+	}
+	long := file + strings.Repeat("\nfunc more() {\n\ta++\n}\n", 1000)
+	if n := strings.Count(shown(t, true, func() { Source("x.go", long, "One") }), "\n"); n < ahead || n > ahead+100 {
+		t.Errorf("%d lines for later", n)
 	}
 	if got := shown(t, true, func() { Source("x.go", file, "Three") }); got != "" {
 		t.Errorf("a function that is not there: %q", got)
@@ -75,6 +91,19 @@ func TestACommandPrintsAsItRuns(t *testing.T) {
 	was := string(said)
 	if got := shown(t, false, run); got != "" || string(said) != was || err != nil {
 		t.Errorf("without a screen: shown %q, given back %q, %v", got, said, err)
+	}
+}
+
+func TestACommandIsShownShort(t *testing.T) {
+	for cmd, want := range map[string]string{
+		"apt-get -y -q -o DPkg::Lock::Timeout=600 install postgresql-17":                                                              "apt-get -y -q install postgresql-17",
+		"runuser -u postgres -- pgbackrest --config=/etc/pgbackrest.conf --stanza=dunvex --log-level-console=info --type=full backup": "pgbackrest --stanza=dunvex --type=full backup",
+		"pg_ctlcluster 17 main restart": "pg_ctlcluster 17 main restart",
+		"runuser -u postgres psql":      "runuser -u postgres psql",
+	} {
+		if got := words(strings.Fields(cmd)); got != want {
+			t.Errorf("%s\nis shown as %q, want %q", cmd, got, want)
+		}
 	}
 }
 

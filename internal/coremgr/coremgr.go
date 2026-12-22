@@ -6,6 +6,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"compress/gzip"
+	"context"
 	"crypto/sha256"
 	_ "embed"
 	"encoding/hex"
@@ -189,7 +190,7 @@ func InstallSingBox(binDir string) (string, error) {
 					err = extractTarGz(data, binDir, target)
 				}
 				if err == nil {
-					return "dunvex-build", nil
+					return says(filepath.Join(binDir, exe("sing-box")), "dunvex-build"), nil
 				}
 				break
 			}
@@ -217,6 +218,19 @@ func InstallSingBox(binDir string) (string, error) {
 		}
 	}
 	return "", fmt.Errorf("no sing-box build for %s/%s", runtime.GOOS, goarch())
+}
+
+// says is the version that a program names itself in the first line of its
+// "version" command, or else when it names none.
+func says(path, other string) string {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	out, _ := exec.CommandContext(ctx, path, "version").Output()
+	line, _, _ := strings.Cut(string(out), "\n")
+	if f := strings.Fields(line); len(f) == 3 && f[1] == "version" {
+		return f[2]
+	}
+	return other
 }
 
 func exe(n string) string {

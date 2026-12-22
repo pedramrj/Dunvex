@@ -155,7 +155,7 @@ var instCSI = regexp.MustCompile(`^\x1b\[([?0-9;]*)([A-Za-z])`)
 func instShow(t *testing.T, out string) (s instScreen) {
 	t.Helper()
 	if i, j := strings.Index(out, "\x1b[?1049h"), strings.Index(out, "\x1b[?1049l"); i >= 0 && j > i {
-		out = out[:i] + out[j:] // the rain falls on a screen of its own
+		out = out[:i] + out[j:] // an installation has a screen of its own: see install_linux_test.go
 	}
 	grid := [][]rune{nil}
 	r, c := 0, 0
@@ -214,7 +214,7 @@ func instShow(t *testing.T, out string) (s instScreen) {
 func TestInstallerFitsTheScreen(t *testing.T) {
 	t.Parallel()
 	// a whole installation with everything that moves, then the closing screens
-	body := "banner full\nSKIP=0; show_word; SKIP=1\n" + instSteps + `
+	body := "banner\nSKIP=0; show_word; SKIP=1\n" + instSteps + `
 STEP_N=2; download https://example.com/dunvex.tar.gz "$TDIR/dunvex.tar.gz" FETCH "dunvex $TAG (amd64)"
 TASK_NOTE="sha256 match" task VERIFY "checksum" sleep 0.2
 db_step panel
@@ -314,10 +314,9 @@ func TestInstallerPutsLongNotesBelowTheirStep(t *testing.T) {
 	}
 }
 
-// From 110 columns up, and without colours at any width, the installer draws
-// what it drew in v1.45.1, byte for byte, but for the two notes that were too
-// long for their line. A change there has to be on purpose: then take the new
-// sums.
+// From 110 columns up, and without colours at any width, the lines of the
+// installer are what they were in v1.46.0, byte for byte. A change there has to
+// be on purpose: then take the new sums.
 func TestInstallerOnAWideScreenIsUnchanged(t *testing.T) {
 	t.Parallel()
 	short := "CLOCK_NOTE='Dunvex keeps the clock itself'\n" + strings.Replace(instSteps, " · new password in db.dsn$(db_extras panel)", "", 1)
@@ -326,9 +325,9 @@ func TestInstallerOnAWideScreenIsUnchanged(t *testing.T) {
 		plain bool
 		sum   string
 	}{
-		{110, false, "4eba1e3a43015d3e"},
-		{160, false, "8eaf9147014640ce"},
-		{40, true, "ec905f483439ed6a"},
+		{110, false, "b6c774d0f5f9ec3a"},
+		{160, false, "058c19336af3c5ca"},
+		{40, true, "d0fa4ccaf1c91eae"},
 		{120, true, "9e2d28917994127b"},
 	} {
 		t.Run(fmt.Sprintf("%d columns, plain %v", c.w, c.plain), func(t *testing.T) {
@@ -337,7 +336,7 @@ func TestInstallerOnAWideScreenIsUnchanged(t *testing.T) {
 			if c.plain {
 				steps = instSteps
 			}
-			out := installer(t, c.w, 36, c.plain, "istanbul", "banner short\n"+steps+"STEP_N=6; step_head DB database; printf '\\n'\n"+instEnds)
+			out := installer(t, c.w, 36, c.plain, "istanbul", "banner\n"+steps+"STEP_N=6; step_head DB database; printf '\\n'\n"+instEnds)
 			if sum := fmt.Sprintf("%x", sha256.Sum256([]byte(out)))[:16]; sum != c.sum {
 				t.Errorf("the look changed: %s", sum)
 			}
