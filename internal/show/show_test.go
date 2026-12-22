@@ -3,6 +3,7 @@ package show
 import (
 	"bytes"
 	"io"
+	"os"
 	"os/exec"
 	"strings"
 	"testing"
@@ -83,9 +84,13 @@ func TestNoPasswordIsShown(t *testing.T) {
 func TestACommandPrintsAsItRuns(t *testing.T) {
 	var said []byte
 	var err error
-	run := func() { said, err = Run(exec.Command("go", "env", "GOOS", "GOARCH")) }
+	run := func() {
+		c := exec.Command(os.Args[0], "-test.list", "AsItRuns") // this program itself: it is there wherever the test is
+		c.Args[0] = "show"
+		said, err = Run(c)
+	}
 	got := shown(t, true, run)
-	if err != nil || len(said) == 0 || got != "\x1e$ go env GOOS GOARCH\n"+string(said) {
+	if err != nil || len(said) == 0 || got != "\x1e$ show -test.list AsItRuns\n"+string(said) {
 		t.Errorf("shown %q, given back %q, %v", got, said, err)
 	}
 	was := string(said)
