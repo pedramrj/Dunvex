@@ -44,19 +44,27 @@ ROWS=$( (tput lines || stty size 2>/dev/null | awk '{print $1}') 2>/dev/null || 
 
 if [ "$FANCY" = 1 ]; then
   R=$'\e[0m'; BD=$'\e[1m'
-  C1=$'\e[38;5;51m'; C2=$'\e[38;5;45m'; C3=$'\e[38;5;39m'; C4=$'\e[38;5;33m'; C5=$'\e[38;5;27m'
-  G=$'\e[38;5;48m'; G2=$'\e[38;5;35m'; G3=$'\e[38;5;22m'
-  M=$'\e[38;5;141m'; RED=$'\e[38;5;204m'
-  DIM=$'\e[38;5;60m'; W=$'\e[38;5;255m'; GR=$'\e[38;5;246m'
+  C1=$'\e[38;5;48m'; C2=$'\e[38;5;41m'; C3=$'\e[38;5;35m'; C4=$'\e[38;5;34m'; C5=$'\e[38;5;28m'
+  G=$'\e[38;5;48m'; RED=$'\e[38;5;203m'
+  DIM=$'\e[38;5;65m'; W=$'\e[39m'; GR=$'\e[38;5;246m'
   SP='⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏'; OK='✔'; NO='✖'; AR='⟩'
 else
-  R=; BD=; C1=; C2=; C3=; C4=; C5=; G=; G2=; G3=; M=; RED=; DIM=; W=; GR=
+  R=; BD=; C1=; C2=; C3=; C4=; C5=; G=; RED=; DIM=; W=; GR=
   SP='|/-\'; OK='ok'; NO='FAIL'; AR='>'
 fi
 
 cursor_off() { [ "$FANCY" = 1 ] && printf '\e[?25l' || true; }
 cursor_on() { [ "$FANCY" = 1 ] && printf '\e[?25h%s' "$R" || true; }
-cleanup() { cursor_on; rm -f "$LOG"; }
+cleanup() {
+  local tag=""
+  if [ "${CON:-0}" = 1 ]; then # it ends in the middle of a step
+    [ "$NOW" -lt 0 ] || tag=" at ${TAGS[NOW]}"
+    con_close
+    printf '\n  %s%s Stopped%s.%s Run the same command again to go on.\n\n' "$RED" "$NO" "$tag" "$R"
+  fi
+  cursor_on
+  rm -f "$LOG" "$LOG.out"
+}
 trap cleanup EXIT
 trap 'cursor_on; echo; exit 130' INT TERM
 
@@ -103,6 +111,7 @@ flow_line() { # what flow has gathered, as one line
 red() { printf '%s%s%s\n' "$RED" "$*" "$R"; }
 green() { printf '%s%s%s\n' "$G" "$*" "$R"; }
 die() {
+  [ "${CON:-0}" = 0 ] || con_close
   if narrow; then printf '\n'; flow '    ' "$RED" "$*" "  $NO "; printf '\n'
   else printf '\n  %s%s %s%s\n\n' "$RED" "$NO" "$*" "$R"; fi
   exit 1
@@ -157,32 +166,6 @@ WORD_S=( # for a screen narrower than that
 )
 WGRAD_S=("$C4" "$C2" "$C1")
 
-matrix_rain() { # a short rain of hex glyphs falling down the screen
-  local frames=$1 glyphs='0123456789ABCDEF<>/\\=+*#$' x y f buf ch
-  local -a drop
-  for ((x = 0; x < COLS; x += 2)); do drop[x]=$((-(RANDOM % ROWS))); done
-  for ((f = 0; f < frames; f++)); do
-    buf=""
-    for ((x = 0; x < COLS; x += 2)); do
-      y=${drop[x]}
-      if ((y >= 0 && y < ROWS)); then
-        ch=${glyphs:RANDOM%${#glyphs}:1}
-        buf+=$'\e['"$((y + 1));$((x + 1))H${W}${ch}"
-        ((y > 0)) && buf+=$'\e['"$y;$((x + 1))H${G}${glyphs:RANDOM%${#glyphs}:1}"
-        ((y > 3)) && buf+=$'\e['"$((y - 2));$((x + 1))H${G2}${glyphs:RANDOM%${#glyphs}:1}"
-        ((y > 6)) && buf+=$'\e['"$((y - 5));$((x + 1))H${G3}${glyphs:RANDOM%${#glyphs}:1}"
-      fi
-      ((y > 8)) && buf+=$'\e['"$((y - 8));$((x + 1))H "
-      drop[x]=$((y + 1))
-      ((y > ROWS + 9)) && drop[x]=$((-(RANDOM % 6)))
-    done
-    printf '%s' "$buf"
-    key_pressed && break
-    sleep 0.035
-  done
-  printf '%s\e[2J\e[H' "$R"
-}
-
 show_emblem() { # the logo, drawn line by line
   [ ${#EMBLEM[@]} -gt 0 ] || return 0
   local p row w=44 art=("${EMBLEM[@]}")
@@ -233,27 +216,26 @@ type_line() { # type_line <colour> <text>: letters appear one by one, centred
   printf '%s\n' "$R"
 }
 
-banner() { # intro screen; $1 = full (with rain) or short
+banner() { # the logo, the name and whose server it is
   if [ "$FANCY" != 1 ]; then
     printf '\n  DUNVEX — VPN control panel — Powered by Pedram\n\n'
     return
   fi
   cursor_off
-  if [ "${1:-full}" = full ]; then
-    printf '\e[?1049h\e[2J\e[H'
-    matrix_rain 34
-    printf '\e[?1049l'
-  fi
   printf '\n'
   show_emblem
+  banner_text
+  cursor_on
+}
+
+banner_text() {
   printf '\n'
   show_word
   printf '\n'
-  type_line "$M$BD" "P O W E R E D   B Y   P E D R A M"
+  type_line "$W$BD" "P O W E R E D   B Y   P E D R A M"
   type_line "$DIM" "VPN CONTROL PANEL  ·  github.com/$REPO"
   printf '\n'
   session_line
-  cursor_on
 }
 
 session_line() { # ┌─[ root@host ]─[ OS ]─[ time ]
@@ -288,10 +270,11 @@ step_head() {
     dots=$((36 - ${#label})); [ $dots -lt 2 ] && dots=2
   fi
   printf '  %s[%02d/%02d]%s %s%s%s %s%-7s%s %s%s %s%s%s' "$DIM" "$STEP_N" "$STEP_T" "$R" "$C2" "$AR" "$R" \
-    "$M$BD" "$tag" "$R" "$W" "$label" "$DIM" "$(printf '%*s' "$dots" '' | tr ' ' '.')" "$R"
+    "$G$BD" "$tag" "$R" "$W" "$label" "$DIM" "$(printf '%*s' "$dots" '' | tr ' ' '.')" "$R"
 }
 step_ok() {
   local note=${3:-} under='            '
+  if [ "$CON" = 1 ]; then con_end "$@"; return 0; fi
   if [ "$FANCY" = 1 ] && [ $((60 + ${#note})) -gt "$COLS" ]; then # no room for the note here: it goes under the tag
     [ "$COLS" -lt 36 ] && under='    '
     [ -n "${note//[0-9s]/}" ] || note="" # the seconds alone are not worth a line
@@ -300,12 +283,24 @@ step_ok() {
     flow "$under" "$GR" "$note"
   else printf '\r\e[K%s %s%s%s %s%s%s\n' "$(step_head "$1" "$2")" "$G" "$OK" "$R" "$GR" "$note" "$R"; fi
 }
+# step_bad TAG label: the step is done, but not all of it: what is missing (in BROKEN) stands below it
+BROKEN=()
+step_bad() {
+  local p under='            '
+  [ "$COLS" -ge 36 ] || under='    '
+  printf '\r\e[K%s %s%s%s\n' "$(step_head "$1" "$2")" "$RED" "$NO" "$R"
+  for p in "${BROKEN[@]}"; do flow "$under  " "$RED" "$p" "$under$NO "; done
+}
 step_fail() {
   local l
+  if [ "$CON" = 1 ]; then con_alarm "$1" "$2" "${3:-step failed}"; con_close; fi
   printf '\r\e[K%s %s%s%s\n' "$(step_head "$1" "$2")" "$RED" "$NO" "$R"
-  if narrow; then tail -n 15 "$LOG" | while IFS= read -r l || [ -n "$l" ]; do flow '  │ ' "$DIM" "${l//[$'\t\r']/ }"; done
-  else printf '%s' "$DIM"; tail -n 15 "$LOG" | sed 's/^/      │ /'; printf '%s' "$R"; fi
+  if narrow; then log_end | while IFS= read -r l || [ -n "$l" ]; do flow '  │ ' "$DIM" "${l//[$'\t\r']/ }"; done
+  else printf '%s' "$DIM"; log_end | sed 's/^/      │ /'; printf '%s' "$R"; fi
   die "${3:-step failed}"
+}
+log_end() { # the last lines of the log, without what was meant for the console
+  sed -n $'s/^\036\\$ /$ /; /^\036/!p' "$LOG" | tail -n 15
 }
 step_run() { # step_run TAG label mark seconds: the step while it runs, drawn over and over in one line
   local time free=$((COLS - 24))
@@ -320,11 +315,17 @@ step_run() { # step_run TAG label mark seconds: the step while it runs, drawn ov
 task() {
   local tag=$1 label=$2 pid i=0 t0=$SECONDS
   shift 2
+  if [ "$CON" = 1 ]; then con_task "$tag" "$label" "$@"; TASK_NOTE=""; return 0; fi
   STEP_N=$((STEP_N + 1))
+  : >"$LOG"
   if [ "$FANCY" != 1 ]; then
     printf '  [%02d/%02d] %s %s ... ' "$STEP_N" "$STEP_T" "$tag" "$label"
-    if "$@" >>"$LOG" 2>&1; then echo "ok"; return 0; fi
-    echo "FAIL"; tail -n 15 "$LOG"; die "$label failed"
+    if "$@" >>"$LOG" 2>&1; then
+      echo "ok"; broken_parts
+      if [ ${#BROKEN[@]} -gt 0 ]; then printf "        $NO %s\n" "${BROKEN[@]}"; fi
+      return 0
+    fi
+    echo "FAIL"; log_end; die "$label failed"
   fi
   cursor_off
   "$@" >>"$LOG" 2>&1 &
@@ -334,17 +335,34 @@ task() {
     sleep 0.08
   done
   cursor_on
-  if wait "$pid"; then step_ok "$tag" "$label" "${TASK_NOTE:-$((SECONDS - t0))s}"; TASK_NOTE=""
-  else step_fail "$tag" "$label" "$label failed"; fi
+  wait "$pid" || step_fail "$tag" "$label" "$label failed"
+  broken_parts
+  if [ ${#BROKEN[@]} -gt 0 ]; then step_bad "$tag" "$label"
+  else t0=$((SECONDS - t0))s; pid=$(task_note); step_ok "$tag" "$label" "${pid:-$t0}"; fi
+  TASK_NOTE=""
 }
 TASK_NOTE=""
+task_note() { # the note of a step that is done; "@command" stands for what that command says now
+  case $TASK_NOTE in @*) ${TASK_NOTE:1} ;; *) printf '%s' "$TASK_NOTE" ;; esac
+}
+broken_parts() { # what the last command went on without, in BROKEN: it says so in lines that begin with "  ! "
+  local l
+  BROKEN=()
+  while IFS= read -r l; do BROKEN+=("$l") PROBLEMS+=("$l"); done < <(cat "$LOG" "${INFO:-/dev/null}" 2>/dev/null | sed -n 's/^  ! //p')
+}
+PROBLEMS=() INFO=""
 
 human() { awk -v b="$1" 'BEGIN{s="B KB MB GB";split(s,u," ");i=1;while(b>=1024&&i<4){b/=1024;i++};printf (i==1?"%d %s":"%.1f %s"),b,u[i]}'; }
 
+file_size() { # how large a file on the internet is, 0 when its server does not say
+  curl -fsSIL --max-time 15 "$1" 2>/dev/null | tr -d '\r' | awk 'tolower($1)=="content-length:"{v=$2} END{print v+0}'
+}
+
 download() { # download <url> <file> TAG "label": live bar with size and speed
   local url=$1 out=$2 tag=$3 label=$4 total size pid w=22 fill pct t0=$SECONDS bar speed el name=$4 room head rate=1
+  if [ "$CON" = 1 ]; then con_download "$@"; return 0; fi
   STEP_N=$((STEP_N + 1))
-  total=$(curl -fsSIL --max-time 15 "$url" 2>/dev/null | tr -d '\r' | awk 'tolower($1)=="content-length:"{v=$2} END{print v+0}')
+  total=$(file_size "$url")
   if [ "$FANCY" != 1 ]; then
     printf '  [%02d/%02d] %s %s ... ' "$STEP_N" "$STEP_T" "$tag" "$label"
     curl -fsSL --retry 3 -o "$out" "$url" >>"$LOG" 2>&1 || { echo FAIL; die "download failed: $url"; }
@@ -379,6 +397,664 @@ download() { # download <url> <file> TAG "label": live bar with size and speed
   cursor_on
   if wait "$pid"; then step_ok "$tag" "$label" "$(human "$(stat -c %s "$out")") · $((SECONDS - t0))s"
   else step_fail "$tag" "$label" "download failed: $url"; fi
+}
+
+# ================================================================= the console
+# A first installation has the whole screen, laid out like a workplace: the name, every step with how
+# it went (green: done, red: a problem), the code that runs as it is being written, what the commands
+# print, and how far everything is. When it closes, the steps are printed as lines, so that they stay
+# on the screen. A screen that is too small, or one without colours, gets the lines alone.
+CON=0 ALARM=0
+SAY=$'\036' # lines that begin with this are for this screen: the dunvex program says there what it does
+declare -a NAME TAGS LABELS WEIGHTS STATES NOTES TIMES PARTS CODE CODE_WAIT OUTPUT OUTPUT_WAIT ROWS_NOW SPAN_C SPAN_T INK RAMP F
+declare -A SYN
+
+con_fits() { # colours, room, a keyboard, and no bash from before 2016
+  [ "$FANCY" = 1 ] && [ "$COLS" -ge 34 ] && [ "$ROWS" -ge 14 ] && { : </dev/tty; } 2>/dev/null &&
+    ((BASH_VERSINFO[0] * 100 + BASH_VERSINFO[1] >= 404))
+}
+
+con_plan() { # con_plan TAG label weight ...: the steps to come, each with its share of the whole
+  TAGS=() LABELS=() WEIGHTS=() STATES=() NOTES=() TIMES=()
+  while [ $# -gt 0 ]; do
+    TAGS+=("$1") LABELS+=("$2") WEIGHTS+=("$3") STATES+=(wait) NOTES+=("") TIMES+=("")
+    shift 3
+  done
+  STEP_T=${#TAGS[@]}
+}
+
+con_size() { # where everything goes on a screen of this size
+  if [ "$COLS" -ge 60 ] && [ "$ROWS" -ge 30 ]; then NAME=("${WORD[@]}") NW=52 NY=2 HEAD=10
+  elif [ "$COLS" -ge 38 ] && [ "$ROWS" -ge 20 ]; then NAME=("${WORD_S[@]}") NW=36 NY=2 HEAD=6
+  else NAME=("D U N V E X") NW=11 NY=1 HEAD=2; fi
+  NX=$(((COLS - NW) / 2 + 1)) PAD=4
+  [ $PAD -lt $NX ] || PAD=$((NX - 1))
+  BODY=$((ROWS - HEAD - 4)) # without a line above it, and a line, the bar and the last row below it
+  [ $BODY -ge 1 ] || BODY=1
+  if [ "$COLS" -ge 76 ]; then # the steps on the left, the code on the right with the output below it
+    LW=$((COLS * 42 / 100)); [ $LW -le 48 ] || LW=48
+    LH=$BODY RX=$((LW + 5)) RW=$((COLS - LW - 5)) RY=$((HEAD + 2)) RH=$BODY
+  else # both below the steps
+    LW=$((COLS - 2)) LH=$((${#TAGS[@]} + ${#PARTS[@]})) RX=2 RW=$((COLS - 2))
+    [ $LH -le $((BODY - 6)) ] || LH=$((BODY - 6))
+    [ $BODY -ge 10 ] || LH=$BODY
+    RY=$((HEAD + 3 + LH)) RH=$((BODY - LH - 1)); [ $RH -ge 0 ] || RH=0
+  fi
+  CH=0; [ $RH -lt 12 ] || CH=$((RH * 11 / 20)) # rows for the code; with fewer than 12, code and output share one place
+  OY=$((RY + CH + (CH > 0))) OH=$((RH - CH - (CH > 0)))
+  printf -v DASH '%*s' "$COLS" ''
+  FULL=${DASH// /█} DOTS=${DASH// /·} BLANK=$DASH DASH=${DASH// /─}
+}
+
+con_paint() { # its colours: green, and red once it has stopped at a problem
+  if [ "$ALARM" = 0 ]; then INK=(255 194 157 120 84 48) RAMP=(22 29 35 41 48 84 121 158)
+  else INK=(255 224 217 210 203 196) RAMP=(52 88 124 160 196 203 210 224); fi
+}
+
+at() { B+=$'\e['"$1;$2H$3"; } # at row column text: into the next picture
+
+flush() { # the picture goes out in one piece, with a question that the terminal answers once it has it
+  [ -n "$B" ] || return 0
+  printf '\e[?2026h%s\e[?2026l' "$B"; B=""
+  if [ $ASK = 1 ]; then printf '\e[5n'; ASKED=$((ASKED + 1)); fi
+}
+
+con_pause() { # con_pause seconds: the time between two pictures; on a slow line, until it has carried the last ones
+  local k rc n=0
+  while :; do
+    k="" rc=0
+    IFS= read -rsd '' -t "$1" k </dev/tty 2>/dev/null || rc=$?
+    [ $rc -gt 128 ] || [ -n "$k" ] || sleep "$1"
+    KEYS+=$k
+    while [[ $KEYS == *$'\e[0n'* ]]; do KEYS=${KEYS/$'\e[0n'/}; ASKED=$((ASKED - 1)) HEARD=1; done
+    case $KEYS in '' | $'\e' | $'\e[' | $'\e[0') ;; *) SKIP=1 KEYS="" ;; esac # any key: no more pauses for the eye
+    [ $ASK = 1 ] && [ $ASKED -gt 3 ] || return 0
+    n=$((n + 1))
+    if [ $n -ge 12 ]; then [ $HEARD = 1 ] || ASK=0; return 0; fi
+  done
+}
+
+# ---------------------------------------------------------------- the name
+con_name() { # con_name [row]: the name, and its author below it, as wide as the name
+  local y=${1:-$NY} i n=${#NAME[@]}
+  for ((i = 0; i < n; i++)); do at $((y + i)) $((NX - PAD)) "${BLANK:0:PAD}${F[INK[(2 * i + 1) * 3 / n]]}${NAME[i]}${BLANK:0:PAD}"; done
+  con_author $((y + n + (n > 3))) 99
+}
+
+con_author() { # con_author row letters: as many letters of the line below the name, with a rule on both sides where there is room
+  local t="P O W E R E D   B Y   P E D R A M" x side
+  [ ${#NAME[@]} -gt 1 ] || t="POWERED BY PEDRAM"
+  x=$(((COLS - ${#t}) / 2 + 1)) side=$((x - NX - 2))
+  at "$1" $x "${F[255]}$BD${t:0:$2}$K"
+  [ "$2" -ge ${#t} ] && [ $side -gt 2 ] || return 0
+  at "$1" "$NX" "${F[RAMP[2]]}${DASH:0:side}"
+  at "$1" $((x + ${#t} + 2)) "${DASH:0:NX + NW - x - ${#t} - 2}"
+}
+
+con_glitch() { # con_glitch strength [row]: the name as a disturbed screen has it: slices moved, the colours apart
+  local s=$1 y=${2:-$NY} i k d g l out c was n=${#NAME[@]} w=$((NW + 2 * PAD)) x='█▓▒░#%&@$<>/\' cy=${F[51]} pk=${F[199]}
+  [ "$ALARM" = 0 ] || cy=${F[208]} pk=${F[196]}
+  for ((i = 0; i < n; i++)); do
+    d=0 g=$((1 + RANDOM % 2)) out="" was=""
+    [ $((RANDOM % 3)) = 0 ] || d=$((RANDOM % (2 * s + 1) - s))
+    [ $d -ge $((2 - PAD)) ] || d=$((2 - PAD)); [ $d -le $((PAD - 2)) ] || d=$((PAD - 2))
+    l="${BLANK:0:PAD + 4 + d}${NAME[i]}${BLANK:0:PAD + 4 - d}"
+    for ((k = 4; k < w + 4; k++)); do
+      if [ "${l:k:1}" != " " ]; then c=${F[INK[(2 * i + 1) * 3 / n]]}; [ "$c" = "$was" ] || out+=$c; out+=${l:k:1} was=$c
+      elif [ "${l:k + g:1}" != " " ]; then [ "$cy" = "$was" ] || out+=$cy; out+=${l:k + g:1} was=$cy
+      elif [ "${l:k - g:1}" != " " ]; then [ "$pk" = "$was" ] || out+=$pk; out+=${l:k - g:1} was=$pk
+      else out+=" "; fi
+    done
+    at $((y + i)) $((NX - PAD)) "$out"
+    if [ $n -gt 1 ] && [ $((RANDOM % (9 - s))) = 0 ]; then # a torn piece
+      out="" k=$((6 + RANDOM % 16)) d=$((RANDOM % (NW - 20)))
+      while [ $k -gt 0 ]; do out+=${x:RANDOM % ${#x}:1}; k=$((k - 1)); done
+      at $((y + i)) $((NX + d)) "${F[INK[RANDOM % 6]]}$out"
+    fi
+  done
+}
+
+# ---------------------------------------------------------------- the steps
+con_mark() { # con_mark state: its sign, in REPLY
+  case $1 in
+    ok) REPLY="${F[48]}✔" ;; bad | stop) REPLY="${F[203]}✖" ;;
+    run) REPLY="${F[194]}${SP:T % 10:1}" ;; *) REPLY="${F[237]}·" ;;
+  esac
+}
+
+con_steps() { # the steps, each with its parts below it; without room for all of them, those of the oldest steps go
+  local i j=0 r=0 n=${#TAGS[@]} m=${#PARTS[@]} rows=() from=0 end=0 room text time c1 c2 s over
+  over=$((n + m - LH))
+  for ((i = 0; i < n; i++)); do
+    s=${STATES[i]} text=${LABELS[i]} time=${TIMES[i]}
+    case $s in
+      ok) c1=${F[48]} c2=${F[250]} ;;
+      bad | stop) c1=${F[203]}$BD c2=${F[217]} ;;
+      run) c1=${F[231]}$BD c2=${F[255]} time=$((SECONDS - T0))s ;;
+      *) c1=${F[241]} c2=${F[238]} ;;
+    esac
+    [ $i != $FLASH ] || [ $T -gt $((FLASHED + 2)) ] || c1=$'\e[48;5;48m'"${F[16]}$BD" # the moment it is done
+    con_mark "$s"; room=$((LW - 16))
+    [ ${#text} -le $room ] || text=${text%% (*}
+    [ ${#text} -le $room ] || text="${text:0:room - 1}…"
+    printf -v text '%s %s%-7s%s %s%s%*s%s%6s' "$REPLY" "$c1" "${TAGS[i]}" "$K" "$c2" "$text" $((room - ${#text})) '' "${F[240]}" "$time"
+    rows[r]=$text r=$((r + 1))
+    while [ $j -lt $m ] && [ "${PARTS[j]%%|*}" = "$i" ]; do
+      text=${PARTS[j]#*|} j=$((j + 1)); s=${text%%|*} text=${text#*|}
+      if [ $over -gt 0 ] && [ "$i" != "$NOW" ] && [ "$s" != bad ]; then over=$((over - 1)); continue; fi
+      con_mark "$s"; room=$((LW - 10)) time=""
+      case $s in ok) c2=${F[71]} ;; bad) c2=${F[203]} ;; *) c2=${F[194]}; [ $PCT = 0 ] || time=$((PCT / 10))% ;; esac
+      [ ${#text} -le $room ] || text=${text%% (*}
+      [ ${#text} -le $room ] || text=${text#*   }
+      [ ${#text} -le $room ] || text="${text:0:room - 1}…"
+      printf -v text '  %s %s%s%*s%s%6s' "$REPLY" "$c2" "$text" $((room - ${#text})) '' "${F[250]}" "$time"
+      rows[r]=$text r=$((r + 1))
+    done
+    [ "$i" != "$NOW" ] || end=$r
+  done
+  if [ $r -gt "$LH" ]; then # the part of the list around the step that runs
+    from=$((end + 1 - LH)); [ $from -le $((r - LH)) ] || from=$((r - LH)); [ $from -ge 0 ] || from=0
+  fi
+  for ((i = 0; i < LH; i++)); do
+    text=${rows[i + from]:-}
+    if [ -z "$text" ] || [ $i -ge $OPEN ]; then text=${BLANK:0:LW}; fi
+    [ "${ROWS_NOW[i]:-}" = "$text" ] || at $((HEAD + 2 + i)) 2 "$K$text"
+    ROWS_NOW[i]=$text
+  done
+}
+
+# ---------------------------------------------------------------- the code
+con_spans() { # con_spans line: its pieces with the colours an editor gives them, in SPAN_T and SPAN_C; its length in REPLY
+  local s=$1 t c was="" n=-1
+  local blank='^[[:space:]]+' note='^(#|//|--)([[:space:]].*)?$' str='^("([^"\\]|\\.)*"?|'"'[^']*'?"'|`[^`]*`?)' num='^[0-9]+' word='^[A-Za-z_][A-Za-z0-9_]*'
+  local var='^\$(\{[^}]*\}|[A-Za-z0-9_]+|[@#?*!$-])' other='^[^][:space:]A-Za-z0-9_"$`'"'"'#/-]+'
+  SPAN_T=() SPAN_C=()
+  while [ -n "$s" ]; do
+    if [[ $s =~ $blank ]]; then t=${BASH_REMATCH[0]} c=$was
+    elif [[ $s =~ $note ]]; then t=$s c=note
+    elif [[ $s =~ $str ]]; then t=${BASH_REMATCH[0]} c=text
+    elif [[ $s =~ $var ]]; then t=${BASH_REMATCH[0]} c=name
+    elif [[ $s =~ $num ]]; then t=${BASH_REMATCH[0]} c=num
+    elif [[ $s =~ $word ]]; then
+      t=${BASH_REMATCH[0]} c=plain
+      case " if then else elif fi for while until do done case esac in local return break continue func range var const type struct switch default defer nil true false import package " in *" $t "*) c=key ;; esac
+      if [ $c = plain ] && [ "${s:${#t}:1}" = "(" ]; then c=call; fi
+      if [ $c = plain ] && [[ $t =~ ^[A-Z][A-Z]+$ ]]; then c=key; fi # SQL
+    elif [[ $s =~ $other ]]; then t=${BASH_REMATCH[0]} c=sign
+    else t=${s:0:1} c=sign; fi
+    s=${s:${#t}}
+    if [ "$c" = "$was" ] && [ $n -ge 0 ]; then SPAN_T[n]+=$t
+    else n=$((n + 1)); SPAN_T[n]=$t SPAN_C[n]=${c:-plain} was=${c:-plain}; fi
+  done
+  REPLY=${#1}
+}
+
+con_line() { # con_line letters width: the line of con_spans up to that letter, as wide as that, in REPLY
+  local i left=$1 out="" t
+  [ "$left" -le "$2" ] || left=$2
+  local room=$(($2 - left))
+  for ((i = 0; i < ${#SPAN_T[@]} && left > 0; i++)); do
+    t=${SPAN_T[i]:0:left}
+    out+=${SYN[${SPAN_C[i]}]}$t left=$((left - ${#t}))
+  done
+  REPLY=$out${BLANK:0:left + room}
+}
+
+con_open_code() { # con_open_code file what: another piece of code comes into the editor
+  CODE=() CODE_WAIT=() SPAN_T=() SPAN_C=() LINE_AT=0 LINE_LEN=-1 CODE_TOP=0 CODE_NAME=$1 CODE_WHAT=${2:-}
+  [ $CH = 0 ] || CODE_NEW=1
+}
+
+con_title() { # con_title row column width name what: a line across with a name in it
+  local t="$4" w=$3 u=${5:+ › $5}
+  [ $((${#t} + ${#u} + 5)) -le $w ] || u=""
+  at "$1" "$2" "${F[238]}─ ${F[250]}$t${F[242]}$u ${F[238]}${DASH:0:w - ${#t} - ${#u} - 3}"
+}
+
+con_write() { # the code is written: fast while much is waiting, then at the speed of a hand
+  local n=$((12 + ${#CODE_WAIT[@]} * 3)) from=${#CODE[@]} g=5 w i row k
+  [ $CH -gt 0 ] || return 0
+  [ $NOW -lt 0 ] || [ "${WEIGHTS[NOW]}" -gt 3 ] || n=$((n * 3)) # a short step
+  w=$((RW - g))
+  while [ $n -gt 0 ]; do
+    if [ $LINE_LEN -lt 0 ]; then
+      [ ${#CODE_WAIT[@]} -gt 0 ] || break
+      con_spans "${CODE_WAIT[0]}"; LINE_LEN=$REPLY LINE_AT=0 CODE_WAIT=("${CODE_WAIT[@]:1}")
+    fi
+    k=$((LINE_LEN - LINE_AT)); [ $k -le $n ] || k=$n
+    LINE_AT=$((LINE_AT + k)) n=$((n - k - 1))
+    if [ $LINE_AT -ge $LINE_LEN ] && { [ ${#CODE_WAIT[@]} -gt 0 ] || [ $LINE_LEN = 0 ]; }; then # the last line stays under the cursor
+      con_line $LINE_LEN $w; CODE+=("$REPLY") LINE_LEN=-1
+    elif [ $LINE_AT -ge $LINE_LEN ]; then break; fi
+  done
+  row=$((${#CODE[@]} - CODE_TOP)) # where the cursor is
+  if [ $row -ge $CH ]; then CODE_TOP=$((${#CODE[@]} - CH / 2)) CODE_NEW=1; fi
+  if [ $CODE_NEW = 1 ]; then CODE_NEW=0 from=$CODE_TOP; con_code_frame; fi
+  for ((i = from; i < ${#CODE[@]}; i++)); do
+    printf -v k '%3d  ' $((i + 1))
+    at $((RY + i - CODE_TOP)) $RX "${F[238]}$k${CODE[i]}"
+  done
+  row=$((RY + ${#CODE[@]} - CODE_TOP))
+  printf -v k '%3d  ' $((${#CODE[@]} + 1))
+  if [ $LINE_LEN -ge 0 ]; then con_line $LINE_AT $w; else REPLY=${BLANK:0:w} LINE_AT=0; fi
+  row="$row;$RX;$K${F[250]}$k$REPLY"
+  if [ "$row" != "$CURSOR_ROW" ]; then at $((RY + ${#CODE[@]} - CODE_TOP)) $RX "${row#*;*;}"; CURSOR_ROW=$row BLINK=0; fi
+  BLINK=$((BLINK + 1)) i=$((LINE_AT < w ? LINE_AT : w - 1)) # the cursor stands while it writes and blinks while it waits
+  if [ $((BLINK / 5 % 2)) = 0 ]; then k=$'\e[48;5;48m '"$K"; else k=" "; fi
+  at $((RY + ${#CODE[@]} - CODE_TOP)) $((RX + g + i)) "$k"
+}
+
+con_code_frame() { # an empty editor with the name of what is in it
+  local i
+  con_title $((RY - 1)) $RX $RW "$CODE_NAME" "$CODE_WHAT"
+  for ((i = 0; i < CH; i++)); do at $((RY + i)) $RX "$K${BLANK:0:RW}"; done
+  CURSOR_ROW=""
+}
+
+# ---------------------------------------------------------------- the output
+con_say() { # con_say c|o|$|e|g text: a line of code, of output, a command, an error, or good news
+  local l=${2//$'\t'/  }
+  l=${l//[^[:print:]]/}
+  if [ "$1" = c ] && [ $CH -gt 0 ]; then CODE_WAIT+=("$l"); else OUTPUT_WAIT+=("$1$l"); fi
+}
+
+con_output() { # what the commands print comes in below, the newest line at the bottom
+  local i a l t n=${#OUTPUT_WAIT[@]} live=0
+  if [ $n = 0 ] && [ "$LIVE" = "$LIVE_WAS" ] && [ "${1:-}" != all ]; then return 0; fi
+  LIVE_WAS=$LIVE
+  if [ $n -gt 0 ]; then
+    n=$((1 + n / 5)); [ $n -le $((OH + 1)) ] || { OUTPUT_WAIT=("${OUTPUT_WAIT[@]:n - OH - 1}"); n=$((OH + 1)); }
+    OUTPUT+=("${OUTPUT_WAIT[@]:0:n}") OUTPUT_WAIT=("${OUTPUT_WAIT[@]:n}")
+    [ ${#OUTPUT[@]} -le 120 ] || OUTPUT=("${OUTPUT[@]: -60}")
+  fi
+  [ -z "$LIVE" ] || live=1
+  n=${#OUTPUT[@]}
+  for ((i = 0; i < OH; i++)); do
+    a=$((n - 1 - i + live)) t=o l=""
+    if [ $i = 0 ] && [ $live = 1 ]; then t=l l=$LIVE; elif [ $a -ge 0 ]; then t=${OUTPUT[a]:0:1} l=${OUTPUT[a]:1}; fi
+    case $t in
+      '$' | '>') l="$t $l"; l=${l:0:RW}; l="${F[48]}$t ${F[255]}${l:2}${BLANK:0:RW - ${#l}}" ;;
+      e) l=${l:0:RW}; l="${F[203]}$l${BLANK:0:RW - ${#l}}" ;;
+      g) l=${l:0:RW}; l="${F[48]}$l${BLANK:0:RW - ${#l}}" ;;
+      l) l=${l:0:RW}; l="${F[194]}$l${BLANK:0:RW - ${#l}}" ;;
+      c) con_spans "$l"; con_line "$REPLY" $RW; l=$REPLY ;;
+      *) l=${l:0:RW}; l="${F[i < 2 ? 194 : i < 4 ? 151 : i < 7 ? 108 : 65]}$l${BLANK:0:RW - ${#l}}" ;;
+    esac
+    at $((OY + OH - 1 - i)) $RX "$l"
+  done
+}
+
+# ---------------------------------------------------------------- how far it is
+con_share() { # how far everything is, in thousandths, in REPLY
+  local i sum=0 all=0 t
+  for ((i = 0; i < ${#TAGS[@]}; i++)); do
+    all=$((all + WEIGHTS[i]))
+    case ${STATES[i]} in
+      ok | bad) sum=$((sum + WEIGHTS[i] * 1000)) ;;
+      run) # what it says of itself; or else its time, which comes nearer to the end but not to it
+        t=$((SECONDS - T0))
+        if [ $PART -ge 0 ]; then sum=$((sum + WEIGHTS[i] * PART)); else sum=$((sum + WEIGHTS[i] * 900 * t / (t + 1 + WEIGHTS[i]))); fi ;;
+    esac
+  done
+  REPLY=$((all ? sum / all : 0))
+}
+
+con_bar() { # the bar moves up to where the work is, and never back
+  local w=$((COLS - 9)) fill i c s="" was=$SHARE
+  con_share; [ "$REPLY" -le $GOAL ] || GOAL=$REPLY
+  [ $SHARE -ge $GOAL ] || SHARE=$((SHARE + (GOAL - SHARE + 6) / 7))
+  [ $was != $SHARE ] || [ "${1:-}" = all ] || return 0
+  fill=$((w * SHARE / 1000))
+  for ((i = 0; i < 8; i++)); do c=$((fill * (i + 1) / 8 - fill * i / 8)); s+=${F[RAMP[i]]}${FULL:0:c}; done
+  for c in "${F[RAMP[5]]}▓" "${F[RAMP[3]]}▒" "${F[RAMP[1]]}░"; do
+    if [ $fill -lt $w ]; then s+=$c fill=$((fill + 1)); fi
+  done
+  printf -v c '%4d%%' $((SHARE / 10))
+  at $((ROWS - 1)) 2 "$s${F[236]}${DOTS:0:w - fill} ${F[255]}$BD$c$K"
+}
+
+con_foot() { # the last row, like an editor's: what it does, whose server, how many steps, how long
+  local t=$((SECONDS - BEGAN)) left=$WHERE right n=0 i mode=" INSTALL " c=48
+  for i in "${STATES[@]}"; do [ "$i" = wait ] || n=$((n + 1)); done
+  printf -v right '%d/%d   %02d:%02d ' $n ${#TAGS[@]} $((t / 60)) $((t % 60))
+  [ "$right" != "$FOOT" ] || [ "${1:-}" = all ] || return 0
+  [ "$ALARM" = 0 ] || mode=" STOPPED " c=196
+  FOOT=$right i=$((COLS - 13 - ${#right}))
+  while [ ${#left} -gt $i ] && [[ $left == *"   "* ]]; do left=${left%   *}; done
+  [ $i -ge 1 ] || i=1
+  left=${left:0:i}
+  i=$((COLS - 11 - ${#left} - ${#right})); [ $i -ge 0 ] || i=0
+  at "$ROWS" 1 $'\e[48;5;'"${c}m${F[16]}$BD$mode"$'\e[0;48;5;235m'"${F[248]}  $left${BLANK:0:i}${F[255]}$right"$'\e[K'"$K"
+}
+
+# ---------------------------------------------------------------- the whole
+con_all() { # the picture from nothing
+  local i
+  ROWS_NOW=() FOOT="" CODE_NEW=1
+  con_size; con_paint
+  B+=$K$'\e[2J'
+  con_name
+  at $((HEAD + 1)) 2 "${F[238]}${DASH:0:COLS - 2}"; at $((ROWS - 2)) 2 "${DASH:0:COLS - 2}"
+  if [ $RX -gt 2 ]; then
+    for ((i = 0; i < BODY; i++)); do at $((HEAD + 2 + i)) $((LW + 3)) "│"; done
+    at $((HEAD + 1)) $((LW + 3)) "┬─"; at $((ROWS - 2)) $((LW + 3)) "┴"
+    [ $CH = 0 ] || at $((OY - 1)) $((LW + 3)) "├─"
+  fi
+  if [ $OH -gt 0 ]; then con_title $((OY - 1)) $RX $RW output; con_output all; fi
+  con_steps; con_bar all; con_foot all
+}
+
+con_part() { # "• a part ..." begins one, "  ✓ what" ends it well and "  ! why" does not; false for any other line
+  local n=${#PARTS[@]} l=$1 was="" i
+  case $l in '• '*' ...' | '  ✓ '* | '  ! '*) ;; *) return 1 ;; esac
+  if [ $n -gt 0 ] && [[ ${PARTS[n - 1]} == "$NOW|run|"* ]]; then n=$((n - 1)); was=${PARTS[n]#*|run|}; fi
+  case $l in
+    '• '*)
+      if [ -n "$was" ]; then PARTS[n]="$NOW|ok|$was" n=$((n + 1)); fi
+      con_say o "${l#• }"
+      l=${l#• }; l=${l% ...}; l=${l#Downloading }; l=${l#Turning on the }
+      PARTS[n]="$NOW|run|${l#the }" ;;
+    '  ✓ '*)
+      l=${l:4}; con_say g "$OK $l"; l=${l%%, *}
+      if [ -z "$was" ]; then # of a part that seemed over: it was the first one that has this name
+        for ((i = 0; i < n; i++)); do [[ ${PARTS[i]} != "$NOW|ok|"*"${l%% *}"* ]] || { n=$i; break; }; done
+      elif [[ $l == [[:lower:]]*' '*' '* ]]; then l=$was; fi # a sentence: the part's own name says more
+      PARTS[n]="$NOW|ok|$l" DONE=$((DONE + 1)) ;;
+    *) l=${l:4}; con_say e "$NO $l"
+      PARTS[n]="$NOW|bad|$l" PROBLEMS+=("$l") DONE=$((DONE + 1)) SHOCK=5 ;;
+  esac
+  PCT=0 LIVE=""
+  [ $RX -gt 2 ] || NEW=1 # the steps need more of the screen now
+}
+
+con_told() { # con_told line: what the dunvex program says for this screen: a command, code, or how much of a file is here
+  local l=$1
+  case $l in
+    '$ '* | '> '*) con_say "${l:0:1}" "${l:2}" ;;
+    '@ '*) l=${l:2}; con_open_code "${l%% *}" "${l#* }" ;;
+    '| '*) con_say c "${l:2}" ;;
+    '%'*)
+      [[ $l =~ ^'% '([0-9]+)' '([1-9][0-9]*)$ ]] || return 0
+      PCT=$((BASH_REMATCH[1] * 1000 / BASH_REMATCH[2])); con_live "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" ;;
+  esac
+}
+
+con_live() { # con_live got total: a download as a line that changes
+  local w=$((RW - 26)) f t
+  [ $w -le 30 ] || w=30
+  [ $w -ge 6 ] || w=6
+  f=$(($1 * w / $2)); [ $f -le $w ] || f=$w
+  con_mb "$1"; t=${REPLY% MB}; con_mb "$2"
+  printf -v LIVE '[%s%s]%4d%%  %s/%s' "${FULL:0:f}" "${DOTS:0:w - f}" $(($1 * 100 / $2)) "$t" "$REPLY"
+  LIVE=${LIVE//█/=}
+}
+
+con_read() { # what the running command has written since the last picture
+  local l
+  if [ -n "$INFO" ] && [ $INFO_OPEN = 0 ] && [ -r "$INFO" ]; then exec 8<"$INFO"; INFO_OPEN=1; fi
+  if [ $INFO_OPEN = 1 ]; then # the page with the login data: its parts are shown, and nothing else of it
+    while IFS= read -r -u 8 l || { INFO_REST+=$l; false; }; do con_part "$INFO_REST$l" || true; INFO_REST=""; done
+  fi
+  while IFS= read -r -u 7 l || { LOG_REST+=$l; false; }; do
+    l=$LOG_REST$l LOG_REST=""; l=${l%$'\r'}; l=${l##*$'\r'}
+    if [[ $l == "$SAY"* ]]; then con_told "${l:1}"
+    elif ! con_part "$l" && [ -n "${l// /}" ]; then
+      case $l in E:* | Err:* | [Ee]rror* | [Ff]atal* | FATAL* | dpkg:\ error*) con_say e "$l" ;; *) con_say o "$l" ;; esac
+    fi
+  done
+  [ $WANT = 0 ] || PART=$(((DONE * 1000 + PCT) / WANT))
+  [ $PART -le 990 ] || PART=990
+}
+
+con_tick() { # one more picture
+  T=$((T + 1))
+  if [ $SIZED = 1 ]; then # the window has another size now, or the phone was turned
+    SIZED=0 NEW=1
+    read -r ROWS COLS < <(stty size </dev/tty 2>/dev/null) || true
+    [ "${COLS:-0}" -gt 20 ] 2>/dev/null || COLS=80
+    [ "${ROWS:-0}" -gt 5 ] 2>/dev/null || ROWS=24
+  fi
+  [ $OPEN -ge 99 ] || OPEN=$((OPEN + 2)) # at first the steps come one after another
+  con_read
+  if [ $NEW = 1 ]; then NEW=0; con_all; fi
+  con_write; con_output; con_steps; con_bar; con_foot
+  if [ $SHOCK -gt 0 ]; then con_glitch $((SHOCK > 3 ? 4 : 2)); SHOCK=$((SHOCK - 1)); [ $SHOCK -gt 0 ] || QUIET=$((T + 45 + RANDOM % 60))
+  elif [ $SHOCK = 0 ]; then con_name; SHOCK=-1
+  elif [ $T -ge $QUIET ]; then SHOCK=$((2 + RANDOM % 2)); fi # now and then the picture shakes
+  flush; con_pause 0.08
+}
+
+con_wait() { while kill -0 "$1" 2>/dev/null; do con_tick; done; } # until that command has ended
+
+con_source() { # the code of a step, as it runs here
+  local f l
+  case $1 in
+    PROBE) f=host_line ;; DEPS) f=install_deps ;; RELEASE) f=latest_tag ;; FETCH) f=fetch_binary ;; UNPACK) f=keep_previous ;;
+    DB) f=db_step ;; TUNE) f=tune_network ;; SHIELD) f=open_firewall ;; SERVICE) f=write_unit ;;
+    VERIFY) con_say '$' "sha256sum -c dunvex-linux-$ARCH.tar.gz.sha256"; return 0 ;;
+    CORES) if [ "${MODE:-}" = node ]; then con_say '$' "dunvex node init"; else con_say '$' "dunvex setup"; fi; return 0 ;;
+    *) return 0 ;;
+  esac
+  [ $CH -gt 0 ] || return 0
+  con_open_code install.sh "$f"
+  while IFS= read -r l; do con_say c "$l"; done < <(declare -f "$f")
+}
+
+con_begin() { # con_begin TAG label: this step runs now
+  local i n=${#TAGS[@]}
+  for ((i = 0; i < n; i++)); do [ "${TAGS[i]}" != "$1" ] || [ "${STATES[i]}" != wait ] || break; done
+  if [ $i = $n ]; then TAGS+=("$1") WEIGHTS+=(1) NOTES+=("") TIMES+=(""); [ $RX -gt 2 ] || NEW=1; fi
+  NOW=$i STATES[i]=run LABELS[i]=$2 T0=$SECONDS BORN=$T PART=-1 DONE=0 PCT=0 WANT=0 LIVE=""
+  con_source "$1"
+}
+con_runs() { [ $NOW -ge 0 ] && [ "${TAGS[NOW]}" = "$1" ] && [ "${STATES[NOW]}" = run ]; }
+
+con_end() { # con_end TAG label [note]: the step is over; a part that did not work makes it red
+  local k p s=ok
+  con_runs "$1" || con_begin "$1" "$2"
+  while [ "$SKIP" = 0 ] && [ $((T - BORN)) -lt 7 ]; do con_tick; done # long enough to be seen
+  con_read
+  for ((k = 0; k < ${#PARTS[@]}; k++)); do
+    p=${PARTS[k]}
+    case $p in "$NOW|run|"*) PARTS[k]="$NOW|ok|${p#*|run|}" ;; "$NOW|bad|"*) s=bad ;; esac
+  done
+  LABELS[NOW]=$2 STATES[NOW]=$s NOTES[NOW]=${3:-} TIMES[NOW]=$((SECONDS - T0))s PCT=0 INFO="" LIVE=""
+  if [ $INFO_OPEN = 1 ]; then exec 8<&-; INFO_OPEN=0; fi
+  if [ $s = ok ]; then FLASH=$NOW FLASHED=$T; con_say g "$OK $1  ${3:-}"; else con_say e "$NO $1"; SHOCK=5; fi
+  con_tick
+}
+
+con_task() { # con_task TAG label command...
+  local tag=$1 label=$2 pid
+  shift 2
+  con_runs "$tag" || con_begin "$tag" "$label"
+  [ "$tag" != CORES ] || WANT=$CORE_PARTS
+  DUNVEX_SHOW=1 "$@" >>"$LOG" 2>&1 7<&- &
+  pid=$!
+  con_wait "$pid"
+  wait "$pid" || step_fail "$tag" "$label" "$label failed"
+  con_end "$tag" "$label" "$(task_note)"
+}
+
+con_hear() { # con_hear VAR command...: what a command says, while the screen lives on
+  local var=$1 pid rc=0
+  shift
+  "$@" >"$LOG.out" 2>>"$LOG" 7<&- &
+  pid=$!
+  con_wait "$pid"
+  wait "$pid" || rc=$?
+  printf -v "$var" '%s' "$(<"$LOG.out")"
+  return $rc
+}
+
+con_mb() { printf -v REPLY '%d.%d MB' $(($1 / 1048576)) $(($1 % 1048576 * 10 / 1048576)); }
+
+con_download() { # con_download url file TAG label
+  local url=$1 out=$2 tag=$3 label=$4 total="" size=0 pid t el n=${#PARTS[@]}
+  con_begin "$tag" "$label"
+  con_say '$' "curl -fLO $url"
+  con_hear total file_size "$url" || true
+  curl -fsSL --retry 3 -o "$out" "$url" >>"$LOG" 2>&1 7<&- &
+  pid=$!
+  while kill -0 "$pid" 2>/dev/null; do
+    if [ $((T % 3)) = 0 ]; then
+      size=$(stat -c %s "$out" 2>/dev/null || echo 0)
+      el=$((SECONDS - T0)); [ $el -ge 1 ] || el=1
+      con_mb "$size"; t=$REPLY
+      if [ "${total:-0}" -gt 0 ]; then PART=$((size * 1000 / total)); con_live "$size" "$total"; con_mb "$total"; t+=" of $REPLY"; fi
+      con_mb $((size / el)); PARTS[n]="$NOW|run|$t   $REPLY/s"
+    fi
+    con_tick
+  done
+  wait "$pid" || step_fail "$tag" "$label" "download failed: $url"
+  con_mb "$(stat -c %s "$out")"; t=$REPLY
+  PARTS[n]="$NOW|ok|${url##*/}   $t"
+  con_end "$tag" "$label" "$t · $((SECONDS - T0))s"
+}
+
+# ---------------------------------------------------------------- the opening and the end
+con_tear() { # con_tear rows: for one picture, some rows of the code that fills the screen jump aside
+  local i y d c
+  for ((i = 0; i < $1; i++)); do
+    y=$((RANDOM % (${#PLAIN[@]} > 0 ? ${#PLAIN[@]} : 1) + 1)) d=$((RANDOM % 9)) c=$((RANDOM % 4))
+    case $c in 0) c=51 ;; 1) c=199 ;; 2) c=255 ;; *) c=48 ;; esac
+    at $y 1 "${BLANK:0:d}${F[c]}${PLAIN[y]:0:COLS - d}"$'\e[K'
+  done
+}
+
+con_intro() { # the installer's own code is written over the whole screen; the picture breaks, and the name comes out of it
+  local -a PLAIN=() lines=()
+  local i k l y=1 f n=${#NAME[@]} from g h
+  while IFS= read -r l; do lines+=("${l//$'\t'/  }"); done < <(if [ "${MODE:-}" = node ]; then declare -f do_node; else declare -f do_install; fi; declare -f fetch_binary db_step write_unit)
+  con_foot all
+  for ((i = 0; i < ${#lines[@]} && y < ROWS; )); do
+    for ((k = 0; k < 2 && y < ROWS; k++)); do
+      l=${lines[i]:0:COLS - 8} i=$((i + 1))
+      con_spans "$l"; con_line "$REPLY" ${#l}
+      printf -v g '%4d  ' $i
+      PLAIN[y]="$g$l"
+      at $y 1 "${F[238]}$g$REPLY"; y=$((y + 1))
+    done
+    if [ $y -lt $ROWS ]; then at $y 1 "${F[250]}"; at $y 7 $'\e[48;5;48m '"$K"; fi
+    con_foot; flush; con_pause 0.025
+    [ "$SKIP" = 0 ] || return 0
+  done
+  h=$((n + 2 + (n > 3))) from=$(((ROWS - h) / 2)); [ $from -ge 2 ] || from=2
+  for ((f = 0; f < 9; f++)); do # it breaks
+    con_tear $((4 + f * 2))
+    if [ $f -ge 4 ]; then for ((i = from - 1; i <= from + n + (n > 3); i++)); do at $i 1 $'\e[2K'; done; con_glitch $((9 - f)) $from; fi
+    flush; con_pause 0.045
+    [ "$SKIP" = 0 ] || return 0
+  done
+  for ((i = 1; i < ROWS; i++)); do # the code steps back
+    if [ $i -ge $((from - 1)) ] && [ $i -le $((from + n + (n > 3) + 1)) ]; then at $i 1 $'\e[2K'; else at $i 1 "${F[235]}${PLAIN[i]:-}"$'\e[K'; fi
+  done
+  for ((f = 1; f <= 24; f++)); do
+    if [ $f = 1 ] || [ $f = 17 ]; then con_name $from; fi
+    if [ $f -le 14 ]; then con_author $((from + n + (n > 3))) $((f * 5 / 2)); fi
+    if [ $f = 15 ] || [ $f = 16 ]; then con_glitch 3 $from; fi
+    flush; con_pause 0.035
+    [ "$SKIP" = 0 ] || return 0
+  done
+  for f in 4 3 2; do B+=$K$'\e[2J'; con_glitch $f; con_foot all; flush; con_pause 0.045; done
+}
+
+con_open() { # the screen opens; without room for it, the banner and the lines are the look
+  local i
+  con_fits || { banner; return 0; }
+  CON=1 ALARM=0 T=0 NOW=-1 SHARE=0 GOAL=0 PART=-1 WANT=0 DONE=0 PCT=0 T0=$SECONDS BEGAN=$SECONDS BORN=0 OPEN=0 NEW=1 SIZED=0
+  ASK=1 ASKED=0 HEARD=0 KEYS="" B="" FOOT="" INFO="" INFO_OPEN=0 INFO_REST="" LOG_REST="" LIVE="" LIVE_WAS="" FLASH=-1 FLASHED=0
+  SHOCK=-1 QUIET=60 BLINK=0 CURSOR_ROW="" CODE_NEW=0 CH=0
+  PARTS=() OUTPUT=() OUTPUT_WAIT=()
+  K=$'\e[0;48;5;16m'
+  for ((i = 0; i < 256; i++)); do F[i]=$'\e[38;5;'"${i}m"; done
+  SYN=([plain]=${F[151]} [key]=${F[48]} [text]=${F[72]} [name]=${F[122]} [num]=${F[157]} [call]=${F[231]} [sign]=${F[65]} [note]=${F[59]})
+  WHERE="$(id -un)@$(hostname)"
+  if [ -r /etc/os-release ]; then WHERE+="   $(. /etc/os-release && echo "${ID:-linux} ${VERSION_ID:-}")"; fi
+  WHERE+="   $ARCH"
+  con_size; con_paint; con_open_code install.sh
+  exec 7<"$LOG"
+  TTY=$(stty -g </dev/tty 2>/dev/null) || TTY=""
+  stty -echo -icanon </dev/tty 2>/dev/null || true
+  trap 'SIZED=1' WINCH
+  printf '\e[?1049h\e[?25l%s\e[2J' "$K"
+  con_intro
+}
+
+con_word() { # con_word colour title text [more]: the last word, in the place of the code, out of a broken picture
+  local t="" i f x=$RX y=$RY w=$RW h=$CH out z='█▓▒░#%&@$<>/' b=$'\e[48;5;'"$1"$'m\e[38;5;16m' slab=0
+  if [ $h = 0 ]; then y=$OY h=$OH; else con_title $((RY - 1)) $RX $RW dunvex "${TAG:-}"; fi
+  [ $h -ge 3 ] || return 0
+  for ((i = 0; i < h; i++)); do at $((y + i)) $x "$K${BLANK:0:w}"; done
+  for ((i = 0; i < ${#2}; i++)); do t+="${2:i:1} "; done
+  t="    $t   "; [ ${#t} -le $w ] || t="  $2  "
+  [ ${#t} -le $w ] || t=$2
+  [ $h -lt 6 ] || slab=1
+  x=$((x + (w - ${#t}) / 2)) y=$((y + (h - 3 - 2 * slab) / 2 + slab))
+  for f in 6 5 4 3 2 1 0; do
+    out=""
+    for ((i = 0; i < ${#t}; i++)); do if [ $f -gt 0 ] && ((RANDOM % 7 < f)); then out+=${z:RANDOM % ${#z}:1}; else out+=${t:i:1}; fi; done
+    if [ $slab = 1 ]; then at $((y - 1)) $x "$b${BLANK:0:${#t}}"; at $((y + 1)) $x "${BLANK:0:${#t}}"; fi
+    at $y $x "$b$BD$out$K"
+    [ $f = 0 ] || con_glitch $((f > 3 ? 4 : 2))
+    flush; con_pause 0.05
+  done
+  con_name
+  y=$((y + 2 + slab))
+  for out in "${F[255]}$3" "${F[203]}${4:-}"; do
+    t=${out#*m}; t=${t:0:RW}
+    [ -z "$t" ] || at $y $((RX + (RW - ${#t}) / 2)) "${out%%m*}m$t"
+    y=$((y + 1))
+  done
+  flush
+}
+
+con_finish() { # con_finish title text: everything is done
+  local i more=""
+  [ "$CON" = 1 ] || return 0
+  NOW=-1
+  case ${#PROBLEMS[@]} in 0) ;; 1) more="one part is missing" ;; *) more="${#PROBLEMS[@]} parts are missing" ;; esac
+  for ((i = 0; i < 14 && SKIP == 0 && SHARE < 1000; i++)); do T=$((T + 1)); con_steps; con_bar; con_foot; flush; con_pause 0.05; done
+  SHARE=1000; con_bar all
+  con_word 48 "$1" "$2" "$more"
+  for ((i = 0; i < 16 && SKIP == 0; i++)); do con_pause 0.08; done
+  con_close
+}
+
+con_alarm() { # con_alarm TAG label why: the step that everything stops at
+  local i
+  con_runs "$1" || con_begin "$1" "$2"
+  con_read
+  STATES[NOW]=stop TIMES[NOW]=$((SECONDS - T0))s ALARM=1 LIVE=""
+  for ((i = 0; i < ${#PARTS[@]}; i++)); do case ${PARTS[i]} in "$NOW|run|"*) PARTS[i]="$NOW|bad|${PARTS[i]#*|run|}" ;; esac; done
+  con_all; flush
+  for ((i = 0; i < 8 && SKIP == 0; i++)); do con_write; con_output; con_glitch 4; flush; con_pause 0.05; done
+  con_word 196 "STOPPED" "$3"
+  for ((i = 0; i < 18 && SKIP == 0; i++)); do con_pause 0.08; done
+}
+
+con_close() { # back to the normal screen, where the steps stay as lines
+  local i p n=0
+  [ "$CON" = 1 ] || return 0
+  CON=0 SKIP=1
+  while [ $HEARD = 1 ] && [ $ASKED -gt 0 ] && [ $n -lt 12 ]; do n=$((n + 1)); con_pause 0.08; done # no answer may end up in the shell's line
+  trap - WINCH
+  printf '\e[0m\e[?1049l\e[?25h'
+  [ -z "$TTY" ] || stty "$TTY" </dev/tty 2>/dev/null || true
+  exec 7<&-
+  if [ $INFO_OPEN = 1 ]; then exec 8<&-; INFO_OPEN=0; fi
+  banner_text
+  for ((i = 0; i < ${#TAGS[@]}; i++)); do
+    STEP_N=$((i + 1))
+    case ${STATES[i]} in
+      ok) step_ok "${TAGS[i]}" "${LABELS[i]}" "${NOTES[i]:-${TIMES[i]}}" ;;
+      bad)
+        BROKEN=()
+        for p in "${PARTS[@]}"; do case $p in "$i|bad|"*) BROKEN+=("${p#*|bad|}") ;; esac; done
+        step_bad "${TAGS[i]}" "${LABELS[i]}" ;;
+    esac
+  done
+  [ $NOW -lt 0 ] || STEP_N=$((NOW + 1))
 }
 
 # ================================================================= platform
@@ -427,6 +1103,13 @@ latest_tag() {
   curl -fsSL --max-time 20 "https://api.github.com/repos/$REPO/releases/latest" | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -n1
 }
 
+find_release() { # find_release [the version that is here]: the one to install, in TAG
+  if [ "$CON" = 1 ]; then con_begin RELEASE "latest release"; con_hear TAG latest_tag || true
+  else STEP_N=$((STEP_N + 1)); TAG=$(latest_tag) || true; fi
+  [ -n "${TAG:-}" ] || step_fail RELEASE "latest release" "Could not read the latest release from GitHub."
+  step_ok RELEASE "latest release" "${1:+$1 → }$TAG"
+}
+
 TMP=""
 # keep_previous: the binary being replaced stays as $BIN.previous, with the marker
 # the new version clears once it has run for a while; one that keeps failing to
@@ -455,7 +1138,8 @@ fetch_binary() { # download, verify and install the dunvex binary for $TAG ("sta
   download "$url" "$TMP/$name" FETCH "dunvex $TAG ($ARCH)"
   sum=$(gh_url "https://github.com/$REPO/releases/download/$TAG/$name.sha256")
   # a release without its checksum is not installed: a damaged or altered file would go unseen
-  curl -fsSL --max-time 20 -o "$TMP/$name.sha256" "$sum" 2>>"$LOG" ||
+  if [ "$CON" = 1 ]; then con_begin VERIFY "checksum"; con_hear _ curl -fsSL --max-time 20 -o "$TMP/$name.sha256" "$sum"
+  else curl -fsSL --max-time 20 -o "$TMP/$name.sha256" "$sum" 2>>"$LOG"; fi ||
     step_fail VERIFY "checksum" "No checksum is published for $name in $TAG; not installing it."
   TASK_NOTE="sha256 match" task VERIFY "checksum" bash -c "cd '$TMP' && sha256sum -c '$name.sha256'"
   [ "${1:-}" = stage ] || keep_previous
@@ -572,6 +1256,7 @@ clock_note() { # NTP gets no answer here: say once that Dunvex keeps the clock (
 
 finale_install() {
   local url user pass ready setup qr_target code="" qrw=33
+  con_finish "ACCESS GRANTED" "Dunvex is online"
   url=$(info_value Panel); user=$(info_value Username); pass=$(info_value Password); setup=$(info_value Setup)
   ready=$(sed -n 's/.*starter inbounds: *//p' "$HOME_DIR/install-info.txt" | head -n1 | sed 's/ *( */ :/g; s/ *)//g; s/port //g')
   narrow && ready=${ready// + / · } # so that it breaks between two protocols
@@ -608,13 +1293,13 @@ finale_install() {
   printf '\n'
   tip "$C2$AR" "manage from SSH:" "$W$BD" "dunvex menu"
   tip "$C2$AR" "login details:" "$GR" "$HOME_DIR/install-info.txt"
-  tip "$M$AR" "crafted by Pedram" "$DIM" "·  github.com/$REPO"
+  tip "$C2$AR" "crafted by Pedram" "$DIM" "·  github.com/$REPO"
   printf '\n'
   clock_note
 }
 
 # ================================================================= commands
-installed() { [ -x "$BIN" ] && { [ -f "$HOME_DIR/data.db" ] || [ -f "$HOME_DIR/db.dsn" ]; }; }
+installed() { [ -x "$BIN" ] && [ -f "$UNIT" ] && { [ -f "$HOME_DIR/data.db" ] || [ -f "$HOME_DIR/db.dsn" ]; }; }
 
 move_data() { # data.db into PostgreSQL with the service stopped; on a failure the old version starts again
   systemctl stop dunvex >/dev/null 2>&1 || true
@@ -625,16 +1310,31 @@ move_data() { # data.db into PostgreSQL with the service stopped; on a failure t
   return 1
 }
 
-db_extras() { [ "$1" = panel ] && printf ' · TimescaleDB · point-in-time recovery'; return 0; }
+db_extras() { # what a panel's database has besides, as far as it could be set up
+  [ "$1" = panel ] || return 0
+  grep -q '^  ! TimescaleDB' "$LOG" || printf ' · TimescaleDB'
+  grep -q '^  ! not set up' "$LOG" || printf ' · point-in-time recovery'
+}
+db_note() { printf 'PostgreSQL · 127.0.0.1 · tuned for a %s · new password in db.dsn' "$1"; db_extras "$1"; }
 
 db_step() { # db_step <role>: the database before anything uses it
   case "$DB_CHOICE" in
     "")
-      TASK_NOTE="PostgreSQL · 127.0.0.1 · tuned for a $1 · new password in db.dsn$(db_extras "$1")" task DB "database" "$BIN" db install-postgres --role "$1" ;;
+      TASK_NOTE="@db_note $1" task DB "database" "$BIN" db install-postgres --role "$1" ;;
     postgres://* | postgresql://*)
       TASK_NOTE="PostgreSQL · $(printf '%s' "$DB_CHOICE" | sed 's#^[a-z]*://.*@##')" task DB "database" "$BIN" db migrate-to-postgres "$DB_CHOICE" ;;
     *) die "DUNVEX_DB: use postgres://user:password@host:5432/database (or leave it out to install PostgreSQL here)" ;;
   esac
+}
+
+steps_ahead() { # the steps of a first installation; the weights are about their seconds
+  local deps=() cores="cores and admin"
+  need_deps
+  [ ${#NEED[@]} = 0 ] || deps=(DEPS "system packages" 8)
+  CORE_PARTS=7
+  if [ "${MODE:-}" = node ]; then cores="cores and agent" CORE_PARTS=6; fi
+  con_plan PROBE "host" 1 "${deps[@]}" RELEASE "latest release" 1 FETCH "dunvex" 8 VERIFY "checksum" 1 UNPACK "install binary" 1 \
+    DB "database" 40 CORES "$cores" 30 TUNE "network tuning" 1 SHIELD "firewall" 1 SERVICE "start service" 3
 }
 
 do_install() {
@@ -642,16 +1342,11 @@ do_install() {
     do_update
     return
   fi
-  banner full
-  need_deps
-  STEP_T=10
-  [ ${#NEED[@]} -gt 0 ] && STEP_T=11
+  steps_ahead
+  con_open
   STEP_N=1; step_ok PROBE "host" "$(host_line)"
   if [ ${#NEED[@]} -gt 0 ]; then TASK_NOTE="${NEED[*]}" task DEPS "system packages" install_deps; fi
-  STEP_N=$((STEP_N + 1))
-  TAG=$(latest_tag) || true
-  [ -n "${TAG:-}" ] || step_fail RELEASE "latest release" "Could not read the latest release from GitHub."
-  step_ok RELEASE "latest release" "$TAG"
+  find_release
   fetch_binary
   mkdir -p "$HOME_DIR"
   chmod 700 "$HOME_DIR"
@@ -662,7 +1357,9 @@ do_install() {
   [ -n "${DUNVEX_USER:-}" ] && args+=(--user "$DUNVEX_USER")
   [ -n "${DUNVEX_PASS:-}" ] && args+=(--pass "$DUNVEX_PASS")
   export DUNVEX_HOME="$HOME_DIR"
+  INFO="$HOME_DIR/install-info.txt"; rm -f "$INFO"
   TASK_NOTE="cores + geoip + 8 protocols" task CORES "cores and admin" bash -c "umask 077; '$BIN' setup ${args[*]:-} > '$HOME_DIR/install-info.txt'"
+  INFO=""
   chmod 600 "$HOME_DIR/install-info.txt"
   TASK_NOTE="bbr · fq · fast open" task TUNE "network tuning" tune_network
   # open the panel's port and the starter protocols' ports (443 TCP for the panel,
@@ -680,6 +1377,7 @@ do_install() {
 
 finale_node() {
   local agent token
+  con_finish "NODE READY" "waiting for its panel"
   agent=$(sed -n 's/.*Agent: *//p' "$HOME_DIR/node-info.txt" | head -n1 | tr -d ' ')
   token=$(sed -n 's/.*Token: *//p' "$HOME_DIR/node-info.txt" | head -n1 | tr -d ' ')
   printf '\n'
@@ -701,6 +1399,7 @@ finale_node() {
 
 # finale_join: a node that joins its panel by itself (install.sh node <join code>)
 finale_join() {
+  con_finish "NODE READY" "joining its panel"
   printf '\n'
   {
     echo "PANEL|joining by itself, through any firewall"
@@ -730,16 +1429,11 @@ do_node() { # a server that runs protocols for a panel elsewhere
   fi
   MODE=node
   MODE_LABEL="deploying dunvex node"
-  banner full
-  need_deps
-  STEP_T=10
-  [ ${#NEED[@]} -gt 0 ] && STEP_T=11
+  steps_ahead
+  con_open
   STEP_N=1; step_ok PROBE "host" "$(host_line)"
   if [ ${#NEED[@]} -gt 0 ]; then TASK_NOTE="${NEED[*]}" task DEPS "system packages" install_deps; fi
-  STEP_N=$((STEP_N + 1))
-  TAG=$(latest_tag) || true
-  [ -n "${TAG:-}" ] || step_fail RELEASE "latest release" "Could not read the latest release from GitHub."
-  step_ok RELEASE "latest release" "$TAG"
+  find_release
   fetch_binary
   mkdir -p "$HOME_DIR"
   chmod 700 "$HOME_DIR"
@@ -750,7 +1444,9 @@ do_node() { # a server that runs protocols for a panel elsewhere
   [ -n "${DUNVEX_NODE_HOST:-}" ] && args+=(--host "$DUNVEX_NODE_HOST")
   [ -n "$join" ] && args+=(--join "$join")
   export DUNVEX_HOME="$HOME_DIR"
+  INFO="$HOME_DIR/node-info.txt"; rm -f "$INFO"
   TASK_NOTE="xray + sing-box + agent certificate" task CORES "cores and agent" bash -c "umask 077; '$BIN' node init ${args[*]} > '$HOME_DIR/node-info.txt'"
+  INFO=""
   chmod 600 "$HOME_DIR/node-info.txt"
   TASK_NOTE="bbr · fq · fast open" task TUNE "network tuning" tune_network
   TASK_NOTE="$port agent · 443 · tcp + udp" task SHIELD "firewall" open_firewall "$port" 443
@@ -762,15 +1458,12 @@ do_update() {
   MODE_LABEL="updating dunvex"
   local old
   old=$("$BIN" version 2>/dev/null | awk '{print $2}' || true)
-  banner short
+  banner
   STEP_T=6
   STEP_N=1; step_ok PROBE "host" "$(host_line)"
   need_deps
   [ ${#NEED[@]} -gt 0 ] && { STEP_T=7; TASK_NOTE="${NEED[*]}" task DEPS "system packages" install_deps; }
-  STEP_N=$((STEP_N + 1))
-  TAG=$(latest_tag) || true
-  [ -n "${TAG:-}" ] || step_fail RELEASE "latest release" "Could not read the latest release from GitHub."
-  step_ok RELEASE "latest release" "${old:-?} → $TAG"
+  find_release "${old:-?}"
   local run role=panel
   run=$(run_cmd)
   [ "$run" = "node serve" ] && role=node
@@ -795,7 +1488,7 @@ do_update() {
 
 do_uninstall() {
   MODE_LABEL="removing dunvex"
-  banner short
+  banner
   STEP_T=3
   task STOP "stop service" bash -c "systemctl disable --now dunvex >/dev/null 2>&1 || true; rm -f '$UNIT' /etc/sysctl.d/99-dunvex.conf /etc/profile.d/dunvex.sh; systemctl daemon-reload"
   local backup=""
