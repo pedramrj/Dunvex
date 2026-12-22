@@ -42,7 +42,9 @@ const dbUsage = `usage: dunvex db [command]
                               data.db.imported-<time>; with an address, that server is used
                               (--force replaces what the database holds)
   backup <file.dump>          a backup now (pg_dump)
-  restore <file>              replace the database with a backup (.dump, or an old .db)
+  restore <file> [--no-copy]  replace the database with a backup (.dump, or an old .db);
+                              --no-copy: without a copy of it as it is first (a damaged
+                              database cannot be copied)
 
   point-in-time recovery (pgBackRest; a panel's own PostgreSQL):
   pitr                        the recovery window and the backups
@@ -101,8 +103,8 @@ func openService(home string) (*store.Store, error) {
 		hold.Close()
 		if err != nil {
 			log.Print("point-in-time recovery: ", err) // openStore waits a while for a PostgreSQL that somebody repairs
-		} else if how.Error != "" {
-			log.Print("point-in-time recovery: ", how.Error)
+		} else if how.Error+how.Note != "" {
+			log.Print("point-in-time recovery: ", how.Error, how.Note)
 		}
 	}
 	if backup.Staged(home) {
@@ -183,7 +185,7 @@ func openWait(dsn string) (*store.Store, error) {
 			return st, err
 		}
 		msg := err.Error()
-		if !strings.Contains(msg, "connection refused") && !strings.Contains(msg, "starting up") && !strings.Contains(msg, "shutting down") {
+		if !strings.Contains(msg, "connection refused") && !strings.Contains(msg, "SQLSTATE 57P03") { // it starts, recovers or stops
 			return nil, err
 		}
 		time.Sleep(2 * time.Second)
@@ -341,10 +343,11 @@ func dbCmd(home string, args []string) error {
 		}
 		return dbBackup(home, args[0])
 	case "restore":
+		noCopy := flag("--no-copy")
 		if len(args) != 1 {
-			return errors.New("usage: dunvex db restore <file>")
+			return errors.New("usage: dunvex db restore <file> [--no-copy]")
 		}
-		return dbRestore(home, args[0])
+		return dbRestore(home, args[0], noCopy)
 	case "pitr":
 		return pitrCmd(home, args, flag, value)
 	case "standby-setup":
@@ -610,9 +613,12 @@ func dbBackup(home, file string) error {
 
 // dbRestore replaces the panel with a backup (a bundle, or a database alone):
 // all of it, or nothing. A file that cannot be restored is refused before the
-// service stops.
-func dbRestore(home, file string) error {
+// service stops. noCopy does without the copy of the database as it is.
+func dbRestore(home, file string, noCopy bool) error {
 	st, err := openToRestore(home)
+	if why := store.Unusable(err); why != nil {
+		return fmt.Errorf("no restore: the database does not open (%w). dunvex db pitr restore --to <moment> puts it back to a moment from before the damage", why)
+	}
 	if err != nil {
 		return err
 	}
@@ -640,7 +646,7 @@ func dbRestore(home, file string) error {
 	if err != nil {
 		return fmt.Errorf("no restore: %w", err)
 	}
-	how, err := restoreNow(home, st, up.Plain, filepath.Base(file))
+	how, err := restoreNow(home, st, up.Plain, filepath.Base(file), noCopy)
 	if err != nil {
 		return err
 	}
@@ -658,7 +664,7 @@ func dbRestore(home, file string) error {
 // still makes pg_restore give up: then nothing is changed. What cannot be caught
 // (the server loses power) leaves the restore staged: the service does it at its
 // next start.
-func restoreNow(home string, st *store.Store, plain []byte, from string) (how *backup.Outcome, err error) {
+func restoreNow(home string, st *store.Store, plain []byte, from string, noCopy bool) (how *backup.Outcome, err error) {
 	// One at a time, from the copy of the database to the start of the service: a
 	// second command would work under the service that this one starts.
 	wait := time.AfterFunc(2*time.Second, func() { fmt.Println("• Another restore is at work: this one waits for it ...") })
@@ -668,12 +674,17 @@ func restoreNow(home string, st *store.Store, plain []byte, from string) (how *b
 		return nil, fmt.Errorf("no restore: %w", err)
 	}
 	defer done()
-	safety := backup.FreeName(filepath.Join(home, "backups", "before-restore-"+time.Now().Format("20060102-150405")), ".dump")
-	os.MkdirAll(filepath.Dir(safety), 0o700)
-	if err := st.Backup(safety); err != nil {
-		return nil, fmt.Errorf("no restore: the safety copy failed: %w", err)
+	safety := backup.NoCopy
+	if noCopy {
+		fmt.Println("• No copy of the database as it is now (--no-copy): this restore cannot be undone")
+	} else {
+		safety = backup.FreeName(filepath.Join(home, "backups", "before-restore-"+time.Now().Format("20060102-150405")), ".dump")
+		os.MkdirAll(filepath.Dir(safety), 0o700)
+		if err := st.Backup(safety); err != nil {
+			return nil, backup.NotCopied(err)
+		}
+		fmt.Println("• A copy of the database as it is now:", safety)
 	}
-	fmt.Println("• A copy of the database as it is now:", safety)
 	err = withoutService(home, func(*os.File) (err error) {
 		if p := pglocal.ReadPending(home); p != nil && p.Line > 0 { // PostgreSQL may run with half of it
 			return errors.New(unfinishedMoment(p))
@@ -864,6 +875,7 @@ type pitrResult struct {
 	At     int64  `json:"at"`
 	Target int64  `json:"target"`
 	Error  string `json:"error,omitempty"`
+	Note   string `json:"note,omitempty"` // of one that went through: there is no copy from before it, or the damage was there already
 }
 
 func pitrCmd(home string, args []string, flag func(string) bool, value func(string) string) error {
@@ -957,14 +969,18 @@ func pitrRestore(home, to string, yes bool) error {
 	if err != nil {
 		return err
 	}
-	if _, err := localCluster(home); err != nil {
+	c, err := localCluster(home)
+	if err != nil {
 		return err
 	}
 	if backup.Staged(home) {
 		return errBackupWaits
 	}
-	fmt.Printf("The database goes back to %s: what changed after it is undone (a pg_dump copy of it as it is now is kept first, in the backups: restoring it undoes this).\n",
-		target.Format("2006-01-02 15:04:05 MST"))
+	first := "a pg_dump copy of it as it is now is kept first, in the backups: restoring it undoes this"
+	if !c.Online {
+		first = "PostgreSQL is down: if it does not start, there will be no copy of the database as it is now"
+	}
+	fmt.Printf("The database goes back to %s: what changed after it is undone (%s).\n", target.Format("2006-01-02 15:04:05 MST"), first)
 	if !yes && !confirm() {
 		return errors.New("not restored")
 	}
@@ -978,7 +994,7 @@ func pitrRestore(home, to string, yes bool) error {
 		if cut := pglocal.ReadPending(home); cut != nil && cut.Tries > 0 {
 			// this one replaces one that was cut off: the copy from before that one
 			// is the one from before this one, and what it has put back may do
-			p.Tries, p.Safety, p.Line = 1, cut.Safety, cut.Line
+			p.Tries, p.Safety, p.NoCopy, p.Line = 1, cut.Safety, cut.NoCopy, cut.Line
 		}
 		if err := p.Save(home); err != nil {
 			return fmt.Errorf("not restored: %w", err)
@@ -993,6 +1009,9 @@ func pitrRestore(home, to string, yes bool) error {
 		return err
 	}
 	fmt.Println("✓ the database is back to", target.Format("2006-01-02 15:04:05 MST"))
+	if how.Note != "" {
+		fmt.Println("  !", how.Note)
+	}
 	return nil
 }
 
@@ -1019,7 +1038,7 @@ func momentRestore(home string, hold *os.File, out io.Writer) (*pitrResult, erro
 	if ok {
 		err = applyPITR(home, dsn, &c, p, hold, out)
 	}
-	if err != nil && ok && c.Unfinished() {
+	if err != nil && ok && c.Unfinished() && p.Begun() {
 		p.Save(home) // with why it failed
 		return nil, fmt.Errorf("%w. PostgreSQL cannot start until a restore goes through: the service tries again when it starts, or run dunvex db pitr restore again, also with another moment", err)
 	}
@@ -1027,12 +1046,20 @@ func momentRestore(home string, hold *os.File, out io.Writer) (*pitrResult, erro
 	if err != nil {
 		how.Error = err.Error()
 	}
-	st, err := openWait(dsn)
-	if err == nil {
-		note, _ := json.Marshal(how)
-		st.SetSetting(keyPITRLast, string(note))
-		logPITR(st, how)
-		st.Close()
+	if err = nil; !ok || c.Online {
+		var st *store.Store
+		if st, err = openWait(dsn); err == nil {
+			if how.Error == "" && p.NoCopy != "" {
+				how.Note = "there is no copy of the database from before this restore: " + p.NoCopy
+				if damage := st.Damaged(); damage != nil {
+					how.Note = fmt.Sprintf("choose an earlier moment: at this one too, %v. And %s", damage, how.Note)
+				}
+			}
+			note, _ := json.Marshal(how)
+			st.SetSetting(keyPITRLast, string(note))
+			logPITR(st, how)
+			st.Close()
+		}
 	}
 	os.Remove(pglocal.PendingFile(home))
 	if how.Error == "" {
@@ -1044,32 +1071,57 @@ func momentRestore(home string, hold *os.File, out io.Writer) (*pitrResult, erro
 // applyPITR keeps a pg_dump copy of the database as it is, then restores it to
 // the moment p asks for.
 func applyPITR(home, dsn string, c *pglocal.Cluster, p *pglocal.Pending, hold *os.File, out io.Writer) error {
-	if p.Safety == "" && p.Tries <= pglocal.MaxTries && !c.Unfinished() {
-		if err := c.Ensure(); err != nil {
-			return err
-		}
-		if st, err := openWait(dsn); err == nil {
-			// a safety copy the backups list shows: restoring it undoes the restore
-			safety := backup.FreeName(filepath.Join(home, "backups", "before-restore-pitr-"+time.Now().Format("20060102-150405")), ".dump")
-			os.MkdirAll(filepath.Dir(safety), 0o700)
-			err := st.Backup(safety)
-			st.Close()
-			if err != nil {
-				return fmt.Errorf("no restore: the copy of the database as it is failed: %w", err)
-			}
-			fmt.Fprintln(out, "• A copy of the database as it is now:", safety)
-			p.Safety = safety // one is enough: after a cut-off the database may be another one
-			p.Save(home)
-		} else {
+	// one is enough: after a cut-off the database may be another one
+	if p.Safety == "" && p.NoCopy == "" && p.Line == 0 && p.Tries <= pglocal.MaxTries {
+		// a safety copy the backups list shows: restoring it undoes the restore
+		safety := backup.FreeName(filepath.Join(home, "backups", "before-restore-pitr-"+time.Now().Format("20060102-150405")), ".dump")
+		if damage, err := copyFor(c, dsn, safety); err != nil {
+			return fmt.Errorf("no restore: the copy of the database as it is failed: %w", err)
+		} else if damage != "" {
 			// the archive still holds it; the restore is what can repair such a database
-			fmt.Fprintln(out, "  ! no pg_dump copy of the database as it is: it does not open:", err)
+			fmt.Fprintln(out, "  ! no pg_dump copy of the database as it is:", damage)
+			p.NoCopy = damage
+		} else {
+			fmt.Fprintln(out, "• A copy of the database as it is now:", safety)
+			p.Safety = safety
 		}
+		p.Save(home)
 	}
 	err := c.RestorePITR(home, p, hold, out)
 	if !c.Unfinished() {
 		keepPassword(c, dsn)
 	}
 	return err
+}
+
+// copyFor makes the pg_dump copy of the database before a restore to a moment. damage
+// says why none can be made, where the database is what the restore has to repair.
+func copyFor(c *pglocal.Cluster, dsn, file string) (damage string, err error) {
+	if c.Unfinished() {
+		return "PostgreSQL does not start: it has not all of its files", nil
+	}
+	if err := c.Ensure(); err != nil {
+		return fmt.Sprintf("PostgreSQL does not start (%v)", err), nil
+	}
+	st, err := openWait(dsn)
+	if errors.Is(err, store.ErrMigrate) { // its tables are another version's
+		st, err = store.OpenAsIs(dsn)
+	}
+	if why := store.Unusable(err); why != nil {
+		return fmt.Sprintf("it does not open (%v)", why), nil
+	}
+	if err != nil {
+		if _, e := c.Query("postgres", "SELECT 1"); e != nil {
+			return fmt.Sprintf("PostgreSQL lets nobody in (%v)", err), nil
+		}
+		return "", err
+	}
+	defer st.Close()
+	os.MkdirAll(filepath.Dir(file), 0o700)
+	if err = st.Backup(file); errors.Is(err, store.ErrDamaged) {
+		return err.Error(), nil
+	}
+	return "", err
 }
 
 // keepPassword sets the dunvex user's password to the one in the address
@@ -1092,7 +1144,11 @@ func logPITR(st *store.Store, how *pitrResult) {
 		st.Log("settings", "point-in-time recovery to %s failed: %s", when, how.Error)
 		return
 	}
-	st.Log("settings", "the database was put back to %s (point-in-time recovery)", when)
+	note := ""
+	if how.Note != "" {
+		note = "; " + how.Note
+	}
+	st.Log("settings", "the database was put back to %s (point-in-time recovery)%s", when, note)
 }
 
 func confirm() bool {

@@ -272,7 +272,7 @@ func (s *Server) restoreFrom(w http.ResponseWriter, r *http.Request, data []byte
 	ensureDir(s.BackupDir())
 	safety := backup.FreeName(filepath.Join(s.BackupDir(), "before-restore-"+time.Now().Format("20060102-150405")), ".dump")
 	if err := s.St.Backup(safety); err != nil {
-		fail(w, 500, "no restore: the safety copy of the current database failed: "+err.Error())
+		fail(w, 500, backup.NotCopied(err).Error())
 		return
 	}
 	if err := backup.Stage(s.Home, up.Plain, from, safety); err != nil {

@@ -42,13 +42,13 @@ func (u *Unpacked) withDB(f func(path string) error) error {
 // changes nothing.
 func (u *Unpacked) Check(st *store.Store) error { return u.withDB(st.CheckBackup) }
 
-// restore puts the backup in place of the database and the folders of a panel:
-// all of it, or (on any error) nothing. list keeps on the disk what goes into
-// the folders, before the first file does.
-func (u *Unpacked) restore(st *store.Store, dirs map[string]string, list func([]placed) error) (counts []store.TableCount, err error) {
+// restore puts the backup in place of the database (database is the store's way to do
+// that) and the folders of a panel: all of it, or (on any error) nothing. list keeps on
+// the disk what goes into the folders, before the first file does.
+func (u *Unpacked) restore(database func(string, func() error) ([]store.TableCount, error), dirs map[string]string, list func([]placed) error) (counts []store.TableCount, err error) {
 	var ps []placed
 	err = u.withDB(func(path string) (err error) {
-		counts, err = st.RestoreFileThen(path, func() (err error) {
+		counts, err = database(path, func() (err error) {
 			if ps, err = placing(u.Files, dirs, time.Now()); err == nil {
 				err = list(ps)
 			}
@@ -93,7 +93,7 @@ const (
 type staged struct {
 	File   string `json:"file"`             // the backup, opened (no passphrase needed)
 	From   string `json:"from"`             // its name, as the owner knows it
-	Safety string `json:"safety,omitempty"` // a copy of the database from before
+	Safety string `json:"safety,omitempty"` // a copy of the database from before, or NoCopy
 	Tries  int    `json:"tries,omitempty"`  // starts that began it
 
 	// What it puts into the panel's folders, kept here before the first file is
@@ -125,11 +125,25 @@ func (o *Outcome) String() string {
 	return "the panel was restored from " + o.From
 }
 
+// NoCopy in place of a copy of the database from before is a restore that goes on
+// without one: a damaged database cannot be copied (dunvex db restore --no-copy).
+const NoCopy = "none"
+
+// NotCopied is the refusal of a restore whose copy of the database as it is failed. For
+// a damaged database it says how to go on.
+func NotCopied(err error) error {
+	if errors.Is(err, store.ErrDamaged) {
+		return fmt.Errorf("no restore: %w. So no copy of it can be kept first. On the server, dunvex db pitr restore --to <moment> "+
+			"puts it back to a moment from before the damage, and dunvex db restore --no-copy <file> restores a backup without that copy", err)
+	}
+	return fmt.Errorf("no restore: the safety copy of the current database failed: %w", err)
+}
+
 // staging keeps two restores asked for at once from mixing their files.
 var staging sync.Mutex
 
 // Stage keeps an opened backup (Unpacked.Plain) for the next start; from is its
-// name as the owner knows it, safety a copy of the database as it is now.
+// name as the owner knows it, safety a copy of the database as it is now (or NoCopy).
 func Stage(home string, plain []byte, from, safety string) error {
 	staging.Lock()
 	defer staging.Unlock()
@@ -145,7 +159,7 @@ func Stage(home string, plain []byte, from, safety string) error {
 		// this one replaces one that was cut off: what the panel was before that
 		// one is also what it was before this one
 		sg.Tries, sg.Files = 1, cut.Files
-		if cut.Safety != "" {
+		if cut.Safety != "" && cut.Safety != NoCopy {
 			sg.Safety = cut.Safety
 		}
 	}
@@ -253,7 +267,9 @@ func doStaged(home string, st *store.Store) *Outcome {
 // goBack makes the panel what it was before the restore. A start that died may
 // have got as far as the backup's database, and its files.
 func (sg *staged) goBack(st *store.Store) (err error) {
-	if sg.Safety != "" {
+	if sg.Safety == NoCopy {
+		err = fmt.Errorf("%w: there is no copy of it", store.ErrNotPutBack)
+	} else if sg.Safety != "" {
 		if e := st.PutBack(sg.Safety); e != nil {
 			err = fmt.Errorf("%w (%v): it is in %s", store.ErrNotPutBack, e, sg.Safety)
 		}
@@ -270,7 +286,11 @@ func (sg *staged) restore(home string, st *store.Store) ([]store.TableCount, err
 	if err != nil {
 		return nil, err
 	}
-	return up.restore(st, Dirs(home), func(ps []placed) error {
+	database := st.RestoreFileThen
+	if sg.Safety == NoCopy {
+		database = st.RestoreWithoutCopy
+	}
+	return up.restore(database, Dirs(home), func(ps []placed) error {
 		sg.Files = ps
 		return sg.save(home)
 	})

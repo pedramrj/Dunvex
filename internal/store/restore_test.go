@@ -10,6 +10,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/pedramrj/dunvex/internal/pgtest"
 )
 
 // otherSQLite makes a SQLite database of some other program.
@@ -496,6 +498,68 @@ func TestRestoreSaysWhenItCannotGoBack(t *testing.T) {
 		t.Fatalf("the old database is not where the restore says (%q): %v", old, err)
 	}
 	sameData(t, "the old database, restored from there", before, dump(t, st))
+}
+
+// PostgreSQL cannot read a page of the database any more (a bad sector, a power cut). No
+// copy of it can be made then, and a restore is what repairs it: so that is told from any
+// other failure of the copy, and there is a restore that goes on without one.
+func TestRestoreOverADamagedDatabase(t *testing.T) {
+	st := openTest(t)
+	fill(t, st)
+	st.UpsertAdmin("boss", "hash")
+	if err := st.Damaged(); err != nil {
+		t.Errorf("a sound database: %v", err)
+	}
+	if _, err := st.DB.Exec(`LOAD 'no_such_library'`); err == nil || damage(err) != nil { // a package that is missing, no data
+		t.Errorf("a library that is not there: %v", err)
+	}
+	broken, size := pgtest.Damage(t, st.dsn, "events")
+	if err := st.Damaged(); !errors.Is(err, ErrDamaged) || !strings.Contains(err.Error(), "invalid page") {
+		t.Errorf("a damaged one: %v", err)
+	}
+	if err := st.CheckTools(); err != nil {
+		t.Skip("no pg_dump / pg_restore here (embedded PostgreSQL has none): ", err)
+	}
+
+	dir := t.TempDir()
+	if err := st.Backup(filepath.Join(dir, "damaged.dump")); !errors.Is(err, ErrDamaged) {
+		t.Errorf("its copy: %v", err)
+	}
+	if left, _ := filepath.Glob(filepath.Join(dir, "*")); len(left) != 0 {
+		t.Errorf("half a copy is left: %v", left)
+	}
+	other := openTest(t)
+	other.UpsertAdmin("other", "hash")
+	if err := other.Backup(filepath.Join(dir, "no such folder", "x.dump")); err == nil || errors.Is(err, ErrDamaged) {
+		t.Errorf("a copy that finds no place says %v", err)
+	}
+	file := filepath.Join(dir, "other.dump")
+	if err := other.Backup(file); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := st.RestoreFile(file); !errors.Is(err, ErrDamaged) || !strings.Contains(err.Error(), "no restore: ") {
+		t.Errorf("a restore that keeps a copy first: %v", err)
+	}
+	if _, err := st.RestoreWithoutCopy(filepath.Join(dir, "none.dump"), nil); err == nil || errors.Is(err, ErrNotPutBack) {
+		t.Errorf("a restore of nothing: %v", err)
+	}
+	os.Truncate(broken, size)
+	if _, err := st.AdminByName("boss"); err != nil || st.Damaged() != nil {
+		t.Fatalf("the refused restores changed something: %v %v", err, st.Damaged())
+	}
+
+	pgtest.Damage(t, st.dsn, "events")
+	_, err := st.RestoreWithoutCopy(file, func() error { return errors.New("the disk is full") })
+	if !errors.Is(err, ErrNotPutBack) || !strings.Contains(err.Error(), "the disk is full") || !strings.Contains(err.Error(), "there is no copy of it") {
+		t.Errorf("one that fails when the backup is in: %v", err)
+	}
+	if _, err := st.RestoreWithoutCopy(file, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.AdminByName("other"); err != nil || countAdmins(st) != 1 || st.Damaged() != nil {
+		t.Errorf("after it: %v, %d admins, %v", err, countAdmins(st), st.Damaged())
+	}
 }
 
 // The reason of a failed restore is shown to the owner: what PostgreSQL's tool

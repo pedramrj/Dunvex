@@ -141,6 +141,36 @@ func DSN(t testing.TB) string {
 	return u.String()
 }
 
+// Damage breaks a table of the database at dsn on the disk, as a bad sector or a
+// power cut does: PostgreSQL cannot read its last page (SQLSTATE XX001). It is one
+// more than the table had, which PostgreSQL has not in its memory. The file is sound
+// again when it is cut back to its size.
+func Damage(t testing.TB, dsn, table string) (file string, size int64) {
+	t.Helper()
+	db, err := sql.Open("pgx", dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err := db.QueryRow(`SELECT current_setting('data_directory') || '/' || pg_relation_filepath('` + table + `')`).Scan(&file); err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.OpenFile(file, os.O_WRONLY|os.O_APPEND, 0)
+	if err != nil {
+		t.Skip("the test server keeps its files elsewhere: ", err)
+	}
+	defer f.Close()
+	fi, err := f.Stat()
+	if err == nil {
+		size = fi.Size()
+		_, err = f.WriteString(strings.Repeat("damaged ", 1024))
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return file, size
+}
+
 // Server is the server's address (database "postgres").
 func Server() string { return server }
 

@@ -115,7 +115,7 @@ func TestDBRestoreRefuses(t *testing.T) {
 		{photo, store.ErrNotDunvex.Error()},
 		{filepath.Join(dir, "missing.tar"), "missing.tar"},
 	} {
-		if err := dbRestore(home, c.file); err == nil || !strings.Contains(err.Error(), c.want) {
+		if err := dbRestore(home, c.file, false); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: %v, want %q", filepath.Base(c.file), err, c.want)
 		}
 		if left, _ := filepath.Glob(filepath.Join(home, "backups", "*")); len(left) != 0 {
@@ -132,7 +132,7 @@ func TestDBRestore(t *testing.T) {
 	if err := st.CheckTools(); err != nil {
 		t.Skip("no pg_dump / pg_restore here (embedded PostgreSQL has none): ", err)
 	}
-	if err := dbRestore(home, oldDatabase(t, theirs...)); err != nil {
+	if err := dbRestore(home, oldDatabase(t, theirs...), false); err != nil {
 		t.Fatal(err)
 	}
 	if has(st, "mine") || !has(st, "theirs") {
@@ -143,11 +143,65 @@ func TestDBRestore(t *testing.T) {
 		t.Fatalf("safety copies: %v", safety)
 	}
 	// and back again, from the copy it made
-	if err := dbRestore(home, safety[0]); err != nil {
+	if err := dbRestore(home, safety[0], false); err != nil {
 		t.Fatal(err)
 	}
 	if !has(st, "mine") || has(st, "theirs") {
 		t.Error("the safety copy does not bring the panel back")
+	}
+}
+
+// No copy of a damaged database can be kept first. The refusal names the way on, which
+// is taken only when it is asked for.
+func TestDBRestoreOfADamagedDatabase(t *testing.T) {
+	home, st := workingPanel(t)
+	if err := st.CheckTools(); err != nil {
+		t.Skip("no pg_dump / pg_restore here (embedded PostgreSQL has none): ", err)
+	}
+	pgtest.Damage(t, st.DSN(), "events")
+	file := oldDatabase(t, theirs...)
+	err := dbCmd(home, []string{"restore", file})
+	if err == nil || !strings.HasPrefix(err.Error(), "no restore: the database is damaged: ERROR: invalid page") || !strings.Contains(err.Error(), "dunvex db restore --no-copy <file>") {
+		t.Errorf("it says %v", err)
+	}
+	if !has(st, "mine") || has(st, "theirs") {
+		t.Error("the refused restore changed the panel")
+	}
+	if err := dbCmd(home, []string{"restore", "--no-copy", file}); err != nil {
+		t.Fatal(err)
+	}
+	if has(st, "mine") || !has(st, "theirs") || st.Damaged() != nil {
+		t.Errorf("not restored: %v", st.Damaged())
+	}
+	if left, _ := filepath.Glob(filepath.Join(home, "backups", "*")); len(left) != 0 {
+		t.Errorf("left in the backups: %v", left)
+	}
+	// it is sound again: the next one keeps a copy
+	if err := dbCmd(home, []string{"restore", oldDatabase(t, theirs[0])}); err != nil {
+		t.Fatal(err)
+	}
+	if kept, _ := filepath.Glob(filepath.Join(home, "backups", "before-restore-*.dump")); len(kept) != 1 {
+		t.Errorf("copies: %v", kept)
+	}
+}
+
+// Where PostgreSQL looks first is damaged: the database does not open, and no backup can go
+// into it, with a copy or without. The refusal names what still helps.
+func TestDBRestoreOfADatabaseThatDoesNotOpen(t *testing.T) {
+	home, st := workingPanel(t)
+	var version string
+	if err := st.DB.QueryRow(`SELECT current_setting('data_directory') || '/base/' || oid || '/PG_VERSION' FROM pg_database WHERE datname = current_database()`).Scan(&version); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(version); err != nil {
+		t.Skip("the test server keeps its files elsewhere: ", err)
+	}
+	file := oldDatabase(t, theirs...)
+	for _, args := range [][]string{{"restore", file}, {"restore", "--no-copy", file}} {
+		err := dbCmd(home, args)
+		if err == nil || !strings.Contains(err.Error(), "is not a valid data directory") || !strings.Contains(err.Error(), "dunvex db pitr restore --to <moment>") {
+			t.Errorf("%s: it says %v", args[1], err)
+		}
 	}
 }
 
@@ -157,7 +211,7 @@ func TestDBRestore(t *testing.T) {
 // db restore …"`, or `| tee`) there is nobody to read what it prints any more.
 func TestDBRestoreOutlivesItsTerminal(t *testing.T) {
 	if home := os.Getenv("DUNVEX_TEST_RESTORE_HOME"); home != "" { // the command, in a process of its own
-		if err := dbRestore(home, os.Getenv("DUNVEX_TEST_RESTORE_FILE")); err != nil {
+		if err := dbRestore(home, os.Getenv("DUNVEX_TEST_RESTORE_FILE"), false); err != nil {
 			t.Fatal(err)
 		}
 		return
@@ -379,7 +433,7 @@ func TestDBRestoreReplacesAStagedOne(t *testing.T) {
 	if err := backup.Stage(home, monday, "monday.db", ""); err != nil {
 		t.Fatal(err)
 	}
-	if err := dbRestore(home, oldDatabase(t, theirs[0], strings.ReplaceAll(theirs[1], "'theirs'", "'tuesdays'"))); err != nil {
+	if err := dbRestore(home, oldDatabase(t, theirs[0], strings.ReplaceAll(theirs[1], "'theirs'", "'tuesdays'")), false); err != nil {
 		t.Fatal(err)
 	}
 	st2, err := openService(home)
@@ -406,12 +460,12 @@ func TestARestoreGetsPastTablesThisVersionCannotUse(t *testing.T) {
 		works   bool   // the restore asked for last
 	}{
 		{"the next start", true, nil, "mine", false},
-		{"dunvex db restore, before that start", true, func(home, _ string) error { return dbRestore(home, tuesday) }, "tuesdays", true},
+		{"dunvex db restore, before that start", true, func(home, _ string) error { return dbRestore(home, tuesday, false) }, "tuesdays", true},
 		{"dunvex db restore, with nothing staged", false, func(home, safety string) error {
-			if err := dbRestore(home, tuesday); err == nil || !strings.Contains(err.Error(), store.ErrMigrate.Error()) {
+			if err := dbRestore(home, tuesday, false); err == nil || !strings.Contains(err.Error(), store.ErrMigrate.Error()) {
 				return fmt.Errorf("rows alone do not mend the tables, but it says %v", err)
 			}
-			return dbRestore(home, safety)
+			return dbRestore(home, safety, false)
 		}, "mine", true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -527,7 +581,7 @@ func TestTwoDBRestoresAtOnce(t *testing.T) {
 	}
 	made := func(file string) int64 { fi, _ := os.Stat(file); return fi.ModTime().UnixNano() }
 	slices.SortFunc(copies, func(a, b string) int { return cmp.Compare(made(a), made(b)) })
-	if err := dbRestore(home, copies[1]); err != nil || !has(st, "theirs") || has(st, "tuesdays") {
+	if err := dbRestore(home, copies[1], false); err != nil || !has(st, "theirs") || has(st, "tuesdays") {
 		t.Errorf("the second one's safety copy: %v", err)
 	}
 }

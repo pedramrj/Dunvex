@@ -81,6 +81,9 @@ Telegram and S3 copies, encryption, restore from the list or from a file. What a
   tables are replaced at once, or not at all. A safety copy `before-restore-<time>.dump` is made first. A backup from an
   older Dunvex gets the newer columns afterwards; if that fails, the database from before is put back. A file that is not
   a Dunvex database with an owner account in it is refused before anything changes.
+- **A damaged database** cannot be copied, so a restore over it is refused, and says so. Put it back to a moment from
+  before the damage (below), or run `dunvex db restore --no-copy <file>`: that restores the backup without the safety copy,
+  and what the damaged database still held is gone. One that does not open at all can only go back to a moment.
 - **Backups from before PostgreSQL** (`.db`, `.db.gz`, also encrypted) still restore: they go through the importer.
 - `dunvex db backup <file.dump>` makes one by hand; uninstalling keeps one in `/root`.
 
@@ -221,7 +224,8 @@ database.
 A restore, from the panel or the command line:
 
 1. makes a `pg_dump` copy of the database as it is (`backups/before-restore-pitr-<time>.dump`, in the backups list:
-   restoring it undoes the restore);
+   restoring it undoes the restore). Without that copy (a full disk, no `pg_dump`) there is no restore, unless the
+   database is damaged: see below;
 2. archives the WAL up to now (`pgbackrest check`: a moment of the last few minutes may still be in WAL not archived);
 3. stops PostgreSQL, puts back the files of the last backup before the moment (only those that differ), starts it,
    replays the archived WAL up to the moment, and promotes it (a new timeline);
@@ -229,6 +233,12 @@ A restore, from the panel or the command line:
 
 After a restore, every moment of the window stays within reach, also one that the restore undid: a later restore puts the
 database back to what it was then. So a moment that turns out to be the wrong one is no loss: choose another.
+
+**A damaged database** (its files cannot be read, or PostgreSQL does not start) is what the archive is for: choose a moment
+from before the damage. No copy of such a database can be made first, so the restore goes on without one and says so, on
+the server and on the page. When PostgreSQL does not start, or lets nobody in, what it had not archived yet is lost too (the
+last 5 minutes at most, while archiving works). If the database was damaged at the chosen moment already, the restore says
+that as well: choose an earlier one.
 
 A restore is **all or nothing**, and one that has begun goes to its end:
 
@@ -332,5 +342,11 @@ at the same time (shared sessions and limits).
   کنونی نگه داشته می‌شود؛ بعد از آن نه قطع شدن SSH کار را متوقف می‌کند و نه Ctrl+C. اگر بازگردانی ناموفق بماند،
   پایگاه داده به وضع قبلش برمی‌گردد؛ و اگر وسط کار بریده شود (مثلاً سرور خاموش شود)، سرویس در شروع بعدی خودش آن را
   تمام می‌کند (`systemctl start dunvex`).
+- پایگاه دادهٔ آسیب‌دیده (فایل‌هایش خوانده نمی‌شود، یا PostgreSQL بالا نمی‌آید) را به لحظه‌ای پیش از آسیب برگردانید.
+  از چنین پایگاه داده‌ای نمی‌شود اول نسخه‌ای گرفت؛ بازگردانی بدون آن انجام می‌شود و همین را می‌گوید. اگر PostgreSQL
+  بالا نیاید، تغییرهایی که هنوز بایگانی نشده‌اند از دست می‌روند (اگر بایگانی درست کار می‌کرده، حداکثر ۵ دقیقهٔ آخر). اگر
+  پایگاه داده در آن لحظه هم آسیب دیده بود، بازگردانی این را هم می‌گوید؛ لحظه‌ای زودتر را انتخاب کنید. بازگردانی یک فایل
+  پشتیبان روی پایگاه دادهٔ آسیب‌دیده انجام نمی‌شود، مگر روی سرور و بدون آن نسخه:
+  `dunvex db restore --no-copy <فایل>`. اگر پایگاه داده اصلاً باز نشود، فقط برگرداندن به یک لحظه آن را درست می‌کند.
 - سرور آماده‌به‌کار: `dunvex db standby-setup` روی سرور اصلی، `dunvex db standby` روی سرور دوم، و
   `dunvex db promote` برای جابه‌جایی. Valkey فقط وقتی لازم است که دو پنل یا بیشتر هم‌زمان کار کنند.

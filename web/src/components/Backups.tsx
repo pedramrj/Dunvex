@@ -406,7 +406,8 @@ function PointInTime({ info, restore, locked }: { info: BackupInfo; restore: Res
   if (!p) return null;
   const last = l?.target ? (l.error
     ? <p className="mt-3 text-[12.5px] text-bad [overflow-wrap:anywhere]">{fill(t("pitrLastFailed"), lang, { err: readable(l.error, lang).text }, { when: dateTime(l.target, lang) })}</p>
-    : <p className="mt-3 text-[12.5px] text-ink2">{t("pitrLastOK").replace("{when}", dateTime(l.target, lang)).replace("{ago}", ago(l.at, lang))}</p>) : null;
+    : <><p className="mt-3 text-[12.5px] text-ink2">{t("pitrLastOK").replace("{when}", dateTime(l.target, lang)).replace("{ago}", ago(l.at, lang))}</p>
+      {l.note && <ErrText raw={l.note} className="mt-1 text-[12.5px] text-warn" />}</>) : null;
   if (!p.enabled) {
     return (
       <Panel icon={<History className="size-4" />} title={t("pitrTitle")} action={<Badge color="var(--color-ink3)">{t("off")}</Badge>}>
