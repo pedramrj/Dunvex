@@ -13,6 +13,7 @@ export default {
   bkFiles: "{n} 个文件",
   bkRestoring: "正在恢复…",
   bkRestoringHint: "面板会为此重启，请保持本页打开。如果两分钟内没有恢复，说明面板现在使用备份中的地址：在服务器上运行 dunvex 即可看到。",
+  bkRestoringOther: "面板正在恢复，并会为此重启。现在保存的内容会丢失，因此在完成之前按钮保持锁定。",
   bkRestored: "备份已恢复。",
   bkRestoredSignIn: "备份已恢复。请用该备份中的用户名和密码登录。",
   bkRestoreOK: "上次恢复：{ago}",
