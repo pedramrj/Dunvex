@@ -158,16 +158,24 @@ export function Checkbox({ checked, onChange, label, indeterminate }: { checked:
   );
 }
 
-export function Segmented<T extends string | number>({ value, onChange, options, className }: { value: T; onChange: (v: T) => void; options: { value: T; label: ReactNode }[]; className?: string }) {
+export function Segmented<T extends string | number>({ value, onChange, options, className, label, small }: {
+  /** undefined: none of them */
+  value: T | undefined; onChange: (v: T) => void; options: { value: T; label: ReactNode }[]; className?: string;
+  /** what it is about, for a screen reader */
+  label?: string;
+  /** for a row of a list; on a phone the options share its width */
+  small?: boolean;
+}) {
   return (
-    <div className={cx("flex flex-wrap gap-1.5", className)}>
+    <div className={cx("flex flex-wrap gap-1.5", className)} role={label ? "group" : undefined} aria-label={label}>
       {options.map((o) => (
         <button
           key={String(o.value)}
           type="button"
+          aria-pressed={o.value === value}
           onClick={() => onChange(o.value)}
           className={cx(
-            "h-9 px-3.5 rounded-xl text-[13px] border transition-[background-color,border-color,color,box-shadow] duration-150 num",
+            small ? "h-8 px-2.5 rounded-lg text-[12px] max-sm:h-10 max-sm:px-1 max-sm:flex-1 whitespace-nowrap" : "h-9 px-3.5 rounded-xl text-[13px]", "border transition-[background-color,border-color,color,box-shadow] duration-150 num",
             o.value === value ? "bg-primary/15 text-ink border-primary/60 shadow-[0_0_0_3px_color-mix(in_oklab,var(--primary)_14%,transparent)]" : "bg-fg/[.025] text-ink2 border-hair hover:text-ink hover:border-hair2",
           )}
         >
