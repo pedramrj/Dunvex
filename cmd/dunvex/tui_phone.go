@@ -1198,7 +1198,8 @@ func (m *model) next() {
 }
 
 // scroll moves a page by n lines. What is chosen in a list comes along when it
-// would leave the screen; the answer to a question is not chosen that way.
+// would leave the screen; the answer that is lit, to a question or at the end of
+// a form, stays lit.
 func (m *model) scroll(n int) {
 	p, _, _, room := m.layout()
 	if p.end {
@@ -1207,7 +1208,7 @@ func (m *model) scroll(n int) {
 	}
 	top := max(0, min(p.window(room)+n, len(p.lines)-room))
 	*p.top = top
-	if p.sel < 0 || p.sel >= len(p.items) || m.modal != nil && m.modal.kind == "confirm" {
+	if p.sel < 0 || p.sel >= len(p.items) || p.yes >= 0 && p.sel >= len(p.items)-2 { // the last two are the answers
 		return
 	}
 	i := p.sel
@@ -1229,12 +1230,19 @@ type place struct {
 	sec          section
 }
 
+const (
+	sameHand = 2 * time.Second        // a tap this soon after another may be meant for the page before
+	toRead   = 300 * time.Millisecond // nobody has read "tap again" sooner than this
+)
+
 // touch is a finger on a page: a tap, or a swipe, which comes as the wheel.
 //
 // On a slow line people tap again before the screen answers, so the taps after
 // the one that opened a page come down on a page they have not seen. As long as
-// they follow each other on the same row within a second, they only light a
-// line; and the answer that accepts a question is never near that row.
+// they follow each other on the same row within sameHand, they only light a
+// line; and the answer that accepts a question is never near that row. A line
+// that hangs for longer lets several taps through at once: the second of them
+// does not run what the first one lit.
 func (m *model) touch(e tea.MouseMsg) tea.Cmd {
 	if m.tiny() {
 		return nil
@@ -1249,13 +1257,18 @@ func (m *model) touch(e tea.MouseMsg) tea.Cmd {
 	case e.Button == tea.MouseButtonLeft && e.Action == tea.MouseActionPress:
 		_, spots := m.screen() // as it was when the finger came down
 		here, waited, said, from := m.place(), m.tapped, m.toast, m.from
-		again := from > 0 && near(e.Y, from)                  // where a tap opened this page
-		quick := again && m.now().Sub(m.fromAt) < time.Second // and still the same hand
+		again := from > 0 && near(e.Y, from) // where a tap opened this page
+		since := m.now().Sub(m.fromAt)       // the last tap there
+		if again && waited != "" && since < toRead {
+			m.fromAt = m.now()
+			return nil
+		}
+		quick := again && waited == "" && since < sameHand // still the same hand
 		m.toast, m.from = "", 0
 		var cmd tea.Cmd
 		for _, s := range spots {
 			if e.Y == s.y && e.X >= s.x && e.X < s.x+s.w {
-				if s.quits && again {
+				if s.quits && quick {
 					return nil // "home" was here: the second of two taps on it
 				}
 				cmd = s.tap(m)
@@ -1273,7 +1286,7 @@ func (m *model) touch(e tea.MouseMsg) tea.Cmd {
 		case m.place() != here:
 			m.from, m.fromAt = max(1, e.Y), m.now() // 0 is no row here, and a finger on the top line slips to the next
 			m.keepOff(e.Y)
-		case quick && !here.first(): // there only "quit" waits for a tap more, and once
+		case again && !here.first(): // there only "quit" waits for a tap more, and once
 			m.from, m.fromAt = from, m.now()
 		}
 		return cmd
@@ -1281,7 +1294,13 @@ func (m *model) touch(e tea.MouseMsg) tea.Cmd {
 	return nil
 }
 
-func (m *model) place() place { return place{m.modal, m.palette, m.navFocus, m.sec} }
+func (m *model) place() place {
+	p := place{m.modal, m.palette, m.navFocus, m.sec}
+	if p.nav {
+		p.sec = 0 // there it only follows the line that is lit
+	}
+	return p
+}
 
 // first tells whether it is the list of sections.
 func (p place) first() bool { return p.nav && p.box == nil && !p.palette }
