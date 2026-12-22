@@ -168,19 +168,16 @@ components:
 
 A VPN is signal routing, so the panel is drawn like a high-end studio console or a synth rack:
 black anodized ground, machined panels with a lit top edge, labels printed in small mono capitals,
-LEDs and segment meters for state, and one action blue. The owner's brushed-platinum DV logo sits
-on it unchanged, never recoloured, cropped or redrawn. "Luxury hacker" here means precision and
-finish, never costume: every control is a standard web control (buttons, tabs, inputs, tables); the
-console lends only palette, type, density and the signature moves below. No glitch, no scanline
-wallpaper, no fake terminal noise.
+LEDs and segment meters for state, and one action blue. The brushed-platinum DV logo sits on it
+unchanged, never recoloured, cropped or redrawn. The look is precision and finish, never costume:
+every control is a standard web control (buttons, tabs, inputs, tables); the console lends only
+palette, type, density and the signature moves below. No glitch, no scanline wallpaper, no fake
+terminal noise.
 
 The finish (Reserve) makes it a precision instrument, and two surfaces carry the brand at full
 strength: the operator's **live scene** (the overview's first screen and mission control) and the
 customer's **membership plate** (their own subscription page). The plate, the equipment rack and the
 scene are one family: the same brushed graphite, the same LEDs and cells, the same server colours.
-
-Hiddify is a reference for which jobs a screen does, never for how it looks, its layout, components
-or wording.
 
 ## Colors
 
@@ -192,7 +189,7 @@ Graphite, warm ink, one action blue, and state that is always a light with a wor
   `oled-surface`); nothing else changes.
 - **Light**: aluminium ground (`light-bg`), white machined panels, graphite ink (`light-text`), the
   same action blue a step deeper (`light-action`) and the state colours deepened to hold their
-  contrast. The instruments follow it by day (the owner's call): the live map turns to a pale sea
+  contrast. The instruments follow it by day: the live map turns to a pale sea
   with white land, the globe to porcelain with graphite dots, the equipment units and the About
   nameplate to brushed aluminium (the night raster turned light) with graphite ink, and the server
   colours step deeper (`SERVER_COLORS_LIGHT`) so pins and routes hold their contrast on white; small
@@ -209,9 +206,7 @@ Graphite, warm ink, one action blue, and state that is always a light with a wor
   (validated for colour-blind readers), never reused for state.
 - `platinum` is the top light of every machined panel and the colour of the DV mark.
 - The plate's own inks (`plate-ink`, `plate-ink-3`, `plate-tick`) are the platinum steps that read on
-  brushed graphite, under a cool light (`plate-sheen` at 10%, fading out across the plate); the
-  graphite ramp between `surface` and `text` (hairlines, unlit cells, quiet ink) is listed in the
-  sidecar.
+  brushed graphite, under a cool light (`plate-sheen` at 10%, fading out across the plate).
 
 ### Named rules
 - **One accent.** Blue means "you can press this" or "this is selected"; nothing decorative is blue.
@@ -243,8 +238,9 @@ choose Estedad for text.
 
 ### Navigation
 Grouped by what the owner does: **Daily** (overview, users, live map, support), **Network** (protocols,
-servers, network centre, routing, CDN), **Sales & messages** (sales, wallet, broadcast), **Reports**
-(analytics, logs, alerts), **Admin** (security, settings). Phones keep the bottom bar and a More sheet.
+servers, network centre, routing, filtering and safety, domains), **Sales & messages** (sales, wallet,
+broadcast), **Reports** (analytics, logs, alerts), **Admin** (security, settings). Phones keep the
+bottom bar and a More sheet.
 
 ### The overview: a live scene
 The overview opens on the scene, not on a grid of cards. A rail of six readouts (online now of all
@@ -333,7 +329,7 @@ user's own map and each address (city, country, operator and AS number, server o
   of height (a 1080p display in full screen; the stage takes the height the rest leaves): *Network* (the stage
   with resources and quality), *Daily operations* (traffic and events, servers, quality and the four
   heaviest users in one row) and *Showcase* (the globe across the screen with the readouts, every
-  secret blurred while it is on).
+  secret covered while it is on).
 
 ### The membership plate and the customer's page
 - The plate: the DV emblem, the state LED and its word (online, active, pending, paused, ending soon,
@@ -366,14 +362,25 @@ One quiet system for every chart: thin marks, a hairline grid, the data the only
 - **Drill-down**: any protocol, server, operator, country, user or plan opens a sheet with its own days
   and breakdowns, which drill further.
 
-### The SSH menu (cmd/dunvex, Bubble Tea + Lip Gloss)
-The same world in a terminal: anodized black, warm ink, a brushed-platinum DUNVEX mark (three shades,
-top light), spaced capitals for printed labels, LED lamps for state (always with a word), segment
+### The terminal: the installer and the SSH menu (install.sh; cmd/dunvex, Bubble Tea + Lip Gloss)
+The one place where Dunvex plays the hacker. Pure black, greens from the terminal's 256 colours by number (22, 28, 35, 41,
+48, 84, 121; never RGB, which a 256-colour terminal bends), DUNVEX from white at the top to green below with POWERED BY
+PEDRAM under it, grey for what waits, and red only for what failed. A disturbed signal (cyan 51 and pink 199 at the
+edges) breaks the name for a moment as a screen opens and now and then after that; it lasts under half a second, never
+touches what has to be read, and stays away on a slow line, with `NO_COLOR` and with `DUNVEX_PLAIN`.
+
+A first installation has the whole screen from 36 columns and 16 rows up: the steps with their parts, the code that runs,
+typed as in an editor, what the commands print, a bar and an editor's status line. The code and the output are the real
+ones, never decoration. A part that did not work is red and says why. When it closes, the steps stay in the terminal as
+plain lines; an update keeps to those lines.
+
+The menu goes on in the same look: spaced capitals for printed labels, LED lamps for state (always with a word), segment
 meters for CPU, memory and disk, block columns and areas for traffic. Only glyphs one column wide in
 every Linux terminal (box drawing, block elements, the bullet). Ten sections on the number keys
 (1–9, 0), a command palette, and an action menu on every user (link and QR, renew, add data, reset
-usage, on/off, delete). `DUNVEX_TUI_SHOTS=<folder> go test ./cmd/dunvex -run TestTUIShots` writes
-every screen for a visual check.
+usage, on/off, delete). Three panes from 64 columns and 18 rows up; a phone gets one page at a time,
+and whatever changes something takes a second tap. `DUNVEX_TUI_SHOTS=<folder> go test ./cmd/dunvex
+-run TestTUIShots` writes every screen for a visual check.
 
 ## Do's and Don'ts
 
@@ -384,8 +391,12 @@ every screen for a visual check.
   the online LED breathe, meters fill cell by cell, drawers slide. `prefers-reduced-motion` and the
   panel's "reduce motion" switch stop all of it; nothing animates off screen. GSAP stays for the
   intro only.
-- **Do** blur every secret on screen (subscription links, UUIDs, QR codes, addresses) in presentation
-  mode and in mission control's showcase.
+- **Do** cover every secret on screen (subscription links, keys, UUIDs, QR codes, IP addresses, the
+  panel's own domains, payment details, what a customer wrote) with a plain bar in presentation mode
+  and in mission control's showcase. Never blur one: a blur can be calculated back from a screenshot.
+  Addresses, links, keys and the panel's domains are found in any text. Mark the rest: `sensitive` on
+  a value that is private as a whole, `data-log` on a sentence from a server, where every host name
+  counts. Draw a shortened name with `short()`.
 - **Don't** fill text with gradients, put kickers above titles, nest cards, or print a label that only
   repeats what the screen already says.
 - **Don't** imitate a material in CSS (bevels, frames, engraving); use the material's raster or none.
