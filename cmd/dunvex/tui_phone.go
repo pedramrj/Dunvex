@@ -221,7 +221,7 @@ func (e entry) lead() int {
 
 // below are the rows of details under the name; none when they fit beside it.
 func (e entry) below(w int) []string {
-	if e.more == "" || w >= panesW && e.lead()+26+lipgloss.Width(e.more)+lipgloss.Width(e.end)+3 <= w {
+	if e.more == "" || w >= panesW && e.lead()+max(26, lipgloss.Width(e.name)+2)+lipgloss.Width(e.more)+lipgloss.Width(e.end)+3 <= w {
 		return nil
 	}
 	rows := wrap(e.more, w-e.lead()-1)

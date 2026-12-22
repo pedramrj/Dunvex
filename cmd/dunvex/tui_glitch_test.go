@@ -234,3 +234,76 @@ func TestPhoneFirstPageHasTheName(t *testing.T) {
 		t.Error("the name is nowhere in large letters")
 	}
 }
+
+// Without colours (NO_COLOR, or a terminal that has none) what is chosen has a sign of its own, and
+// nothing comes apart.
+func TestMenuWithoutColours(t *testing.T) {
+	menu := phoneMenus(t) // tests have no colours
+	if startGlitches() != nil {
+		t.Error("a terminal without colours is asked too")
+	}
+	differ := func(what string, m *model, change func()) {
+		t.Helper()
+		before := m.View()
+		if change(); m.View() == before {
+			t.Errorf("%s: nothing shows which one is chosen", what)
+		}
+	}
+	m := menu(110, 36)
+	for sign, focus := range map[string]bool{"›1  Dashboard": true, "▌1  Dashboard": false} {
+		m.navFocus = focus
+		shows(t, m, sign)
+	}
+	press(m, "2")
+	differ("the users", m, func() { m.userSel++ })
+	press(m, "7")
+	differ("the backups", m, func() { m.itemSel++ })
+	press(m, "2", "enter", "x")
+	if m.modal == nil || m.modal.kind != "confirm" {
+		t.Fatal("no question on the screen")
+	}
+	differ("a question", m, func() { m.modal.choice = 1 - m.modal.choice })
+}
+
+// The answer of a slow line comes after the owner has left the menu: the menu ends when it is there,
+// or after a second, so that it does not land in the shell.
+func TestMenuWaitsForTheAnswer(t *testing.T) {
+	menu, well := phoneMenus(t), answer(t)
+	quits := func(cmd tea.Cmd) bool {
+		if cmd == nil {
+			return false
+		}
+		_, yes := cmd().(tea.QuitMsg)
+		return yes
+	}
+	m := menu(110, 36)
+	if m.hold(m, tea.QuitMsg{}) == nil {
+		t.Error("a menu that has asked nothing does not end")
+	}
+	m.ask()
+	if m.hold(m, tea.QuitMsg{}) != nil {
+		t.Fatal("the menu ends while the answer is on its way")
+	}
+	if _, cmd := m.Update(well); !quits(cmd) {
+		t.Error("the menu does not end with the answer")
+	}
+	if m.opening != 0 {
+		t.Error("the opening begins as the menu ends")
+	}
+
+	m = menu(110, 36)
+	m.ask()
+	m.hold(m, tea.QuitMsg{})
+	if _, cmd := m.Update(lateMsg{}); !quits(cmd) {
+		t.Error("without an answer the menu does not end")
+	}
+	m = menu(110, 36)
+	m.ask()
+	if _, cmd := m.Update(lateMsg{}); cmd != nil {
+		t.Error("a menu that nobody left ends")
+	}
+	m.asked = time.Now().Add(-2 * time.Second)
+	if m.hold(m, tea.QuitMsg{}) == nil {
+		t.Error("the menu waits for an answer that does not come any more")
+	}
+}
