@@ -26,7 +26,7 @@ jobs:
         with:
           go-version: "1.26"
           check-latest: true # the newest patch of Go 1.26, with its security fixes
-      - run: cd web && npm ci && npm run build
+      - run: cd web && npm ci && npm test && npm run build
       - run: go vet ./... && go test ./...
   race:
     # data races are bugs (and often security bugs): the race detector over everything

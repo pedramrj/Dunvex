@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Download, ScrollText } from "lucide-react";
 import { api, BASE } from "../lib/api";
-import { ago, cx } from "../lib/format";
+import { ago } from "../lib/format";
 import { useI18n, type Key } from "../lib/i18n";
 import { Badge, Button, Input, Panel, Segmented } from "./ui";
 
@@ -72,15 +72,15 @@ export function AuditPanel({ className }: { className?: string }) {
                 <summary className="flex flex-wrap items-center gap-x-3 gap-y-1 cursor-pointer list-none">
                   <Badge color={resultColor[e.result]}>{t(("audit_" + e.result) as Key)}</Badge>
                   <span className="text-[13px] font-medium" dir="ltr">{e.actor || "—"}</span>
-                  {e.via.startsWith("key:") && <Badge color="var(--text2)"><span dir="ltr">{e.via}</span></Badge>}
+                  {e.via.startsWith("key:") && <Badge color="var(--text2)"><span className="sensitive" dir="ltr">{e.via}</span></Badge>}
                   <bdi dir="ltr" className="mono text-[12.5px] text-ink2">{e.route}</bdi>
-                  {e.target && <span className="text-[12.5px] text-ink3 truncate" dir="auto">{e.target}</span>}
+                  {e.target && <span data-log className="text-[12.5px] text-ink3 truncate" dir="auto">{e.target}</span>}
                   <span className="ms-auto text-[11.5px] text-ink3 whitespace-nowrap">{ago(e.at, lang)}</span>
                 </summary>
                 <div className="mt-2 grid gap-1.5 text-[12px] text-ink3 ps-1">
-                  {e.changes && <p className={cx("leading-6 break-words")} dir="ltr">{e.changes}</p>}
-                  {e.detail && <p className="mono leading-6 break-all" dir="ltr">{e.detail}</p>}
-                  <p dir="ltr" className="mono">{new Date(e.at * 1000).toISOString().replace("T", " ").slice(0, 19)} UTC · {e.status} · {e.ip} · {e.requestId}</p>
+                  {e.changes && <p className="leading-6 break-words sensitive" dir="ltr">{e.changes}</p>}
+                  {e.detail && <p className="mono leading-6 break-all sensitive" dir="ltr">{e.detail}</p>}
+                  <p dir="ltr" className="mono">{new Date(e.at * 1000).toISOString().replace("T", " ").slice(0, 19)} UTC · {e.status} · <span className="sensitive">{e.ip}</span> · {e.requestId}</p>
                 </div>
               </details>
             </li>

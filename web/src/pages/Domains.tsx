@@ -145,7 +145,7 @@ export function DomainsPage({ arg }: { arg?: string }) {
       setSt(x.state);
       if (x.result.conflicts?.length && !replace) {
         const list = x.result.conflicts.map((r) => `${r.type} ${r.name} → ${r.content}${r.proxied ? " (proxied)" : ""}`).join("\n");
-        if (await confirm({ title: t("dmFixConflict"), body: list, danger: true })) return point(name, true);
+        if (await confirm({ title: t("dmFixConflict"), content: <p dir="ltr" className="mono sensitive text-[12.5px] leading-6 whitespace-pre-line">{list}</p>, danger: true })) return point(name, true);
         return;
       }
       if (x.result.done) {
@@ -385,7 +385,7 @@ function DomainSheet({ row, st, busy, onClose, onSave, onRemove, onCheck, onPoin
             <Segmented value={d.role} onChange={(v) => set("role", v)} options={roles.map((r) => ({ value: r, label: t(("dmRole_" + r) as Key) }))} />
             <p className="text-[12.5px] text-ink3 leading-6 mt-2">{t(("dmRoleHint_" + d.role) as Key)}</p>
           </div>
-          <label className="max-w-sm"><Label hint={t("dmLabelHint")}>{t("dmLabel")}</Label><Input value={d.label ?? ""} maxLength={32} placeholder={row.name} onChange={(e) => set("label", e.target.value)} /></label>
+          <label className="max-w-sm"><Label hint={t("dmLabelHint")}>{t("dmLabel")}</Label><Input data-log value={d.label ?? ""} maxLength={32} placeholder={row.name} onChange={(e) => set("label", e.target.value)} /></label>
           {d.role !== "sub" && (row.main && d.role === row.role
             ? <p className="text-[12.5px] text-ink3">{t("dmConfigsMain")}</p>
             : <Toggle checked={d.configs} onChange={(v) => set("configs", v)} label={t("dmConfigs")} hint={t(("dmConfigsHint_" + d.role) as Key)} />)}
@@ -397,7 +397,7 @@ function DomainSheet({ row, st, busy, onClose, onSave, onRemove, onCheck, onPoin
               <div className="flex flex-col gap-2">
                 {addrs.map((a, i) => (
                   <div key={i} className="flex gap-2 items-center">
-                    <Input dir="ltr" className="mono flex-[3] min-w-0" placeholder={t("cdnAddressPh")} value={a.address} onChange={(e) => setAddr(i, { address: e.target.value })} />
+                    <Input dir="ltr" className="mono sensitive flex-[3] min-w-0" placeholder={t("cdnAddressPh")} value={a.address} onChange={(e) => setAddr(i, { address: e.target.value })} />
                     <Input className="flex-[2] min-w-0" placeholder={t("cdnAddressName")} value={a.name} onChange={(e) => setAddr(i, { name: e.target.value })} />
                     <IconButton label={t("delete")} tone="danger" onClick={() => set("addresses", addrs.filter((_, j) => j !== i))}><Trash2 className="size-4" /></IconButton>
                   </div>
@@ -408,7 +408,7 @@ function DomainSheet({ row, st, busy, onClose, onSave, onRemove, onCheck, onPoin
           )}
           <Toggle checked={d.cert} onChange={(v) => set("cert", v)} label={t("dmCert")} hint={d.role === "cdn" ? t("dmCertCdnHint") : t("dmCertHint")} />
           {d.cert && <Toggle checked={!!d.dns01} disabled={!st.cloudflare.saved} onChange={(v) => set("dns01", v)} label={t("dmDns01")} hint={st.cloudflare.saved ? t("dmDns01Hint") : t("dmDns01Need")} />}
-          <label><Label>{t("dmNote")}</Label><Input value={d.note ?? ""} maxLength={200} onChange={(e) => set("note", e.target.value)} /></label>
+          <label><Label>{t("dmNote")}</Label><Input className="sensitive" value={d.note ?? ""} maxLength={200} onChange={(e) => set("note", e.target.value)} /></label>
         </div>
       </SheetSection>
 
@@ -656,7 +656,7 @@ function CloudflarePanel({ st, setSt }: { st: State; setSt: (s: State) => void }
       action={<Badge color={st.cloudflare.saved ? "var(--ok)" : "var(--text3)"}>{st.cloudflare.saved ? t("dmCFSaved") : t("dmCFNone")}</Badge>}>
       <div className="flex flex-col gap-3">
         <p className="text-[12.5px] text-ink2 leading-6">{t("dmCFHint")}</p>
-        {st.cloudflare.saved && st.cloudflare.hint && <p className="mono text-[12px] text-ink3" dir="ltr">{st.cloudflare.hint}</p>}
+        {st.cloudflare.saved && st.cloudflare.hint && <p className="mono sensitive text-[12px] text-ink3" dir="ltr">{st.cloudflare.hint}</p>}
         <label>
           <Label>{t("cfToken")}</Label>
           <Input dir="ltr" className="mono" type="password" autoComplete="off" value={token} onChange={(e) => setToken(e.target.value)} />
@@ -669,7 +669,7 @@ function CloudflarePanel({ st, setSt }: { st: State; setSt: (s: State) => void }
         {zones && (
           <div>
             <div className="text-[11.5px] text-ink3 mb-1.5">{t("dmCFZones")}</div>
-            <div className="flex flex-wrap gap-1.5">{zones.map((z) => <Chip key={z} size="sm"><bdi dir="ltr" className="mono">{z}</bdi></Chip>)}</div>
+            <div className="flex flex-wrap gap-1.5">{zones.map((z) => <Chip key={z} size="sm"><bdi dir="ltr" className="mono sensitive">{z}</bdi></Chip>)}</div>
           </div>
         )}
       </div>
@@ -690,21 +690,21 @@ function LinksPanel({ st, save }: { st: State; save: (l: Domain[], extra?: Recor
         <div>
           <div className="text-[11.5px] text-ink3 mb-1">{t("dmServerIPs")}</div>
           <div className="flex flex-wrap gap-1.5">
-            {[...st.server.ipv4, ...st.server.ipv6].map((ip) => <Chip key={ip} size="sm"><bdi dir="ltr" className="mono">{ip}</bdi></Chip>)}
+            {[...st.server.ipv4, ...st.server.ipv6].map((ip) => <Chip key={ip} size="sm"><bdi dir="ltr" className="mono sensitive">{ip}</bdi></Chip>)}
             {st.server.ipv4.length + st.server.ipv6.length === 0 && <span className="text-[12.5px] text-ink3">—</span>}
           </div>
         </div>
         <div>
           <Label hint={t("dmLinkHostHint")}>{t("dmLinkHost")}</Label>
           <div className="flex gap-2">
-            <Input dir="ltr" className="mono flex-1 min-w-0" value={host} placeholder={st.server.linkHost} onChange={(e) => setHost(e.target.value)} />
+            <Input data-log dir="ltr" className="mono flex-1 min-w-0" value={host} placeholder={st.server.linkHost} onChange={(e) => setHost(e.target.value)} />
             <Button disabled={host === st.server.host} onClick={() => save(st.domains, { host })}>{t("save")}</Button>
           </div>
         </div>
         {hasCDN && <Toggle checked={st.cdnDirect} onChange={(v) => save(st.domains, { cdnDirect: v })} label={t("cdnDirect")} hint={t("cdnDirectHint")} />}
         <div>
           <div className="text-[11.5px] text-ink3 mb-1">{t("dmSubBase")}</div>
-          <CopyField value={st.server.subBase} sensitive={false} />
+          <CopyField value={st.server.subBase} />
         </div>
       </div>
     </Panel>

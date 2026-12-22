@@ -204,7 +204,7 @@ export function BroadcastPage({ arg }: { arg?: string }) {
               ) : (<>
               <div className="mt-5">
                 <Label hint={<span className={cx("num", text.length > MAX && "text-bad")}>{n(text.length)} / {n(MAX)}</span>}>{t("bcMessage")}</Label>
-                <Textarea ref={area} dir="auto" rows={8} value={text} onChange={(e) => setText(e.target.value)} placeholder={t("bcPlaceholder")} className="leading-relaxed" />
+                <Textarea ref={area} data-log dir="auto" rows={8} value={text} onChange={(e) => setText(e.target.value)} placeholder={t("bcPlaceholder")} className="leading-relaxed" />
                 <div className="mt-2 flex flex-wrap items-center gap-1.5">
                   <span className="text-[12px] text-ink3 me-1">{t("bcInsert")}</span>
                   {placeholders.map((p) => (
@@ -303,7 +303,7 @@ function TelegramPreview({ text, html, button }: { text: string; html: boolean; 
         <p className="text-[13px] text-ink3 text-center py-12">{t("bcPreviewEmpty")}</p>
       ) : (
         <div className="max-w-[92%]">
-          <div dir="auto" className="rounded-2xl rounded-ss-md bg-panel2 border border-hair px-3.5 py-2.5 text-[14px] leading-[1.75] whitespace-pre-wrap [overflow-wrap:anywhere] shadow-[0_8px_24px_-16px_rgba(0,0,0,.6)]">
+          <div data-log dir="auto" className="rounded-2xl rounded-ss-md bg-panel2 border border-hair px-3.5 py-2.5 text-[14px] leading-[1.75] whitespace-pre-wrap [overflow-wrap:anywhere] shadow-[0_8px_24px_-16px_rgba(0,0,0,.6)]">
             {html ? renderHTML(filled) : filled}
           </div>
           {button && (

@@ -218,7 +218,7 @@ export function NodesPage() {
           footer={<><Button variant="quiet" onClick={() => setRenaming(false)}>{t("cancel")}</Button>
             <Button variant="primary" loading={naming} onClick={saveName}>{t("save")}</Button></>}>
           <form onSubmit={(e) => { e.preventDefault(); saveName(); }}>
-            <label><Label>{t("serverName")}</Label><Input value={name} maxLength={32} placeholder={s.hostname || "Dunvex"} onChange={(e) => setName(e.target.value)} dir="auto" autoFocus /></label>
+            <label><Label>{t("serverName")}</Label><Input data-log value={name} maxLength={32} placeholder={s.hostname || "Dunvex"} onChange={(e) => setName(e.target.value)} dir="auto" autoFocus /></label>
             <p className="mt-2.5 text-[12px] leading-5 text-ink3 text-pretty">{t("mainNameHint")}</p>
           </form>
         </Dialog>
@@ -312,7 +312,7 @@ function NodeCard({ node: x, ver, latest, servers, owner, onChange, iran, onRese
           : <span className="grid place-items-center size-14 rounded-2xl bg-cyan/10 border border-cyan/30 text-cyan"><Server className="size-6" /></span>}
         <div className="min-w-0">
           <div className="flex items-center gap-2 min-w-0"><Flag cc={x.cc} className="me-0 text-[18px]" /><div className="text-[18px] font-bold truncate" dir="auto">{x.name}</div></div>
-          <div className="text-[12.5px] text-ink3"><span className="mono sensitive" dir="ltr">{x.address}</span>{x.domain ? <> · <span className="mono" dir="ltr">{x.domain}</span></> : null}{ns ? <> · <span dir="ltr">Dunvex {ns.version}</span> {ver && <VersionBadge v={ver} latest={latest} />}</> : null}</div>
+          <div className="text-[12.5px] text-ink3"><span className="mono sensitive" dir="ltr">{x.address}</span>{x.domain ? <> · <span className="mono sensitive" dir="ltr">{x.domain}</span></> : null}{ns ? <> · <span dir="ltr">Dunvex {ns.version}</span> {ver && <VersionBadge v={ver} latest={latest} />}</> : null}</div>
         </div>
         <div className="ms-auto flex flex-wrap items-center gap-1.5">
           {isRelay && x.region && regions && (regions.served.length > 1 || (x.cc && x.cc !== x.region)) && (
@@ -406,7 +406,7 @@ function NodeCard({ node: x, ver, latest, servers, owner, onChange, iran, onRese
               : <KV label={t("nodeCert")}>{ns.realCert
                   ? <span className="text-online">Let's Encrypt{ns.certExpiry ? <span className="text-ink3"> · {t("nodeCertUntil")} {date(ns.certExpiry, lang)}</span> : null}</span>
                   : ns.certBusy ? <span className="text-ink2">{t("nodeCertIssuing")}</span>
-                  : <span className="text-ink2">{t("nodeCertSelf")} <span className="mono text-[11px] text-ink3" dir="ltr">{ns.certSha256 ? ns.certSha256.slice(0, 8) + "…" : ""}</span></span>}</KV>}
+                  : <span className="text-ink2">{t("nodeCertSelf")} <span className="mono sensitive text-[11px] text-ink3" dir="ltr">{ns.certSha256 ? ns.certSha256.slice(0, 8) + "…" : ""}</span></span>}</KV>}
           </div>
           {isRelay && x.relayMode === "reverse" && <TunnelState x={x} />}
           {isRelay && x.relayMode === "bridge" && <BridgeSection x={x} />}

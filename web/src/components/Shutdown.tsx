@@ -135,7 +135,7 @@ function EmergencyLine({ x, owner, busy, put }: { x: NodeView; owner: boolean; b
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
         <Siren className={cx("size-4 shrink-0", em?.awake ? "text-bad" : "text-ink3")} />
         <span className="font-semibold">{t("emTitle")}</span>
-        <bdi dir="ltr" className="mono text-[12px] text-ink2">{sd.emergencyDomain}</bdi>
+        <bdi dir="ltr" className="mono sensitive text-[12px] text-ink2">{sd.emergencyDomain}</bdi>
         {em && (em.awake
           ? <span className="text-online">{t("emAwake").replace("{ago}", ago(em.since ?? 0, lang))}{sep}{t("emStreams").replace("{n}", n(em.streams))}</span>
           : <span className="text-ink3">{t("emAsleep").replace("{s}", level(sd.emergencyFrom || 2))}</span>)}
@@ -145,8 +145,8 @@ function EmergencyLine({ x, owner, busy, put }: { x: NodeView; owner: boolean; b
           </span>
         )}
       </div>
-      {em?.https && <div className="text-[12px] text-bad">HTTPS: <bdi dir="ltr" className="break-words">{em.https}</bdi></div>}
-      {em?.dns && <div className="text-[12px] text-bad">DNS: <bdi dir="ltr" className="break-words">{em.dns}</bdi></div>}
+      {em?.https && <div data-log className="text-[12px] text-bad">HTTPS: <bdi dir="ltr" className="break-words">{em.https}</bdi></div>}
+      {em?.dns && <div data-log className="text-[12px] text-bad">DNS: <bdi dir="ltr" className="break-words">{em.dns}</bdi></div>}
       {em && (
         <div className="text-[12px]">
           {em.certExpiry
@@ -208,7 +208,7 @@ export function ShutdownFields({ bridge, set, servers, country }: { bridge: Brid
           <label><Label hint={say("rgSdRdnsZoneHint", "sdRdnsZoneHint")}>{t("sdRdnsZone")}</Label>
             <Input dir="ltr" className="mono" value={sd.rdnsZone ?? ""} placeholder="r.example.com" onChange={(e) => up({ rdnsZone: e.target.value.trim() })} /></label>
           <label><Label hint={t("sdRdnsResolversHint")}>{say("rgSdRdnsResolvers", "sdRdnsResolvers")}</Label>
-            <Textarea dir="ltr" className="mono min-h-16" rows={2} value={lines(sd.rdnsResolvers)} placeholder={resolver} onChange={(e) => up({ rdnsResolvers: list(e.target.value) })} /></label>
+            <Textarea dir="ltr" className="mono sensitive min-h-16" rows={2} value={lines(sd.rdnsResolvers)} placeholder={resolver} onChange={(e) => up({ rdnsResolvers: list(e.target.value) })} /></label>
         </>
       )}
       <label><Label hint={t("sdTargetsHint")}>{t("sdTargets")}</Label>
@@ -245,7 +245,7 @@ export function ShutdownFields({ bridge, set, servers, country }: { bridge: Brid
             <Toggle checked={!!sd.emergencyDns} onChange={(v) => up({ emergencyDns: v })} label={t("sdEmDns")} hint={say("rgSdEmDnsHint", "sdEmDnsHint")} />
             {sd.emergencyDns && (
               <label><Label hint={say("rgSdEmResolverHint", "sdEmResolverHint")}>{t("sdEmResolver")}</Label>
-                <Input dir="ltr" className="mono" value={sd.emergencyResolver ?? ""} placeholder={resolver} onChange={(e) => up({ emergencyResolver: e.target.value.trim() })} /></label>
+                <Input dir="ltr" className="mono sensitive" value={sd.emergencyResolver ?? ""} placeholder={resolver} onChange={(e) => up({ emergencyResolver: e.target.value.trim() })} /></label>
             )}
             <div className="field-recess p-3 text-[12.5px] flex flex-col gap-1.5">
               <div className="font-medium text-ink2">{t("sdDnsRecords")}</div>
@@ -269,9 +269,9 @@ function DnsRecord({ type, name, value, word }: { type: string; name: string; va
       <span className="mono text-[11.5px] text-ink3">{type}</span>
       {/* a long name wraps its value under it, not under the type */}
       <span className="flex flex-wrap items-baseline gap-x-2 min-w-0 [overflow-wrap:anywhere]">
-        <bdi className="mono">{name}</bdi>
+        <bdi className="mono sensitive">{name}</bdi>
         <span className="text-ink3">→</span>
-        {word ? <bdi className="text-ink2">{value}</bdi> : <bdi className="mono">{value}</bdi>}
+        {word ? <bdi className="text-ink2">{value}</bdi> : <bdi className="mono sensitive">{value}</bdi>}
       </span>
     </div>
   );

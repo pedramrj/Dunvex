@@ -24,7 +24,7 @@ export interface Prefs {
   motion: "full" | "reduced";
   collapsed: boolean;
   favorites: string[];
-  present: boolean; // presentation mode: sensitive values blurred
+  present: boolean; // presentation mode: sensitive values covered
   focus: boolean; // focus mode: no sidebar or top bar
   quiet: boolean; // no toast for incoming alerts
   widgets: Widget[]; // overview widgets in order (hidden ones are left out)

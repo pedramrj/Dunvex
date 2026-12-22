@@ -63,7 +63,7 @@ export function InboxRow({ href, active, avatar, title, tag, time, preview, prev
           <span className={cx("ms-auto shrink-0 num text-[11.5px]", unread ? "text-primary2 font-semibold" : "text-ink3")}>{time}</span>
         </span>
         <span className="mt-0.5 flex items-center gap-2">
-          <span dir={previewDir} className={cx("truncate text-[12.5px] flex-1 text-start", unread ? "text-ink2" : "text-ink3")}>{preview}</span>
+          <span dir={previewDir} className={cx("truncate text-[12.5px] flex-1 text-start sensitive", unread ? "text-ink2" : "text-ink3")}>{preview}</span>
           {trailing}
         </span>
       </span>
@@ -95,7 +95,7 @@ export function MessageBubble({ side, grouped, media, text, meta }: { side: "in"
       <div className={cx("max-w-[min(560px,85%)] flex flex-col", out ? "items-end" : "items-start")}>
         <div className={cx("rounded-2xl border overflow-hidden", out ? "bg-primary/[.14] border-primary/30 rounded-ee-md" : "bg-panel2 border-hair rounded-ss-md")}>
           {media}
-          {text && <p dir="auto" className="px-3.5 py-2 text-[14px] leading-[1.75] whitespace-pre-wrap [overflow-wrap:anywhere]">{text}</p>}
+          {text && <p dir="auto" className="sensitive px-3.5 py-2 text-[14px] leading-[1.75] whitespace-pre-wrap [overflow-wrap:anywhere]">{text}</p>}
         </div>
         <div className="mt-1 px-1 flex items-center gap-1.5 text-[11px] text-ink3">{meta}</div>
       </div>
@@ -107,7 +107,7 @@ export function MessageBubble({ side, grouped, media, text, meta }: { side: "in"
 export function MessagePhoto({ src, alt }: { src: string; alt: string }) {
   return (
     <a href={src} target="_blank" rel="noreferrer" className="block">
-      <img src={src} alt={alt} className="block max-h-72 min-h-24 min-w-40 w-auto max-w-full object-contain bg-fg/[.04]" />
+      <img src={src} alt={alt} className="sensitive block max-h-72 min-h-24 min-w-40 w-auto max-w-full object-contain bg-fg/[.04]" />
     </a>
   );
 }

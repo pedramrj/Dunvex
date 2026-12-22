@@ -186,7 +186,7 @@ function EdgeState({ saved, host, running, error, notes }: { saved?: boolean; ho
         <div className="flex items-center gap-2 min-w-0">
           {running !== undefined && <span className={cx("led", running && "on")} />}
           <span className="text-ink3 shrink-0">{t("enEdgeAddr")}:</span>
-          <bdi dir="ltr" className="font-mono truncate">{host}</bdi>
+          <bdi dir="ltr" className="font-mono truncate sensitive">{host}</bdi>
         </div>
       ) : !error && !shown.length && <div className="text-ink3">{t("enEdgeWaiting")}</div>)}
       {saved && error && <div className="text-bad/90" dir="auto">{error}</div>}

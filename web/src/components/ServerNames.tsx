@@ -77,7 +77,7 @@ export function ServerNamesDialog({ open, node: x, onClose, onDone }: { open: bo
         `nodes/${x.id}/point`, { method: "POST", body: { name, replace } });
       if (r.result.conflicts?.length && !replace) {
         const list = r.result.conflicts.map((c) => `${c.type} ${c.name} → ${c.content}${c.proxied ? " (proxied)" : ""}`).join("\n");
-        if (await confirm({ title: t("dmFixConflict"), body: list, danger: true })) return point(name, true);
+        if (await confirm({ title: t("dmFixConflict"), content: <p dir="ltr" className="mono sensitive text-[12.5px] leading-6 whitespace-pre-line">{list}</p>, danger: true })) return point(name, true);
         return;
       }
       if (r.result.done) {
@@ -122,7 +122,7 @@ export function ServerNamesDialog({ open, node: x, onClose, onDone }: { open: bo
               <li key={n.name} className="rounded-xl border border-hair p-3 flex flex-col gap-3">
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
                   <Globe className="size-4 text-ink3 shrink-0" />
-                  <bdi dir="ltr" className="mono text-[13px] font-medium">{n.name}</bdi>
+                  <bdi dir="ltr" className="mono sensitive text-[13px] font-medium">{n.name}</bdi>
                   <NameState check={checks[n.name]} />
                   <span className="ms-auto" />
                   {saved(n.name) && (

@@ -122,7 +122,7 @@ export function ApiKeysPanel({ me, className }: { me: string; className?: string
                 {k.admin !== me && <Badge><bdi dir="ltr">{k.admin}</bdi></Badge>}
               </div>
               <div className="text-[12px] text-ink3 mt-0.5 flex gap-2 flex-wrap">
-                <bdi dir="ltr" className="mono">{k.prefix}…</bdi>
+                <bdi dir="ltr" className="mono sensitive">{k.prefix}…</bdi>
                 <span>·</span>
                 <span>{k.lastUsed ? `${t("lastUsed")} ${ago(k.lastUsed, lang)}` : t("neverUsed")}</span>
                 <span>·</span>

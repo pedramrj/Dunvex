@@ -621,10 +621,32 @@ select.chip:hover {
     --a: 360deg;
   }
 }
-/* sensitive values hidden in presentation mode */
-:root[data-present="on"] .sensitive {
-  filter: blur(6px);
+/* presentation mode: what a page marks as sensitive, and any address, link or key left in other text, in a field nobody is
+   typing in or in a drawing (lib/present.ts). A bar covers it and nothing is blurred: a blur can be calculated back from a
+   screenshot, a QR code to its last square. */
+:root[data-present="on"] .sensitive:not(input, textarea, select),
+:root[data-present="on"] .sensitive:not(input, textarea, select) * {
+  color: transparent;
   user-select: none;
+}
+:root[data-present="on"] :is(input, textarea, select):is(.sensitive, [data-private]):not(:focus, :placeholder-shown),
+:root[data-present="on"] [data-private]::placeholder {
+  color: transparent;
+  text-decoration: line-through 1em rgb(140 152 172 / 0.42);
+}
+::highlight(private) {
+  color: transparent;
+  text-decoration: line-through 1em rgb(140 152 172 / 0.42);
+}
+:root[data-present="on"] img:is(.sensitive, .sensitive *) {
+  object-position: 100vw; /* the picture itself lies outside its box, and the box is a plain plate */
+  background: rgb(140 152 172 / 0.42);
+}
+:root[data-present="on"] svg [data-private] {
+  visibility: hidden;
+}
+:root[data-present="on"] a[role="link"] {
+  cursor: pointer; /* its address is kept back while the mode is on */
 }
 
 /* ================================================================= motion

@@ -56,7 +56,7 @@ export function PasskeysPanel({ className }: { className?: string }) {
             <div className="flex-1 min-w-0">
               <div className="truncate text-[13.5px]">{p.name}</div>
               <div className="text-[11.5px] text-ink3">
-                <bdi dir="ltr">{p.rpId}</bdi>{sep}{t("pkMade")} {ago(p.createdAt, lang)}{sep}{p.lastUsedAt ? `${t("pkUsed")} ${ago(p.lastUsedAt, lang)}` : t("pkNeverUsed")}
+                <bdi data-log dir="ltr">{p.rpId}</bdi>{sep}{t("pkMade")} {ago(p.createdAt, lang)}{sep}{p.lastUsedAt ? `${t("pkUsed")} ${ago(p.lastUsedAt, lang)}` : t("pkNeverUsed")}
               </div>
             </div>
             <ConfirmButton icon={<Trash2 className="size-4" />} title={t("pkRemoveQ")} body={t("pkRemoveBody")}

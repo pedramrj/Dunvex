@@ -43,7 +43,7 @@ export function BillingPage() {
     <>
       <PageHead title={t("sales")} sub={sum.settings.shop ? <span className="text-ink3">{t("shopLink")}</span> : t("shopWebHint")}
         action={sum.settings.shop ? <Button icon={<ExternalLink className="size-4" />} onClick={() => window.open(sum.shopUrl, "_blank", "noopener")}>{t("openShop")}</Button> : undefined} />
-      {sum.settings.shop && <CopyField value={sum.shopUrl} className="mb-5 max-w-xl" sensitive={false} />}
+      {sum.settings.shop && <CopyField value={sum.shopUrl} className="mb-5 max-w-xl" />}
       <div className="grid gap-[var(--gap)] grid-cols-2 sm:grid-cols-3 mb-[var(--gap)]">
         <StatCard dense icon={<ShoppingBag className="size-[18px]" />} label={t("todaySales")} value={<span className="num">{m.amount(s.todayTotal)} <span className="text-[13px] font-normal text-ink3">{m.label()}</span></span>} sub={n(s.todayCount) + " " + t("orderUnit", s.todayCount)} accent="var(--ok)" />
         <StatCard dense icon={<CalendarDays className="size-[18px]" />} label={t("monthSales")} value={<span className="num">{m.amount(s.monthTotal)} <span className="text-[13px] font-normal text-ink3">{m.label()}</span></span>} sub={n(s.monthCount) + " " + t("orderUnit", s.monthCount)} />
@@ -162,7 +162,7 @@ function Orders({ onChange }: { onChange: () => void }) {
                 <span className="mono text-[13px] font-semibold w-24" dir="ltr">{o.code}</span>
                 <span className="min-w-0 flex-1">
                   <span className="line-clamp-2 text-[13.5px] font-medium">{t(("orderKind_" + o.kind) as Key)}{o.planName && " · " + o.planName}</span>
-                  <span className="block truncate text-[12px] text-ink3" dir="auto">{o.userName || o.adminName || o.contact || "—"}</span>
+                  <span className={cx("block truncate text-[12px] text-ink3", !o.userName && !o.adminName && "sensitive")} dir="auto">{o.userName || o.adminName || o.contact || "—"}</span>
                 </span>
                 <span className="num text-[13.5px] font-semibold">{m.amount(o.amount, o.currency)} <span className="text-ink3 font-normal text-[12px]">{m.label(o.currency)}</span></span>
                 <span className="text-[12px] text-ink3 w-24">{t(("method_" + o.method) as Key)}</span>
@@ -217,22 +217,22 @@ function OrderSheet({ order: o, onClose, onDone }: { order: Order; onClose: () =
         <div className="grid grid-cols-2 gap-4">
           <KV label={t("amountField")}><span className="num">{m.amount(o.amount, o.currency)}</span> {m.label(o.currency)}</KV>
           <KV label={t("payMethod")}>{t(("method_" + o.method) as Key)}{o.cryptoAmount && <span className="num text-ink3" dir="ltr"> · {o.cryptoAmount} {o.method === "ton" ? "TON" : "USDT"}</span>}</KV>
-          <KV label={t("buyer")}><span dir="auto">{o.userName || o.adminName || o.contact || "—"}</span></KV>
+          <KV label={t("buyer")}><span className={cx(!o.userName && !o.adminName && "sensitive")} dir="auto">{o.userName || o.adminName || o.contact || "—"}</span></KV>
           <KV label={o.paidAt ? t("paidAt") : t("created")}>{date(o.paidAt || o.createdAt, lang)}</KV>
-          {o.contact && o.userName && <KV label={t("note")}><span dir="auto">{o.contact}</span></KV>}
-          {o.payRef && <KV label={t("payRef")}><span className="mono text-[12px] break-all" dir="ltr">{o.payRef}</span></KV>}
+          {o.contact && o.userName && <KV label={t("note")}><span className="sensitive" dir="auto">{o.contact}</span></KV>}
+          {o.payRef && <KV label={t("payRef")}><span className="mono sensitive text-[12px] break-all" dir="ltr">{o.payRef}</span></KV>}
         </div>
-        {o.receiptNote && <KV label={t("trackingNote")}><span className="mono" dir="auto">{o.receiptNote}</span></KV>}
+        {o.receiptNote && <KV label={t("trackingNote")}><span className="mono sensitive" dir="auto">{o.receiptNote}</span></KV>}
         {o.receipt && (
           <div>
             <Label>{t("receipt")}</Label>
             <a href={`${BASE}billing/orders/${o.id}/receipt`} target="_blank" rel="noopener" className="block mt-1.5">
-              <img src={`${BASE}billing/orders/${o.id}/receipt`} alt={t("receipt")} className="max-h-[420px] w-auto rounded-2xl border border-hair bg-fg/[.03]" />
+              <img src={`${BASE}billing/orders/${o.id}/receipt`} alt={t("receipt")} className="sensitive max-h-[420px] w-auto rounded-2xl border border-hair bg-fg/[.03]" />
             </a>
           </div>
         )}
-        {o.note && <KV label={t("note")}><span dir="auto">{o.note}</span></KV>}
-        {o.kind !== "topup" && o.method !== "wallet" && <div><Label>{t("orderPage")}</Label><CopyField value={o.page} sensitive={false} className="mt-1.5" /></div>}
+        {o.note && <KV label={t("note")}><span className="sensitive" dir="auto">{o.note}</span></KV>}
+        {o.kind !== "topup" && o.method !== "wallet" && <div><Label>{t("orderPage")}</Label><CopyField value={o.page} className="mt-1.5" /></div>}
         {o.userId > 0 && o.status === "paid" && <a className="text-primary2 text-[13px] hover:underline" href={`#/users/${o.userId}`}>{o.userName}</a>}
       </div>
       <Dialog open={rejecting} onClose={() => setRejecting(false)} title={t("reject")} danger
@@ -406,7 +406,7 @@ function Payments({ initial, onSaved }: { initial: BillingSettings; onSaved: () 
               <Select value={s.currencyCode} onChange={setBase} options={all.map((c) => ({ value: c.code, label: c.code + " · " + currencyLabel(c, lang) }))} /></label>
           </div>
           {s.currencyCode !== initial.currencyCode && <p role="status" className="text-[12.5px] leading-6 text-warn">{t("baseCurrencyWarn")}</p>}
-          <label><Label>{t("supportLink")}</Label><Input dir="ltr" value={s.support} onChange={(e) => set("support", e.target.value)} /></label>
+          <label><Label>{t("supportLink")}</Label><Input dir="ltr" className="sensitive" value={s.support} onChange={(e) => set("support", e.target.value)} /></label>
           <label><Label>{t("orderHours")}</Label><Input inputMode="numeric" dir="ltr" className="num w-32" value={String(s.orderHours)} onChange={(e) => set("orderHours", parseInt(e.target.value, 10) || 0)} /></label>
         </div>
       </Panel>
@@ -439,10 +439,10 @@ function Payments({ initial, onSaved }: { initial: BillingSettings; onSaved: () 
         <div className="flex flex-col gap-3 mt-4">
           {s.cards.map((c, i) => (
             <div key={i} className="grid grid-cols-[1fr_auto] gap-2 rounded-2xl border border-hair p-3">
-              <Input dir="ltr" className="num" placeholder={t("cardNumber")} value={c.number} onChange={(e) => card(i, "number", e.target.value)} />
+              <Input dir="ltr" className="num sensitive" placeholder={t("cardNumber")} value={c.number} onChange={(e) => card(i, "number", e.target.value)} />
               <IconButton label={t("delete")} tone="danger" onClick={() => set("cards", s.cards.filter((_, j) => j !== i))}><Trash2 className="size-4" /></IconButton>
               <div className="grid grid-cols-2 gap-2 col-span-2">
-                <Input placeholder={t("cardHolder")} value={c.holder} onChange={(e) => card(i, "holder", e.target.value)} />
+                <Input className="sensitive" placeholder={t("cardHolder")} value={c.holder} onChange={(e) => card(i, "holder", e.target.value)} />
                 <Input placeholder={t("bank")} value={c.bank} onChange={(e) => card(i, "bank", e.target.value)} />
               </div>
               {s.currencies.length > 1 && (
@@ -457,18 +457,18 @@ function Payments({ initial, onSaved }: { initial: BillingSettings; onSaved: () 
       <Panel title={t("zarinpal")} icon={<BadgeCheck className="size-4" />}>
         <div className="flex flex-col gap-4">
           <Toggle checked={s.zarinpal} onChange={(v) => set("zarinpal", v)} label={t("zarinpal")} hint={t("zarinpalTakes")} />
-          <label><Label>{t("merchantId")}</Label><Input dir="ltr" className="mono" value={s.zarinpalMerchant} maxLength={36} onChange={(e) => set("zarinpalMerchant", e.target.value.trim())} /></label>
+          <label><Label>{t("merchantId")}</Label><Input dir="ltr" className="mono sensitive" value={s.zarinpalMerchant} maxLength={36} onChange={(e) => set("zarinpalMerchant", e.target.value.trim())} /></label>
           <Toggle checked={s.zarinpalSandbox} onChange={(v) => set("zarinpalSandbox", v)} label={t("sandbox")} hint={t("sandboxHint")} />
         </div>
       </Panel>
       <Panel title={t("usdtPay")} icon={<Wallet className="size-4" />}>
         <div className="flex flex-col gap-4">
           <Toggle checked={s.usdt} onChange={(v) => set("usdt", v)} label={t("usdtPay")} hint={t("usdtHint")} />
-          <label><Label>{t("usdtAddress")}</Label><Input dir="ltr" className="mono" value={s.usdtAddress} maxLength={34} onChange={(e) => set("usdtAddress", e.target.value.trim())} /></label>
+          <label><Label>{t("usdtAddress")}</Label><Input dir="ltr" className="mono sensitive" value={s.usdtAddress} maxLength={34} onChange={(e) => set("usdtAddress", e.target.value.trim())} /></label>
           <div className="grid grid-cols-2 gap-3">
             <label><Label hint={t("usdtRateHint").replace("{c}", currencyLabel(curOf(s.currencyCode), lang))}>{t("usdtRateIn").replace("{c}", currencyLabel(curOf(s.currencyCode), lang))}</Label>
               <Input inputMode="decimal" dir="ltr" className="num" value={rate} onChange={(e) => setRate(e.target.value.replace(/[^\d.,٫۰-۹٠-٩]/g, ""))} /></label>
-            <label><Label>{t("tronKey")}</Label><Input dir="ltr" className="mono" value={s.tronApiKey} onChange={(e) => set("tronApiKey", e.target.value.trim())} /></label>
+            <label><Label>{t("tronKey")}</Label><Input dir="ltr" className="mono sensitive" value={s.tronApiKey} onChange={(e) => set("tronApiKey", e.target.value.trim())} /></label>
           </div>
         </div>
       </Panel>
@@ -476,7 +476,7 @@ function Payments({ initial, onSaved }: { initial: BillingSettings; onSaved: () 
         <div className="flex flex-col gap-4">
           <Toggle checked={!!s.tonUsdt} onChange={(v) => set("tonUsdt", v)} label={t("tonUsdtPay")} hint={t("tonUsdtHint")} />
           <Toggle checked={!!s.ton} onChange={(v) => set("ton", v)} label={t("tonCoinPay")} hint={t("tonCoinHint")} />
-          <label><Label>{t("tonAddress")}</Label><Input dir="ltr" className="mono" value={s.tonAddress ?? ""} maxLength={67} onChange={(e) => set("tonAddress", e.target.value.trim())} /></label>
+          <label><Label>{t("tonAddress")}</Label><Input dir="ltr" className="mono sensitive" value={s.tonAddress ?? ""} maxLength={67} onChange={(e) => set("tonAddress", e.target.value.trim())} /></label>
           <label><Label hint={t("tonRateHint").replace("{c}", currencyLabel(curOf(s.currencyCode), lang))}>{t("tonRateIn").replace("{c}", currencyLabel(curOf(s.currencyCode), lang))}</Label>
             <Input inputMode="decimal" dir="ltr" className="num" value={tonRate} onChange={(e) => setTonRate(e.target.value.replace(/[^\d.,٫۰-۹٠-٩]/g, ""))} /></label>
         </div>
@@ -533,7 +533,7 @@ function Wallets() {
         <Label hint={t("adjustHint")}>{t("amountField")}</Label>
         <Input dir="ltr" className="num mt-1.5" value={amount} onChange={(e) => setAmount(e.target.value)} autoFocus />
         <Label>{t("note")}</Label>
-        <Input className="mt-1.5" value={note} maxLength={120} onChange={(e) => setNote(e.target.value)} />
+        <Input className="mt-1.5 sensitive" value={note} maxLength={120} onChange={(e) => setNote(e.target.value)} />
       </Dialog>
       <Sheet open={!!history} onClose={() => setHistory(null)} title={t("walletHistory")} sub={history?.username}>
         {history && <WalletHistory path={`billing/wallets/${history.id}`} />}
@@ -574,7 +574,7 @@ export function TxList({ txs, lang }: { txs: WalletTx[]; lang: Lang }) {
       {txs.map((x) => (
         <li key={x.id} className="flex items-center gap-3 py-2.5">
           <span className={cx("num font-semibold w-32", x.amount >= 0 ? "text-online" : "text-bad")} dir="ltr">{x.amount >= 0 ? "+" : ""}{m.amount(x.amount)}</span>
-          <span className="flex-1 min-w-0 truncate text-[13px]" dir="auto">{x.note}</span>
+          <span className="flex-1 min-w-0 truncate text-[13px] sensitive" dir="auto">{x.note}</span>
           <span className="num text-[12px] text-ink3">{m.amount(x.balance)} {m.label()}</span>
           <span className="text-[12px] text-ink3 w-20 text-end">{ago(x.at, lang)}</span>
         </li>
@@ -658,11 +658,11 @@ function RecordSale({ open, onClose, onDone }: { open: boolean; onClose: () => v
         </div>
         <div>
           <Label>{t("slContact")}</Label>
-          <Input value={contact} onChange={(e) => setContact(e.target.value)} dir="auto" />
+          <Input className="sensitive" value={contact} onChange={(e) => setContact(e.target.value)} dir="auto" />
         </div>
         <div>
           <Label>{t("slNote")}</Label>
-          <Input value={note} onChange={(e) => setNote(e.target.value)} dir="auto" />
+          <Input className="sensitive" value={note} onChange={(e) => setNote(e.target.value)} dir="auto" />
         </div>
       </div>
     </Dialog>

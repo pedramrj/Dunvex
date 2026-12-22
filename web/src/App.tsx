@@ -14,6 +14,7 @@ import { useI18n, type Key } from "./lib/i18n";
 import { LangButton, langCommands } from "./components/LangPicker";
 import { usePrefs, useHotkey, type Theme } from "./lib/prefs";
 import { forgetRestore } from "./lib/restored";
+import { keepPrivate } from "./lib/present";
 import { Avatar, Button, ConfirmProvider, Dot, EventMsg, Kbd, Menu, RingDefs, Spinner, useEscape, useToast } from "./components/ui";
 import { eventText } from "./lib/events";
 import { Logo, Wordmark } from "./components/Logo";
@@ -108,6 +109,7 @@ export default function App() {
 
   const check = useCallback(() => {
     api<Me>("me").then((r) => {
+      keepPrivate(r.names);
       setMe(r);
       setAuth("in");
       // the language, calendar and time zone follow the account to every browser
@@ -221,6 +223,11 @@ function Shell({ me, reload, onOut }: { me: Me; reload: () => void; onOut: () =>
   const page: Page = route.page === "mission" && isAdmin ? "mission" : items.some((x) => x.page === route.page) ? route.page : home;
   const logout = () => { forgetRestore(); api("logout", { method: "POST" }).finally(onOut); }; // not signed out by a restore
   const ctx = { me, reload, status, events, unread, markRead };
+
+  // presentation mode covers the panel's own domains, one that was added since as soon as the next page opens
+  useEffect(() => {
+    if (prefs.present) api<Me>("me").then((r) => keepPrivate(r.names)).catch(() => {});
+  }, [prefs.present, page]);
 
   if (page === "mission") {
     return (
@@ -576,7 +583,7 @@ function CommandPalette({ items, onClose, onLogout }: { items: NavItem[]; onClos
     api<User[]>("users").then(setUsers).catch(() => {});
   }, []);
 
-  type Cmd = { id: string; label: string; icon: React.ReactNode; hint?: string; group: string; run: () => void };
+  type Cmd = { id: string; label: string; note?: string; icon: React.ReactNode; hint?: string; group: string; run: () => void };
   const cmds = useMemo<Cmd[]>(() => {
     const out: Cmd[] = items.map((x) => ({ id: "p-" + x.page, label: t(x.key), icon: <x.icon className="size-4" />, group: t("pagesGroup"), run: () => navigate(x.page) }));
     const admin = items.some((x) => x.page === "protocols");
@@ -597,13 +604,13 @@ function CommandPalette({ items, onClose, onLogout }: { items: NavItem[]; onClos
       { id: "a-side", label: t("collapse"), icon: <ChevronsLeft className="size-4" />, hint: "Ctrl B", group: t("actionsGroup"), run: () => set("collapsed", !prefs.collapsed) },
       { id: "a-out", label: t("logout"), icon: <LogOut className="size-4" />, group: t("actionsGroup"), run: onLogout },
     );
-    for (const u of users) out.push({ id: "u-" + u.id, label: u.name + (u.note ? " · " + u.note : ""), icon: <Avatar name={u.name} size={20} />, group: t("users"), run: () => navigate("users", String(u.id)) });
+    for (const u of users) out.push({ id: "u-" + u.id, label: u.name, note: u.note, icon: <Avatar name={u.name} size={20} />, group: t("users"), run: () => navigate("users", String(u.id)) });
     return out;
   }, [items, users, t, lang, setLang, prefs.theme, prefs.focus, prefs.present, prefs.collapsed, set, onLogout]);
 
   const list = useMemo(() => {
     const s = q.trim().toLowerCase();
-    const f = s ? cmds.filter((c) => c.label.toLowerCase().includes(s)) : cmds.filter((c) => !c.id.startsWith("u-"));
+    const f = s ? cmds.filter((c) => (c.label + " " + (c.note ?? "")).toLowerCase().includes(s)) : cmds.filter((c) => !c.id.startsWith("u-"));
     return f.slice(0, 40);
   }, [cmds, q]);
   useEffect(() => setSel(0), [q]);
@@ -633,7 +640,7 @@ function CommandPalette({ items, onClose, onLogout }: { items: NavItem[]; onClos
                 <button onMouseEnter={() => setSel(i)} onClick={() => run(c)}
                   className={cx("w-full flex items-center gap-3 h-10 px-2.5 rounded-xl text-[13.5px] text-start transition-colors duration-100", i === sel ? "bg-primary/14 text-ink" : "text-ink2")}>
                   <span className="text-ink3">{c.icon}</span>
-                  <span className="flex-1 truncate">{c.label}</span>
+                  <span className="flex-1 truncate">{c.label}{c.note && <> · <span className="sensitive">{c.note}</span></>}</span>
                   {c.hint && <Kbd>{c.hint}</Kbd>}
                 </button>
               </li>

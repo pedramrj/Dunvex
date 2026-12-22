@@ -13,7 +13,7 @@ import { Badge, Button, ErrorState, Panel, Segmented, Sheet, Skeleton } from "..
 import { BarList, Columns, Delta, Dial, Figure, HeatWeek, Kpi, LiveChart, MiniMeter, SegBar, TimeChart, VIZ, type BarItem } from "../components/viz";
 import { navigate, PageHead } from "../App";
 import { liveStreaming, useLive, useLiveEvents } from "../lib/live";
-import { eventText } from "../lib/events";
+import { aboutSupport, eventText } from "../lib/events";
 import { Flag } from "../components/Flag";
 
 type Tab = "overview" | "traffic" | "users" | "protocols" | "servers" | "operators" | "sales" | "security" | "health";
@@ -807,7 +807,7 @@ function LiveFeed({ fmt }: { fmt: Fmt }) {
       case "user.offline": text = t("anFeedOffline").replace("{name}", d.name); break;
       case "node.state": tone = d.online ? "var(--ok)" : "var(--bad)"; text = t(d.online ? "anFeedNodeUp" : "anFeedNodeDown").replace("{name}", d.name); break;
       case "sale": tone = d.status === "paid" ? "var(--viz-4)" : "var(--text3)"; text = t("anFeedSale").replace("{plan}", d.plan || "—").replace("{amount}", fmt.money(d.amount)).replace("{status}", t(("orderStatus_" + d.status) as Key)); break;
-      case "alert": tone = d.level === "error" ? "var(--bad)" : d.level === "warn" ? "var(--warn)" : "var(--primary2)"; text = eventText(d.message, lang).text; break;
+      case "alert": tone = d.level === "error" ? "var(--bad)" : d.level === "warn" ? "var(--warn)" : "var(--primary2)"; text = aboutSupport(d.message) ? <span className="sensitive">{eventText(d.message, lang).text}</span> : eventText(d.message, lang).text; break;
       case "health": if (d.ok) return; tone = "var(--bad)"; text = t("anFeedHealthFail").replace("{name}", d.name); break;
       case "filter.hit": tone = String(d.category).startsWith("warning") ? "var(--warn)" : "var(--viz-2)"; text = t(String(d.category).startsWith("warning") ? "anFeedWarned" : d.category === "ended" ? "anFeedEnded" : "anFeedBlocked").replace("{site}", d.site || "—"); break;
       default: return;
@@ -823,7 +823,7 @@ function LiveFeed({ fmt }: { fmt: Fmt }) {
           {items.map((it) => (
             <li key={it.id} className="rise flex items-center gap-2.5 text-[13px] min-w-0">
               <span className="led" style={{ background: it.tone, boxShadow: `0 0 8px ${it.tone}` }} />
-              <span className="truncate flex-1 min-w-0" dir="auto">{it.text}</span>
+              <span data-log className="truncate flex-1 min-w-0" dir="auto">{it.text}</span>
               <span className="text-[11.5px] text-ink3 shrink-0">{ago(it.at, lang)}</span>
             </li>
           ))}

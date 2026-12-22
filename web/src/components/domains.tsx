@@ -58,7 +58,7 @@ export function CertWord({ tone, children }: { tone: Tone; children: ReactNode }
 /** A domain name: technical, so mono and left to right in both languages.
  * With truncate it stays on one line and loses its end (never its start). */
 export function DomainName({ name, className, truncate }: { name: string; className?: string; truncate?: boolean }) {
-  return <bdi dir="ltr" title={truncate ? name : undefined} className={cx("mono", truncate ? "block truncate text-start" : "break-all", className)}>{name}</bdi>;
+  return <bdi dir="ltr" title={truncate ? name : undefined} className={cx("mono sensitive", truncate ? "block truncate text-start" : "break-all", className)}>{name}</bdi>;
 }
 
 /** One row of the ordered list of names. It is dragged by its handle; the
@@ -112,7 +112,7 @@ export function RecordLine({ type, value, mark, tone }: { type: string; value: s
   return (
     <div className="flex items-center gap-3 py-1.5 min-w-0">
       <span className="mono text-[11px] text-ink3 w-12 shrink-0">{type}</span>
-      <bdi dir="ltr" className="mono text-[12.5px] text-ink flex-1 min-w-0 break-all">{value}</bdi>
+      <bdi dir="ltr" className="mono sensitive text-[12.5px] text-ink flex-1 min-w-0 break-all">{value}</bdi>
       {mark && <StateWord tone={tone ?? "idle"} className="shrink-0">{mark}</StateWord>}
     </div>
   );

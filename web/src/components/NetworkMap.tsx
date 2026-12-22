@@ -1,9 +1,10 @@
-import { useId, useMemo, useState } from "react";
+import { useId, useMemo, useState, useSyncExternalStore } from "react";
 import { Plus } from "lucide-react";
 import type { Group, Line } from "../lib/api";
 import { bytes, cx, groups, speed } from "../lib/format";
 import { useI18n, type Lang } from "../lib/i18n";
 import { usePrefs } from "../lib/prefs";
+import { onPresenting, presenting, short } from "../lib/present";
 import { Logo } from "./Logo";
 import { Flag } from "./Flag";
 
@@ -18,7 +19,7 @@ export const shortName: Record<string, string> = {
 
 const label = (l: Line) => l.remark || shortName[l.preset] || l.name;
 /** Map labels stay short so neighbours never touch; the hover card shows the full name. */
-const mapLabel = (l: Line) => { const s = label(l); return s.length > 12 ? s.slice(0, 11) + "…" : s; };
+const mapLabel = (l: Line) => short(label(l), 12);
 
 // The four lines leave the central interchange (viewBox 1000×360).
 const geo: Record<Group, { path: string; from: number; to: number; y: number; flowDir: 1 | -1 }> = {
@@ -38,6 +39,7 @@ function packetDur(rate: number) {
 export function NetworkMap({ lines, online, server, cc, onStation, onAdd, height }: { lines: Line[]; online: number; server: string; cc?: string; onStation: (id: number) => void; onAdd: (g: Group) => void; height?: number }) {
   const { t, lang, n } = useI18n();
   const { prefs } = usePrefs();
+  useSyncExternalStore(onPresenting, presenting); // the labels are cut to fit (short)
   const uid = useId().replace(/:/g, "");
   const [hover, setHover] = useState<number | null>(null);
   const reduced = prefs.motion === "reduced" || (typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches);

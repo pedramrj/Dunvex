@@ -134,7 +134,7 @@ export default {
   arabicFont: "Farsça, Arapça ve Urduca için yazı tipi",
   arabicFontSub: "Estedad veya Vazirmatn; Latin metin ve rakamlarda Geist kullanılır",
   pin: "Sabitle",
-  presentHint: "IP'ler, bağlantılar ve anahtarlar bulanıklaştırılır; ekranlar ve ekran görüntüleri için",
+  presentHint: "Ekranlar ve ekran görüntüleri için: IP'ler, alan adları, bağlantılar, anahtarlar, QR kodları, ödeme bilgileri ve müşteri mesajları örtülür. Kullanıcı adları, tarayıcının adres çubuğu ve yeni sekmede açılan sayfa görünür kalır",
   presentOff: "Sunum modundan çık",
   presentOn: "Sunum modu",
   presetNoc: "Ağ operatörü",

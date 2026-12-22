@@ -12,7 +12,7 @@ export function ErrText({ raw, className, compact, about }: { raw: string; class
   return (
     // a raw (untranslated) error is English: the block itself runs left to right, so a
     // clamp cuts its end, not its start
-    <div className={cx("text-[13px] leading-6", className)} dir={r.known ? undefined : "ltr"}>
+    <div data-log className={cx("text-[13px] leading-6", className)} dir={r.known ? undefined : "ltr"}>
       {r.known ? <span dir={r.dir}>{r.text}{r.fix && <span className="text-ink2">. {r.fix}</span>}</span> : <bdi dir="ltr" className="mono text-[12px] [overflow-wrap:anywhere]">{r.raw}</bdi>}
       {/* a space and no margin before it: on a line of its own it starts at the edge */}
       {r.known && !compact && <>{"\u2002"}<button type="button" className="link-btn text-[12px]" onClick={() => setOpen(!open)} aria-expanded={open}>{open ? t("errHide") : t("errDetails")}</button></>}

@@ -11,6 +11,7 @@ import { useI18n } from "../../lib/i18n";
 import { usePrefs } from "../../lib/prefs";
 import { landCells } from "../../lib/worldmap";
 import { regionName } from "../../lib/format";
+import { masked, onPresenting, presenting } from "../../lib/present";
 import { placeKey, serverColor } from "../Earth";
 import { useScene } from "./state";
 
@@ -216,7 +217,7 @@ export default function Globe({ height }: { height: number | string }) {
       }
     };
     const label = (g: CanvasRenderingContext2D, text: string, x: number, y: number, color: string) => {
-      const fa = /[؀-ۿ]/.test(text), tx = text; // names as they are (hosts stay lower case)
+      const fa = /[؀-ۿ]/.test(text), tx = presenting() ? masked(text) : text; // names as they are (hosts stay lower case)
       g.font = fa ? '500 13px "DVX Text", system-ui, sans-serif' : '500 11px "DVX Mono", ui-monospace, monospace';
       g.textBaseline = "middle";
       const tw = g.measureText(tx).width + 12, th = fa ? 22 : 19, bx = Math.max(4, Math.min(w - tw - 4, x + 12)), by = Math.max(4, Math.min(h - th - 4, y - th / 2));
@@ -240,6 +241,7 @@ export default function Globe({ height }: { height: number | string }) {
     ro.observe(el);
     const vis = () => wake();
     document.addEventListener("visibilitychange", vis);
+    const calm = onPresenting(() => draw(performance.now()));
     draw(performance.now());
     if (!reduced || view.current.to) wake();
 
@@ -269,7 +271,7 @@ export default function Globe({ height }: { height: number | string }) {
     c.addEventListener("pointermove", move);
     c.addEventListener("pointerup", up);
     return () => {
-      cancelAnimationFrame(raf); io.disconnect(); ro.disconnect(); document.removeEventListener("visibilitychange", vis);
+      cancelAnimationFrame(raf); io.disconnect(); ro.disconnect(); calm(); document.removeEventListener("visibilitychange", vis);
       c.removeEventListener("pointerdown", down); c.removeEventListener("pointermove", move); c.removeEventListener("pointerup", up);
     };
   }, [scene, land, servers, places, sel, select, reduced, lang, light]);

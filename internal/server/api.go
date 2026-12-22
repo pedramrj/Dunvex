@@ -315,6 +315,9 @@ func (s *Server) me(w http.ResponseWriter, r *http.Request) {
 	if a.Role == store.RoleReseller {
 		out["quota"] = s.quota(a, 0)
 	}
+	if a.Role == store.RoleOwner || a.Role == store.RoleAdmin {
+		out["names"] = s.ownNames() // the others see a server's name only inside a link
+	}
 	writeJSON(w, 200, out)
 }
 
