@@ -7,7 +7,7 @@ import { isRTL, percentParts, perSecondOf, unitsOf } from "../lib/langs";
 import { usePrefs } from "../lib/prefs";
 import { eventText } from "../lib/events";
 import type { Status } from "../lib/api";
-import { NO_ANSWER } from "../lib/conn";
+import { said } from "../lib/errors";
 
 // ================================================================= buttons
 
@@ -63,11 +63,11 @@ export function IconButton({ label, className, children, tone, tip = true, ...re
 }
 
 /** Opens a confirmation dialog before a destructive action. */
-export function ConfirmButton({ onConfirm, children, icon, size = "sm", title, body, className }: { onConfirm: () => void; children: ReactNode; icon?: ReactNode; size?: "sm" | "md"; title?: string; body?: string; className?: string }) {
+export function ConfirmButton({ onConfirm, children, icon, size = "sm", title, body, className, disabled }: { onConfirm: () => void; children: ReactNode; icon?: ReactNode; size?: "sm" | "md"; title?: string; body?: string; className?: string; disabled?: boolean }) {
   const confirm = useConfirm();
   const { t } = useI18n();
   return (
-    <Button size={size} variant="quiet" className={cx("hover:!text-bad hover:!bg-bad/10", className)} icon={icon}
+    <Button size={size} variant="quiet" className={cx("hover:!text-bad hover:!bg-bad/10", className)} icon={icon} disabled={disabled}
       onClick={async () => { if (await confirm({ title: title ?? String(children), body: body ?? t("confirmDelete"), danger: true })) onConfirm(); }}>
       {children}
     </Button>
@@ -440,12 +440,11 @@ export function Empty({ icon, title, hint, action }: { icon: ReactNode; title: s
 }
 
 export function ErrorState({ message, onRetry }: { message: string; onRetry?: () => void }) {
-  const { t } = useI18n();
-  if (message === NO_ANSWER) message = t("connNoAnswer");
+  const { t, lang } = useI18n();
   return (
     <div role="alert" className="flex flex-wrap items-center gap-3 rounded-2xl border border-bad/35 bg-bad/[.07] px-4 py-3 text-[13.5px]">
       <AlertTriangle className="size-5 text-bad shrink-0" />
-      <span className="flex-1 min-w-0 break-words">{message}</span>
+      <span className="flex-1 min-w-0 break-words">{said(message, lang)}</span>
       {onRetry && <Button size="sm" variant="ghost" icon={<RefreshCw className="size-3.5" />} onClick={onRetry}>{t("retry")}</Button>}
     </div>
   );
@@ -878,14 +877,13 @@ const ToastCtx = createContext<ToastFn>(() => {});
 export const useToast = () => useContext(ToastCtx);
 
 export function ToastProvider({ children }: { children: ReactNode }) {
-  const { t } = useI18n();
+  const { lang } = useI18n();
   const [items, setItems] = useState<{ id: number; msg: string; kind: "ok" | "error" | "info" }[]>([]);
   const push = useCallback<ToastFn>((msg, kind = "ok") => {
-    if (msg === NO_ANSWER) msg = t("connNoAnswer");
     const id = Date.now() + Math.random();
-    setItems((x) => [...x.slice(-3), { id, msg, kind }]);
+    setItems((x) => [...x.slice(-3), { id, msg: said(msg, lang), kind }]);
     setTimeout(() => setItems((x) => x.filter((i) => i.id !== id)), kind === "error" ? 6000 : 2800);
-  }, [t]);
+  }, [lang]);
   return (
     <ToastCtx.Provider value={push}>
       {children}

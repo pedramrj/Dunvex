@@ -23,6 +23,9 @@ export default {
   suPassword: "密码",
   suCode: "身份验证器应用中的 6 位数代码",
   suConfirm: "确认并继续",
+  suWrongPassword: "密码不正确",
+  suWrongCode: "验证码不正确",
+  suTooMany: "尝试次数过多，请过几分钟再试",
   spWeb: "订阅页面",
   spWebHint: "此对话来自订阅页面；回复会显示在那里，无需 Telegram 机器人。",
 } satisfies Partial<Dict>;

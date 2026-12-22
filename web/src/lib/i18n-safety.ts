@@ -25,6 +25,9 @@ export const safetyFa = {
   suPassword: "رمز عبور",
   suCode: "کد ۶ رقمی برنامهٔ احراز هویت",
   suConfirm: "تأیید و ادامه",
+  suWrongPassword: "رمز عبور درست نیست",
+  suWrongCode: "کد درست نیست",
+  suTooMany: "تلاش‌ها زیاد شد؛ چند دقیقهٔ دیگر دوباره امتحان کنید",
   spWeb: "صفحهٔ اشتراک",
   spWebHint: "این گفتگو از صفحهٔ اشتراک آمده است؛ پاسخ همان‌جا دیده می‌شود و به ربات تلگرام نیاز ندارد.",
 };
@@ -52,6 +55,9 @@ export const safetyEn: Record<keyof typeof safetyFa, string> = {
   suPassword: "Password",
   suCode: "6-digit code from your authenticator app",
   suConfirm: "Confirm and go on",
+  suWrongPassword: "The password is not right",
+  suWrongCode: "The code is not right",
+  suTooMany: "Too many attempts; try again in a few minutes",
   spWeb: "Subscription page",
   spWebHint: "This conversation came from the subscription page; the answer shows there and needs no Telegram bot.",
 };
