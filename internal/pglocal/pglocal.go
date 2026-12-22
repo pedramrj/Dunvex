@@ -427,9 +427,23 @@ func (c Cluster) AddTimescale(version string, out io.Writer) (restart bool, err 
 			return false, err
 		}
 	}
-	libs := c.Setting("shared_preload_libraries")
-	set := []string{"timescaledb.telemetry_level", "off", "timescaledb.max_background_workers", "8"}
+	workers, _ := strconv.Atoi(c.Setting("max_worker_processes"))
+	sql, restart := timescaleSettings(c.Setting("shared_preload_libraries"), workers)
+	if err := c.PSQL("postgres", sql); err != nil {
+		return false, err
+	}
+	return restart, nil
+}
+
+// timescaleSettings is the SQL that loads TimescaleDB at start and sets it up,
+// beside the libraries that are loaded already. PostgreSQL 16 and older keep a
+// setting of a library that is not loaded yet only when the session knows its
+// name: it is SET there first (once loaded, the second one cannot be).
+func timescaleSettings(libs string, workers int) (sql string, restart bool) {
+	own := []string{"timescaledb.telemetry_level", "off", "timescaledb.max_background_workers", "8"}
+	set := own
 	if !strings.Contains(libs, "timescaledb") {
+		sql = strings.ReplaceAll(alterSystem(own...), "ALTER SYSTEM ", "")
 		list := []string{}
 		for _, l := range strings.Split(libs, ",") {
 			if l = strings.TrimSpace(l); l != "" {
@@ -439,14 +453,11 @@ func (c Cluster) AddTimescale(version string, out io.Writer) (restart bool, err 
 		set = append(set, "shared_preload_libraries", strings.Join(append(list, "timescaledb"), ","))
 		restart = true
 	}
-	if n, _ := strconv.Atoi(c.Setting("max_worker_processes")); n < 16 {
+	if workers < 16 {
 		set = append(set, "max_worker_processes", "16")
 		restart = true
 	}
-	if err := c.PSQL("postgres", alterSystem(set...)); err != nil {
-		return false, err
-	}
-	return restart, nil
+	return sql + alterSystem(set...), restart
 }
 
 func installTimescale(pgVer, version string, out io.Writer) error {

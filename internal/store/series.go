@@ -81,7 +81,7 @@ func (s *Store) migrateSeries(ctx context.Context, conn *sql.Conn) error {
 	mode := seriesEngine(ctx, conn)
 	if mode == "" {
 		mode = "plain"
-		if timescaleReady(ctx, conn) {
+		if s.timescaleReady(ctx, conn) {
 			tx, err := conn.BeginTx(ctx, nil)
 			for i := 0; err == nil && i < len(metrics); i++ {
 				if _, err = tx.ExecContext(ctx, metrics[i].createTable(metrics[i].name+"_1m")); err == nil {
@@ -139,14 +139,22 @@ func seriesEngine(ctx context.Context, conn sqlRunner) string {
 	return "plain"
 }
 
+// What asks for the extension and what makes it; a test has its own.
+var (
+	timescaleAsk = `SELECT EXISTS(SELECT FROM pg_extension WHERE extname = 'timescaledb'),
+		EXISTS(SELECT FROM pg_available_extensions WHERE name = 'timescaledb')`
+	timescaleMake = `CREATE EXTENSION IF NOT EXISTS timescaledb`
+)
+
 // timescaleReady: the timescaledb extension is in the database (created now
 // when it can be) and is the full build, not the Apache-only one.
-func timescaleReady(ctx context.Context, conn *sql.Conn) bool {
+func (s *Store) timescaleReady(ctx context.Context, conn *sql.Conn) bool {
 	var have, avail bool
-	conn.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM pg_extension WHERE extname = 'timescaledb'),
-		EXISTS(SELECT FROM pg_available_extensions WHERE name = 'timescaledb')`).Scan(&have, &avail)
+	conn.QueryRowContext(ctx, timescaleAsk).Scan(&have, &avail)
 	if !have && avail {
-		_, err := conn.ExecContext(ctx, `CREATE EXTENSION IF NOT EXISTS timescaledb`)
+		// on a connection of its own: where the library is installed but not loaded
+		// at start, PostgreSQL ends the one that asks for it
+		_, err := s.DB.ExecContext(ctx, timescaleMake)
 		have = err == nil
 	}
 	if !have {

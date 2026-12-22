@@ -78,3 +78,25 @@ func TestTuning(t *testing.T) {
 		t.Fatal("a quote in a value is not escaped")
 	}
 }
+
+// PostgreSQL 16 and older take a setting of a library that is not loaded only
+// after the session has SET it; once it is loaded, some cannot be SET.
+func TestTimescaleSettings(t *testing.T) {
+	const own = "ALTER SYSTEM SET timescaledb.telemetry_level = 'off';\nALTER SYSTEM SET timescaledb.max_background_workers = '8';\n"
+	const first = "SET timescaledb.telemetry_level = 'off';\nSET timescaledb.max_background_workers = '8';\n"
+	for _, c := range []struct {
+		libs    string
+		workers int
+		want    string
+		restart bool
+	}{
+		{"", 8, first + own + "ALTER SYSTEM SET shared_preload_libraries = 'timescaledb';\nALTER SYSTEM SET max_worker_processes = '16';\n", true},
+		{"pg_stat_statements, auto_explain", 16, first + own + "ALTER SYSTEM SET shared_preload_libraries = 'pg_stat_statements,auto_explain,timescaledb';\n", true},
+		{"timescaledb", 16, own, false},
+		{"timescaledb,pg_cron", 8, own + "ALTER SYSTEM SET max_worker_processes = '16';\n", true},
+	} {
+		if got, restart := timescaleSettings(c.libs, c.workers); got != c.want || restart != c.restart {
+			t.Errorf("with %q and %d workers:\n%s(restart %v), want\n%s(%v)", c.libs, c.workers, got, restart, c.want, c.restart)
+		}
+	}
+}
