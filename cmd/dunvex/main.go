@@ -525,7 +525,9 @@ func setup(home string, args []string) error {
 		}
 	}
 	if fresh && *starter {
-		if list, _ := st.Inbounds(); len(list) == 0 {
+		if list, _ := st.Inbounds(); len(list) > 0 { // an installation that goes on: the installer opens their ports
+			fmt.Println("  ✓ starter inbounds:", starterLine(starterItems(list)))
+		} else {
 			fmt.Println("• Turning on the protocols that need no domain ...")
 			items := starterInbounds(st, starterEnv{
 				binDir: binDir,
