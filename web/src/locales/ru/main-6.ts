@@ -127,7 +127,7 @@ export default {
   ends: "Истекает",
   ofWord: "из",
   settingsFind: "Найти настройку",
-  liveMap: "Карта в реальном времени",
+  liveMap: "Онлайн-карта",
   liveMapSub: "Откуда подключается каждый пользователь и к какому серверу",
   mapLoading: "Загрузка карты…",
   mapUnknownCity: "Неизвестный город",

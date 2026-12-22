@@ -71,7 +71,7 @@ function diagnosticsText(d: Diagnostics | null, lang: string, theme: string) {
 function Out({ href, variant = "ghost", icon, children }: { href: string; variant?: "primary" | "ghost" | "soft" | "quiet"; icon?: ReactNode; children: ReactNode }) {
   const { t } = useI18n();
   return (
-    <a href={href} target="_blank" rel="noopener noreferrer" className={buttonClass(variant, "sm")}>
+    <a href={href} target="_blank" rel="noopener noreferrer" className={buttonClass(variant, "sm", "max-w-full min-h-8 py-1 !h-auto !whitespace-normal text-start [&>svg]:shrink-0")}>
       {icon}
       {children}
       <span className="sr-only">{t("rpNewTab")}</span>

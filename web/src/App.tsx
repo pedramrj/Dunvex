@@ -273,15 +273,15 @@ function Shell({ me, reload, onOut }: { me: Me; reload: () => void; onOut: () =>
         {!focus && (
           <nav className="md:hidden grid fixed bottom-0 inset-x-0 z-30 glass rounded-none border-x-0 border-b-0 pb-[env(safe-area-inset-bottom)] grid-cols-5">
             {items.slice(0, 4).map(({ page: p, key, icon: Icon }) => (
-              <a key={p} href={"#/" + p} aria-current={page === p ? "page" : undefined} className={cx("relative flex flex-col items-center justify-center gap-1 h-16 text-[11px] transition-colors", page === p ? "text-ink" : "text-ink3")}>
+              <a key={p} href={"#/" + p} aria-current={page === p ? "page" : undefined} className={cx("relative min-w-0 flex flex-col items-center justify-center gap-1 h-16 text-[11px] transition-colors", page === p ? "text-ink" : "text-ink3")}>
                 {page === p && <span className="absolute top-0 h-[3px] w-10 rounded-b-full brand-gradient" />}
                 {p === "support" && supportUnread > 0 && <span className="absolute top-2.5 [inset-inline-start:calc(50%+6px)] size-2 rounded-full bg-primary2 shadow-[0_0_8px_var(--primary)]" aria-hidden />}
-                <Icon className={cx("size-5", page === p && "text-primary2")} />
-                {t(key)}
+                <Icon className={cx("size-5 shrink-0", page === p && "text-primary2")} />
+                <span className="max-w-full px-0.5 truncate">{t(key)}</span>
               </a>
             ))}
-            <button onClick={() => setMobileNav(true)} className="flex flex-col items-center justify-center gap-1 h-16 text-[11px] text-ink3">
-              <Command className="size-5" />{t("more")}
+            <button onClick={() => setMobileNav(true)} className="min-w-0 flex flex-col items-center justify-center gap-1 h-16 text-[11px] text-ink3">
+              <Command className="size-5 shrink-0" /><span className="max-w-full px-0.5 truncate">{t("more")}</span>
             </button>
           </nav>
         )}
@@ -452,7 +452,7 @@ function Topbar({ page, arg, me, status, events, unread, markRead, onPalette, on
   const crumb: Key | undefined = arg === "new" ? "newUser" : page === "settings" ? settingsTabKey(arg) : page === "analytics" && arg ? (("anTab_" + arg) as Key) : undefined;
   return (
     <header className="sticky top-0 z-30 px-4 sm:px-6 lg:px-8 pt-3">
-      <div className="glass-strong rounded-2xl h-14 flex items-center gap-2 px-2.5 sm:px-3">
+      <div className="glass-strong rounded-2xl h-14 flex items-center gap-2 max-[345px]:gap-1 px-2.5 max-[345px]:px-1.5 sm:px-3">
         <span className="md:hidden flex items-center gap-2 ps-1"><Logo part="emblem" height={26} /></span>
         <nav aria-label="breadcrumb" className="hidden sm:flex items-center gap-2 min-w-0 text-[13px] ps-1.5">
           <a href="#/overview" className="text-ink3 hover:text-ink">Dunvex</a>
@@ -467,7 +467,7 @@ function Topbar({ page, arg, me, status, events, unread, markRead, onPalette, on
           <span className="hidden sm:inline"><Kbd>Ctrl K</Kbd></span>
         </button>
 
-        <div className="ms-auto flex items-center gap-1">
+        <div className="ms-auto flex items-center gap-1 max-[345px]:gap-0">
           {status && (
             <span className="hidden lg:inline-flex items-center gap-2 h-8 px-3 rounded-full text-[12px] bg-online/10 text-online border border-online/25 me-1">
               <Dot color="var(--ok)" pulse size={6} /><span className="num">{n(status.online)}</span> {t("online")}
