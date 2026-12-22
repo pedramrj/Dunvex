@@ -912,7 +912,7 @@ func TestDesktopStaysTheSame(t *testing.T) {
 		m := menu(size[0], size[1])
 		for i := range sections {
 			press(m, sectionKey(i))
-			shows(t, m, "M E N U", strings.ToUpper(strings.Join(strings.Split(strings.Fields(sections[i].name)[0], ""), " ")), "╭─", "DUNVEX")
+			shows(t, m, "┌─ menu ─", "┌─ dunvex › "+sections[i].name+" ─", "P O W E R E D   B Y   P E D R A M", " DUNVEX ")
 		}
 	}
 	m := menu(100, 30)

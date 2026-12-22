@@ -32,23 +32,32 @@ func rightWidth(w int) int {
 	return 0
 }
 
+// View is the whole screen, on the menu's own ground.
 func (m *model) View() string {
 	if m.w == 0 {
 		return ""
 	}
+	view := m.picture()
+	if m.opening > 1 {
+		view = tear(view, m.w, m.shake, m.opening-1)
+	}
+	return onGround(view, m.w)
+}
+
+func (m *model) picture() string {
 	if m.phone() {
 		return m.viewPhone()
 	}
-	bodyH := m.h - 4
+	bodyH := m.h - headRows - 1
 	nw, rw := navWidth(m.w), rightWidth(m.w)
 	cw := m.w - nw - rw
 	nav := pane("menu", nw, bodyH, m.navFocus, m.viewNav(nw-4))
-	center := pane(sections[m.sec].name, cw, bodyH, !m.navFocus, m.viewSection(cw-4, bodyH-2))
+	center := pane("dunvex › "+sections[m.sec].name, cw, bodyH, !m.navFocus, m.viewSection(cw-4, bodyH-2))
 	cols := []string{nav, center}
 	if rw > 0 {
 		cols = append(cols, pane("this server", rw, bodyH, false, m.viewServer(rw-4)))
 	}
-	screen := header(m.w, Version, m.headerState()) + "\n" + lipgloss.JoinHorizontal(lipgloss.Top, cols...) + "\n" + m.statusBar()
+	screen := header(m.w, m.name(false), Version, m.headerState()) + "\n" + lipgloss.JoinHorizontal(lipgloss.Top, cols...) + "\n" + m.statusBar()
 
 	if m.toast != "" {
 		screen = m.drawToast(screen)
@@ -80,7 +89,7 @@ func (m *model) headerState() string {
 		}
 		return led(colBad) + " " + stBad.Render(name)
 	}
-	return svc + "   " + core("xray", s.xray, s.needX) + "  " + core("sing-box", s.sbox, s.needS) + "   " + stPlat.Render(time.Now().Format("15:04:05"))
+	return svc + "   " + core("xray", s.xray, s.needX) + "  " + core("sing-box", s.sbox, s.needS) + "   " + stPale.Render(time.Now().Format("15:04:05"))
 }
 
 // ---------------------------------------------------------------- navigation
@@ -124,17 +133,13 @@ func (m *model) viewNav(w int) string {
 		gap := max(1, room-lipgloss.Width(c))
 		switch {
 		case i == m.navSel:
-			bg := colBar
+			on := lipgloss.NewStyle().Background(colSel) // the section on the screen; a badge while the keyboard is here
+			edge, mark, text, count := "▌", on.Foreground(colLight), on.Foreground(colText).Bold(true), on.Foreground(colMuted)
 			if m.navFocus {
-				bg = colSel
+				edge, mark, text, count = " ", stBadge, stBadge, stBadge
 			}
-			on := lipgloss.NewStyle().Background(bg)
-			lamp := on.Foreground(colElec).Render("●")
-			if !m.navFocus {
-				lamp = on.Foreground(colPlat2).Render("●")
-			}
-			lines = append(lines, lamp+on.Foreground(colDim).Render(" "+key+"  ")+on.Foreground(colText).Bold(true).Render(s.name)+
-				on.Render(strings.Repeat(" ", gap))+on.Foreground(colMuted).Render(c)+on.Render(strings.Repeat(" ", room+1-gap-lipgloss.Width(c))))
+			lines = append(lines, mark.Render(edge+key+"  ")+text.Render(s.name)+
+				count.Render(strings.Repeat(" ", gap)+c+strings.Repeat(" ", room+1-gap-lipgloss.Width(c))))
 		default:
 			lines = append(lines, " "+stFaint.Render(key)+"  "+stMuted.Render(s.name)+strings.Repeat(" ", gap)+stDim.Render(c)+" ")
 		}
@@ -332,7 +337,7 @@ func eventColour(e store.Event) lipgloss.Color {
 	case "limit", "user":
 		return colViolet
 	}
-	return colElec
+	return colSky
 }
 
 func (m *model) viewDash(w int) string {
@@ -346,11 +351,11 @@ func (m *model) viewDash(w int) string {
 		ram = []string{human(uint64(m.ram/100*float64(m.snap.memTotal))) + " / " + all, "of " + all, all}
 	}
 	// sub is the line under the figure, the fullest form first
-	gauge := func(name string, sub []string, figure string, colour []string, p float64, meter bool) string {
-		rows := pixels(figure, colour)
+	gauge := func(name string, sub []string, value string, colour []string, p float64, meter bool) string {
+		rows := pixels(value, colour)
 		// the large figures only when every gauge can show two digits and a percent sign
 		if cw-4 < 18 || lipgloss.Width(rows[0]) > cw-4 {
-			rows = []string{"", stBold.Render(figure), ""}
+			rows = []string{"", stBold.Render(value), ""}
 		}
 		lines := []string{head(name, cw-4).text}
 		lines = append(lines, rows...)
@@ -369,16 +374,16 @@ func (m *model) viewDash(w int) string {
 		online, of = "—", []string{"reading…"}
 	}
 	cards := lipgloss.JoinHorizontal(lipgloss.Top,
-		gauge("cpu", []string{cpus + " · live", cpus}, pct(m.cpu), metal, m.cpu, true), " ",
-		gauge("memory", ram, pct(m.ram), metal, m.ram, true), " ",
-		gauge("disk", []string{"root file system", "file system", "root"}, pct(m.disk), metal, m.disk, true), " ",
-		gauge("online", of, online, []string{"#7CF0B5", "#3AD48A", "#25A56A"}, pctOf(m.snap.online, len(m.snap.users)), false))
+		gauge("cpu", []string{cpus + " · live", cpus}, pct(m.cpu), figure, m.cpu, true), " ",
+		gauge("memory", ram, pct(m.ram), figure, m.ram, true), " ",
+		gauge("disk", []string{"root file system", "file system", "root"}, pct(m.disk), figure, m.disk, true), " ",
+		gauge("online", of, online, light, pctOf(m.snap.online, len(m.snap.users)), false))
 	lines := []string{cards, ""}
 
 	// live throughput, download and upload side by side
 	half := (w - 3) / 2
-	dl := areaChart(m.downH, half, 5, colElec, lipgloss.Color("#1E3B6E"))
-	ul := areaChart(m.upH, half, 5, colOK, lipgloss.Color("#1B4D37"))
+	dl := areaChart(m.downH, half, 5, colDown, colDownDeep)
+	ul := areaChart(m.upH, half, 5, colUp, colUpDeep)
 	label := ss
 	if half < 44 { // "D O W N L O A D  999.9 MB/s  peak 999.9 MB/s": by the width alone, or it would jump with the speed
 		label = tight
@@ -401,19 +406,19 @@ func (m *model) viewDash(w int) string {
 	// traffic in the last 24 hours, one column an hour
 	slots := m.hourlyTraffic()
 	lines = append(lines, heading(w, "traffic · 24 hours", stDim.Render("today ")+stBold.Render(human(uint64(m.snap.today))), stDim.Render("this month ")+stBold.Render(human(uint64(m.snap.month))))...)
-	lines = append(lines, columns(slots, w, 4, colElec)...)
+	lines = append(lines, columns(slots, w, 4)...)
 	lines = append(lines, stFaint.Render(hourAxis(len(slots), w)))
 
 	// users by status
 	lines = append(lines, "")
 	lines = append(lines, heading(w, "users",
 		pill(strconv.Itoa(st[store.StatusActive])+" active", colOK),
-		pill(strconv.Itoa(st[store.StatusPending])+" waiting", colCyan),
+		pill(strconv.Itoa(st[store.StatusPending])+" waiting", colSky),
 		pill(strconv.Itoa(st[store.StatusLimited])+" data used up", colWarn),
 		pill(strconv.Itoa(st[store.StatusExpired])+" ended", colBad),
 		pill(strconv.Itoa(st[store.StatusDisabled])+" off", colDim))...)
 	lines = append(lines, stack(w, []float64{float64(st[store.StatusActive]), float64(st[store.StatusPending]), float64(st[store.StatusLimited]), float64(st[store.StatusExpired]), float64(st[store.StatusDisabled])},
-		[]lipgloss.Color{colOK, colCyan, colWarn, colBad, colFaint}))
+		[]lipgloss.Color{colOK, colSky, colWarn, colBad, colFaint}))
 
 	// top users and protocols side by side when there is room
 	left, right := []string{}, []string{}
@@ -426,7 +431,7 @@ func (m *model) viewDash(w int) string {
 		mx := float64(m.snap.top[0].Bytes)
 		for _, t := range m.snap.top {
 			val := human(uint64(t.Bytes))
-			left = append(left, stText.Render(fmt.Sprintf("%-14s", trunc(t.Name, 14)))+" "+bar(float64(t.Bytes)/mx*100, max(6, lw-27), colElec)+" "+stMuted.Render(fmt.Sprintf("%9s", val)))
+			left = append(left, stText.Render(fmt.Sprintf("%-14s", trunc(t.Name, 14)))+" "+bar(float64(t.Bytes)/mx*100, max(6, lw-27), colLight)+" "+stMuted.Render(fmt.Sprintf("%9s", val)))
 		}
 	}
 	right = append(right, heading(lw, "protocols", stBold.Render(fmt.Sprintf("%d/%d", m.protocolsOn(), len(m.snap.inbounds)))+stDim.Render(" on"))...)
@@ -552,7 +557,7 @@ func statusColor(s string) lipgloss.Color {
 	case store.StatusActive:
 		return colOK
 	case store.StatusPending:
-		return colCyan
+		return colSky
 	case store.StatusLimited:
 		return colWarn
 	case store.StatusExpired:
@@ -671,9 +676,9 @@ func (m *model) viewUsers(w, h int) string {
 func famColor(group string) lipgloss.Color {
 	switch group {
 	case "reality":
-		return lipgloss.Color("#FF5A66")
+		return colRose
 	case "cdn":
-		return colElec
+		return colSky
 	case "udp":
 		return colWarn
 	}
@@ -746,7 +751,7 @@ func (m *model) viewProtocols(w int) string {
 			cell{"●", lipgloss.NewStyle().Foreground(famColor(group)), 1},
 			cell{remark, stText, name},
 			cell{proto, stMuted, kind},
-			cell{at, stCyan, port},
+			cell{at, stSky, port},
 			cell{engine, stDim, core},
 			on))
 	}
@@ -754,7 +759,7 @@ func (m *model) viewProtocols(w int) string {
 		lines = append(lines, "")
 		lines = append(lines, note(w, "no protocols yet · add them from the web panel")...)
 	}
-	lines = append(lines, "", " "+pill("Reality", famColor("reality"))+"   "+pill("CDN", colElec)+"   "+pill("UDP · QUIC", colWarn)+"   "+pill("classic", colOK), "")
+	lines = append(lines, "", " "+pill("Reality", famColor("reality"))+"   "+pill("CDN", famColor("cdn"))+"   "+pill("UDP · QUIC", famColor("udp"))+"   "+pill("classic", famColor("classic")), "")
 	return strings.Join(append(lines, note(w, "add or change protocols in the web panel · Protocols")...), "\n")
 }
 
@@ -783,7 +788,7 @@ func (m *model) viewAnalytics(w int) string {
 	}
 	lines = append(lines, "")
 	lines = append(lines, heading(w, "traffic · 14 days", stDim.Render("one column a day"))...)
-	lines = append(lines, columns(vals, w, 5, colElec)...)
+	lines = append(lines, columns(vals, w, 5)...)
 	lines = append(lines, stFaint.Render(dayAxis(a.days, w)))
 
 	// protocols and operators side by side
@@ -822,7 +827,7 @@ func (m *model) viewAnalytics(w int) string {
 		lines = append(lines, right...)
 	}
 	lines = append(lines, "")
-	lines = append(lines, heading(w, "users", pill(strconv.Itoa(a.newMonth)+" new this month", colElec), pill(strconv.Itoa(a.ending3)+" end within 3 days", colWarn), pill(strconv.Itoa(a.nearLimit)+" over 80% of their data", colBad))...)
+	lines = append(lines, heading(w, "users", pill(strconv.Itoa(a.newMonth)+" new this month", colLight), pill(strconv.Itoa(a.ending3)+" end within 3 days", colWarn), pill(strconv.Itoa(a.nearLimit)+" over 80% of their data", colBad))...)
 	lines = append(lines, "")
 	lines = append(lines, note(w, "every chart and drill-down is on the web panel · Analytics")...)
 	return strings.Join(lines, "\n")
@@ -1120,7 +1125,7 @@ func (m *model) viewNetwork(w int) string {
 	lines = append(lines, heading(w, "listening tcp ports")...)
 	line := " "
 	for _, p := range m.snap.listen {
-		chip := stCyan.Render(p) + "  "
+		chip := stSky.Render(p) + "  "
 		if lipgloss.Width(line)+lipgloss.Width(chip) > w {
 			lines = append(lines, line)
 			line = " "
@@ -1128,7 +1133,7 @@ func (m *model) viewNetwork(w int) string {
 		line += chip
 	}
 	lines = append(lines, line, "")
-	return strings.Join(append(lines, heading(w, "traffic now", stElec.Render("down "+human(uint64(m.down))+"/s"), stOK.Render("up "+human(uint64(m.up))+"/s"))...), "\n")
+	return strings.Join(append(lines, heading(w, "traffic now", stDown.Render("down "+human(uint64(m.down))+"/s"), stUp.Render("up "+human(uint64(m.up))+"/s"))...), "\n")
 }
 
 // loginLink is the address to open on the login card: the panel's, or the setup
@@ -1186,8 +1191,8 @@ func (m *model) viewServer(w int) string {
 		svc = pill("active", colOK) + stDim.Render(" "+since(s.since))
 	}
 	lines = append(lines, "",
-		center(stPlat.Bold(true).Render("Dunvex")+stDim.Render(" by ")+stPlat.Bold(true).Render("Pedram"), w),
-		center(stDim.Render(Version), w),
+		center(stBold.Render("DUNVEX")+stDim.Render("  "+Version), w),
+		center(stDim.Render("powered by ")+stPale.Render("Pedram"), w),
 		"",
 		row("service", svc),
 		row("xray", coreWord(s.xray, s.needX)),
@@ -1202,11 +1207,11 @@ func (m *model) viewServer(w int) string {
 		"",
 		ss("panel"))
 	for _, l := range strings.Split(ansi.Hardwrap(m.panel, w, true), "\n") {
-		lines = append(lines, stElec.Render(l))
+		lines = append(lines, stLight.Render(l))
 	}
 	lines = append(lines, "",
 		ss(fmt.Sprintf("cpu · last %ds", min(len(m.cpuH), w))),
-		spark(m.cpuH, w, colPlat2),
+		spark(m.cpuH, w, colLeaf),
 	)
 	return strings.Join(lines, "\n")
 }
@@ -1220,31 +1225,39 @@ func orDash(s string) string {
 
 // ---------------------------------------------------------------- status bar, toast, palette, modal
 
+// statusBar is the last row, like the installer's: what this is, how the server
+// does, and the keys. What finds no room is left out from the end.
 func (m *model) statusBar() string {
-	seg := func(bg lipgloss.Color, fg lipgloss.Color, bold bool, s string) string {
-		return lipgloss.NewStyle().Background(bg).Foreground(fg).Bold(bold).Padding(0, 1).Render(s)
-	}
-	svcFg := colOK
+	on := lipgloss.NewStyle().Background(colBar)
+	seg := func(c lipgloss.Color, s string) string { return on.Foreground(c).Padding(0, 1).Render(s) }
+	state := colOK
 	if m.snap.service != "active" {
-		svcFg = colBad
+		state = colBad
 	}
-	left := seg(colSel, colPlat, true, "DUNVEX") +
-		lipgloss.NewStyle().Background(colSurface).Foreground(svcFg).Padding(0, 0, 0, 1).Render("●") + seg(colSurface, colMuted, false, orDash(m.snap.service)) +
-		seg(colSurface, colElec, false, "down "+human(uint64(m.down))+"/s") +
-		seg(colSurface, colOK, false, "up "+human(uint64(m.up))+"/s")
-	switch {
-	case m.snap.silent:
-		left += seg(colSurface, colBad, false, fit(m.w-lipgloss.Width(left)-2, "database does not answer", "no database"))
-	case m.snap.ready:
-		left += seg(colSurface, colMuted, false, fmt.Sprintf("%d users · %d online", len(m.snap.users), m.snap.online))
+	left := []string{stBadge.Render(" DUNVEX "), on.Foreground(state).Render(" ●") + seg(colMuted, orDash(m.snap.service))}
+	if m.snap.silent {
+		left = append(left, seg(colBad, "database does not answer"))
 	}
-	right := seg(colSurface, colDim, false, keyHint("1-0", "sections", "?", "keys", "^p", "commands", "q", "quit"))
-	gap := m.w - lipgloss.Width(left) - lipgloss.Width(right)
-	if gap < 0 {
-		right = seg(colSurface, colDim, false, keyHint("?", "keys", "q", "quit"))
-		gap = max(0, m.w-lipgloss.Width(left)-lipgloss.Width(right))
+	left = append(left, seg(colDown, "down "+human(uint64(m.down))+"/s"), seg(colUp, "up "+human(uint64(m.up))+"/s"))
+	if m.snap.ready && !m.snap.silent {
+		left = append(left, seg(colMuted, fmt.Sprintf("%d users · %d online", len(m.snap.users), m.snap.online)))
 	}
-	return left + lipgloss.NewStyle().Background(colSurface).Render(strings.Repeat(" ", gap)) + right
+	keys := func(pairs ...string) string {
+		all := []string{}
+		for i := 0; i+1 < len(pairs); i += 2 {
+			all = append(all, on.Foreground(colLight).Bold(true).Render(pairs[i])+on.Foreground(colMuted).Render(" "+pairs[i+1]))
+		}
+		return on.Render(" ") + strings.Join(all, on.Render("   ")) + on.Render(" ")
+	}
+	right := keys("1-0", "sections", "?", "keys", "^p", "commands", "q", "quit")
+	room := func() int { return m.w - lipgloss.Width(strings.Join(left, "")) - lipgloss.Width(right) }
+	if room() < 0 {
+		right = keys("?", "keys", "q", "quit")
+	}
+	for room() < 0 && len(left) > 2 {
+		left = left[:len(left)-1]
+	}
+	return strings.Join(left, "") + on.Render(strings.Repeat(" ", max(0, room()))) + right
 }
 
 // toastRows is what the last action said, after its first word, in rows of w
@@ -1264,7 +1277,7 @@ func (m *model) drawToast(screen string) string {
 		bc, word = colBad, "failed"
 	}
 	text := stText.Render(strings.Join(m.toastRows("", min(70, m.w-16)), "\n"))
-	box := lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(colLine2).Padding(0, 1).
+	box := lipgloss.NewStyle().Border(lipgloss.NormalBorder()).BorderForeground(bc).Padding(0, 1).
 		Render(lipgloss.JoinHorizontal(lipgloss.Top, pill(word, bc)+"  ", text))
 	return overlay(screen, box, m.w-lipgloss.Width(box)-2, m.h-1-lipgloss.Height(box))
 }
@@ -1286,7 +1299,7 @@ func (m *model) viewPalette() string {
 		var r string
 		if i == m.psel {
 			on := lipgloss.NewStyle().Background(colSel)
-			r = on.Foreground(colElec).Render("●") + on.Foreground(colText).Bold(true).Render(" "+c.name+strings.Repeat(" ", gap)) + on.Foreground(colMuted).Render(c.key)
+			r = on.Foreground(colLight).Render("▌") + on.Foreground(colText).Bold(true).Render(" "+c.name+strings.Repeat(" ", gap)) + on.Foreground(colMuted).Render(c.key)
 		} else {
 			r = "  " + stText.Render(c.name) + strings.Repeat(" ", gap) + stDim.Render(c.key)
 		}
@@ -1296,13 +1309,13 @@ func (m *model) viewPalette() string {
 		lines = append(lines, stDim.Render("nothing matches"))
 	}
 	lines = append(lines, "", keyHint("↑↓", "choose", "enter", "run", "esc", "close"))
-	return lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(colPlat2).Padding(0, 1).Width(w).Render(strings.Join(lines, "\n"))
+	return lipgloss.NewStyle().Border(lipgloss.NormalBorder()).BorderForeground(colLeaf).Padding(0, 1).Width(w).Render(strings.Join(lines, "\n"))
 }
 
 func (m *model) viewModal() string {
 	md := m.modal
 	w := min(66, m.w-6)
-	accent := colPlat2
+	accent := colLeaf
 	if md.danger {
 		accent = colBad
 	}
@@ -1314,7 +1327,7 @@ func (m *model) viewModal() string {
 	switch md.kind {
 	case "help":
 		k := func(key, what string) string {
-			return " " + lipgloss.NewStyle().Foreground(colPlat).Bold(true).Width(13).Render(key) + stText.Render(what)
+			return " " + lipgloss.NewStyle().Foreground(colPale).Bold(true).Width(13).Render(key) + stText.Render(what)
 		}
 		lines = append(lines,
 			ss("anywhere"),
@@ -1355,7 +1368,7 @@ func (m *model) viewModal() string {
 			r := "  " + keycap(it.key) + " " + name + "  " + stDim.Render(it.desc)
 			if i == md.choice {
 				on := lipgloss.NewStyle().Background(colSel)
-				r = on.Foreground(colElec).Render("●") + " " + keycap(it.key) + on.Render(" ") + on.Foreground(colText).Bold(true).Render(it.name) + on.Render("  ") + on.Foreground(colMuted).Render(it.desc)
+				r = on.Foreground(colLight).Render("▌") + on.Render(" ") + keycap(it.key) + on.Render(" ") + on.Foreground(colText).Bold(true).Render(it.name) + on.Render("  ") + on.Foreground(colMuted).Render(it.desc)
 				r = padTo(r, w-6)
 			}
 			lines = append(lines, r)
@@ -1368,16 +1381,16 @@ func (m *model) viewModal() string {
 		btn := func(text string, on bool, c lipgloss.Color) string {
 			st := lipgloss.NewStyle().Padding(0, 2).Foreground(colMuted).Background(colBar)
 			if on {
-				st = st.Foreground(colText).Background(c).Bold(true)
+				st = st.Foreground(colGround).Background(c).Bold(true)
 			}
 			return st.Render(text)
 		}
 		ok := "Confirm"
-		okc := colBlue
+		okc := colLight
 		if md.danger {
 			ok, okc = "Yes, remove", colBad
 		}
-		lines = append(lines, "", btn("Cancel", md.choice == 0, colLine2)+"  "+btn(ok, md.choice == 1, okc), "", keyHint("←→", "choose", "enter", "confirm", "esc", "cancel"))
+		lines = append(lines, "", btn("Cancel", md.choice == 0, colPale)+"  "+btn(ok, md.choice == 1, okc), "", keyHint("←→", "choose", "enter", "confirm", "esc", "cancel"))
 	case "input":
 		if md.msg != "" {
 			lines = append(lines, stMuted.Render(md.msg), "")
@@ -1390,7 +1403,7 @@ func (m *model) viewModal() string {
 		}
 		lines = append(lines, keyHint("tab", "next field", "enter", "save", "esc", "cancel"))
 	}
-	return lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(accent).Padding(1, 2).Width(w).Render(strings.Join(lines, "\n"))
+	return lipgloss.NewStyle().Border(lipgloss.NormalBorder()).BorderForeground(accent).Padding(1, 2).Width(w).Render(strings.Join(lines, "\n"))
 }
 
 // coreWord is a core's state in a lamp and a word.

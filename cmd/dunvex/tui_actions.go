@@ -169,7 +169,7 @@ func (m *model) showLink(id int64) tea.Cmd {
 		return toastLater(m.toastAt)
 	}
 	link := subLink(m.st, m.panel, u.SubToken)
-	lines := []string{ss("subscription link"), stElec.Render(link), ""}
+	lines := []string{ss("subscription link"), stLight.Render(link), ""}
 	if m.h >= 40 {
 		for _, l := range qrLines(link) {
 			lines = append(lines, l)
@@ -236,7 +236,7 @@ var operatorNames = map[uint32]string{
 	43754: "Asiatech", 12880: "ITC", 48159: "TIC", 50810: "Mobinnet", 49100: "Pishgaman", 42337: "Respina", 25184: "Afranet", 24631: "Fanava",
 }
 
-var rankColours = []lipgloss.Color{"#3987E5", "#D95926", "#199E70", "#C98500", "#D55181", "#9085E9"}
+var rankColours = []lipgloss.Color{colSky, colLight, colViolet, colWarn, colRose, colLeaf}
 
 func readAnalytics(st *store.Store, users []*store.User) analyticsSnap {
 	var a analyticsSnap

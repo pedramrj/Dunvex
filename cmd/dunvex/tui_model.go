@@ -193,6 +193,12 @@ type model struct {
 	fromAt        time.Time
 	now           func() time.Time // the clock for that; a test has its own
 
+	// the disturbances of the picture: when the terminal was asked whether it is
+	// there, the pictures still to come of the opening and of the name, and the
+	// number of the next one
+	asked                   time.Time
+	opening, shaking, shake int
+
 	// what the menu does to the server; a test has its own
 	shell    func(name string, args ...string) (string, error)
 	running  func(bin string) bool
@@ -206,9 +212,9 @@ func newModel(home string, st *store.Store) *model {
 	pf := textinput.New()
 	pf.Prompt = "> "
 	pf.Placeholder = "Type to filter"
-	pf.PromptStyle = stCyan
+	pf.PromptStyle = stSky
 	pf.PlaceholderStyle = stDim
-	sp := spinner.New(spinner.WithSpinner(spinner.MiniDot), spinner.WithStyle(stCyan))
+	sp := spinner.New(spinner.WithSpinner(spinner.MiniDot), spinner.WithStyle(stSky))
 	m := &model{home: home, st: st, navFocus: true, filter: f, pfilter: pf, spin: sp, panel: "…", now: time.Now,
 		shell: shell, running: procRunning, programs: corePrograms}
 	m.logCh = make(chan string, 256)
@@ -216,7 +222,7 @@ func newModel(home string, st *store.Store) *model {
 }
 
 func (m *model) Init() tea.Cmd {
-	return tea.Batch(m.sampleCmd(), m.snapCmd(), m.startLogs(), m.panelCmd(), m.spin.Tick)
+	return tea.Batch(m.sampleCmd(), m.snapCmd(), m.startLogs(), m.panelCmd(), m.spin.Tick, startGlitches())
 }
 
 func (m *model) sampleCmd() tea.Cmd {
@@ -584,7 +590,7 @@ func field(placeholder, value string) textinput.Model {
 	t.Placeholder = placeholder
 	t.SetValue(value)
 	t.Prompt = "› "
-	t.PromptStyle = stCyan
+	t.PromptStyle = stSky
 	t.Width = 34
 	return t
 }
@@ -723,13 +729,21 @@ func (m *model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.spin, c = m.spin.Update(msg)
 		return m, c
 
+	case askMsg:
+		return m, m.ask()
+
+	case glitchMsg:
+		return m, m.glitch()
+
 	case tea.MouseMsg:
+		m.opening = min(m.opening, 1)
 		return m, m.mouse(msg)
 
 	case tea.KeyMsg:
+		m.opening = min(m.opening, 1)
 		return m, m.key(msg)
 	}
-	return m, nil
+	return m, m.heard(msg)
 }
 
 func push(h []float64, v float64) []float64 {
@@ -1037,8 +1051,8 @@ func (m *model) mouse(e tea.MouseMsg) tea.Cmd {
 		if e.Action != tea.MouseActionPress {
 			return nil
 		}
-		// the sections start below the header (3 lines), the frame and an empty line
-		row := e.Y - 3 - 2
+		// the sections start below the header, the frame and an empty line
+		row := e.Y - headRows - 2
 		if e.X < navWidth(m.w) && row >= 0 && row < len(sections) {
 			m.navSel, m.sec, m.itemSel, m.navFocus = row, section(row), 0, true
 		}
