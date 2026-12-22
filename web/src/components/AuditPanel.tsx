@@ -78,9 +78,9 @@ export function AuditPanel({ className }: { className?: string }) {
                   <span className="ms-auto text-[11.5px] text-ink3 whitespace-nowrap">{ago(e.at, lang)}</span>
                 </summary>
                 <div className="mt-2 grid gap-1.5 text-[12px] text-ink3 ps-1">
-                  {e.changes && <p className="leading-6 break-words sensitive" dir="ltr">{e.changes}</p>}
-                  {e.detail && <p className="mono leading-6 break-all sensitive" dir="ltr">{e.detail}</p>}
-                  <p dir="ltr" className="mono">{new Date(e.at * 1000).toISOString().replace("T", " ").slice(0, 19)} UTC · {e.status} · <span className="sensitive">{e.ip}</span> · {e.requestId}</p>
+                  {e.changes && <p className="leading-6 break-words sensitive ui-edge" dir="ltr">{e.changes}</p>}
+                  {e.detail && <p className="mono leading-6 break-all sensitive ui-edge" dir="ltr">{e.detail}</p>}
+                  <p dir="ltr" className="mono ui-edge">{new Date(e.at * 1000).toISOString().replace("T", " ").slice(0, 19)} UTC · {e.status} · <span className="sensitive">{e.ip}</span> · {e.requestId}</p>
                 </div>
               </details>
             </li>

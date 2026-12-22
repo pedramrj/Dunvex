@@ -219,11 +219,15 @@ export function FilteringPage() {
         </div>
       </div>
 
-      <div className="sticky bottom-3 z-10 mt-[var(--gap)] flex flex-wrap items-center gap-3 rounded-2xl glass edge px-4 py-3">
-        <p className="text-[12.5px] text-ink3 flex items-center gap-2 min-w-0"><Ban className="size-4 shrink-0" /><span>{t("fltCoverage")}</span></p>
-        <span className="ms-auto" />
-        {dirty && <span className="text-[12.5px] text-warn">{t("fltUnsaved")}</span>}
-        <Button variant="primary" loading={busy === "save"} onClick={save}>{t("save")}</Button>
+      {/* the glass is position:relative, so the part that sticks is its wrapper; a phone reads the note above it */}
+      <p className="sm:hidden mt-[var(--gap)] px-1 text-[12.5px] text-ink3 flex gap-2"><Ban className="size-4 shrink-0 mt-0.5" /><span>{t("fltCoverage")}</span></p>
+      <div className="sticky above-tabs z-10 mt-[var(--gap)]">
+        <div className="flex flex-wrap items-center gap-3 rounded-2xl glass edge px-4 py-3">
+          <p className="max-sm:hidden text-[12.5px] text-ink3 flex items-center gap-2 min-w-0"><Ban className="size-4 shrink-0" /><span>{t("fltCoverage")}</span></p>
+          <span className="ms-auto" />
+          {dirty && <span className="text-[12.5px] text-warn">{t("fltUnsaved")}</span>}
+          <Button variant="primary" loading={busy === "save"} onClick={save}>{t("save")}</Button>
+        </div>
       </div>
 
       <Dialog open={!!preview} onClose={() => setPreview(null)} wide
