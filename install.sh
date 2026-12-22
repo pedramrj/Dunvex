@@ -26,6 +26,12 @@ HOME_DIR="/usr/local/dunvex"
 BIN="/usr/local/bin/dunvex"
 UNIT="/etc/systemd/system/dunvex.service"
 LOG="$(mktemp /tmp/dunvex-install.XXXXXX)"
+if ! head -c 65536 /dev/zero >"$LOG" 2>/dev/null; then
+  rm -f "$LOG"
+  echo "No space left in /tmp: make some room there, and run this again." >&2
+  exit 1
+fi
+: >"$LOG"
 
 # ================================================================= terminal look
 # Fancy mode needs a real terminal with 256 colours and a UTF-8 locale.
@@ -56,20 +62,26 @@ fi
 cursor_off() { [ "$FANCY" = 1 ] && printf '\e[?25l' || true; }
 cursor_on() { [ "$FANCY" = 1 ] && printf '\e[?25h%s' "$R" || true; }
 cleanup() {
-  local tag=""
+  local rc=$? tag=""
+  set +e # a terminal that is gone takes no more words, and the rest is still to be done
+  trap '' INT TERM HUP # nothing breaks into this
   if [ "${CON:-0}" = 1 ]; then # it ends in the middle of a step
     [ "$NOW" -lt 0 ] || tag=" at ${TAGS[NOW]}"
     con_close || true
+    if [ $rc -lt 129 ]; then printf '\n'; log_show; fi # not by a signal: the reason is there
     printf '\n  %s%s Stopped%s.%s Run the same command again to go on.\n\n' "$RED" "$NO" "$tag" "$R"
   fi
   cursor_on
+  [ -z "$FETCHING" ] || kill "$FETCHING" 2>/dev/null || true
   rm -f "$LOG" "$LOG.out"
+  [ -z "$TMP" ] || rm -rf "$TMP"
 }
+FETCHING="" TMP="" # the download that runs, and its folder
 trap cleanup EXIT
-trap 'cursor_on; [ "${CON:-0}" = 1 ] || echo; exit 130' INT TERM
-trap 'exec >/dev/null 2>&1; exit 129' HUP
+stops() { trap 'cursor_on; echo; exit 130' INT TERM; trap 'exec >/dev/null 2>&1; exit 129' HUP; }
+stops
 
-SKIP=0
+SKIP=0 STOP=0
 key_pressed() { # any key skips the animations
   [ "$SKIP" = 1 ] && return 0
   if [ -r /dev/tty ] && read -rsn1 -t 0.005 _ </dev/tty 2>/dev/null; then SKIP=1; return 0; fi
@@ -293,16 +305,19 @@ step_bad() {
   for p in "${BROKEN[@]}"; do flow "$under  " "$RED" "$p" "$under$NO "; done
 }
 step_fail() {
-  local l under='  │ '
   if [ "$CON" = 1 ]; then con_alarm "$1" "$2" "${3:-step failed}"; con_close; fi
   printf '\r\e[K%s %s%s%s\n' "$(step_head "$1" "$2")" "$RED" "$NO" "$R"
-  narrow || under='      │ '
-  log_end | while IFS= read -r l || [ -n "$l" ]; do flow "$under" "$DIM" "${l//[$'\t\r']/ }"; done
+  log_show
   die "${3:-step failed}"
 }
 LOG_FROM=0 # where the running step's part of the log begins
 log_end() { # its last lines, without what was meant for the console
   tail -c +$((LOG_FROM + 1)) "$LOG" | sed -n $'s/^\036\\$ /$ /; /^\036/!p' | tail -n 15
+}
+log_show() {
+  local l under='  │ '
+  narrow || under='      │ '
+  log_end | while IFS= read -r l || [ -n "$l" ]; do flow "$under" "$DIM" "${l//[$'\t\r']/ }"; done
 }
 step_run() { # step_run TAG label mark seconds: the step while it runs, drawn over and over in one line
   local time free=$((COLS - 24))
@@ -322,7 +337,7 @@ task() {
   : >"$LOG"
   if [ "$FANCY" != 1 ]; then
     printf '  [%02d/%02d] %s %s ... ' "$STEP_N" "$STEP_T" "$tag" "$label"
-    if "$@" >>"$LOG" 2>&1; then
+    if (trap '' HUP; "$@") >>"$LOG" 2>&1; then
       echo "ok"; broken_parts
       if [ ${#BROKEN[@]} -gt 0 ]; then printf "        $NO %s\n" "${BROKEN[@]}"; fi
       return 0
@@ -379,7 +394,7 @@ download() { # download <url> <file> TAG "label": live bar with size and speed
   fi
   cursor_off
   curl -fsSL --retry 3 -o "$out" "$url" >>"$LOG" 2>&1 &
-  pid=$!
+  pid=$! FETCHING=$!
   while kill -0 "$pid" 2>/dev/null; do
     size=$(stat -c %s "$out" 2>/dev/null || echo 0)
     el=$((SECONDS - t0)); [ $el -lt 1 ] && el=1
@@ -397,6 +412,7 @@ download() { # download <url> <file> TAG "label": live bar with size and speed
     sleep 0.1
   done
   cursor_on
+  FETCHING=""
   if wait "$pid"; then step_ok "$tag" "$label" "$(human "$(stat -c %s "$out")") · $((SECONDS - t0))s"
   else step_fail "$tag" "$label" "download failed: $url"; fi
 }
@@ -471,9 +487,10 @@ con_pause() { # con_pause seconds: the time between two pictures; on a slow line
   while :; do
     k="" rc=0
     IFS= read -rsd '' -t "$1" k </dev/tty 2>/dev/null || rc=$?
+    [ $STOP = 0 ] || exit $STOP
     [ $rc -gt 128 ] || [ -n "$k" ] || sleep "$1"
     KEYS+=$k
-    while [[ $KEYS == *$'\e[0n'* ]]; do KEYS=${KEYS/$'\e[0n'/}; ASKED=$((ASKED - 1)) HEARD=1 DEAF=0; done
+    while [[ $KEYS == *$'\e[0n'* ]]; do KEYS=${KEYS/$'\e[0n'/}; ASKED=$((ASKED - 1)) ASK=1 HEARD=1 DEAF=0; done
     case $KEYS in '' | $'\e' | $'\e[' | $'\e[0') ;; *) SKIP=1 KEYS="" ;; esac # any key: no more pauses for the eye
     [ $ASK = 1 ] && [ $ASKED -gt 3 ] || return 0
     n=$((n + 1))
@@ -921,7 +938,7 @@ con_live() { # con_live got total: a download as a line that changes
   local w=$((RW - 26)) f t
   [ $w -le 30 ] || w=30
   [ $w -ge 6 ] || w=6
-  f=$(($1 * w / $2)); [ $f -le $w ] || f=$w
+  f=$(($1 * w / $2)); [ $f -le $w ] || f=$w; [ $f -ge 0 ] || f=0
   con_mb "$1"; t=${REPLY% MB}; con_mb "$2"
   printf -v LIVE '[%s%s]%4d%%  %s/%s' "${FULL:0:f}" "${DOTS:0:w - f}" $(($1 * 100 / $2)) "$t" "$REPLY"
   LIVE=${LIVE//█/=}
@@ -948,14 +965,16 @@ con_read() { # what the running command has written since the last picture
   [ $PART -le 990 ] || PART=990
 }
 
+con_turned() { # the window may have another size now, or the phone was turned; a trap for that would end a "wait" as if its command had failed
+  local r c
+  read -r r c < <(stty size </dev/tty 2>/dev/null) || return 0
+  [ "$r $c" != "$ROWS $COLS" ] && [ "${c:-0}" -gt 20 ] && [ "$r" -gt 5 ] || return 0
+  ROWS=$r COLS=$c NEW=1
+}
+
 con_tick() { # one more picture
   T=$((T + 1))
-  if [ $SIZED = 1 ]; then # the window has another size now, or the phone was turned
-    SIZED=0 NEW=1
-    read -r ROWS COLS < <(stty size </dev/tty 2>/dev/null) || true
-    [ "${COLS:-0}" -gt 20 ] 2>/dev/null || COLS=80
-    [ "${ROWS:-0}" -gt 5 ] 2>/dev/null || ROWS=24
-  fi
+  [ $((T % 5)) != 0 ] || con_turned
   [ $OPEN -ge 99 ] || OPEN=$((OPEN + 2)) # at first the steps come one after another
   con_read
   if [ $NEW = 1 ]; then NEW=0; con_all; fi
@@ -1027,7 +1046,7 @@ con_task() { # con_task TAG label command...
   shift 2
   con_runs "$tag" || con_begin "$tag" "$label"
   [ "$tag" != CORES ] || WANT=$CORE_PARTS
-  (trap '' HUP; DUNVEX_SHOW=1 "$@") >>"$LOG" 2>&1 7<&- & # it goes on to its end when the connection breaks
+  (trap '' HUP; DUNVEX_SHOW=1 "$@") >>"$LOG" 2>&1 7<&- 9>&- & # it goes on to its end when the connection breaks
   pid=$!
   con_wait "$pid"
   wait "$pid" || step_fail "$tag" "$label" "$label failed"
@@ -1037,7 +1056,7 @@ con_task() { # con_task TAG label command...
 con_hear() { # con_hear VAR command...: what a command says, while the screen lives on
   local var=$1 pid rc=0
   shift
-  "$@" >"$LOG.out" 2>>"$LOG" 7<&- &
+  "$@" >"$LOG.out" 2>>"$LOG" 7<&- 9>&- &
   pid=$!
   con_wait "$pid"
   wait "$pid" || rc=$?
@@ -1052,8 +1071,8 @@ con_download() { # con_download url file TAG label
   con_begin "$tag" "$label"
   con_say '$' "curl -fLO $url"
   con_hear total file_size "$url" || true
-  curl -fsSL --retry 3 -o "$out" "$url" >>"$LOG" 2>&1 7<&- &
-  pid=$!
+  curl -fsSL --retry 3 -o "$out" "$url" >>"$LOG" 2>&1 7<&- 9>&- &
+  pid=$! FETCHING=$!
   while alive "$pid"; do
     if [ $((T % 3)) = 0 ]; then
       size=$(stat -c %s "$out" 2>/dev/null || echo 0)
@@ -1064,6 +1083,7 @@ con_download() { # con_download url file TAG label
     fi
     con_tick
   done
+  FETCHING=""
   wait "$pid" || step_fail "$tag" "$label" "download failed: $url"
   con_mb "$(stat -c %s "$out")"; t=$REPLY
   PARTS[n]="$NOW|ok|${url##*/}   $t"
@@ -1086,7 +1106,7 @@ con_intro() { # the installer's own code is written over the whole screen; the p
   while IFS= read -r l; do lines+=("${l//$'\t'/  }"); done < <(if [ "${MODE:-}" = node ]; then declare -f do_node; else declare -f do_install; fi; declare -f fetch_binary db_step write_unit)
   con_foot all
   for ((i = 0; i < ${#lines[@]} && y < ROWS; )); do
-    for ((k = 0; k < 2 && y < ROWS; k++)); do
+    for ((k = 0; k < 2 && y < ROWS && i < ${#lines[@]}; k++)); do
       l=${lines[i]:0:COLS - 8} i=$((i + 1))
       con_spans "$l"; con_line "$REPLY" ${#l}
       printf -v g '%4d  ' $i
@@ -1120,7 +1140,7 @@ con_intro() { # the installer's own code is written over the whole screen; the p
 con_open() { # the screen opens; without room for it, the banner and the lines are the look
   local i
   con_fits || { banner; return 0; }
-  CON=1 ALARM=0 T=0 NOW=-1 SHARE=0 GOAL=0 PART=-1 WANT=0 DONE=0 PCT=0 T0=$SECONDS BEGAN=$SECONDS BORN=0 OPEN=0 NEW=1 SIZED=0
+  CON=1 ALARM=0 T=0 NOW=-1 SHARE=0 GOAL=0 PART=-1 WANT=0 DONE=0 PCT=0 T0=$SECONDS BEGAN=$SECONDS BORN=0 OPEN=0 NEW=1
   ASK=1 ASKED=0 HEARD=0 DEAF=0 KEYS="" B="" FOOT="" INFO="" INFO_OPEN=0 INFO_REST="" LOG_REST="" LIVE="" LIVE_WAS="" FLASH=-1 FLASHED=0
   SHOCK=-1 QUIET=60 BLINK=0 CURSOR_ROW="" CODE_NEW=0 CODE_W=0 SPAN_OF="" CH=0 TYPED=0 TYPING="" TITLE="" LOG_FROM=0
   PARTS=() OUTPUT=() OUTPUT_WAIT=() MILES=() MILE=0 MILE_T0=$SECONDS BEGUN=0
@@ -1132,10 +1152,12 @@ con_open() { # the screen opens; without room for it, the banner and the lines a
   if [ -r /etc/os-release ]; then WHERE+="   $(. /etc/os-release && echo "${ID:-linux} ${VERSION_ID:-}")"; fi
   WHERE+="   $ARCH"
   con_size; con_paint; con_open_code install.sh
-  exec 7<"$LOG"
+  exec 7<"$LOG" 9>&2 2>>"$LOG" # what goes wrong in the installer itself is not lost with the screen
   TTY=$(stty -g </dev/tty 2>/dev/null) || TTY=""
-  stty -echo -icanon </dev/tty 2>/dev/null || true
-  trap 'SIZED=1' WINCH
+  stty -echo -icanon -ixon susp undef quit undef </dev/tty 2>/dev/null || true # Ctrl+S and Ctrl+Z would leave a picture that stands still
+  # a trap that ends the script in the middle of its work can bring bash down: they only take a note, and con_pause ends it
+  trap 'STOP=130' INT TERM
+  trap 'exec >/dev/null 2>&1; STOP=129' HUP
   printf '\e[?1049h\e[?25l%s\e[2J' "$K"
   con_intro
 }
@@ -1172,6 +1194,7 @@ con_finish() { # con_finish title text: everything is done
   local i more=""
   [ "$CON" = 1 ] || return 0
   NOW=-1
+  trap 'SKIP=1' INT TERM # there is nothing left to stop
   [ $RX -gt 2 ] || con_all # the steps alone need less of a phone's screen
   case ${#PROBLEMS[@]} in 0) ;; 1) more="one part is missing" ;; *) more="${#PROBLEMS[@]} parts are missing" ;; esac
   for ((i = 0; i < 14 && SKIP == 0 && SHARE < 1000; i++)); do T=$((T + 1)); con_steps; con_bar; con_foot; flush; con_pause 0.05; done
@@ -1179,6 +1202,7 @@ con_finish() { # con_finish title text: everything is done
   con_word 48 "$1" "$2" "$more"
   for ((i = 0; i < 16 && SKIP == 0; i++)); do con_pause 0.08; done
   con_close
+  stops
 }
 
 con_alarm() { # con_alarm TAG label why: the step that everything stops at
@@ -1196,12 +1220,12 @@ con_alarm() { # con_alarm TAG label why: the step that everything stops at
 con_close() { # back to the normal screen, where the steps stay as lines
   local i p n=0
   [ "$CON" = 1 ] || return 0
-  CON=0 SKIP=1
+  trap '' INT TERM HUP
+  CON=0 SKIP=1 STOP=0
   while [ $HEARD = 1 ] && [ $ASKED -gt 0 ] && [ $n -lt 12 ]; do n=$((n + 1)); con_pause 0.08; done # no answer may end up in the shell's line
-  trap - WINCH
-  printf '\e[0m\e[?1049l\e[?25h'
+  printf '\e[0m\e[2J\e[H\e[?1049l\e[?25h' # a terminal without a second screen has the picture on its only one
   [ -z "$TTY" ] || stty "$TTY" </dev/tty 2>/dev/null || true
-  exec 7<&-
+  exec 7<&- 2>&9 9>&-
   if [ $INFO_OPEN = 1 ]; then exec 8<&-; INFO_OPEN=0; fi
   banner_text
   for ((i = 0; i < ${#TAGS[@]}; i++)); do
@@ -1282,7 +1306,6 @@ find_release() { # find_release [the version that is here]: the one to install, 
   step_ok RELEASE "latest release" "${1:+$1 → }$TAG"
 }
 
-TMP=""
 # keep_previous: the binary being replaced stays as $BIN.previous, with the marker
 # the new version clears once it has run for a while; one that keeps failing to
 # come up puts the previous one back by itself (internal/selfupdate)
@@ -1297,7 +1320,6 @@ fetch_binary() { # download, verify and install the dunvex binary for $TAG ("sta
   local place="&& mv -f '$BIN.new' '$BIN'"
   [ "${1:-}" = stage ] && place=""
   if [ -n "${DUNVEX_BINARY:-}" ]; then # offline: a binary already on this server
-    [ -x "$DUNVEX_BINARY" ] || die "DUNVEX_BINARY is not an executable file: $DUNVEX_BINARY"
     STEP_N=$((STEP_N + 1)); step_ok FETCH "local binary" "$DUNVEX_BINARY"
     STEP_N=$((STEP_N + 1)); step_ok VERIFY "checksum" "skipped for a local file"
     [ "${1:-}" = stage ] || keep_previous
@@ -1316,7 +1338,7 @@ fetch_binary() { # download, verify and install the dunvex binary for $TAG ("sta
   TASK_NOTE="sha256 match" task VERIFY "checksum" bash -c "cd '$TMP' && sha256sum -c '$name.sha256'"
   [ "${1:-}" = stage ] || keep_previous
   task UNPACK "install binary" bash -c "tar -xzf '$TMP/$name' -C '$TMP' && install -m 0755 '$TMP/dunvex' '$BIN.new' $place"
-  rm -rf "$TMP"
+  rm -rf "$TMP"; TMP=""
 }
 
 run_cmd() { # what the service runs: the panel, or a node for another panel
@@ -1424,7 +1446,8 @@ missing_parts() { # how to get what an installation went on without
   [ -z "$cores" ] || tip "$RED$NO" "missing: $cores" "$W$BD" "dunvex core install"
 }
 
-info_value() { sed -n "s/.*$1: *//p" "$HOME_DIR/install-info.txt" | head -n1 | tr -d ' '; }
+LOGIN="" # how to get in, as the program says it
+info_value() { sed -n "s/.*$1: *//p" <<<"$LOGIN" | head -n1 | tr -d ' '; }
 
 clock_note() { # NTP gets no answer here: say once that Dunvex keeps the clock (nothing is installed for it)
   local note
@@ -1437,8 +1460,9 @@ clock_note() { # NTP gets no answer here: say once that Dunvex keeps the clock (
 finale_install() {
   local url user pass ready setup qr_target code="" qrw=33
   con_finish "ACCESS GRANTED" "Dunvex is online"
+  LOGIN+=$'\n'$(cat "$HOME_DIR/install-info.txt" 2>/dev/null) || true
   url=$(info_value Panel); user=$(info_value Username); pass=$(info_value Password); setup=$(info_value Setup)
-  ready=$(sed -n 's/.*starter inbounds: *//p' "$HOME_DIR/install-info.txt" | head -n1 | sed 's/ *( */ :/g; s/ *)//g; s/port //g')
+  ready=$(sed -n 's/.*starter inbounds: *//p' <<<"$LOGIN" | head -n1 | sed 's/ *( */ :/g; s/ *)//g; s/port //g')
   narrow && ready=${ready// + / · } # so that it breaks between two protocols
   qr_target=${setup:-$url}
   printf '\n'
@@ -1480,6 +1504,12 @@ finale_install() {
 }
 
 # ================================================================= commands
+into() { # into file command...: what that command prints goes to a file that only root can read
+  local f=$1
+  shift
+  (umask 077; "$@" >"$f")
+}
+
 installed() { [ -x "$BIN" ] && [ -f "$UNIT" ] && { [ -f "$HOME_DIR/data.db" ] || [ -f "$HOME_DIR/db.dsn" ]; }; }
 
 move_data() { # data.db into PostgreSQL with the service stopped; on a failure the old version starts again
@@ -1519,9 +1549,17 @@ steps_ahead() { # the steps of a first installation; the weights are about their
     DB "database" 60 CORES "$cores" 25 TUNE "network tuning" 1 SHIELD "firewall" 1 SERVICE "start service" 3
 }
 
+# still_open what command...: an installation may have ended unseen, its connection broken. As long as nobody has used the way
+# into the new panel, or the new server's token, the same command shows it again.
+still_open() {
+  LOGIN=$(DUNVEX_HOME="$HOME_DIR" "$BIN" "${@:2}" 2>/dev/null) || LOGIN=""
+  [[ $LOGIN == *"$1: "* ]]
+}
+
 do_install() {
   if installed; then
     do_update
+    if still_open Setup info; then finale_install; fi
     return
   fi
   steps_ahead
@@ -1540,7 +1578,7 @@ do_install() {
   [ -n "${DUNVEX_PASS:-}" ] && args+=(--pass "$DUNVEX_PASS")
   export DUNVEX_HOME="$HOME_DIR"
   INFO="$HOME_DIR/install-info.txt"; rm -f "$INFO"
-  TASK_NOTE="cores + geoip + 8 protocols" task CORES "cores and admin" bash -c "umask 077; '$BIN' setup ${args[*]:-} > '$HOME_DIR/install-info.txt'"
+  TASK_NOTE="cores + geoip + 8 protocols" task CORES "cores and admin" into "$INFO" "$BIN" setup ${args[@]+"${args[@]}"}
   INFO=""
   chmod 600 "$HOME_DIR/install-info.txt"
   TASK_NOTE="bbr · fq · fast open" task TUNE "network tuning" tune_network
@@ -1560,8 +1598,8 @@ do_install() {
 finale_node() {
   local agent token
   con_finish "NODE READY" "waiting for its panel"
-  agent=$(sed -n 's/.*Agent: *//p' "$HOME_DIR/node-info.txt" | head -n1 | tr -d ' ')
-  token=$(sed -n 's/.*Token: *//p' "$HOME_DIR/node-info.txt" | head -n1 | tr -d ' ')
+  LOGIN+=$'\n'$(cat "$HOME_DIR/node-info.txt" 2>/dev/null) || true
+  agent=$(info_value Agent); token=$(info_value Token)
   printf '\n'
   {
     echo "AGENT|$agent (mutual TLS)"
@@ -1606,7 +1644,7 @@ do_node() { # a server that runs protocols for a panel elsewhere
       DUNVEX_HOME="$HOME_DIR" "$BIN" node init --no-cores --join "$join" >/dev/null || die "The join code was not accepted (see above)."
       systemctl restart dunvex
       finale_join
-    fi
+    elif still_open Token node token; then finale_node; fi
     return
   fi
   MODE=node
@@ -1627,7 +1665,7 @@ do_node() { # a server that runs protocols for a panel elsewhere
   [ -n "$join" ] && args+=(--join "$join")
   export DUNVEX_HOME="$HOME_DIR"
   INFO="$HOME_DIR/node-info.txt"; rm -f "$INFO"
-  TASK_NOTE="xray + sing-box + agent certificate" task CORES "cores and agent" bash -c "umask 077; '$BIN' node init ${args[*]} > '$HOME_DIR/node-info.txt'"
+  TASK_NOTE="xray + sing-box + agent certificate" task CORES "cores and agent" into "$INFO" "$BIN" node init "${args[@]}"
   INFO=""
   chmod 600 "$HOME_DIR/node-info.txt"
   TASK_NOTE="bbr · fq · fast open" task TUNE "network tuning" tune_network
@@ -1665,22 +1703,31 @@ do_update() {
   TASK_NOTE="restarted" task SERVICE "restart service" bash -c "$(declare -f write_unit wait_active); UNIT='$UNIT' HOME_DIR='$HOME_DIR' BIN='$BIN' RUN='$run'; write_unit && systemctl restart dunvex && wait_active"
   printf '\n'
   printf '%s\n' "VERSION|${old:-?} → $TAG" "SERVICE|$(systemctl is-active dunvex)" | box "$G" "▓▓ UPDATED ▓▓  Dunvex $TAG"
-  printf '\n  %s%s%s Updated to %s\n\n' "$G" "$OK" "$R" "$TAG"
+  printf '\n  %s%s%s Updated to %s\n' "$G" "$OK" "$R" "$TAG"
+  [ $role = node ] || tip "$C2$AR" "panel address:" "$W$BD" "dunvex info"
+  printf '\n'
+}
+
+copy_data() { # copy_data file: data.db is whole only while nothing writes to it
+  systemctl stop dunvex >/dev/null 2>&1 || true
+  cp -f "$HOME_DIR/data.db" "$1" && return 0
+  systemctl start dunvex >/dev/null 2>&1 || true
+  return 1
 }
 
 do_uninstall() {
   MODE_LABEL="removing dunvex"
   banner
   STEP_T=3
-  task STOP "stop service" bash -c "systemctl disable --now dunvex >/dev/null 2>&1 || true; rm -f '$UNIT' /etc/sysctl.d/99-dunvex.conf /etc/profile.d/dunvex.sh; systemctl daemon-reload"
-  local backup=""
+  local backup="" # first: when no copy can be made, Dunvex runs on as before
   if [ -f "$HOME_DIR/db.dsn" ] && [ -x "$BIN" ]; then # PostgreSQL: a pg_dump file (the database itself stays)
     backup="/root/dunvex-backup-$(date +%Y%m%d-%H%M%S).dump"
     TASK_NOTE="$backup · PostgreSQL, its database and point-in-time backups are left in place" task BACKUP "save database" env DUNVEX_HOME="$HOME_DIR" "$BIN" db backup "$backup"
   elif [ -f "$HOME_DIR/data.db" ]; then
     backup="/root/dunvex-backup-$(date +%Y%m%d-%H%M%S).db"
-    TASK_NOTE="$backup" task BACKUP "save database" cp -f "$HOME_DIR/data.db" "$backup"
+    TASK_NOTE="$backup" task BACKUP "save database" copy_data "$backup"
   else STEP_N=$((STEP_N + 1)); step_ok BACKUP "save database" "nothing to save"; fi
+  task STOP "stop service" bash -c "systemctl disable --now dunvex >/dev/null 2>&1 || true; rm -f '$UNIT' /etc/sysctl.d/99-dunvex.conf /etc/profile.d/dunvex.sh; systemctl daemon-reload"
   task WIPE "remove files" rm -rf "$HOME_DIR" "$BIN"
   finale_uninstall "$backup"
 }
@@ -1693,6 +1740,7 @@ finale_uninstall() { # finale_uninstall <the backup file, if there is one>
   printf '\n'
 }
 
+[ -z "${DUNVEX_BINARY:-}" ] || [ -x "$DUNVEX_BINARY" ] || die "DUNVEX_BINARY is not an executable file: $DUNVEX_BINARY"
 case "${1:-install}" in
   install) do_install ;;
   update) do_update ;;
