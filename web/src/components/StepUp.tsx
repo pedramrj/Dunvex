@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ShieldCheck } from "lucide-react";
 import { api, setStepUpHandler } from "../lib/api";
+import { digits } from "../lib/digits";
 import { said } from "../lib/errors";
 import { useI18n } from "../lib/i18n";
 import { Button, Dialog, Input, Label } from "./ui";
@@ -50,7 +51,7 @@ export function StepUp({ totp }: { totp: boolean }) {
         <label><Label>{t("suPassword")}</Label>
           <Input type="password" autoComplete="current-password" className="mt-1.5" value={password} onChange={(e) => setPassword(e.target.value)} autoFocus /></label>
         {totp && <label><Label>{t("suCode")}</Label>
-          <Input inputMode="numeric" autoComplete="one-time-code" dir="ltr" className="mt-1.5 num" maxLength={6} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} /></label>}
+          <Input inputMode="numeric" autoComplete="one-time-code" dir="ltr" className="mt-1.5 num" value={code} onChange={(e) => setCode(digits(e.target.value, 6))} /></label>}
         {err && <p role="alert" className="text-[13px] text-bad">{said(err, lang)}</p>}
         <button type="submit" hidden />
       </form>

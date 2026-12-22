@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../lib/api";
+import { digits } from "../lib/digits";
 import { cx } from "../lib/format";
 import { useI18n, type Key } from "../lib/i18n";
 import { Button, Input, Label, SectionTitle, Select, Toggle, useToast } from "../components/ui";
@@ -99,7 +100,7 @@ export function EntryNetworksSection({ entries }: { entries: EntriesState }) {
                     <div>
                       <Label>{t("enPort")}</Label>
                       <Input dir="ltr" inputMode="numeric" className="num" value={net.port ? String(net.port) : ""} placeholder="8086"
-                        onChange={(e) => set(id, { port: Number(e.target.value.replace(/\D/g, "").slice(0, 5)) || 0, kind: net.kind || "socks" })} />
+                        onChange={(e) => set(id, { port: Number(digits(e.target.value, 5)) || 0, kind: net.kind || "socks" })} />
                     </div>
                   </div>
                   <div className="flex flex-wrap gap-1.5">

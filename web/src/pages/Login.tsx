@@ -1,6 +1,8 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { ArrowLeft, ArrowRight, Eye, EyeOff, Fingerprint, KeyRound, Languages, Lock, ShieldCheck, Sparkles, Terminal, User } from "lucide-react";
 import { api, ApiError } from "../lib/api";
+import { digits } from "../lib/digits";
+import { said } from "../lib/errors";
 import { useI18n } from "../lib/i18n";
 import { LangSelect } from "../components/LangPicker";
 import { isRTL } from "../lib/langs";
@@ -62,7 +64,7 @@ export function Login({ onDone: signedIn }: { onDone: () => void }) {
       .then(onDone)
       .catch((e: ApiError) => {
         const k = passkeyErrorKey(e);
-        setErr(k ? t(k) : e.status === 401 ? t("pkWrongSite") : e.message);
+        setErr(k ? t(k) : e.status === 401 ? t("pkWrongSite") : said(e.message, lang));
       })
       .finally(() => setPkBusy(false));
   };
@@ -80,7 +82,7 @@ export function Login({ onDone: signedIn }: { onDone: () => void }) {
           setCode("");
           return;
         }
-        setErr(e.status === 401 ? t("wrongLogin") : e.message);
+        setErr(e.status === 401 ? t("wrongLogin") : said(e.message, lang));
       })
       .finally(() => setBusy(false));
   };
@@ -129,7 +131,7 @@ export function Login({ onDone: signedIn }: { onDone: () => void }) {
             ) : (
               <label className="block mb-6">
                 <Label>{t("code")}</Label>
-                <Input value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))} inputMode="numeric" autoComplete="one-time-code" dir="ltr" autoFocus required
+                <Input value={code} onChange={(e) => setCode(digits(e.target.value, 6))} inputMode="numeric" autoComplete="one-time-code" dir="ltr" autoFocus required
                   className="mono text-center text-[24px] tracking-[.5em] h-14" placeholder="••••••" />
               </label>
             )}
@@ -202,7 +204,7 @@ function SetupCard({ onDone }: { onDone: () => void }) {
     setErr("");
     api("setup", { body: { token, username: username.trim(), password, lang, tz: Intl.DateTimeFormat().resolvedOptions().timeZone } })
       .then(() => { history.replaceState(null, "", location.pathname + "#/overview"); onDone(); })
-      .catch((e: ApiError) => setErr(e.message))
+      .catch((e: ApiError) => setErr(said(e.message, lang)))
       .finally(() => setBusy(false));
   };
 

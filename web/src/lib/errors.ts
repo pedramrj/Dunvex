@@ -32,7 +32,7 @@ function target(raw: string): string {
 }
 
 // What any action can end in: no answer, or not the panel's; the password prompt, closed or not
-// passed. Whole sentences only: they are also looked for in texts that may be the page's (see said).
+// passed; a sign-in. Whole sentences only: they are also looked for in texts that may be the page's (see said).
 const anywhere: Rule[] = [
   [/^no answer from the panel's server( \(status \d+\))?$/, () => ({ k: "connNoAnswer" })],
   [/^something in front of the panel refused the request as too large \(status 413\)$/, () => ({ k: "errProxyTooLarge", fix: "errProxyTooLargeFix" })],
@@ -42,6 +42,10 @@ const anywhere: Rule[] = [
   [/^the code is not right$/, () => ({ k: "suWrongCode" })],
   [/^enter the 6-digit code from your authenticator app$/, () => ({ k: "enterCode" })],
   [/^too many attempts, try again in a few minutes$/, () => ({ k: "suTooMany" })],
+  // the first setup
+  [/^this setup link is not valid; run `dunvex info` on the server for the right one$/, () => ({ k: "errSetupLink", fix: "errSetupLinkFix" })],
+  [/^setup is already done; sign in instead$/, () => ({ k: "errSetupDone" })],
+  [/^the password must not be the username$/, () => ({ k: "errPassIsName" })],
 ];
 
 const rules: Rule[] = [

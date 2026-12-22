@@ -72,4 +72,8 @@ export default {
   errReset: "انقطع الاتصال في منتصف الطريق",
   errAuth: "مرفوض: المفتاح أو الرمز المميز خاطئ",
   errNotConfirmed: "لم يُنفَّذ شيء لأن كلمة المرور لم تُؤكَّد",
+  errSetupLink: "رابط الإعداد هذا غير صالح",
+  errSetupLinkFix: "شغّل dunvex info على الخادم للحصول على الرابط الصحيح",
+  errSetupDone: "اكتمل الإعداد من قبل؛ أعد تحميل الصفحة وسجّل الدخول",
+  errPassIsName: "يجب ألا تكون كلمة المرور هي اسم المستخدم نفسه",
 } satisfies Partial<Dict>;

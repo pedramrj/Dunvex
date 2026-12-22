@@ -72,4 +72,8 @@ export default {
   errReset: "Bağlantı yarıda koptu",
   errAuth: "Reddedildi: anahtar veya belirteç yanlış",
   errNotConfirmed: "Hiçbir şey yapılmadı: parola onaylanmadı",
+  errSetupLink: "Bu kurulum bağlantısı geçerli değil",
+  errSetupLinkFix: "Doğrusu için sunucuda dunvex info çalıştırın",
+  errSetupDone: "Kurulum zaten tamamlandı: sayfayı yenileyip giriş yapın",
+  errPassIsName: "Parola kullanıcı adıyla aynı olmamalıdır",
 } satisfies Partial<Dict>;
