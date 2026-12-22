@@ -3,6 +3,7 @@ package awg
 import (
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -68,5 +69,35 @@ echo 1 > /proc/sys/net/ipv4/ip_forward`)
 		if reaches("203.0.113.9") {
 			t.Errorf("%s: something is left behind", way.name)
 		}
+	}
+}
+
+// An iptables that is there and can do nothing does not keep AmneziaWG down where nft works.
+func TestNATWithoutTheKernelsPart(t *testing.T) {
+	bin := t.TempDir()
+	tool := func(name, body string) {
+		if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\n"+body+"\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", bin)
+	if _, err := addNAT("dvxt0", "10.98.0.0/16"); err == nil {
+		t.Error("nothing is there, and it says it is done")
+	}
+	tool("iptables", "echo 'Warning: Extension MASQUERADE revision 0 not supported, missing kernel module?' >&2; exit 4")
+	if _, err := addNAT("dvxt0", "10.98.0.0/16"); err == nil || !strings.Contains(err.Error(), "MASQUERADE") {
+		t.Errorf("iptables alone: %v", err)
+	}
+	tool("nft", "exit 0")
+	if r, err := addNAT("dvxt0", "10.98.0.0/16"); err != nil || !r.nft || len(r.ipt) != 0 {
+		t.Errorf("with nft beside it: %+v, %v", r, err)
+	}
+	tool("nft", "echo 'Error: Could not process rule: Operation not supported' >&2; exit 1")
+	if _, err := addNAT("dvxt0", "10.98.0.0/16"); err == nil || !strings.Contains(err.Error(), "MASQUERADE") || !strings.Contains(err.Error(), "Operation not supported") {
+		t.Errorf("neither works: %v", err)
+	}
+	tool("iptables", "[ \"$1 $3\" = '-t -C' ] && exit 1; exit 0")
+	if r, err := addNAT("dvxt0", "10.98.0.0/16"); err != nil || r.nft || len(r.ipt) == 0 {
+		t.Errorf("an iptables that works: %+v, %v", r, err)
 	}
 }
