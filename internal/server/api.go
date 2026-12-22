@@ -1648,6 +1648,7 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 			if v != "true" {
 				v = "false"
 			}
+			needRestart = needRestart || v != s.St.GetSetting("panel_tls", "false")
 		case clockSetting:
 			if v != "false" {
 				v = "true"
@@ -1667,7 +1668,6 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 				fail(w, 400, "unknown time zone")
 				return
 			}
-			needRestart = needRestart || v != s.St.GetSetting("panel_tls", "false")
 		case "panel_path", "sub_path":
 			v = normPath(v)
 			if len(v) < 3 {

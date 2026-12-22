@@ -82,3 +82,38 @@ func TestSettingsAllOrNothing(t *testing.T) {
 		t.Errorf("a good request: %d %q", code, st.GetSetting("sub_title", ""))
 	}
 }
+
+// The panel restarts for what it reads only when it starts, its port and
+// HTTPS, and only when that is really different. Settings › Server sends all of
+// its fields at once, so the other ones must not restart it.
+func TestSettingsRestart(t *testing.T) {
+	srv, st, owner, _ := safetyServer(t)
+	srv.Restart = func() {}
+	for _, c := range []struct {
+		name   string
+		page   bool // with the page's other fields, as they are
+		change map[string]string
+		want   bool
+	}{
+		{"nothing changed", true, nil, false},
+		{"another time zone", true, map[string]string{store.SettingDefaultTZ: "Europe/Istanbul"}, false},
+		{"another language", true, map[string]string{store.SettingUserLang: "ru"}, false},
+		{"HTTPS on, alone", false, map[string]string{"panel_tls": "true"}, true},
+		{"HTTPS stays on", true, nil, false},
+		{"HTTPS off, from the page", true, map[string]string{"panel_tls": "false"}, true},
+	} {
+		body := map[string]string{}
+		if c.page {
+			body = map[string]string{"panel_path": srv.PanelPath(), "sub_path": srv.SubPath(), "panel_tls": st.GetSetting("panel_tls", "false")}
+			for _, k := range []string{store.SettingPanelLang, store.SettingUserLang, store.SettingDefaultTZ} {
+				body[k] = st.GetSetting(k, "")
+			}
+		}
+		for k, v := range c.change {
+			body[k] = v
+		}
+		if code, out := owner.do("PUT", "/settings", body); code != 200 || out["restarting"] != c.want {
+			t.Errorf("%s: %d, restarting %v, want %v", c.name, code, out["restarting"], c.want)
+		}
+	}
+}
