@@ -3,6 +3,7 @@ package pglocal
 import (
 	"fmt"
 	"maps"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -68,22 +69,35 @@ func (c Cluster) room(at int64, set, follow string, info PITRInfo, wal map[strin
 		"Make room there, or choose a moment sooner after a backup (dunvex db pitr lists them)", util.HumanBytes(need), dir, util.HumanBytes(free))
 }
 
-// replayed is how many segments of the WAL a restore to a moment needs: from the one that its
-// backup began in to the first one that was archived after the moment. segs are the files of
-// the timeline that it follows, and when each was archived; size is how large one is.
+// pause is how long nothing is archived, in seconds, when no segment waits for it any more:
+// where archiving fails, PostgreSQL tries again within a minute.
+const pause = 90
+
+// replayed is how many segments of the WAL a restore to a moment needs at most, from the one
+// that its backup began in. segs are the files of the timeline that it follows, and when each
+// was archived; size is how large one is.
+//
+// The moment is in the first one that was archived after it. But where they had to wait
+// (archiving did not work for a while, or was slower than the changes) that says little:
+// then it may be in any of those that followed without a pause.
 func replayed(first string, at int64, segs map[string]int64, size int64) int64 {
 	nth := func(name string) int64 { // they are counted in parts of 4 GB
 		part, _ := strconv.ParseInt(name[8:16], 16, 64)
 		n, _ := strconv.ParseInt(name[16:24], 16, 64)
 		return part*(1<<32/size) + n
 	}
-	last := nth(first)
+	last, after := nth(first), int64(math.MaxInt64)
 	for _, name := range slices.Sorted(maps.Keys(segs)) {
-		if len(name) > 24 && name[24] == '-' { // a segment and its checksum; the others are notes on backups
-			last = max(last, nth(name))
-			if segs[name] >= at {
-				break
-			}
+		if len(name) <= 24 || name[24] != '-' { // a note on a backup, not a segment and its checksum
+			continue
+		}
+		t := segs[name]
+		if t-pause > after {
+			break
+		}
+		last = max(last, nth(name))
+		if t >= at {
+			after = t
 		}
 	}
 	return last - nth(first) + 1
