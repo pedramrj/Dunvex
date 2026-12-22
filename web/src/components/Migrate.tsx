@@ -212,7 +212,7 @@ function Pick({ file, setFile, links, setLinks, withLinks, setWithLinks, busy, o
         </span>
         {file ? (
           <span className="min-w-0 flex-1">
-            <bdi dir="ltr" className="block mono text-[13px] text-ink sm:rtl:text-right [overflow-wrap:anywhere]">{file.name}</bdi>
+            <bdi dir="ltr" className="block mono sensitive text-[13px] text-ink sm:rtl:text-right [overflow-wrap:anywhere]">{file.name}</bdi>
             <span className="block text-[12px] text-ink3 num mt-0.5">{bytes(file.size, lang)}</span>
           </span>
         ) : (
@@ -293,7 +293,7 @@ function PreviewView({ p, onClash, setOnClash, certs, setCerts, busy, onBack, on
           <Mark id={p.panel} />
           <div className="min-w-0 flex-1">
             <div className="text-[15px] font-semibold text-ink">{t("mgFrom").replace("{panel}", name)}</div>
-            <bdi dir="ltr" className="block mono text-[11.5px] text-ink3 truncate">{p.file}</bdi>
+            <bdi dir="ltr" className="block mono sensitive text-[11.5px] text-ink3 truncate">{p.file}</bdi>
           </div>
           <div className="text-end">
             <div className="num text-[26px] leading-none font-semibold text-ink">{n(p.users)}</div>
@@ -355,7 +355,7 @@ function PreviewView({ p, onClash, setOnClash, certs, setCerts, busy, onBack, on
             {p.examples.map((e, i) => (
               <li key={i} className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12.5px]">
                 {e.user ? <CircleCheck className="size-4 text-online shrink-0" /> : <CircleX className="size-4 text-bad shrink-0" />}
-                <bdi dir="ltr" className="mono text-[11.5px] text-ink3 truncate max-w-full sm:max-w-[46ch]">{e.link}</bdi>
+                <bdi dir="ltr" className="mono sensitive text-[11.5px] text-ink3 truncate max-w-full sm:max-w-[46ch]">{e.link}</bdi>
                 <span className={e.user ? "text-ink" : "text-bad"}>
                   {e.user ? t("mgOpens").replace("{user}", e.user) : word("mgEx_" + e.error, e.error ?? "").replace("{panel}", name)}
                 </span>
@@ -487,7 +487,7 @@ function RouteLine({ r, checks, ip }: { r: RouteView; checks: HostCheck[]; ip: s
       <div className="flex flex-col gap-1.5 sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-3">
         <span className="flex items-baseline gap-2.5 min-w-0">
           <Dot color={tone} size={8} pulse={r.state === "own" || r.state === "panel" || r.state === "front"} />
-          <bdi dir="ltr" className="ui-edge mono text-[12.5px] text-ink [overflow-wrap:anywhere] min-w-0 max-sm:flex-1">
+          <bdi dir="ltr" className="ui-edge mono sensitive text-[12.5px] text-ink [overflow-wrap:anywhere] min-w-0 max-sm:flex-1">
             {/* a long one breaks after a slash, not inside a name */}
             {routeURL(r, hosts[0]).split(/([^:/]\/)/).map((s, i) => <Fragment key={i}>{s}{i % 2 === 1 && <wbr />}</Fragment>)}
           </bdi>
@@ -516,7 +516,7 @@ function HostLine({ c, https, ip }: { c: HostCheck; https: boolean; ip: string }
   const dnsTone = c.dns === "here" || c.dns === "cdn" ? "var(--ok)" : c.dns === "unknown" ? "var(--text3)" : c.dns === "elsewhere" ? "var(--warn)" : "var(--bad)";
   return (
     <li className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[12px]">
-      <bdi dir="ltr" className="ui-edge mono text-[11.5px] text-ink2 min-w-0 [overflow-wrap:anywhere] basis-full sm:basis-48 sm:flex-1">{c.name}</bdi>
+      <bdi dir="ltr" className="ui-edge mono sensitive text-[11.5px] text-ink2 min-w-0 [overflow-wrap:anywhere] basis-full sm:basis-48 sm:flex-1">{c.name}</bdi>
       <Fact color={dnsTone}>{t(("mgDns_" + c.dns) as Key)}</Fact>
       {https && <Fact color={c.cert ? "var(--ok)" : "var(--warn)"} icon={<ShieldCheck className="size-3.5" />}>{c.cert ? t("mgCertHas") : t("mgCertNeeds")}</Fact>}
       {(c.dns === "elsewhere" || c.dns === "none") && ip && (
@@ -602,7 +602,7 @@ function Sources({ list, ip, onRemove }: { list: Source[]; ip: string; onRemove:
                     <bdi dir="ltr" className="text-[14px] font-semibold text-ink">{name}</bdi>
                     <span className="text-[12px] text-ink3">{ago(s.added, lang)}</span>
                   </div>
-                  {s.file && <bdi dir="ltr" className="block mono text-[11px] text-ink3 truncate">{s.file}</bdi>}
+                  {s.file && <bdi dir="ltr" className="block mono sensitive text-[11px] text-ink3 truncate">{s.file}</bdi>}
                 </div>
                 <span className="flex flex-wrap gap-1.5 max-sm:basis-full">
                   <Badge color="var(--text2)">{t("mgSourceUsers").replace("{n}", n(s.users))}</Badge>

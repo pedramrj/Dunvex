@@ -155,7 +155,7 @@ function OwnerSettings({ tab }: { tab: TabId }) {
                 <span className="text-[12.5px] text-primary2 shrink-0">{t("domains")}</span>
               </button>
             </div>
-            <label><Label hint={<span className="mono">{info.effectiveHost}</span>}>{t("host")}</Label><Input dir="ltr" value={s.host ?? ""} placeholder={info.publicIp} onChange={(e) => set("host", e.target.value)} /></label>
+            <label><Label hint={<span className="mono">{info.effectiveHost}</span>}>{t("host")}</Label><Input data-log dir="ltr" value={s.host ?? ""} placeholder={info.publicIp} onChange={(e) => set("host", e.target.value)} /></label>
           </div>
           <div className="mt-5 flex flex-col gap-4">
             <label className="max-w-xs"><Label>{t("pauseMinutes")}</Label><Input type="number" min={1} className="num" value={s.ip_pause_minutes ?? "10"} onChange={(e) => set("ip_pause_minutes", e.target.value)} /></label>
@@ -185,9 +185,9 @@ function OwnerSettings({ tab }: { tab: TabId }) {
         <div className="grid sm:grid-cols-2 gap-4">
           <label><Label>{t("subTitle")}</Label><Input value={s.sub_title ?? ""} onChange={(e) => set("sub_title", e.target.value)} /></label>
           <label><Label>{t("updateHours")}</Label><Input type="number" className="num" value={s.sub_update_hours ?? "12"} onChange={(e) => set("sub_update_hours", e.target.value)} /></label>
-          <label className="sm:col-span-2"><Label>{t("supportUrl")}</Label><Input dir="ltr" value={s.support_url ?? ""} placeholder="https://t.me/yourchannel" onChange={(e) => set("support_url", e.target.value)} /></label>
+          <label className="sm:col-span-2"><Label>{t("supportUrl")}</Label><Input className="sensitive" dir="ltr" value={s.support_url ?? ""} placeholder="https://t.me/yourchannel" onChange={(e) => set("support_url", e.target.value)} /></label>
           <label className="sm:col-span-2"><Label>{t("announce")}</Label><Input value={s.announce ?? ""} onChange={(e) => set("announce", e.target.value)} /></label>
-          <label className="sm:col-span-2"><Label>Base URL</Label><Input dir="ltr" value={s.sub_base_url ?? ""} placeholder="https://sub.example.com:2096" onChange={(e) => set("sub_base_url", e.target.value)} /></label>
+          <label className="sm:col-span-2"><Label>Base URL</Label><Input className="sensitive" dir="ltr" value={s.sub_base_url ?? ""} placeholder="https://sub.example.com:2096" onChange={(e) => set("sub_base_url", e.target.value)} /></label>
         </div>
         <div className="mt-5"><Toggle checked={s.sub_info_entry !== "false"} onChange={(v) => set("sub_info_entry", String(v))} label={t("infoEntry")} /></div>
         <div className="mt-3"><Toggle checked={s.sub_isp_order !== "false"} onChange={(v) => set("sub_isp_order", String(v))} label={t("ispOrder")} hint={t("ispOrderHint")} /></div>
@@ -223,8 +223,8 @@ function OwnerSettings({ tab }: { tab: TabId }) {
       <Panel icon={<LayoutPanelLeft className="size-4" />} title={t("panel")}>
         <div className="grid sm:grid-cols-3 gap-4">
           <label><Label>{t("panelPort")}</Label><Input type="number" className="num" value={s.panel_port ?? ""} onChange={(e) => set("panel_port", e.target.value)} /></label>
-          <label><Label>{t("panelPath")}</Label><Input dir="ltr" className="mono" value={s.panel_path ?? ""} onChange={(e) => set("panel_path", e.target.value)} /></label>
-          <label><Label>{t("subPath")}</Label><Input dir="ltr" className="mono" value={s.sub_path ?? ""} onChange={(e) => set("sub_path", e.target.value)} /></label>
+          <label><Label>{t("panelPath")}</Label><Input dir="ltr" className="mono sensitive" value={s.panel_path ?? ""} onChange={(e) => set("panel_path", e.target.value)} /></label>
+          <label><Label>{t("subPath")}</Label><Input dir="ltr" className="mono sensitive" value={s.sub_path ?? ""} onChange={(e) => set("sub_path", e.target.value)} /></label>
         </div>
         <p className="mt-3 text-[12.5px] text-ink3 leading-relaxed">{t("panelPortShared")}</p>
         <div className="mt-5"><Toggle checked={s.panel_tls === "true"} onChange={(v) => set("panel_tls", String(v))} label={t("wPanelTls")} /></div>
@@ -246,12 +246,12 @@ function OwnerSettings({ tab }: { tab: TabId }) {
       action={tg?.configured ? <Badge color={tg.running ? "var(--color-online)" : "var(--color-bad)"}><Dot color={tg.running ? "var(--color-online)" : "var(--color-bad)"} size={6} pulse={tg.running} />{tg.running ? (tg.username ? "@" + tg.username : t("botRunning")) : t("botStopped")}</Badge> : undefined}>
       {tg?.error && <div className="mb-4 rounded-xl border border-bad/40 bg-bad/[.07] px-3 py-2"><ErrText raw={tg.error} /></div>}
       <div className="grid sm:grid-cols-2 gap-4">
-        <label className="sm:col-span-2"><Label hint={t("botTokenHint")}>{t("botToken")}</Label><Input dir="ltr" className="mono text-[12.5px]" value={s.tg_token ?? ""} placeholder="123456789:AA…" onChange={(e) => set("tg_token", e.target.value)} autoComplete="off" /></label>
-        <label className="sm:col-span-2"><Label>{t("adminIds")}</Label><Input dir="ltr" className="mono" value={s.tg_admins ?? ""} placeholder="123456789, 987654321" onChange={(e) => set("tg_admins", e.target.value)} />
+        <label className="sm:col-span-2"><Label hint={t("botTokenHint")}>{t("botToken")}</Label><Input dir="ltr" className="mono sensitive text-[12.5px]" value={s.tg_token ?? ""} placeholder="123456789:AA…" onChange={(e) => set("tg_token", e.target.value)} autoComplete="off" /></label>
+        <label className="sm:col-span-2"><Label>{t("adminIds")}</Label><Input dir="ltr" className="mono sensitive" value={s.tg_admins ?? ""} placeholder="123456789, 987654321" onChange={(e) => set("tg_admins", e.target.value)} />
           <span className="block text-[12px] text-ink3 mt-1.5">{t("adminIdsHint")}</span></label>
         <label><Label>{t("botLang")}</Label><LangSelect value={(s.tg_lang || "fa") as Lang} onChange={(v) => set("tg_lang", v)} /></label>
         <label><Label>{t("dailyHour")}</Label><Input type="number" min={0} max={23} className="num" value={s.tg_daily_hour ?? "9"} onChange={(e) => set("tg_daily_hour", e.target.value)} /></label>
-        <label className="sm:col-span-2"><Label>{t("apiBase")}</Label><Input dir="ltr" className="mono text-[12.5px]" value={s.tg_api ?? ""} placeholder="https://api.telegram.org" onChange={(e) => set("tg_api", e.target.value)} /></label>
+        <label className="sm:col-span-2"><Label>{t("apiBase")}</Label><Input dir="ltr" className="mono sensitive text-[12.5px]" value={s.tg_api ?? ""} placeholder="https://api.telegram.org" onChange={(e) => set("tg_api", e.target.value)} /></label>
       </div>
       <div className="mt-5 flex flex-col gap-3">
         <Toggle checked={s.tg_backup !== "false"} onChange={(v) => set("tg_backup", String(v))} label={t("sendBackup")} />
@@ -308,7 +308,7 @@ function SecurityTab() {
             <img src={"data:image/svg+xml;charset=utf-8," + encodeURIComponent(setup.qr)} alt="QR" className="rounded-2xl bg-white p-2.5 sensitive" width={176} height={176} />
             <div className="flex flex-col gap-3 min-w-0">
               <p className="text-[13.5px] text-ink2">{t("scanQr")}</p>
-              <bdi dir="ltr" className="mono text-[12px] text-ink3 break-all select-all">{setup.secret}</bdi>
+              <bdi dir="ltr" className="mono text-[12px] text-ink3 break-all select-all sensitive">{setup.secret}</bdi>
               <div className="flex gap-2">
                 <Input value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))} inputMode="numeric" dir="ltr" placeholder="123456" className="mono text-center tracking-[.3em] max-w-44" aria-label={t("code")} />
                 <Button variant="primary" disabled={code.length !== 6} onClick={() => api("account/2fa/enable", { method: "POST", body: { code } }).then(() => { toast(t("saved")); setSetup(null); setCode(""); reload(); }).catch((e) => toast(e.message, "error"))}>{t("enable2fa")}</Button>
@@ -495,7 +495,7 @@ function CoresPanel() {
         </Panel>
       )}
       <Sheet open={!!logs} onClose={() => setLogs(null)} wide title={`${logs?.name} · ${t("logs")}`}>
-        <pre dir="ltr" className="text-[11.5px] leading-relaxed text-ink2 whitespace-pre-wrap break-all mono">{logs?.lines.join("\n") || "—"}</pre>
+        <pre data-log dir="ltr" className="text-[11.5px] leading-relaxed text-ink2 whitespace-pre-wrap break-all mono">{logs?.lines.join("\n") || "—"}</pre>
       </Sheet>
     </>
   );
@@ -623,7 +623,7 @@ function BrandTab() {
               <Input dir="ltr" className="mono" value={s.sub_accent ?? ""} placeholder="#397bff" onChange={(e) => setS({ ...s, sub_accent: e.target.value })} spellCheck={false} />
             </div>
           </label>
-          <label><Label>{t("supportUrl")}</Label><Input dir="ltr" value={s.support_url ?? ""} placeholder="https://t.me/yourchannel" onChange={(e) => setS({ ...s, support_url: e.target.value })} /></label>
+          <label><Label>{t("supportUrl")}</Label><Input className="sensitive" dir="ltr" value={s.support_url ?? ""} placeholder="https://t.me/yourchannel" onChange={(e) => setS({ ...s, support_url: e.target.value })} /></label>
           <label><Label>{t("announce")}</Label><Input value={s.announce ?? ""} onChange={(e) => setS({ ...s, announce: e.target.value })} /></label>
           <p className="text-[12px] text-ink3">{t("logoNote")}</p>
           <div className="flex justify-end"><Button variant="primary" onClick={save}>{t("save")}</Button></div>

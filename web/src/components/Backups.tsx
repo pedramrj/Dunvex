@@ -186,7 +186,7 @@ function BucketPanel({ info, locked, onSaved }: { info: BackupInfo; locked: bool
   const [busy, setBusy] = useState("");
   const on = !!b.endpoint && !!b.bucket;
   const field = (k: keyof typeof f, label: string, placeholder = "", type = "text") => (
-    <label><Label>{label}</Label><Input dir="ltr" type={type} autoComplete="off" className="mono text-[13px]" value={f[k]} placeholder={placeholder} onChange={(e) => setF({ ...f, [k]: e.target.value })} /></label>
+    <label><Label>{label}</Label><Input dir="ltr" type={type} autoComplete="off" className="mono sensitive text-[13px]" value={f[k]} placeholder={placeholder} onChange={(e) => setF({ ...f, [k]: e.target.value })} /></label>
   );
   return (
     <Panel icon={<Cloud className="size-4" />} title={t("bkBucket")} sub={t("bkBucketSub")}
@@ -344,7 +344,7 @@ function Stored({ info, restore, locked, reload, onTheirs }: { info: BackupInfo;
 }
 
 /** A file's name on a line of its own: inside a right-to-left sentence a long one breaks in two. */
-const FileName = ({ name }: { name: string }) => <bdi dir="ltr" title={name} className="name-cut block mono text-[11.5px] text-ink3">{name}</bdi>;
+const FileName = ({ name }: { name: string }) => <bdi data-log dir="ltr" title={name} className="name-cut block mono text-[11.5px] text-ink3">{name}</bdi>;
 
 /** The last restore did not happen: which file, when, and why. */
 function LastFailed({ last }: { last: RestoreOutcome }) {
@@ -405,7 +405,7 @@ function PointInTime({ info, restore, locked }: { info: BackupInfo; restore: Res
   useEffect(() => { load(); }, [load, l?.at]); // again when one has run
   if (!p) return null;
   const last = l?.target ? (l.error
-    ? <p className="mt-3 text-[12.5px] text-bad [overflow-wrap:anywhere]">{fill(t("pitrLastFailed"), lang, { err: readable(l.error, lang).text }, { when: dateTime(l.target, lang) })}</p>
+    ? <p data-log className="mt-3 text-[12.5px] text-bad [overflow-wrap:anywhere]">{fill(t("pitrLastFailed"), lang, { err: readable(l.error, lang).text }, { when: dateTime(l.target, lang) })}</p>
     : <><p className="mt-3 text-[12.5px] text-ink2">{t("pitrLastOK").replace("{when}", dateTime(l.target, lang)).replace("{ago}", ago(l.at, lang))}</p>
       {l.note && <ErrText raw={l.note} className="mt-1 text-[12.5px] text-warn" />}</>) : null;
   if (!p.enabled) {
@@ -492,7 +492,7 @@ function Runs({ runs }: { runs: BackupRun[] }) {
   const { t, lang } = useI18n();
   return (
     <Panel title={t("bkRuns")}>
-      <ul className="flex flex-col divide-y divide-hair">
+      <ul data-log className="flex flex-col divide-y divide-hair">
         {runs.slice(0, 12).map((r, i) => (
           <li key={i} className="py-3 sm:py-2.5 text-[12.5px]">
             {/* a phone gets two lines: when and how big, then where it went */}

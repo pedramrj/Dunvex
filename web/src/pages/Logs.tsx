@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowDownToLine, Copy, Download, Pause, Play, Search } from "lucide-react";
 import { api, type Event } from "../lib/api";
+import { aboutSupport } from "../lib/events";
 import { copyText, cx } from "../lib/format";
 import { useI18n } from "../lib/i18n";
 import { Badge, Button, Input, Segmented, Toggle, useToast } from "../components/ui";
@@ -95,7 +96,7 @@ export function LogsPage() {
             <span className="w-1 self-stretch rounded-full shrink-0" style={{ background: levelColor[r.level] }} />
             <span className="text-ink3 shrink-0 w-[150px] truncate">{r.time}</span>
             <span className="shrink-0 w-[64px] truncate" style={{ color: r.src === "panel" ? "var(--cyan)" : "var(--text2)" }}>{r.src}</span>
-            <span className={cx("flex-1 min-w-0", open === r.id ? "whitespace-pre-wrap break-all" : "truncate")} style={{ color: r.level === "error" ? "var(--bad)" : r.level === "warn" ? "var(--warn)" : undefined }}>{r.text}</span>
+            <span data-log className={cx("flex-1 min-w-0", r.src === "panel" && aboutSupport(r.text) && "sensitive", open === r.id ? "whitespace-pre-wrap break-all" : "truncate")} style={{ color: r.level === "error" ? "var(--bad)" : r.level === "warn" ? "var(--warn)" : undefined }}>{r.text}</span>
             <button onClick={(e) => { e.stopPropagation(); copyText(r.text).then(() => toast(t("copied"))); }} aria-label={t("copy")} className="opacity-0 group-hover:opacity-100 text-ink3 hover:text-ink"><Copy className="size-3.5" /></button>
           </div>
         ))}

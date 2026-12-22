@@ -17,6 +17,8 @@ type Filter = "open" | "waiting" | "closed" | "all";
 type ThreadData = { thread: SupportThread; messages: SupportMessage[]; more: boolean };
 
 const whoOf = (th: SupportThread) => th.user?.name || th.name || (th.username ? "@" + th.username : String(th.chat));
+/** Who writes: the panel's own name for them, or what Telegram tells about the person. */
+const Who = ({ th }: { th: SupportThread }) => (th.user ? <>{th.user.name}</> : <span className="sensitive">{whoOf(th)}</span>);
 const avatarOf = (th: SupportThread) => {
   const x = th.user?.name || th.username || th.name;
   return x && /[A-Za-z0-9]/.test(x) ? x : String(th.chat);
@@ -139,7 +141,7 @@ function ThreadList({ info, filter, setFilter, q, setQ, selected }: {
           <li key={th.id}>
             <InboxRow href={"#/support/" + th.id} active={th.id === selected} unread={th.unread > 0}
               avatar={<Avatar name={avatarOf(th)} size={40} online={th.user ? th.user.online : undefined} />}
-              title={whoOf(th)} tag={!th.user && <RowTag>{t("spGuest")}</RowTag>} time={when(th.lastAt, lang)}
+              title={<Who th={th} />} tag={!th.user && <RowTag>{t("spGuest")}</RowTag>} time={when(th.lastAt, lang)}
               previewDir={textDir(th.lastText)}
               preview={<>{th.lastStaff && <><bdi dir={dirOf(lang)} className="text-ink3">{t("spYou")}</bdi>{" "}</>}{th.lastText || "…"}</>}
               trailing={th.unread > 0 ? <UnreadCount count={th.unread} />
@@ -266,14 +268,14 @@ function Header({ th, onOpen, onDelete }: { th: SupportThread; onOpen: (open: bo
         <Avatar name={avatarOf(th)} size={38} online={u ? u.online : undefined} />
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2 min-w-0">
-            <bdi className="truncate text-[15px] font-semibold">{whoOf(th)}</bdi>
+            <bdi className="truncate text-[15px] font-semibold"><Who th={th} /></bdi>
             <span className="max-sm:hidden shrink-0">{u ? <StatusBadge status={u.status} /> : <Badge className="h-5 text-[10.5px] px-2" color="var(--color-ink3)">{t("spGuest")}</Badge>}</span>
           </div>
           <div className="flex items-center gap-1.5 text-[12px] text-ink3 min-w-0">
             <span className="sm:hidden shrink-0 inline-flex items-center gap-1" style={{ color: u ? statusMeta[u.status].color : undefined }}>
               <Dot color={u ? statusMeta[u.status].color : "var(--color-ink3)"} size={6} />{u ? t(statusMeta[u.status].key) : t("spGuest")}<span className="text-ink3">·</span>
             </span>
-            <span className="truncate" dir={th.web ? undefined : "ltr"}>{th.web ? t("spWeb") : [th.name, th.username && "@" + th.username].filter(Boolean).join(" · ") || "Telegram"}</span>
+            <span className={cx("truncate", !th.web && "sensitive")} dir={th.web ? undefined : "ltr"}>{th.web ? t("spWeb") : [th.name, th.username && "@" + th.username].filter(Boolean).join(" · ") || "Telegram"}</span>
           </div>
         </div>
         <div className="flex items-center gap-0.5 shrink-0">
@@ -380,8 +382,8 @@ function Composer({ id, maxAnswer, canSend, onSent }: { id: number; maxAnswer: n
       onDrop={(e) => { e.preventDefault(); pick(e.dataTransfer.files?.[0]); }}>
       {preview && (
         <div className="mb-2 inline-flex items-center gap-2 rounded-xl border border-hair bg-fg/[.03] p-1.5 pe-2">
-          <img src={preview} alt="" className="size-12 rounded-lg object-cover" />
-          <span className="text-[12px] text-ink2 max-w-48 truncate" dir="ltr">{photo?.name}</span>
+          <img src={preview} alt="" className="sensitive size-12 rounded-lg object-cover" />
+          <span className="sensitive text-[12px] text-ink2 max-w-48 truncate" dir="ltr">{photo?.name}</span>
           <IconButton label={t("spRemovePhoto")} className="!size-7" onClick={() => setPhoto(null)}><X className="size-3.5" /></IconButton>
         </div>
       )}
@@ -432,7 +434,7 @@ function Details({ th }: { th: SupportThread }) {
               {u.daysLeft !== null && <Row label={t("spDaysLeft")}><span className="num">{n(u.daysLeft)}</span></Row>}
               <Row label={t("devices")}><span className="num">{n(u.devices)}{u.ipLimit > 0 ? " / " + n(u.ipLimit) : ""}</span></Row>
               {u.owner && <Row label={t("spReseller")}><bdi dir="ltr">{u.owner}</bdi></Row>}
-              {u.note && <Row label="📝"><span dir="auto">{u.note}</span></Row>}
+              {u.note && <Row label="📝"><span className="sensitive" dir="auto">{u.note}</span></Row>}
             </div>
             <Button size="sm" className="mt-3 w-full" icon={<UserRound className="size-4" />} onClick={() => navigate("users", String(u.id))}>{t("spOpenUser")}</Button>
           </div>
@@ -448,9 +450,9 @@ function Details({ th }: { th: SupportThread }) {
       </DetailSection>
       ) : (
       <DetailSection title={t("spTelegram")}>
-        {th.name && <Row label={t("name")}><bdi>{th.name}</bdi></Row>}
-        {th.username && <Row label={t("username")}><a className="text-primary2 hover:underline" dir="ltr" href={"https://t.me/" + th.username} target="_blank" rel="noreferrer">@{th.username}</a></Row>}
-        <Row label={t("spChatId")}><span className="mono text-[12px]" dir="ltr">{th.chat}</span></Row>
+        {th.name && <Row label={t("name")}><bdi className="sensitive">{th.name}</bdi></Row>}
+        {th.username && <Row label={t("username")}><a className="text-primary2 hover:underline sensitive" dir="ltr" href={"https://t.me/" + th.username} target="_blank" rel="noreferrer">@{th.username}</a></Row>}
+        <Row label={t("spChatId")}><span className="mono sensitive text-[12px]" dir="ltr">{th.chat}</span></Row>
         <Row label={t("spStarted")}>{date(th.createdAt, lang)}</Row>
         <Row label={t("spMessages")}><span className="num">{n(th.messages)}</span></Row>
       </DetailSection>

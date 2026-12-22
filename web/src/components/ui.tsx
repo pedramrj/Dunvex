@@ -5,7 +5,7 @@ import { copyText, cx, nf, statusMeta } from "../lib/format";
 import { useI18n } from "../lib/i18n";
 import { isRTL, percentParts, perSecondOf, unitsOf } from "../lib/langs";
 import { usePrefs } from "../lib/prefs";
-import { eventText } from "../lib/events";
+import { aboutSupport, eventText } from "../lib/events";
 import type { Status } from "../lib/api";
 import { said } from "../lib/errors";
 
@@ -258,7 +258,7 @@ export function EventMsg({ message, className, truncate }: { message: string; cl
   const { lang } = useI18n();
   const { text, dir } = eventText(message, lang);
   return (
-    <span className={cx(truncate ? "truncate" : "break-words", className)} dir={dir} title={truncate ? text : undefined} style={{ textAlign: isRTL(lang) ? "right" : "left" }}>
+    <span data-log className={cx(truncate ? "truncate" : "break-words", aboutSupport(message) && "sensitive", className)} dir={dir} title={truncate ? text : undefined} style={{ textAlign: isRTL(lang) ? "right" : "left" }}>
       {text}
     </span>
   );
@@ -445,7 +445,7 @@ export function ErrorState({ message, onRetry }: { message: string; onRetry?: ()
   return (
     <div role="alert" className="flex flex-wrap items-center gap-3 rounded-2xl border border-bad/35 bg-bad/[.07] px-4 py-3 text-[13.5px]">
       <AlertTriangle className="size-5 text-bad shrink-0" />
-      <span className="flex-1 min-w-0 break-words">{said(message, lang)}</span>
+      <span data-log className="flex-1 min-w-0 break-words">{said(message, lang)}</span>
       {onRetry && <Button size="sm" variant="ghost" icon={<RefreshCw className="size-3.5" />} onClick={onRetry}>{t("retry")}</Button>}
     </div>
   );
@@ -748,7 +748,7 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
       {children}
       <Dialog open={!!req} onClose={() => done(false)} title={req?.title ?? ""} danger={req?.danger}
         footer={<ConfirmFooter danger={req?.danger} label={req?.confirmLabel} onCancel={() => done(false)} onOk={() => done(true)} />}>
-        {req?.body && <p className="text-ink2 text-[14px] leading-relaxed [overflow-wrap:anywhere]">{req.body}</p>}
+        {req?.body && <p data-log className="text-ink2 text-[14px] leading-relaxed [overflow-wrap:anywhere]">{req.body}</p>}
         {req?.content}
       </Dialog>
     </ConfirmCtx.Provider>
@@ -894,7 +894,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
             className={cx("rise pointer-events-auto max-w-md rounded-2xl px-4 py-3 text-sm border backdrop-blur-xl flex items-center gap-2.5 glass-strong",
               i.kind === "error" && "!border-bad/45")}>
             {i.kind === "error" ? <X className="size-4 text-bad shrink-0" /> : i.kind === "info" ? <span className="size-2 rounded-full bg-primary2 shrink-0" /> : <Check className="size-4 text-online shrink-0" />}
-            {i.msg}
+            <span data-log className="min-w-0 [overflow-wrap:anywhere]">{i.msg}</span>
           </div>
         ))}
       </div>

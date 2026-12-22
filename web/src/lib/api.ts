@@ -192,6 +192,8 @@ export interface Me {
   quota?: Quota;
   /** the shop's money: its own currency, the ones it sells in (lib/money.ts) */
   money?: MoneyInfo;
+  /** the domains of the panel and its servers, which presentation mode covers (lib/present.ts) */
+  names?: string[];
 }
 
 export interface StatusInfo {

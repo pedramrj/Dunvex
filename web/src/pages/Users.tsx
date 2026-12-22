@@ -442,7 +442,7 @@ function UserRow({ u, checked, onCheck, onQr, onCopy, onTag, activeTags, viewOnl
             <span className="min-w-0">
               <span className="flex flex-wrap items-center gap-x-2 gap-y-1 min-w-0"><span className="font-semibold truncate group-hover:text-primary2" dir="ltr">{u.name}</span>{several && <span title={`${countryName(u.country!.code, lang, regions)} · ${t(("rgFrom_" + u.country!.from) as Parameters<typeof t>[0])}`}><Flag cc={u.country!.code} /></span>}{u.status !== "active" && <StatusBadge status={u.status} />}</span>
               <span className="block text-[12px] text-ink3 name-cut" dir="auto">
-                {u.note || (u.online ? <span className="text-online">{t("online")}</span> : ago(u.lastOnlineAt, lang))}
+                {u.note ? <span className="sensitive">{u.note}</span> : (u.online ? <span className="text-online">{t("online")}</span> : ago(u.lastOnlineAt, lang))}
                 {u.owner && <span className="text-violet"> · {u.owner}</span>}
               </span>
               {u.loc && (u.loc.city || u.loc.cc) && (
@@ -579,7 +579,7 @@ function UserForm({ open, onClose, onSaved, user, tagSuggest = [] }: { open: boo
             <label><Label>{t("name")}</Label><Input value={f.name} onChange={(e) => set("name", e.target.value)} placeholder="ali-phone" dir="ltr" autoFocus /></label>
             {!user && <label><Label>{t("count")}</Label><Input type="number" min={1} max={500} value={f.count} onChange={(e) => set("count", Math.max(1, +e.target.value || 1))} className="num" /></label>}
           </div>
-          <label className="block mt-3"><Label>{t("note")}</Label><Input value={f.note} onChange={(e) => set("note", e.target.value)} /></label>
+          <label className="block mt-3"><Label>{t("note")}</Label><Input className="sensitive" value={f.note} onChange={(e) => set("note", e.target.value)} /></label>
           <div className="mt-3">
             <Label>{t("tags")}</Label>
             <TagInput value={f.tags} onChange={(v) => set("tags", v)} suggestions={tagSuggest} />
@@ -794,7 +794,7 @@ function Connections({ u, det }: { u: User; det: Detail | null }) {
               <span className={cx("led", d.online && "on live")} title={d.online ? t("connOnlineNow") : undefined} />
               <div className="min-w-0">
                 <div className="font-semibold truncate"><bdi>{d.place?.city || (d.relay ? t("mapRelay") : t("connUnknown"))}</bdi>{d.place && <span className="text-ink3 font-normal"> · {regionName(d.place.cc, lang)}</span>}</div>
-                <div className="text-[12.5px] text-ink3 truncate">
+                <div data-log className="text-[12.5px] text-ink3 truncate">
                   {d.net && <span>{operatorName(d.net.asn, d.net.org, lang)} <span className="mono" dir="ltr">AS{d.net.asn}</span></span>}
                   {d.servers.length > 0 && <span>{d.net ? " · " : ""}{d.relay ? t("connRelay").replace("{name}", d.servers[d.servers.length - 1]) : `${t("connServer")}: `}<bdi dir="ltr">{(d.relay ? d.servers.slice(0, -1) : d.servers).join(" · ")}</bdi></span>}
                 </div>
@@ -953,14 +953,14 @@ function UserDetail({ u, onClose, onChanged, tagSuggest }: { u: User; onClose: (
               {cfg.configs.map((c, i) => (
                 <li key={i} className="rounded-xl bg-fg/[.03] border border-hair">
                   <div className="flex items-center gap-2 ps-3.5 pe-1 h-12">
-                    <span className="flex-1 min-w-0 truncate text-[13px]" dir="ltr"><FlagName name={c.name} /></span>
+                    <span data-log className="flex-1 min-w-0 truncate text-[13px]" dir="ltr"><FlagName name={c.name} /></span>
                     {!(c.file && !c.qr) && <IconButton label="QR" onClick={() => setOpenQr(openQr === i ? null : i)}><QrCode className="size-4" /></IconButton>}
                     {c.file && <IconButton label={`${t("download")} ${c.file}`} onClick={() => saveText(c.file!, c.link)}><Download className="size-4" /></IconButton>}
                     {c.note && <IconButton label={t(c.file ? "copySignIn" : c.preset === "masque" ? "copyMasqueDetails" : "copyTunnelDetails")} onClick={() => copyText(c.note!).then(() => toast(t("copied")))}><FileText className="size-4" /></IconButton>}
                     <IconButton label={t("copy")} onClick={() => copyText(c.link).then(() => toast(t("copied")))}><Copy className="size-4" /></IconButton>
                   </div>
                   {openQr === i && <div className="px-3 pb-3 flex justify-center"><div className="rounded-2xl bg-white p-2">
-                    <img src={c.qr ? "data:image/svg+xml;charset=utf-8," + encodeURIComponent(c.qr) : qrURL(c.link)} alt="QR" className={c.qr ? "w-72 h-72" : "w-56 h-56"} />
+                    <img src={c.qr ? "data:image/svg+xml;charset=utf-8," + encodeURIComponent(c.qr) : qrURL(c.link)} alt="QR" className={cx("sensitive", c.qr ? "w-72 h-72" : "w-56 h-56")} />
                   </div></div>}
                 </li>
               ))}

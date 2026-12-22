@@ -259,7 +259,7 @@ export function RoutingPage() {
           <Button variant="primary" loading={busy === "license"} disabled={!license?.trim()}
             onClick={() => run("license", api<RoutingState>("routing/warp/license", { method: "POST", body: { license } }), t("saved"), true).then(() => setLicense(null))}>{t("save")}</Button></>}>
         <p className="text-[13px] text-ink2 mb-3">{t("warpLicenseHint")}</p>
-        <Input dir="ltr" className="mono" value={license ?? ""} placeholder="xxxxxxxx-xxxxxxxx-xxxxxxxx" onChange={(e) => setLicense(e.target.value)} />
+        <Input dir="ltr" className="mono sensitive" value={license ?? ""} placeholder="xxxxxxxx-xxxxxxxx-xxxxxxxx" onChange={(e) => setLicense(e.target.value)} />
       </Dialog>
     </>
   );

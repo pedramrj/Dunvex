@@ -169,9 +169,9 @@ function Wording({ label, lang, max, value, ph, onChange, long }: { label: strin
     <div>
       <Label hint={value ? <span className={cx("num", len > max && "text-bad")}>{n(len)} / {n(max)}</span> : undefined}>{label}</Label>
       {long ? (
-        <Textarea dir={dir} lang={lang} rows={3} value={value} placeholder={ph} onChange={(e) => onChange(e.target.value)} className="leading-relaxed !min-h-20" />
+        <Textarea data-log dir={dir} lang={lang} rows={3} value={value} placeholder={ph} onChange={(e) => onChange(e.target.value)} className="leading-relaxed !min-h-20" />
       ) : (
-        <Input dir={dir} lang={lang} value={value} placeholder={ph} onChange={(e) => onChange(e.target.value)} />
+        <Input data-log dir={dir} lang={lang} value={value} placeholder={ph} onChange={(e) => onChange(e.target.value)} />
       )}
     </div>
   );

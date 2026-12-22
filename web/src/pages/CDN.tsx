@@ -80,7 +80,7 @@ export function CDNAssistant({ name, tokenKept, onChanged }: { name: string; tok
                 </div>
                 {!i.portOK && <Note>{t(i.tls ? "cdnPortBadTLS" : "cdnPortBadHTTP")}</Note>}
                 {i.transport === "grpc" && i.port !== 443 && <Note soft>{t("cdnGrpcPort")}</Note>}
-                {i.host && i.host !== name && <Note>{t("cdnHostSet")} <bdi dir="ltr" className="mono">{i.host}</bdi></Note>}
+                {i.host && i.host !== name && <Note>{t("cdnHostSet")} <bdi dir="ltr" className="mono sensitive">{i.host}</bdi></Note>}
               </div>
             ))}
           </div>
@@ -166,7 +166,7 @@ function CheckView({ check, inbounds }: { check: Check; inbounds: CDNInbound[] }
   return (
     <div className="flex flex-col gap-5">
       <div>
-        <div className="text-[12px] text-ink3 mb-2 flex items-center gap-2"><Globe className="size-4" /><span>{t("cdnDNS")}</span> <bdi dir="ltr" className="mono">{check.domain}</bdi></div>
+        <div className="text-[12px] text-ink3 mb-2 flex items-center gap-2"><Globe className="size-4" /><span>{t("cdnDNS")}</span> <bdi dir="ltr" className="mono sensitive">{check.domain}</bdi></div>
         {check.dnsError ? <Note>{t("cdnDnsNone")}</Note> : (
           <div className="flex flex-wrap gap-2">
             {check.dns.map((d) => (
@@ -189,7 +189,7 @@ function CheckView({ check, inbounds }: { check: Check; inbounds: CDNInbound[] }
         <div className="rounded-2xl border border-hair px-4 py-1">
           <div className="text-[13.5px] font-medium pt-2.5">{t("cdnAddresses")} <span className="text-ink3 font-normal text-[12px]">· {name(check.addresses[0].inbound)}</span></div>
           {check.addresses.map((a) => (
-            <ResultRow key={a.address} label={<><bdi dir="ltr" className="mono">{a.address}</bdi>{a.name && " · " + a.name}</>} r={a.result} icon={<Radar className="size-4" />} address />
+            <ResultRow key={a.address} label={<><bdi dir="ltr" className="mono sensitive">{a.address}</bdi>{a.name && " · " + a.name}</>} r={a.result} icon={<Radar className="size-4" />} address />
           ))}
           <p className="text-[12px] text-ink3 pb-2.5">{t("cdnAddressesFrom")}</p>
         </div>
@@ -203,10 +203,10 @@ function SetupResult({ setup, domain, busy, onReplace }: { setup: Setup; domain:
   if (setup.conflicts?.length) {
     return (
       <div className="rounded-2xl border border-warn/40 bg-warn/[.08] p-4 flex flex-col gap-3">
-        <p className="text-[13px] flex gap-2"><TriangleAlert className="size-5 text-warn shrink-0" /><span>{t("cfConflict")} <bdi dir="ltr" className="mono">{domain}</bdi></span></p>
+        <p className="text-[13px] flex gap-2"><TriangleAlert className="size-5 text-warn shrink-0" /><span>{t("cfConflict")} <bdi dir="ltr" className="mono sensitive">{domain}</bdi></span></p>
         <div className="flex flex-col gap-1">
           {setup.conflicts.map((r, i) => (
-            <div key={i} className="text-[12.5px] mono" dir="ltr">{r.type} {r.name} → {r.content}{r.proxied ? " (proxied)" : ""}</div>
+            <div key={i} className="text-[12.5px] mono sensitive" dir="ltr">{r.type} {r.name} → {r.content}{r.proxied ? " (proxied)" : ""}</div>
           ))}
         </div>
         <div><Button size="sm" variant="primary" loading={busy} onClick={onReplace}>{t("cfReplace")}</Button></div>
@@ -219,7 +219,7 @@ function SetupResult({ setup, domain, busy, onReplace }: { setup: Setup; domain:
         <div key={s.id} className="flex gap-3 items-start py-2">
           {s.ok ? <CircleCheck className="size-5 text-online shrink-0" /> : <CircleX className="size-5 text-bad shrink-0" />}
           <div className="flex-1 min-w-0">
-            <div className="text-[13px]">{t(("cfStep_" + s.id) as Key)} {s.detail && <bdi dir="ltr" className="mono text-[12px] text-ink3">{s.detail}</bdi>}</div>
+            <div className="text-[13px]">{t(("cfStep_" + s.id) as Key)} {s.detail && <bdi dir="ltr" className="mono sensitive text-[12px] text-ink3">{s.detail}</bdi>}</div>
             {s.error && <div className="text-[12.5px] text-bad">{s.error}</div>}
             {s.warn && <div className="text-[12.5px] text-warn">{t(("cfWarn_" + s.warn) as Key)}</div>}
           </div>

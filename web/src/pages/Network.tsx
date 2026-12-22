@@ -1,9 +1,10 @@
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { AlertTriangle, Cable, Cloud, Globe2, Maximize2, Minimize2, Network as NetworkIcon, ShieldCheck, Zap } from "lucide-react";
 import { api, type Geo, type Group, type Line, type Overview } from "../lib/api";
 import { ago, bytes, cx, duration, groupColor, groups, regionName, speed } from "../lib/format";
 import { useI18n } from "../lib/i18n";
 import { usePrefs } from "../lib/prefs";
+import { onPresenting, presenting, short } from "../lib/present";
 import { Badge, Dot, ErrorState, EventMsg, IconButton, KV, Panel, Skeleton, Tabs, Timeline } from "../components/ui";
 import { Logo } from "../components/Logo";
 import { NetworkMap, shortName } from "../components/NetworkMap";
@@ -148,14 +149,12 @@ export function NetworkPage() {
 
 // ================================================================= topology graph
 
-const stationName = (l: Line) => {
-  const s = l.remark || shortName[l.preset] || l.name;
-  return s.length > 14 ? s.slice(0, 13) + "…" : s;
-};
+const stationName = (l: Line) => short(l.remark || shortName[l.preset] || l.name, 14);
 
 function Topology({ d, server, onPick }: { d: Overview; server: string; onPick: (x: Line | "server") => void }) {
   const { t, n } = useI18n();
   const { prefs } = usePrefs();
+  useSyncExternalStore(onPresenting, presenting); // the names are cut to fit (short)
   const reduced = prefs.motion === "reduced";
   const W = 1000, H = 620, cx0 = W / 2, cy0 = H / 2;
   const MAX = 12;
@@ -260,7 +259,7 @@ function Topology({ d, server, onPick }: { d: Overview; server: string; onPick: 
               const SIcon = l.error ? AlertTriangle : Icon;
               return (
                 <g key={l.id} className="cursor-pointer topo-node" onClick={() => onPick(l)}>
-                  <title>{`${l.remark || l.name} :${l.port}`}</title>
+                  <title>{`${short(l.remark || l.name, 60)} :${l.port}`}</title>
                   <path d={stationPath(f, x, y)} fill="none" stroke={f.color} strokeOpacity={l.enabled ? 0.42 : 0.14} strokeWidth={1.5} />
                   {active && <path d={stationPath(f, x, y)} fill="none" stroke={f.color} strokeWidth={2} strokeLinecap="round" className="flow" style={{ ["--flow-dur" as string]: flowDur(r8) }} />}
                   {l.enabled && <rect x={x - 0.75} y={y + 16} width={1.5} height={44} fill={`url(#tp-${f.id})`} opacity={active ? 0.9 : 0.45} />}

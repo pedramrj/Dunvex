@@ -107,6 +107,9 @@ const rules: Rule[] = [
 ];
 
 /** The event text for the current language, and the direction to show it in. */
+/** aboutSupport tells an event that says who wrote to support, and what: presentation mode covers it whole. */
+export const aboutSupport = (message: string) => / wrote to support(?: on the subscription page)?: /.test(message);
+
 export function eventText(message: string, lang: Lang): { text: string; dir: "rtl" | "ltr" } {
   if (lang !== "en") {
     for (const [re, key, parts] of rules) {

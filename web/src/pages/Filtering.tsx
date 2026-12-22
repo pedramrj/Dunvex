@@ -212,7 +212,7 @@ export function FilteringPage() {
               <label className="max-w-60"><Label>{t("fltEndedDays")}</Label>
                 <Input type="number" min={1} max={60} dir="ltr" value={ended.days} onChange={(e) => patch({ ended: { ...ended, days: Number(e.target.value) || 3 } })} /></label>
               <label><Label>{t("fltEndedAllow")}</Label>
-                <Textarea dir="ltr" rows={2} className="mono text-[12.5px]" placeholder="t.me" value={text.allow} onChange={(e) => edit("allow", e.target.value)} /></label>
+                <Textarea data-log dir="ltr" rows={2} className="mono text-[12.5px]" placeholder="t.me" value={text.allow} onChange={(e) => edit("allow", e.target.value)} /></label>
               <p className="text-[12.5px] text-ink3">{t("fltEndedShop")}</p>
             </div>
           </Panel>

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Activity, ChartLine, KeyRound, Pencil, Plus, Send, Trash2, Webhook } from "lucide-react";
 import { api, BASE } from "../lib/api";
+import { aboutSupport } from "../lib/events";
 import { ago, cx } from "../lib/format";
 import { useI18n, type Key } from "../lib/i18n";
 import { Badge, Button, ConfirmButton, CopyField, Dialog, Dot, Empty, IconButton, Input, Label, Panel, Segmented, Sheet, Skeleton, Toggle, useToast } from "../components/ui";
@@ -76,7 +77,7 @@ function WebhooksPanel() {
             <div key={h.id} className={cx("rounded-2xl border border-hair px-4 py-3", !h.enabled && "opacity-70")}>
               <div className="flex flex-wrap items-center gap-2">
                 <Toggle checked={h.enabled} onChange={(v) => toggle(h, v)} />
-                <span className="text-[14px] font-medium">{h.name}</span>
+                <span data-log className="text-[14px] font-medium">{h.name}</span>
                 <Badge>{formatName[h.format]}</Badge>
                 <span className="ms-auto flex items-center gap-1">
                   <Button size="sm" variant="soft" icon={<Send className="size-3.5" />} loading={busy === "test" + h.id} onClick={() => test(h)}>{t("hookTest")}</Button>
@@ -85,7 +86,7 @@ function WebhooksPanel() {
                   <ConfirmButton icon={<Trash2 className="size-3.5" />} title={t("hookRemove")} body={h.name} onConfirm={() => remove(h)}>{t("delete")}</ConfirmButton>
                 </span>
               </div>
-              <div className="mt-2 text-[12px] text-ink3 mono truncate" dir="ltr">{h.url}</div>
+              <div className="mt-2 text-[12px] text-ink3 mono truncate sensitive" dir="ltr">{h.url}</div>
               <div className="mt-2 flex flex-wrap items-center gap-1.5">
                 {h.kinds.length === 0 ? <Badge color="var(--primary2)">{t("hookAllEvents")}</Badge> : h.kinds.map((k) => <Badge key={k}>{t(kindKey[k] ?? "catCore")}</Badge>)}
                 {h.last && (
@@ -110,7 +111,7 @@ function WebhooksPanel() {
             <label><Label>{t("hookUrl")}</Label>
               <Input dir="ltr" className="mono" placeholder="https://example.com/dunvex-hook" value={form.url} onChange={(e) => setForm({ ...form, url: e.target.value })} /></label>
             <label><Label>{t("name")}</Label>
-              <Input value={form.name} maxLength={40} placeholder={t("hookNamePh")} onChange={(e) => setForm({ ...form, name: e.target.value })} /></label>
+              <Input data-log value={form.name} maxLength={40} placeholder={t("hookNamePh")} onChange={(e) => setForm({ ...form, name: e.target.value })} /></label>
             <div>
               <Label>{t("hookFormat")}</Label>
               <Segmented value={form.format} onChange={(v) => setForm({ ...form, format: v })}
@@ -144,7 +145,7 @@ function WebhooksPanel() {
         )}
       </Dialog>
 
-      <Sheet open={log !== null} onClose={() => setLog(null)} title={log?.name ?? ""} sub={t("hookLog")}>
+      <Sheet open={log !== null} onClose={() => setLog(null)} title={<span data-log>{log?.name}</span>} sub={t("hookLog")}>
         {log && <DeliveryLog hook={log} />}
       </Sheet>
     </Panel>
@@ -206,7 +207,7 @@ function DeliveryLog({ hook }: { hook: Hook }) {
   return (
     <div className="flex flex-col divide-y divide-hair">
       {list.map((x, i) => (
-        <div key={x.id + i} className="py-3 flex gap-3 items-start">
+        <div key={x.id + i} data-log className="py-3 flex gap-3 items-start">
           <Dot color={x.ok ? "var(--ok)" : "var(--bad)"} size={8} />
           <div className="flex-1 min-w-0">
             <div className="flex flex-wrap items-center gap-2 text-[12.5px]">
@@ -215,7 +216,7 @@ function DeliveryLog({ hook }: { hook: Hook }) {
               {x.attempt > 1 && <span className="text-ink3">· {t("hookAttempt")} {n(x.attempt)}</span>}
               <span className="ms-auto text-ink3 mono" dir="ltr">{x.ok ? `${x.status} · ${x.ms} ms` : x.error}</span>
             </div>
-            <div className="text-[13px] text-ink2 mt-1 break-words">{x.message}</div>
+            <div className={cx("text-[13px] text-ink2 mt-1 break-words", aboutSupport(x.message) && "sensitive")}>{x.message}</div>
             {x.retry ? <div className="text-[12px] text-warn mt-1">{t("hookRetrying")}</div> : null}
           </div>
         </div>
@@ -249,12 +250,12 @@ function MetricsPanel() {
     <Panel icon={<ChartLine className="size-4" />} title={t("metrics")}>
       <div className="flex flex-col gap-4">
         <p className="text-[13px] text-ink2 leading-7">{t("metricsHint")}</p>
-        <div><Label>{t("metricsUrl")}</Label><CopyField value={url.toString()} sensitive={false} /></div>
+        <div><Label>{t("metricsUrl")}</Label><CopyField value={url.toString()} /></div>
         <ol className="flex flex-col gap-2 text-[13px] text-ink2 leading-6 list-decimal ps-5">
           <li>{t("metricsStep1")} <button className="text-primary2 hover:underline" onClick={() => navigate("security")}>{t("security")}</button></li>
           <li>{t("metricsStep2")}</li>
         </ol>
-        <pre dir="ltr" className="mono text-[11.5px] text-ink2 rounded-xl border border-hair bg-rail p-3.5 overflow-x-auto">{scrape}</pre>
+        <pre dir="ltr" className="mono text-[11.5px] text-ink2 rounded-xl border border-hair bg-rail p-3.5 overflow-x-auto sensitive">{scrape}</pre>
         <p className="text-[12.5px] text-ink3">{t("metricsUsers")}</p>
         <div className="flex flex-wrap items-center gap-3">
           <Button size="sm" variant="soft" icon={<Activity className="size-4" />} loading={busy} onClick={show}>{t("metricsPreview")}</Button>

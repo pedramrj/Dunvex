@@ -175,11 +175,11 @@ export function AppCompose({ m, set, lang, setLang, release, servers, canPickSer
         </div>
         <p className="mb-3 text-[12px] text-ink3 leading-relaxed">{t("ntLangHint")}</p>
         <Label hint={<span className={cx("num", runes(title) > TITLE_MAX && "text-bad")}>{n(runes(title))} / {n(TITLE_MAX)}</span>}>{t("ntTitle")}</Label>
-        <Input dir={dir} lang={lang} value={title} onChange={(e) => setTitle(e.target.value)}
+        <Input data-log dir={dir} lang={lang} value={title} onChange={(e) => setTitle(e.target.value)}
           placeholder={instead ? "" : t("ntTitlePh")} aria-label={t("ntTitle")} />
         <div className="mt-3">
           <Label hint={<span className={cx("num", runes(text) > BODY_MAX && "text-bad")}>{n(runes(text))} / {n(BODY_MAX)}</span>}>{t("ntBody")}</Label>
-          <Textarea ref={body} dir={dir} lang={lang} rows={5} value={text} onChange={(e) => setText(e.target.value)} className="leading-relaxed"
+          <Textarea ref={body} data-log dir={dir} lang={lang} rows={5} value={text} onChange={(e) => setText(e.target.value)} className="leading-relaxed"
             placeholder={instead ? t("ntEmptyLang").replace("{other}", langName(instead)) : t("ntBodyPh")} />
           <div className="mt-2 flex flex-wrap items-center gap-1.5">
             <span className="text-[12px] text-ink3 me-1">{t("bcInsert")}</span>
@@ -276,7 +276,7 @@ export function AppPreview({ m, lang }: { m: AppMsg; lang: NoticeLang }) {
   const tap = m.act ? tapWords[m.act][lang] : "";
   const empty = !title && !body;
   return (
-    <div dir={langDir(lang)} lang={lang}
+    <div data-log dir={langDir(lang)} lang={lang}
       className="rounded-2xl p-4 min-h-48 bg-[linear-gradient(160deg,color-mix(in_oklab,var(--primary)_12%,transparent),color-mix(in_oklab,var(--cyan)_8%,transparent))] border border-hair">
       {empty ? (
         <p className="text-[13px] text-ink3 text-center py-12">{t("ntPreviewEmpty")}</p>
@@ -356,8 +356,8 @@ export function NoticeRow({ x, onTakeBack, plans }: { x: AppNotice; onTakeBack?:
           <Button size="sm" variant="quiet" className="ms-auto !h-7 hover:!text-bad hover:!bg-bad/10" icon={<Undo2 className="size-3.5" />} onClick={() => onTakeBack(x)}>{t("ntTakeBack")}</Button>
         )}
       </div>
-      {tx.title && <p dir="auto" className="mt-1.5 text-[13.5px] font-semibold text-ink [overflow-wrap:anywhere]">{tx.title}</p>}
-      {tx.body && <p dir="auto" className="mt-0.5 text-[13px] text-ink2 line-clamp-2 whitespace-pre-wrap [overflow-wrap:anywhere]">{tx.body}</p>}
+      {tx.title && <p data-log dir="auto" className="mt-1.5 text-[13.5px] font-semibold text-ink [overflow-wrap:anywhere]">{tx.title}</p>}
+      {tx.body && <p data-log dir="auto" className="mt-0.5 text-[13px] text-ink2 line-clamp-2 whitespace-pre-wrap [overflow-wrap:anywhere]">{tx.body}</p>}
       {!scheduled && <NoticeStats x={x} className="mt-2" />}
       {tg?.error && <p className="mt-1.5 text-[12px] text-bad">{t("ntTelegramErr").replace("{e}", tg.error)}</p>}
       {x.channel === "both" && x.startedAt > 0 && !x.canceledAt && tg && !tg.id && !tg.error && <p className="mt-1.5 text-[12px] text-warn">{t("ntTelegramWait")}</p>}

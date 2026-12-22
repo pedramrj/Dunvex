@@ -636,7 +636,7 @@ function Params({ fields, values, onChange, group }: { fields: Field[]; values: 
         <Label hint={f.required ? <span className={cx(!String(v ?? "").trim() && "text-warn")}>{t("asRequired")}</span> : undefined}>{label}</Label>
         <div className="flex gap-2">
           <Input value={v ?? ""} type={f.type === "number" ? "number" : "text"} onChange={(e) => set(f.key, f.type === "number" ? +e.target.value : e.target.value)} dir="ltr"
-            placeholder={f.type === "secret" || f.key === "publicKey" ? "auto" : f.placeholder ?? ""} aria-required={f.required || undefined} className={f.type === "secret" ? "mono text-[12px]" : ""} />
+            placeholder={f.type === "secret" || f.key === "publicKey" ? "auto" : f.placeholder ?? ""} aria-required={f.required || undefined} className={f.type === "secret" ? "mono text-[12px] sensitive" : ["path", "serviceName", "shortId"].includes(f.key) ? "sensitive" : ""} />
           {f.key === "sni" && group === "reality" && <SniTest onPick={(d) => onChange({ ...values, sni: d, target: d + ":443" })} />}
         </div>
       </label>

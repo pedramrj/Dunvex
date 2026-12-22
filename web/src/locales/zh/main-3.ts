@@ -134,7 +134,7 @@ export default {
   arabicFont: "波斯文、阿拉伯文和乌尔都文字体",
   arabicFontSub: "Estedad 或 Vazirmatn；拉丁文字和数字使用 Geist",
   pin: "固定",
-  presentHint: "IP、链接和密钥会被模糊处理，适合投屏和截图",
+  presentHint: "适合投屏和截图：IP、域名、链接、密钥、二维码、支付信息和客户消息会被遮住；用户名、浏览器地址栏和在新标签页中打开的页面仍然可见",
   presentOff: "退出演示模式",
   presentOn: "演示模式",
   presetNoc: "网络运营人员",
