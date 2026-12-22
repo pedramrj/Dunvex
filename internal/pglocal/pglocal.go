@@ -282,9 +282,15 @@ func (c Cluster) WaitReady(primary bool, limit time.Duration) error {
 
 // ---------------------------------------------------------------- packages
 
-// Apt runs apt-get without questions; the error carries its last line. A new
-// server is often still busy with its own updates: it waits for them, up to ten
-// minutes. And where an installation was cut off, dpkg finishes that first.
+// Patience is how long Apt waits for another program that is installing packages.
+// A new server is often still busy with its own updates.
+var Patience = 10 * time.Minute
+
+// ErrBusy is an apt-get that could not begin, because that program was not done by then.
+var ErrBusy = errors.New("another program is installing packages")
+
+// Apt runs apt-get without questions; the error carries its last line. Where an
+// installation was cut off, dpkg finishes that first.
 func Apt(args ...string) error {
 	quiet := "-qq"
 	if show.On {
@@ -296,11 +302,11 @@ func Apt(args ...string) error {
 		return c
 	}
 	run := func(name string, args ...string) ([]byte, error) { return show.Run(command(name, args...)) }
-	all := append([]string{"-y", quiet, "-o", "DPkg::Lock::Timeout=600", "-o", "Dpkg::Options::=--force-confold"}, args...)
+	all := append([]string{"-y", quiet, "-o", fmt.Sprintf("DPkg::Lock::Timeout=%.0f", Patience.Seconds()), "-o", "Dpkg::Options::=--force-confold"}, args...)
 	o, err := run("apt-get", all...)
 	if listsTaken(o, err) { // for these, apt has no option to wait
 		show.Line("This server is updating its own list of packages. Waiting for it ...")
-		for end := time.Now().Add(10 * time.Minute); listsTaken(o, err) && time.Now().Before(end); {
+		for end := time.Now().Add(Patience); listsTaken(o, err) && time.Now().Before(end); {
 			time.Sleep(aptPause)
 			o, err = command("apt-get", all...).CombinedOutput()
 		}
@@ -308,6 +314,9 @@ func Apt(args ...string) error {
 	if err != nil && strings.Contains(string(o), "dpkg --configure -a") {
 		run("dpkg", "--force-confold", "--configure", "-a")
 		o, err = run("apt-get", all...)
+	}
+	if err != nil && strings.Contains(string(o), "Could not get lock") {
+		return fmt.Errorf("apt-get %s: %w", args[0], ErrBusy)
 	}
 	if err != nil {
 		return fmt.Errorf("apt-get %s: %v: %s", args[0], err, LastLine(o))

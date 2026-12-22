@@ -754,7 +754,8 @@ func setupLocalPostgres(home, role string, out io.Writer) (string, error) {
 		restart = true
 	}
 	if role == "panel" {
-		restart = addTimescale(&c, out) || restart
+		added, _ := addTimescale(&c, out)
+		restart = restart || added
 	}
 	if restart {
 		if err := c.Ctl("restart"); err != nil {
@@ -801,13 +802,13 @@ END$$;
 
 // addTimescale installs TimescaleDB and loads it at start; it says when
 // PostgreSQL needs a restart for it. Without it the series use plain tables.
-func addTimescale(c *pglocal.Cluster, out io.Writer) bool {
+func addTimescale(c *pglocal.Cluster, out io.Writer) (bool, error) {
 	fmt.Fprintln(out, "• TimescaleDB for the analytics series ...")
 	restart, err := c.AddTimescale("", out)
 	if err != nil {
 		fmt.Fprintln(out, "  ! TimescaleDB is not installed (", err, "): the analytics series use plain tables")
 	}
-	return restart
+	return restart, err
 }
 
 // createTimescale puts the extension in the database (as a superuser: the
@@ -823,14 +824,15 @@ func createTimescale(c pglocal.Cluster, out io.Writer) {
 	fmt.Fprintf(out, "  ✓ TimescaleDB %s\n", c.TimescaleVersion("dunvex"))
 }
 
-func enablePITR(c *pglocal.Cluster, out io.Writer) {
+func enablePITR(c *pglocal.Cluster, out io.Writer) error {
 	fmt.Fprintln(out, "• Point-in-time recovery (pgBackRest, WAL archiving) ...")
 	if err := c.EnablePITR(out); err != nil {
 		fmt.Fprintln(out, "  ! not set up (", err, "): backups are pg_dump files only; later: dunvex db pitr enable")
-		return
+		return err
 	}
 	fmt.Fprintf(out, "  ✓ every change archived (at most %s later), a full backup weekly and a differential daily, in %s\n",
 		pglocal.ArchiveTimeout, pglocal.RepoPath(*c))
+	return nil
 }
 
 // extrasMark says the one-time upgrade below ran (or a fresh setup did it).
@@ -846,27 +848,48 @@ func wantsExtras(home string) bool {
 // upgradeLocal gives a panel whose PostgreSQL an earlier version set up here
 // what this version adds, once: TimescaleDB (while the analytics series have
 // not chosen their tables) and point-in-time recovery. A failure is reported
-// and the panel starts without it.
+// and the panel starts without it. The panel and its VPN are down meanwhile, so
+// it does not wait long for apt; where apt was busy, the next start tries again.
 func upgradeLocal(home, dsn string, out io.Writer) {
-	defer os.WriteFile(extrasMark(home), []byte("1\n"), 0o600)
+	pglocal.Patience = 20 * time.Second
+	var err error
+	defer func() {
+		if !errors.Is(err, pglocal.ErrBusy) {
+			os.WriteFile(extrasMark(home), []byte("1\n"), 0o600)
+		}
+	}()
 	c, ok := pglocal.ForDSN(dsn)
 	if !ok {
 		return
 	}
-	if err := c.Ensure(); err != nil {
+	if c.Ensure() != nil {
 		return
 	}
 	if made, _ := c.Query("dunvex", "SELECT to_regclass('traffic_user_1m') IS NOT NULL"); made != "t" && c.TimescaleVersion("dunvex") == "" {
-		if addTimescale(&c, out) {
-			if err := c.Ctl("restart"); err == nil {
-				c.WaitReady(false, time.Minute)
-			}
+		var restart bool
+		if restart, err = addTimescale(&c, out); restart && c.Ctl("restart") == nil {
+			c.WaitReady(false, time.Minute)
 		}
 		createTimescale(c, out)
 	}
-	if !c.PITREnabled() {
-		enablePITR(&c, out)
+	if !errors.Is(err, pglocal.ErrBusy) && !c.PITREnabled() {
+		err = enablePITR(&c, out)
 	}
+}
+
+// noMoments takes point-in-time recovery off a node that an earlier version gave it: its
+// archive only grows there (see DisablePITR). The archive of a server that has been a
+// panel stays.
+func noMoments(st *store.Store) {
+	c, ok := pglocal.ForDSN(st.DSN())
+	if !ok || !pglocal.Root() || !c.PITREnabled() || !st.NoAdmin() {
+		return
+	}
+	if err := c.DisablePITR(); err != nil {
+		log.Print("point-in-time recovery stays on: ", err)
+		return
+	}
+	log.Print("point-in-time recovery is off, and its archive is gone: a node has nothing to go back to")
 }
 
 // localCluster is the PostgreSQL here that holds the panel's database.
