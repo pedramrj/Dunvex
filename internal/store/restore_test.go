@@ -161,6 +161,57 @@ func TestRestoreRefusesTheDumpOfANewerDunvex(t *testing.T) {
 	}
 }
 
+// An update that is taken back leaves its columns in the database, and so in every
+// backup made after that. The release that made a backup decides then: this panel
+// takes its own ones, also when a backup from before the update has taken the
+// columns away again, and so does the same version on a new server. Where a backup
+// does not say, only a column that this database does not have either is newer.
+func TestRestoreAfterAnUpdateThatWasTakenBack(t *testing.T) {
+	st := openTest(t)
+	if err := st.CheckTools(); err != nil {
+		t.Skip("no pg_dump / pg_restore here (embedded PostgreSQL has none): ", err)
+	}
+	t.Cleanup(func() { Release = "" })
+	dir := t.TempDir()
+	keep := func(name string) string {
+		t.Helper()
+		file := filepath.Join(dir, name)
+		if err := st.Backup(file); err != nil {
+			t.Fatal(err)
+		}
+		return file
+	}
+	st.UpsertAdmin("boss", "hash")
+	before := keep("before the update.dump")
+	if _, err := st.DB.Exec(`ALTER TABLE users ADD COLUMN mood TEXT NOT NULL DEFAULT ''`); err != nil {
+		t.Fatal(err)
+	}
+	unsaid := keep("does not say.dump")
+	st.SetSetting(KeyRelease, "v1.46.1")
+	own := keep("own.dump")
+
+	fresh := openTest(t)
+	restore := func(what string, st *Store, release, file string, want error) {
+		t.Helper()
+		Release = release
+		if err := st.CheckBackup(file); !errors.Is(err, want) {
+			t.Errorf("%s: the check of %q says %v", what, filepath.Base(file), err)
+		}
+		if _, err := st.RestoreFile(file); !errors.Is(err, want) {
+			t.Errorf("%s: the restore of %q says %v", what, filepath.Base(file), err)
+		}
+	}
+	restore("a new server", fresh, "v1.46.1", unsaid, ErrNewer)
+	restore("a new server with an older fix", fresh, "v1.46.0", own, nil)
+	restore("this server", st, "v1.46.1", unsaid, nil)
+	restore("this server", st, "v1.46.1", own, nil)
+	restore("this server", st, "v1.46.1", before, nil)
+	restore("this server, without the column", st, "v1.46.1", unsaid, ErrNewer)
+	restore("this server, without the column", st, "v1.46.1", own, nil)
+	restore("this server, a version back", st, "v1.45.9", own, ErrNewer) // it has the column
+	restore("a development build, without the column", openTest(t), "dev", own, ErrNewer)
+}
+
 // The columns that a backup may have are those of this version: every one, or
 // no backup would be accepted any more.
 func TestKnownColumnsAreTheTables(t *testing.T) {

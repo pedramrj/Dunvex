@@ -66,9 +66,9 @@ func TestBundleRoundTrip(t *testing.T) {
 // A backup says which Dunvex made it. One of a later version may hold what this
 // one does not know, so it is refused; a later fix of the same version is not.
 func TestABackupOfANewerDunvexIsRefused(t *testing.T) {
-	t.Cleanup(func() { Version = "" })
+	t.Cleanup(func() { store.Release = "" })
 	made := func(by string) []byte {
-		Version = by
+		store.Release = by
 		b, man, err := makeBundle(dumpBytes(), nil, true, "", time.Now())
 		if err != nil || man.Dunvex != by {
 			t.Fatalf("%+v %v", man, err)
@@ -92,7 +92,7 @@ func TestABackupOfANewerDunvexIsRefused(t *testing.T) {
 		{"v1.47.0-test", "v1.46.3", true},
 	} {
 		b := made(c.by)
-		Version = c.here
+		store.Release = c.here
 		if _, err := Unpack(b, ""); errors.Is(err, store.ErrNewer) != c.refused || !c.refused && err != nil {
 			t.Errorf("made by %q, on %q: %v", c.by, c.here, err)
 		}

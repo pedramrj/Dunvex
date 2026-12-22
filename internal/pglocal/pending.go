@@ -1,0 +1,51 @@
+package pglocal
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+
+	"github.com/pedramrj/dunvex/internal/util"
+)
+
+// Pending is a restore to a moment that was asked for. It is kept on the disk
+// until it has returned: one that is cut off half way leaves PostgreSQL without
+// files it can start with, and whoever comes next has to go on with it.
+type Pending struct {
+	To     int64  `json:"to"`               // the moment (Unix seconds)
+	Tries  int    `json:"tries,omitempty"`  // how often it was begun
+	Safety string `json:"safety,omitempty"` // the pg_dump copy of the database from before it
+	Failed string `json:"failed,omitempty"` // why the last try failed, where it could not be undone either
+}
+
+// MaxTries is how often a restore that is cut off is begun.
+const MaxTries = 3
+
+// PendingFile holds a restore to a moment: the panel asks for one there, and
+// the start of the service that follows does it.
+func PendingFile(home string) string { return filepath.Join(home, "pitr.pending") }
+
+// ReadPending is the restore to a moment that waits in home (nil: none does).
+func ReadPending(home string) *Pending {
+	b, err := os.ReadFile(PendingFile(home))
+	if err != nil {
+		return nil
+	}
+	p := &Pending{}
+	if json.Unmarshal(b, p) != nil { // asked for by an older version: the moment alone
+		p = &Pending{}
+		p.To, _ = strconv.ParseInt(strings.TrimSpace(string(b)), 10, 64)
+	}
+	return p
+}
+
+// Save keeps the restore for the next start of the service.
+func (p *Pending) Save(home string) error {
+	b, err := json.Marshal(p)
+	if err != nil {
+		return err
+	}
+	return util.ReplaceFile(PendingFile(home), b)
+}

@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -93,6 +94,27 @@ func (s *Store) dumpTables(path string, tables []string) error {
 		return fmt.Errorf("pg_dump: %v: %s", err, toolError(out))
 	}
 	return os.Rename(tmp, path)
+}
+
+// Release is the running Dunvex ("v1.46.0"), set by main. The service also notes
+// it in its database (KeyRelease): so every backup says which release made it.
+var Release string
+
+// KeyRelease is the setting with the release that runs this database.
+const KeyRelease = "release"
+
+// Newer says whether a release is of a later version than the running one. Later
+// fixes of the same version (v1.46.3 on v1.46.1) are not. known is false where one
+// of the two is no release: a development build, a backup that does not say.
+func Newer(release string) (newer, known bool) {
+	var a, b, x, y int
+	if _, err := fmt.Sscanf(release, "v%d.%d.", &a, &b); err != nil {
+		return false, false
+	}
+	if _, err := fmt.Sscanf(Release, "v%d.%d.", &x, &y); err != nil {
+		return false, false
+	}
+	return a > x || a == x && b > y, true
 }
 
 // What a restore refuses, before it changes anything.
@@ -178,6 +200,10 @@ var mustHave = map[string][]string{
 // pg_restore gives of it.
 var reTableData = regexp.MustCompile(`(?m)^\d+; \d+ \d+ TABLE DATA public (\S+) `)
 
+// reRelease finds the release among the settings as pg_restore writes them (COPY:
+// a line for each row, its values between tabs).
+var reRelease = regexp.MustCompile(`(?m)^` + KeyRelease + `\t(.*)$`)
+
 // A CREATE TABLE of the schema: without its comments and what is in brackets
 // (PRIMARY KEY (a, b)), each column is the first word after a comma.
 var (
@@ -239,17 +265,44 @@ func (s *Store) checkDump(path string) (map[string]bool, error) {
 	if _, err := s.readDump(path, "--file="+os.DevNull); err != nil {
 		return nil, err
 	}
-	for t, known := range knownColumns() {
-		for c := range columns[t] {
-			if !known[c] {
-				return tables, ErrNewer
-			}
-		}
+	newer, err := s.newerDump(path, columns)
+	if err != nil {
+		return nil, err
+	}
+	if newer {
+		return tables, ErrNewer
 	}
 	if !dumpHasOwner(rows) {
 		return tables, ErrNoOwner
 	}
 	return tables, nil
+}
+
+// newerDump says whether a later version made the dump. The release in it decides.
+// Where it does not say, a column does that neither this version nor this database
+// has: an update that was taken back leaves its columns here.
+func (s *Store) newerDump(path string, columns map[string]map[string]bool) (bool, error) {
+	rows, err := s.readDump(path, "--data-only", "--table=settings", "--file=-")
+	if err != nil {
+		return false, err
+	}
+	if m := reRelease.FindSubmatch(rows); m != nil {
+		if newer, known := Newer(string(m[1])); known {
+			return newer, nil
+		}
+	}
+	for t, known := range knownColumns() {
+		here, err := s.columns(t)
+		if err != nil {
+			return false, err
+		}
+		for c := range columns[t] {
+			if !known[c] && !slices.ContainsFunc(here, func(h column) bool { return h.name == c }) {
+				return true, nil
+			}
+		}
+	}
+	return false, nil
 }
 
 // dumpColumns are the columns of every table in the SQL pg_restore writes: a

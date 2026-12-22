@@ -230,6 +230,7 @@ func (s *Server) apiMux() http.Handler {
 	h("GET /backup", O, s.backup)
 	// every restore replaces the whole database (admins and API keys included): a signed-in person only
 	hs := func(pattern, role string, fn handler) { mux.Handle(pattern, s.needSession(role, fn)) }
+	hs("GET /restore", O, s.mayRestore)
 	hs("POST /restore", O, s.restore)
 	h("GET /backups", O, s.getBackups)
 	h("POST /backups", O, s.makeBackup)

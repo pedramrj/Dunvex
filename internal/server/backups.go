@@ -12,6 +12,7 @@ import (
 
 	"github.com/pedramrj/dunvex/internal/backup"
 	"github.com/pedramrj/dunvex/internal/migrate"
+	"github.com/pedramrj/dunvex/internal/pglocal"
 	"github.com/pedramrj/dunvex/internal/store"
 )
 
@@ -69,8 +70,15 @@ func (s *Server) getBackups(w http.ResponseWriter, r *http.Request) {
 			"s3": bucketView{Endpoint: get(backup.KeyS3Endpoint, ""), Region: get(backup.KeyS3Region, ""), Bucket: get(backup.KeyS3Bucket, ""),
 				Prefix: get(backup.KeyS3Prefix, ""), Access: get(backup.KeyS3Access, ""), SecretSet: get(backup.KeyS3Secret, "") != ""},
 		},
-		"files": b.List(), "runs": b.Runs(), "next": b.Next(), "telegram": tg, "lastRestore": backup.LastRestore(s.St),
+		"files": b.List(), "runs": b.Runs(), "next": b.Next(), "telegram": tg,
+		"restoring": s.restoreUnderWay(), "lastRestore": backup.LastRestore(s.St), "lastMoment": s.lastMoment(),
 	})
+}
+
+// restoreUnderWay says whether a restore is being prepared, or waits for the
+// restart that does it: a page that lost the answer to one asks for this.
+func (s *Server) restoreUnderWay() bool {
+	return s.restoring.Load() > 0 || backup.Staged(s.Home) || pglocal.ReadPending(s.Home) != nil
 }
 
 type bucketIn struct {
@@ -235,6 +243,8 @@ func (s *Server) restoreStored(w http.ResponseWriter, r *http.Request) {
 // for a restart, where it replaces the panel: all of it, or nothing. What
 // cannot be restored is refused here, before anything changes.
 func (s *Server) restoreFrom(w http.ResponseWriter, r *http.Request, data []byte, pass, from string) {
+	s.restoring.Add(1)
+	defer s.restoring.Add(-1)
 	if pass == "" {
 		pass = s.St.GetSetting(backup.KeyPassphrase, "")
 	}
@@ -274,6 +284,13 @@ func (s *Server) restoreFrom(w http.ResponseWriter, r *http.Request, data []byte
 	if s.Restart != nil {
 		go func() { time.Sleep(time.Second); s.Restart() }()
 	}
+}
+
+// mayRestore answers the question a page asks before it sends a file: a guard that
+// wants the password first says so here. In the middle of a large upload over plain
+// HTTP that answer gets lost: the connection is closed on the browser.
+func (s *Server) mayRestore(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, 200, map[string]bool{"ok": true})
 }
 
 // restore takes an uploaded backup in any of its forms (see backup.Unpack).

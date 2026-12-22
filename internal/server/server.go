@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"golang.org/x/crypto/bcrypt"
@@ -100,6 +101,7 @@ type Server struct {
 
 	Backups    *backup.Service // automatic backups (made on first use when nil; see backups.go)
 	backupOnce sync.Once
+	restoring  atomic.Int32 // restores being prepared (see restoreUnderWay)
 
 	dom domainRuntime // the Domains page: certificate job, HTTP validation, checks (see domains.go)
 
