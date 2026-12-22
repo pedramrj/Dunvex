@@ -406,7 +406,7 @@ export function BarList({ items, format, max, total, limit = 8, emptyText, showS
   emptyText?: string;
   showShare?: boolean;
 }) {
-  const { pc, t } = useI18n();
+  const { pc, t, n } = useI18n();
   const [all, setAll] = useState(false);
   const shown = all ? items : items.slice(0, limit);
   const top = max ?? Math.max(1, ...items.map((i) => i.value));
@@ -438,7 +438,7 @@ export function BarList({ items, format, max, total, limit = 8, emptyText, showS
         })}
       </ul>
       {items.length > limit && (
-        <button type="button" onClick={() => setAll((a) => !a)} className="link-btn mt-3 text-[12.5px]">{all ? t("vzLess") : t("vzMore").replace("{n}", String(items.length - limit))}</button>
+        <button type="button" onClick={() => setAll((a) => !a)} className="link-btn mt-3 text-[12.5px]">{all ? t("vzLess") : t("vzMore").replace("{n}", n(items.length - limit))}</button>
       )}
     </div>
   );

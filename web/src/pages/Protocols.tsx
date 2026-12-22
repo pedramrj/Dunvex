@@ -145,7 +145,7 @@ export function ProtocolsPage({ arg }: { arg?: string }) {
                           <div className="flex flex-wrap items-center gap-1.5">
                             <Badge color={color}><span className="mono" dir="ltr">:{i.port}</span></Badge>
                             {i.shared && <Badge color="var(--cyan)">{t("pnShared")}</Badge>}
-                            {Array.isArray(i.params?.names) && i.params.names.length > 0 && <Badge color="var(--primary2)">{t("pnPicked").replace("{n}", String(i.params.names.length))}</Badge>}
+                            {Array.isArray(i.params?.names) && i.params.names.length > 0 && <Badge color="var(--primary2)">{t("pnPicked").replace("{n}", n(i.params.names.length))}</Badge>}
                             <Badge color="var(--color-ink2)">{engineName[p?.engine ?? ""] ?? "Xray"}</Badge>
                             {p?.network === "udp" && <Badge color="var(--color-udp)">UDP</Badge>}
                             {p?.status === "beta" && <Badge color="var(--color-violet)">{t("beta")}</Badge>}

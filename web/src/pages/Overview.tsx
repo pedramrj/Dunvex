@@ -180,7 +180,7 @@ export function OverviewPage() {
                       {c.name === "xray" ? <Sparkles className="size-5" /> : <HardDrive className="size-5" />}
                     </span>
                     <div className="min-w-0 flex-1">
-                      <div className="font-semibold text-[13.5px]" dir="ltr">{c.name} <span className="mono text-[11.5px] text-ink3 font-normal">{c.version || "—"}</span></div>
+                      <div className="font-semibold text-[13.5px] ui-edge" dir="ltr">{c.name} <span className="mono text-[11.5px] text-ink3 font-normal">{c.version || "—"}</span></div>
                       <div className="text-[12px] text-ink3">{c.running ? `${t("running")} · ${duration(c.uptime, lang)}` : c.idle ? t("notInUse") : c.installed ? t("stopped") : t("notInstalled")}</div>
                     </div>
                     <Dot color={c.running ? "var(--ok)" : c.idle || c.installed ? "var(--text3)" : "var(--bad)"} pulse={c.running} />

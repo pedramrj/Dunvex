@@ -11,7 +11,7 @@ import { AuditPanel } from "../components/AuditPanel";
 
 /** Security centre: sign-ins, failures, two-step login and roles, from real events. */
 export function SecurityPage() {
-  const { t, lang, n, sep } = useI18n();
+  const { t, lang } = useI18n();
   const { me } = useSession();
   const [events, setEvents] = useState<Event[]>([]);
   const [admins, setAdmins] = useState<Admin[] | null>(null);
@@ -73,7 +73,7 @@ export function SecurityPage() {
                   </li>
                 ))}
               </ul>
-              <p className="text-[12px] text-ink3 mt-3">{n(admins?.length ?? 0)}{sep}{t("sessionNote")}</p>
+              <p className="text-[12px] text-ink3 mt-3">{t("sessionNote")}</p>
             </Panel>
           )}
         </div>

@@ -182,7 +182,7 @@ function Orders({ onChange }: { onChange: () => void }) {
 }
 
 function OrderSheet({ order: o, onClose, onDone }: { order: Order; onClose: () => void; onDone: () => void }) {
-  const { t, lang } = useI18n();
+  const { t, lang, n } = useI18n();
   const m = useMoney();
   const toast = useToast();
   const [busy, setBusy] = useState("");
@@ -210,7 +210,7 @@ function OrderSheet({ order: o, onClose, onDone }: { order: Order; onClose: () =
         <div className="flex flex-wrap items-center gap-2"><OrderBadge status={o.status} />{o.status === "paid" && !o.doneAt && <Badge color="var(--bad)">{t("notApplied")}</Badge>}</div>
         {o.status === "paid" && !o.doneAt && (
           <p role="status" className="text-[12.5px] leading-6 text-bad">
-            {t("deliverRetrying").replace("{n}", String(o.deliverTries ?? 0))}
+            {t("deliverRetrying").replace("{n}", n(o.deliverTries ?? 0))}
             {o.deliverError && <span className="block text-ink3" dir="auto">{o.deliverError}</span>}
           </p>
         )}

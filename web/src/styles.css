@@ -1109,10 +1109,14 @@ svg:has(.topo-node:hover) .topo-node:not(:hover) {
 /* A name cut to fit, in whichever script it is written: the cut element carries the
    name's own direction (dir="auto" or "ltr"), so a Latin name in the Persian interface
    loses its end, not its start ("Falkenst…", never "…stein"), and still sits on the
-   interface's edge. .ui-edge is the alignment alone, for wrapped or clamped text. */
+   interface's edge. So does one that is cut with Tailwind's truncate. .ui-edge is the
+   alignment alone, for wrapped or clamped text. */
 .name-cut { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-:root[dir="rtl"] :is(.name-cut, .ui-edge) { text-align: right; }
+:root[dir="rtl"] :is(.name-cut, .ui-edge, .truncate[dir="ltr"]) { text-align: right; }
 :root[dir="ltr"] :is(.name-cut, .ui-edge) { text-align: left; }
+/* a save bar that sticks to the bottom: on a phone above the tabs, which cover the last 64px */
+.above-tabs { bottom: 1rem; }
+@media (width < 48rem) { .above-tabs { bottom: calc(76px + env(safe-area-inset-bottom)); } }
 /* a country's flag beside a server's name: sized to its text, with a hairline so
    white flags keep their edge (in the components layer: utilities still win) */
 @layer components {
