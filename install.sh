@@ -59,14 +59,14 @@ cleanup() {
   local tag=""
   if [ "${CON:-0}" = 1 ]; then # it ends in the middle of a step
     [ "$NOW" -lt 0 ] || tag=" at ${TAGS[NOW]}"
-    con_close
+    con_close || true
     printf '\n  %s%s Stopped%s.%s Run the same command again to go on.\n\n' "$RED" "$NO" "$tag" "$R"
   fi
   cursor_on
   rm -f "$LOG" "$LOG.out"
 }
 trap cleanup EXIT
-trap 'cursor_on; echo; exit 130' INT TERM
+trap 'cursor_on; [ "${CON:-0}" = 1 ] || echo; exit 130' INT TERM
 trap 'exec >/dev/null 2>&1; exit 129' HUP
 
 SKIP=0
@@ -195,7 +195,7 @@ word_frame() { # word_frame <noise>: the wordmark once; of 8 blocks that many ar
 
 show_word() { # the wordmark, decrypting out of noise
   local f rows=6
-  if narrow && [ "$COLS" -lt 36 ]; then type_line "$C1$BD" "D U N V E X"; return; fi
+  if narrow && [ "$COLS" -lt 36 ]; then type_line "$C1$BD" "D U N V E X"; return 0; fi
   if narrow && [ "$COLS" -lt 52 ]; then rows=3; fi
   for f in 6 5 4 3 2 1 0; do
     [ "$SKIP" = 1 ] && f=0
@@ -210,7 +210,7 @@ type_line() { # type_line <colour> <text>: letters appear one by one, centred
   local c=$1 t=$2 i
   if narrow && [ ${#t} -gt "$COLS" ] && [ "$t" != "${t% *}" ]; then # over several lines
     while IFS= read -r t; do type_line "$c" "$t"; done < <(flow '' '' "$t")
-    return
+    return 0
   fi
   printf '%s%s' "$(pad_to ${#t})" "$c"
   for ((i = 0; i < ${#t}; i++)); do printf '%s' "${t:i:1}"; nap 0.012; done
@@ -408,11 +408,11 @@ download() { # download <url> <file> TAG "label": live bar with size and speed
 # on the screen. A screen that is too small, or one without colours, gets the lines alone.
 CON=0 ALARM=0
 SAY=$'\036' # lines that begin with this are for this screen: the dunvex program says there what it does
-declare -a NAME TAGS LABELS WEIGHTS STATES NOTES TIMES PARTS CODE CODE_WAIT OUTPUT OUTPUT_WAIT ROWS_NOW SPAN_C SPAN_T INK RAMP F
+declare -a LATER MILES NAME TAGS LABELS WEIGHTS STATES NOTES TIMES PARTS CODE CODE_TEXT CODE_WAIT OUTPUT OUTPUT_WAIT ROWS_NOW SPAN_C SPAN_T INK RAMP F
 declare -A SYN
 
 con_fits() { # colours, room, a keyboard, and no bash from before 2016
-  [ "$FANCY" = 1 ] && [ "$COLS" -ge 34 ] && [ "$ROWS" -ge 14 ] && { : </dev/tty; } 2>/dev/null &&
+  [ "$FANCY" = 1 ] && [ "$COLS" -ge 36 ] && [ "$ROWS" -ge 16 ] && { : </dev/tty; } 2>/dev/null &&
     ((BASH_VERSINFO[0] * 100 + BASH_VERSINFO[1] >= 404))
 }
 
@@ -633,7 +633,7 @@ con_spans() { # con_spans line: its pieces with the colours an editor gives them
   local s=$1 t c was="" n=-1
   local blank='^[[:space:]]+' note='^(#|//|--)([[:space:]].*)?$' str='^("([^"\\]|\\.)*"?|'"'[^']*'?"'|`[^`]*`?)' num='^[0-9]+' word='^[A-Za-z_][A-Za-z0-9_]*'
   local var='^\$(\{[^}]*\}|[A-Za-z0-9_]+|[@#?*!$-])' other='^[^][:space:]A-Za-z0-9_"$`'"'"'#/-]+'
-  SPAN_T=() SPAN_C=()
+  SPAN_T=() SPAN_C=() SPAN_OF=$1
   while [ -n "$s" ]; do
     if [[ $s =~ $blank ]]; then t=${BASH_REMATCH[0]} c=$was
     elif [[ $s =~ $note ]]; then t=$s c=note
@@ -665,8 +665,12 @@ con_line() { # con_line letters width: the line of con_spans up to that letter, 
   REPLY=$out${BLANK:0:left + room}
 }
 
+con_text() { # con_text line letters width: a line of code up to that letter, in REPLY
+  [ "$1" = "$SPAN_OF" ] || con_spans "$1"
+  con_line "$2" "$3"
+}
 con_open_code() { # con_open_code file what: another piece of code comes into the editor
-  CODE=() CODE_WAIT=() SPAN_T=() SPAN_C=() LINE_AT=0 LINE_LEN=-1 CODE_TOP=0 CODE_NAME=$1 CODE_WHAT=${2:-}
+  CODE=() CODE_TEXT=() CODE_WAIT=() LINE="" LINE_AT=0 LINE_LEN=-1 CODE_TOP=0 CODE_NAME=$1 CODE_WHAT=${2:-}
   [ $CH = 0 ] || CODE_NEW=1
 }
 
@@ -679,29 +683,36 @@ con_title() { # con_title row column width name what: a line across with a name 
 con_write() { # the code is written: fast while much is waiting, then at the speed of a hand
   local n=$((12 + ${#CODE_WAIT[@]} * 3)) from=${#CODE[@]} g=5 w i row k
   [ $CH -gt 0 ] || return 0
+  [ $CALM = 0 ] || n=$((4 + RANDOM % 8))
   [ $NOW -lt 0 ] || [ "${WEIGHTS[NOW]}" -gt 3 ] || n=$((n * 3)) # a short step
   w=$((RW - g))
   while [ $n -gt 0 ]; do
     if [ $LINE_LEN -lt 0 ]; then
       [ ${#CODE_WAIT[@]} -gt 0 ] || break
-      con_spans "${CODE_WAIT[0]}"; LINE_LEN=$REPLY LINE_AT=0 CODE_WAIT=("${CODE_WAIT[@]:1}")
+      LINE=${CODE_WAIT[0]} LINE_LEN=${#CODE_WAIT[0]} LINE_AT=0 CODE_WAIT=("${CODE_WAIT[@]:1}")
     fi
     k=$((LINE_LEN - LINE_AT)); [ $k -le $n ] || k=$n
     LINE_AT=$((LINE_AT + k)) n=$((n - k - 1))
     if [ $LINE_AT -ge $LINE_LEN ] && { [ ${#CODE_WAIT[@]} -gt 0 ] || [ $LINE_LEN = 0 ]; }; then # the last line stays under the cursor
-      con_line $LINE_LEN $w; CODE+=("$REPLY") LINE_LEN=-1
+      con_text "$LINE" $LINE_LEN $w; CODE+=("$REPLY") CODE_TEXT+=("$LINE") LINE_LEN=-1
     elif [ $LINE_AT -ge $LINE_LEN ]; then break; fi
   done
   row=$((${#CODE[@]} - CODE_TOP)) # where the cursor is
   if [ $row -ge $CH ]; then CODE_TOP=$((${#CODE[@]} - CH / 2)) CODE_NEW=1; fi
-  if [ $CODE_NEW = 1 ]; then CODE_NEW=0 from=$CODE_TOP; con_code_frame; fi
+  if [ $CODE_NEW = 1 ]; then
+    CODE_NEW=0 from=$CODE_TOP; con_code_frame
+    if [ $w != $CODE_W ]; then # they were made for another width
+      CODE_W=$w
+      for ((i = from; i < ${#CODE[@]}; i++)); do con_text "${CODE_TEXT[i]}" ${#CODE_TEXT[i]} $w; CODE[i]=$REPLY; done
+    fi
+  fi
   for ((i = from; i < ${#CODE[@]}; i++)); do
     printf -v k '%3d  ' $((i + 1))
     at $((RY + i - CODE_TOP)) $RX "${F[238]}$k${CODE[i]}"
   done
   row=$((RY + ${#CODE[@]} - CODE_TOP))
   printf -v k '%3d  ' $((${#CODE[@]} + 1))
-  if [ $LINE_LEN -ge 0 ]; then con_line $LINE_AT $w; else REPLY=${BLANK:0:w} LINE_AT=0; fi
+  if [ $LINE_LEN -ge 0 ]; then con_text "$LINE" $LINE_AT $w; else REPLY=${BLANK:0:w} LINE_AT=0; fi
   row="$row;$RX;$K${F[250]}$k$REPLY"
   if [ "$row" != "$CURSOR_ROW" ]; then at $((RY + ${#CODE[@]} - CODE_TOP)) $RX "${row#*;*;}"; CURSOR_ROW=$row BLINK=0; fi
   BLINK=$((BLINK + 1)) i=$((LINE_AT < w ? LINE_AT : w - 1)) # the cursor stands while it writes and blinks while it waits
@@ -723,8 +734,34 @@ con_say() { # con_say c|o|$|e|g text: a line of code, of output, a command, an e
   if [ "$1" = c ] && [ $CH -gt 0 ]; then CODE_WAIT+=("$l"); else OUTPUT_WAIT+=("$1$l"); fi
 }
 
+con_later() { # con_later function ...: what to write when a step takes longer than its own code
+  local f l
+  for f; do
+    LATER+=("@install.sh $f")
+    while IFS= read -r l; do LATER+=("|$l"); done < <(declare -f "$f")
+  done
+}
+con_more() { # the code goes on for as long as the work does
+  local l
+  [ ${#LATER[@]} -gt 0 ] && [ $NOW -ge 0 ] && [ "${STATES[NOW]}" = run ] || return 0
+  if [ $CH -gt 0 ]; then [ ${#CODE_WAIT[@]} = 0 ] && [ $LINE_AT -ge $LINE_LEN ] || return 0
+  elif [ ${#OUTPUT_WAIT[@]} -gt 0 ] || [ -n "$LIVE$TYPING" ]; then STILL=0; return 0; fi
+  l=${LATER[LATER_AT]}
+  if [ "${l:0:1}" = "@" ]; then # the next function, after a moment; below this one when it is of the same file
+    STILL=$((STILL + 1))
+    [ $STILL -ge $((CH > 0 ? 9 : 25)) ] || return 0
+    STILL=0 CALM=1 l=${l:1}
+    if [ "${l%% *}" = "$CODE_NAME" ]; then
+      CODE_WHAT=${l#* }
+      con_say c ""
+      [ $CH = 0 ] || con_title $((RY - 1)) $RX $RW "$CODE_NAME" "$CODE_WHAT"
+    else con_open_code "${l%% *}" "${l#* }"; fi
+  else con_say c "${l:1}"; fi
+  LATER_AT=$(((LATER_AT + 1) % ${#LATER[@]}))
+}
 con_type() { # code in the place of the output is written there too, letter by letter; the line under the cursor in TYPING
   local l n=$((14 + ${#OUTPUT_WAIT[@]} * 4))
+  [ $CALM = 0 ] || n=$((4 + RANDOM % 8))
   [ $NOW -lt 0 ] || [ "${WEIGHTS[NOW]}" -gt 3 ] || n=$((n * 3))
   TYPING=""
   while [ $n -gt 0 ] && [ ${#OUTPUT_WAIT[@]} -gt 0 ] && [ "${OUTPUT_WAIT[0]:0:1}" = c ]; do
@@ -760,8 +797,8 @@ con_output() { # what the commands print comes in below, the newest line at the 
       e) l=${l:0:RW}; l="${F[203]}$l${BLANK:0:RW - ${#l}}" ;;
       g) l=${l:0:RW}; l="${F[48]}$l${BLANK:0:RW - ${#l}}" ;;
       l) l=${l:0:RW}; l="${F[194]}$l${BLANK:0:RW - ${#l}}" ;;
-      c) con_spans "$l"; con_line "$REPLY" $RW; l=$REPLY ;;
-      t) con_spans "$l"; con_line $TYPED $((RW - 1)); l=$REPLY$'\e['"$((OY + OH - 1));$((RX + (TYPED < RW ? TYPED : RW - 1)))H"$'\e[48;5;48m '"$K" ;;
+      c) con_text "$l" ${#l} $RW; l=$REPLY ;;
+      t) con_text "$l" $TYPED $RW; l=$REPLY$'\e['"$((OY + OH - 1));$((RX + (TYPED < RW ? TYPED : RW - 1)))H"$'\e[48;5;48m '"$K" ;;
       *) l=${l:0:RW}; l="${F[i < 2 ? 194 : i < 4 ? 151 : i < 7 ? 108 : 65]}$l${BLANK:0:RW - ${#l}}" ;;
     esac
     at $((OY + OH - 1 - i)) $RX "$l"
@@ -782,7 +819,12 @@ con_share() { # how far everything is, in thousandths, in REPLY
       ok | bad) sum=$((sum + WEIGHTS[i] * 1000)) ;;
       run) # what it says of itself; or else its time, which comes nearer to the end but not to it
         t=$((SECONDS - T0))
-        if [ $PART -ge 0 ]; then sum=$((sum + WEIGHTS[i] * PART)); else sum=$((sum + WEIGHTS[i] * 900 * t / (t + 1 + WEIGHTS[i]))); fi ;;
+        if [ $PART -ge 0 ]; then sum=$((sum + WEIGHTS[i] * PART))
+        elif [ ${#MILES[@]} -gt 0 ]; then # its parts are known, and about how long each of them takes
+          local at=${MILES[MILE]} to=${MILES[MILE + 1]:-1000}
+          t=$((SECONDS - MILE_T0))
+          sum=$((sum + WEIGHTS[i] * (at + (to - at) * 9 * t / (10 * (t + 1 + (to - at) / 20)))))
+        else sum=$((sum + WEIGHTS[i] * 900 * t / (t + 1 + WEIGHTS[i]))); fi ;;
     esac
   done
   REPLY=$((all ? sum / all : 0))
@@ -840,11 +882,13 @@ con_part() { # "• a part ..." begins one, "  ✓ what" ends it well and "  ! w
   case $l in
     '• '*)
       if [ -n "$was" ]; then PARTS[n]="$NOW|ok|$was" n=$((n + 1)); fi
+      if [ $BEGUN -gt 0 ] && [ $((MILE + 1)) -lt ${#MILES[@]} ]; then MILE=$((MILE + 1)) MILE_T0=$SECONDS; fi
+      BEGUN=$((BEGUN + 1))
       con_say o "${l#• }"
       l=${l#• }; l=${l% ...}; l=${l#Downloading }; l=${l#Turning on the }; l=${l#Waiting for }
       PARTS[n]="$NOW|run|${l#the }" ;;
     '  ✓ '*)
-      l=${l:4}; con_say g "$OK $l"; l=${l%%, *}
+      l=${l:4}; con_say g "$OK $l"; l=${l%%, *} l=${l%% · *}
       if [ -z "$was" ]; then # of a part that seemed over: it was the first one that has this name
         for ((i = 0; i < n; i++)); do [[ ${PARTS[i]} != "$NOW|ok|"*"${l%% *}"* ]] || { n=$i; break; }; done
       elif [[ $l == [[:lower:]]*' '*' '* ]]; then l=$was; fi # a sentence: the part's own name says more
@@ -855,12 +899,18 @@ con_part() { # "• a part ..." begins one, "  ✓ what" ends it well and "  ! w
   PCT=0 LIVE=""
 }
 
+con_forget() { LATER=() LATER_AT=0 LATE=0 STILL=0 CALM=0; } # another part has its own code
 con_told() { # con_told line: what the dunvex program says for this screen: a command, code, or how much of a file is here
-  local l=$1
+  local l=$1 t
   case $l in
-    '$ '* | '> '*) con_say "${l:0:1}" "${l:2}" ;;
-    '@ '*) l=${l:2}; con_open_code "${l%% *}" "${l#* }" ;;
-    '| '*) con_say c "${l:2}" ;;
+    '$ '*) con_say '$' "${l:2}" ;;
+    '> '*)
+      l=${l:2}
+      if [ $((${#l} + 2)) -gt $RW ]; then t=${l#*://}; l="GET ${t%%/*}/…/${l##*/}"; fi # the name of the file says the most
+      con_say '>' "$l" ;;
+    '@ '*) l=${l:2}; con_forget; con_open_code "${l%% *}" "${l#* }" ;;
+    '+ '*) LATE=1; LATER+=("@${l:2}") ;; # for later
+    '| '*) if [ $LATE = 1 ]; then LATER+=("|${l:2}"); else con_say c "${l:2}"; fi ;;
     '%'*)
       [[ $l =~ ^'% '([0-9]+)' '([1-9][0-9]*)$ ]] || return 0
       PCT=$((BASH_REMATCH[1] * 1000 / BASH_REMATCH[2])); con_live "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" ;;
@@ -887,7 +937,11 @@ con_read() { # what the running command has written since the last picture
     l=$LOG_REST$l LOG_REST=""; l=${l%$'\r'}; l=${l##*$'\r'}
     if [[ $l == "$SAY"* ]]; then con_told "${l:1}"
     elif ! con_part "$l" && [ -n "${l// /}" ]; then
-      case $l in '(Reading database ...'*) ;; E:* | Err:* | [Ee]rror* | [Ff]atal* | FATAL* | dpkg:\ error*) con_say e "$l" ;; *) con_say o "$l" ;; esac
+      case $l in # the mirror's address and words that are always the same take the room of what differs
+        'Get:'* | 'Hit:'* | 'Ign:'*) l="${l%% *} ${l#* * }" ;;
+        'Selecting previously unselected package '*) l="Selecting ${l##* }" l=${l%.} ;;
+      esac
+      case $l in '(Reading database ...'* | '• Nothing to move'*) ;; E:* | Err:* | [Ee]rror* | [Ff]atal* | FATAL* | dpkg:\ error*) con_say e "$l" ;; *) con_say o "$l" ;; esac
     fi
   done
   [ $WANT = 0 ] || PART=$(((DONE * 1000 + PCT) / WANT))
@@ -905,14 +959,20 @@ con_tick() { # one more picture
   [ $OPEN -ge 99 ] || OPEN=$((OPEN + 2)) # at first the steps come one after another
   con_read
   if [ $NEW = 1 ]; then NEW=0; con_all; fi
-  con_write; con_output; con_steps; con_bar; con_foot
+  con_more; con_write; con_output; con_steps; con_bar; con_foot
   if [ $SHOCK -gt 0 ]; then con_glitch $((SHOCK > 3 ? 4 : 2)); SHOCK=$((SHOCK - 1)); [ $SHOCK -gt 0 ] || QUIET=$((T + 45 + RANDOM % 60))
   elif [ $SHOCK = 0 ]; then con_name; SHOCK=-1
   elif [ $T -ge $QUIET ]; then SHOCK=$((2 + RANDOM % 2)); fi # now and then the picture shakes
   flush; con_pause 0.08
 }
 
-con_wait() { while kill -0 "$1" 2>/dev/null; do con_tick; done; } # until that command has ended
+alive() { # alive pid: it still runs; now and then bash does not notice that one has ended, and kill -0 finds it for ever
+  local s=""
+  kill -0 "$1" 2>/dev/null || return 1
+  read -r _ _ s _ 2>/dev/null <"/proc/$1/stat" || return 0
+  [ "$s" != Z ]
+}
+con_wait() { while alive "$1"; do con_tick; done; } # until that command has ended
 
 con_source() { # the code of a step, as it runs here
   local f l
@@ -925,6 +985,12 @@ con_source() { # the code of a step, as it runs here
   esac
   con_open_code install.sh "$f"
   while IFS= read -r l; do con_say c "$l"; done < <(declare -f "$f")
+  case $1 in # these can take their time
+    DEPS) con_later need_deps task con_task log_end step_fail ;;
+    FETCH) con_later download con_download file_size con_hear con_live ;;
+    DB) con_later db_extras db_note con_task con_part con_share ;;
+    SERVICE) con_later wait_active finale_install ;;
+  esac
 }
 
 con_begin() { # con_begin TAG label: this step runs now
@@ -933,6 +999,9 @@ con_begin() { # con_begin TAG label: this step runs now
   if [ $i = $n ]; then TAGS+=("$1") WEIGHTS+=(1) NOTES+=("") TIMES+=(""); fi
   NOW=$i STATES[i]=run LABELS[i]=$2 T0=$SECONDS BORN=$T PART=-1 DONE=0 PCT=0 WANT=0 LIVE=""
   LOG_FROM=$(stat -c %s "$LOG" 2>/dev/null) || LOG_FROM=0
+  BEGUN=0 MILE=0 MILE_T0=$SECONDS MILES=()
+  [ "$1" != DB ] || MILES=(0 600 610 850) # PostgreSQL, its tuning, TimescaleDB, point-in-time recovery
+  con_forget
   [ $RX -gt 2 ] || NEW=1
   con_source "$1"
 }
@@ -985,7 +1054,7 @@ con_download() { # con_download url file TAG label
   con_hear total file_size "$url" || true
   curl -fsSL --retry 3 -o "$out" "$url" >>"$LOG" 2>&1 7<&- &
   pid=$!
-  while kill -0 "$pid" 2>/dev/null; do
+  while alive "$pid"; do
     if [ $((T % 3)) = 0 ]; then
       size=$(stat -c %s "$out" 2>/dev/null || echo 0)
       el=$((SECONDS - T0)); [ $el -ge 1 ] || el=1
@@ -1053,8 +1122,9 @@ con_open() { # the screen opens; without room for it, the banner and the lines a
   con_fits || { banner; return 0; }
   CON=1 ALARM=0 T=0 NOW=-1 SHARE=0 GOAL=0 PART=-1 WANT=0 DONE=0 PCT=0 T0=$SECONDS BEGAN=$SECONDS BORN=0 OPEN=0 NEW=1 SIZED=0
   ASK=1 ASKED=0 HEARD=0 DEAF=0 KEYS="" B="" FOOT="" INFO="" INFO_OPEN=0 INFO_REST="" LOG_REST="" LIVE="" LIVE_WAS="" FLASH=-1 FLASHED=0
-  SHOCK=-1 QUIET=60 BLINK=0 CURSOR_ROW="" CODE_NEW=0 CH=0 TYPED=0 TYPING="" TITLE="" LOG_FROM=0
-  PARTS=() OUTPUT=() OUTPUT_WAIT=()
+  SHOCK=-1 QUIET=60 BLINK=0 CURSOR_ROW="" CODE_NEW=0 CODE_W=0 SPAN_OF="" CH=0 TYPED=0 TYPING="" TITLE="" LOG_FROM=0
+  PARTS=() OUTPUT=() OUTPUT_WAIT=() MILES=() MILE=0 MILE_T0=$SECONDS BEGUN=0
+  con_forget
   K=$'\e[0;48;5;16m'
   for ((i = 0; i < 256; i++)); do F[i]=$'\e[38;5;'"${i}m"; done
   SYN=([plain]=${F[151]} [key]=${F[48]} [text]=${F[72]} [name]=${F[122]} [num]=${F[157]} [call]=${F[231]} [sign]=${F[65]} [note]=${F[59]})
@@ -1337,7 +1407,7 @@ tip() { # tip <mark> <label> <colour> <value>: a line under the card; a value th
 
 missing_parts() { # how to get what an installation went on without
   local p cores=""
-  for p in "${PROBLEMS[@]}"; do
+  for p in ${PROBLEMS[@]+"${PROBLEMS[@]}"}; do
     case $p in Xray:* | sing-box:* | mtg:* | amneziawg-go:* | mita:* | trusttunnel:*) cores+="${cores:+, }${p%%:*}" ;; esac
   done
   [ -z "$cores" ] || tip "$RED$NO" "missing: $cores" "$W$BD" "dunvex core install"
@@ -1433,8 +1503,8 @@ steps_ahead() { # the steps of a first installation; the weights are about their
   [ ${#NEED[@]} = 0 ] || deps=(DEPS "system packages" 8)
   CORE_PARTS=7
   if [ "${MODE:-}" = node ]; then cores="cores and agent" CORE_PARTS=6; fi
-  con_plan PROBE "host" 1 "${deps[@]}" RELEASE "latest release" 1 FETCH "dunvex" 8 VERIFY "checksum" 1 UNPACK "install binary" 1 \
-    DB "database" 40 CORES "$cores" 30 TUNE "network tuning" 1 SHIELD "firewall" 1 SERVICE "start service" 3
+  con_plan PROBE "host" 1 ${deps[@]+"${deps[@]}"} RELEASE "latest release" 1 FETCH "dunvex" 8 VERIFY "checksum" 1 UNPACK "install binary" 1 \
+    DB "database" 60 CORES "$cores" 25 TUNE "network tuning" 1 SHIELD "firewall" 1 SERVICE "start service" 3
 }
 
 do_install() {
