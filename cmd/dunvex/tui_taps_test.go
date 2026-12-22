@@ -1,9 +1,11 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
@@ -167,11 +169,251 @@ func TestPhoneAnswersInAnyOrder(t *testing.T) {
 	}
 }
 
-// The taps that follow the one that opened a page fall on its lines. They may
-// light one of them, but three do not run it: it would turn a user off who was
-// only to be looked at.
-func TestPhoneQuickTapsOnlyOpen(t *testing.T) {
+// smallScreens are sizes from the smallest screen to those that just miss the
+// panes, on both sides.
+func smallScreens() (sizes [][2]int) {
+	for _, w := range []int{28, 36, 40, 50, 63, 78, 99} {
+		for _, h := range []int{8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 20} {
+			if w < panesW || h < panesH {
+				sizes = append(sizes, [2]int{w, h})
+			}
+		}
+	}
+	return sizes
+}
+
+// findButton finds a button in the last rows by its word.
+func findButton(t *testing.T, m *model, word string) (x, y int, there bool) {
+	t.Helper()
+	lines := screenOf(t, m)
+	for y := len(lines) - 1; y > 0; y-- {
+		if i := strings.Index(lines[y], word); i >= 0 {
+			return lipgloss.Width(lines[y][:i]) + 1, y, true
+		}
+	}
+	return 0, 0, false
+}
+
+// A swipe over a question, also over one that is longer than the screen, does
+// not change the answer: the one that was lit still is, and Enter takes it.
+func TestPhoneSwipeKeepsTheAnswer(t *testing.T) {
 	menu := phoneMenus(t)
+	for _, c := range []struct {
+		name string
+		page []string // the keys to the page that asks it, and to its line there
+	}{
+		{"Delete", []string{"2", "enter", "j", "j", "j", "j", "j"}},
+		{"Uninstall", []string{"8", "j", "j", "j", "j", "j", "j", "j", "j"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			for _, size := range smallScreens() {
+				if size[1] > 12 {
+					continue // all of it fits there
+				}
+				from := func() *model {
+					m := menu(size[0], size[1])
+					m.visibleUsers()[0].Name = "mohammadreza.karimi@example.com"
+					press(m, c.page...)
+					return m
+				}
+				ways := []func(m *model){func(m *model) { press(m, "x") }}
+				m := from()
+				for _, y := range rowsOf(m, m.page().sel) {
+					ways = append(ways, func(m *model) { tapAt(m, 9, y); tapAt(m, 9, y) })
+				}
+				for way, open := range ways {
+					for _, yes := range []bool{false, true} {
+						m, accepted := from(), false
+						if open(m); m.modal == nil || m.modal.kind != "confirm" {
+							t.Fatalf("%v: way %d does not ask", size, way)
+						}
+						md := m.modal
+						md.onOK = func(*model, []string) tea.Cmd { accepted = true; return nil }
+						if yes {
+							press(m, "j")
+						}
+						lit := func() string {
+							for _, l := range screenOf(t, m) {
+								if strings.HasPrefix(l, "▌") {
+									return l
+								}
+							}
+							return ""
+						}
+						before := lit()
+						if strings.Contains(before, "Cancel") == yes {
+							t.Fatalf("%v, asked in way %d: %q is lit", size, way, before)
+						}
+						for i, down := range []bool{false, false, true, true, true, false} {
+							if swipe(m, down, 1+i%3); lit() != before {
+								t.Errorf("%v, asked in way %d: %q was lit, and after swipe %d %q", size, way, before, i+1, lit())
+								break
+							}
+						}
+						if press(m, "enter"); accepted != yes || m.modal != nil {
+							t.Errorf("%v, asked in way %d: Enter on %q: accepted %v", size, way, before, accepted)
+						}
+					}
+				}
+			}
+		})
+	}
+}
+
+// The buttons that lead through a form are gone at Save and Cancel. A finger
+// that comes down again where one of them was, or a row beside it, does not
+// save the form and does not throw away what was typed. Both answers are in
+// view there and take one tap. A form that was refused, and says why, is no
+// different.
+func TestPhoneFormButtonTappedTooOften(t *testing.T) {
+	menu := phoneMenus(t)
+	for _, c := range []struct {
+		name string
+		page []string // the keys to the page that opens it, and to its line there
+		key  string
+	}{
+		{"New user", []string{"2"}, "n"},
+		{"Add data", []string{"2", "enter", "j", "j"}, "d"},
+		{"Change panel port", []string{"8", "j", "j", "j"}, "p"},
+		{"Reset admin login", []string{"8", "j", "j", "j", "j"}, "a"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			tried := 0
+			for _, size := range smallScreens() {
+				from := func() *model { m := menu(size[0], size[1]); press(m, c.page...); return m }
+				ways := []func(m *model){func(m *model) { press(m, c.key) }}
+				if m := from(); c.name == "New user" {
+					if x, y, ok := findButton(t, m, " new"); ok {
+						ways = append(ways, func(m *model) { tapAt(m, x, y) })
+					}
+				} else {
+					for _, y := range rowsOf(m, m.page().sel) {
+						ways = append(ways, func(m *model) { tapAt(m, 9, y); tapAt(m, 9, y) })
+					}
+				}
+				for way, open := range ways {
+					for _, word := range []string{"next line", "More", "next line, once refused"} {
+						m, saved := from(), false
+						open(m)
+						md := m.modal
+						md.inputs[0].SetValue("12")
+						word, refused := strings.CutSuffix(word, ", once refused")
+						if refused {
+							md.onOK = func(m *model, _ []string) tea.Cmd {
+								m.say("", errors.New("a name of letters, digits and . _ - @ (up to 40)"))
+								return nil
+							}
+							for m.toast == "" {
+								press(m, "enter")
+							}
+						}
+						md.onOK = func(*model, []string) tea.Cmd { saved = true; return nil }
+						x, y, ok := findButton(t, m, word)
+						for i := 0; ok && i < 9 && md.focus < len(md.inputs); i++ {
+							if tapAt(m, x, y); saved || m.modal != md {
+								t.Fatalf("%v, opened in way %d, refused %v: tap %d on %q on row %d: saved %v, still there %v", size, way, refused, i+1, word, y, saved, m.modal == md)
+							}
+						}
+						if md.focus < len(md.inputs) {
+							continue // there is no such button, or it does not lead to the end
+						}
+						for _, row := range []int{y, y, y - 1, y + 1} {
+							if row < size[1] {
+								tapAt(m, x, row)
+							}
+							if saved || m.modal != md || md.inputs[0].Value() != "12" {
+								t.Fatalf("%v, opened in way %d, refused %v: %q was on row %d, and one tap more on %d: saved %v, still there %v", size, way, refused, word, y, row, saved, m.modal == md)
+							}
+						}
+						shows(t, m, "Save", "Cancel")
+						answer := []string{"Save", "Cancel"}[tried%2]
+						if tap(t, m, answer); m.modal != nil || saved != (answer == "Save") {
+							t.Errorf("%v, opened in way %d: a tap on %s: saved %v, still there %v", size, way, answer, saved, m.modal != nil)
+						}
+						tried++
+					}
+				}
+			}
+			if tried < 100 {
+				t.Errorf("only %d tried", tried)
+			}
+		})
+	}
+}
+
+// "quit" stands on the first page where a section has "home". Two taps on
+// "home" do not close the menu, and whoever wants to leave right after coming
+// home needs one tap more, not two.
+func TestPhoneTwoTapsOnHomeStay(t *testing.T) {
+	menu := phoneMenus(t)
+	quits := func(cmd tea.Cmd) bool {
+		if cmd == nil {
+			return false
+		}
+		_, quit := cmd().(tea.QuitMsg)
+		return quit
+	}
+	over := 0 // the times that "quit" came up under the finger
+	for _, size := range append([][2]int{{28, 8}}, phoneSizes...) {
+		for i, s := range sections {
+			m := menu(size[0], size[1])
+			press(m, sectionKey(i))
+			x, y, ok := findButton(t, m, "home")
+			if !ok {
+				t.Fatalf("%v: no way home from %s", size, s.name)
+			}
+			if tapAt(m, x, y); !m.navFocus {
+				t.Fatalf("%v: a tap on home does not leave %s", size, s.name)
+			}
+			home := m.place()
+			qx, qy, ok := findButton(t, m, "quit")
+			if !ok {
+				t.Fatalf("%v: no way out on the first page", size)
+			}
+			if quits(tapAt(m, x, y)) {
+				t.Errorf("%v: two taps on home in %s close the menu", size, s.name)
+				continue
+			}
+			if m.place() != home {
+				continue // the second one opened what is there
+			}
+			if qy == y {
+				over++
+			}
+			if !quits(tapAt(m, qx, qy)) {
+				t.Errorf("%v: the first page, reached from %s, cannot be left with one tap more", size, s.name)
+			}
+		}
+	}
+	if over < 50 {
+		t.Errorf("only %d times quit was where home had been", over)
+	}
+	// nothing else holds it up: not the start, not another way home, not a tap in between
+	for _, before := range []func(m *model){
+		func(m *model) {},
+		func(m *model) { press(m, "2", "h") },
+		func(m *model) { press(m, "2"); tap(t, m, "‹ Users") },
+		func(m *model) { press(m, "2"); tap(t, m, "home"); press(m, "j") },
+		func(m *model) { press(m, "2"); tap(t, m, "home"); tap(t, m, "DUNVEX") },
+	} {
+		m := menu(40, 22)
+		if before(m); !quits(tap(t, m, "quit")) {
+			t.Errorf("one tap on quit does not leave the menu:\n%s", strings.Join(screenOf(t, m), "\n"))
+		}
+	}
+}
+
+// The taps that follow the one that opened a page fall on its lines. They may
+// light one of them, but as long as they come one right after the other they do
+// not run it, however many they are: it would turn a user off who was only to
+// be looked at.
+func TestPhoneQuickTapsOnlyOpen(t *testing.T) {
+	clock, menus := time.Now(), phoneMenus(t)
+	menu := func(w, h int) *model {
+		m := menus(w, h)
+		m.now = func() time.Time { return clock }
+		return m
+	}
 	for _, size := range [][2]int{{32, 18}, {40, 14}, {40, 22}, {40, 46}, {46, 24}, {60, 12}, {80, 12}} {
 		for y := 1; y < size[1]-1; y++ {
 			m := menu(size[0], size[1])
@@ -181,7 +423,8 @@ func TestPhoneQuickTapsOnlyOpen(t *testing.T) {
 				continue
 			}
 			user := m.modal
-			for i := 2; i <= 3; i++ {
+			for i := 2; i <= 9; i++ {
+				clock = clock.Add(900 * time.Millisecond)
 				if cmd := tapAt(m, 9, y); cmd != nil || m.modal != user {
 					t.Errorf("%v: tap %d on the row of %s ran something: %+v", size, i, user.title, m.modal)
 				}
@@ -193,26 +436,43 @@ func TestPhoneQuickTapsOnlyOpen(t *testing.T) {
 				press(m, "j")
 			}
 			y := rowsOf(m, i)[0]
-			for n := 1; n <= 3; n++ {
+			for n := 1; n <= 9; n++ {
+				clock = clock.Add(900 * time.Millisecond)
 				if cmd := tapAt(m, 9, y); m.modal != nil && m.modal.kind != "menu" || cmd != nil {
 					t.Errorf("%v: tap %d on %s ran something: %+v", size, n, s.name, m.modal)
 				}
 			}
 		}
+		// the way back on the top line opens a page too, and the finger may slip off it
+		m := menu(size[0], size[1])
+		press(m, "8", "p")
+		if tapAt(m, 9, 0); m.modal != nil {
+			t.Fatalf("%v: the top line does not lead back", size)
+		}
+		for n := 2; n <= 9; n++ {
+			clock = clock.Add(900 * time.Millisecond)
+			if cmd := tapAt(m, 9, 1); m.modal != nil || cmd != nil {
+				t.Errorf("%v: tap %d, just below the way back, ran something: %+v", size, n, m.modal)
+			}
+		}
 	}
-	// one more tap does, after the line has said so
-	m := menu(40, 22)
-	press(m, "2")
-	tapAt(m, 9, 8) // a user, and on their page "Reset usage"
-	tapAt(m, 9, 8)
-	showsNot(t, m, "tap again")
-	tapAt(m, 9, 8)
-	shows(t, m, "tap again")
-	if tapAt(m, 9, 8); m.modal == nil || m.modal.title != "Saving" {
-		t.Errorf("the line under the finger can never be run: %+v", m.modal)
+	// after a pause two taps do, and the line says so in between
+	for _, quick := range []int{0, 1, 2, 3, 8} {
+		m := menu(40, 22)
+		press(m, "2")
+		for i := 0; i <= quick; i++ { // a user, and on their page "Reset usage"
+			tapAt(m, 9, 8)
+		}
+		showsNot(t, m, "tap again")
+		clock = clock.Add(1100 * time.Millisecond)
+		tapAt(m, 9, 8)
+		shows(t, m, "tap again")
+		if tapAt(m, 9, 8); m.modal == nil || m.modal.title != "Saving" {
+			t.Errorf("the line under the finger can never be run: %+v", m.modal)
+		}
 	}
 	// and what a key opened is as ever: two taps
-	m = menu(40, 22)
+	m := menu(40, 22)
 	press(m, "8")
 	tap(t, m, "Back up now")
 	if tap(t, m, "Back up now"); m.modal == nil || m.modal.kind != "busy" {

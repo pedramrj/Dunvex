@@ -63,6 +63,7 @@ type line struct {
 type button struct {
 	key, word string
 	tap       action
+	quits     bool // the menu, at one tap
 }
 
 // page is what a phone shows: a name on top, lines that scroll, buttons below.
@@ -334,7 +335,7 @@ func (m *model) firstPage(p *page) {
 	p.name = "DUNVEX"
 	p.note, p.noteCol = m.serviceState()
 	p.sel, p.pick = m.navSel, func(m *model, i int) { m.navSel, m.sec, m.itemSel = i, section(i), 0 }
-	p.buttons = []button{keyed("q", "quit"), keyed("?", "keys"), keyed(":", "commands")}
+	p.buttons = []button{{key: "q", word: "quit", tap: pressing("q"), quits: true}, keyed("?", "keys"), keyed(":", "commands")}
 	counts := m.navCounts()
 	for i, s := range sections {
 		open := func(m *model) tea.Cmd { m.open(section(i)); return nil }
@@ -776,6 +777,10 @@ func (m *model) formPage(p *page) {
 	save.tap, cancel.tap = func(m *model) tea.Cmd { return m.submit() }, p.back
 	p.accept(save)
 	p.item(cancel)
+	if md.focus >= n { // the buttons that led here are gone: their rows, and one above, stay empty for a finger that comes down again
+		p.blank(2 + m.h/16)
+		p.items[n+1][1] = len(p.lines)
+	}
 	p.together()
 }
 
@@ -895,7 +900,11 @@ func (m *model) layout() (p *page, msg []string, bar [][]button, room int) {
 		room = max(1, h-1-len(p.fixed)-len(msg)-len(bar))
 	}
 	fit()
-	if len(p.lines) > room && !p.end && len(p.buttons) > 0 {
+	hidden := len(p.lines) - room
+	if m.modal != nil && m.modal.kind == "input" {
+		hidden -= len(msg) // the next tap ends the message, and must not move the button under it
+	}
+	if hidden > 0 && !p.end && len(p.buttons) > 0 {
 		more := keyed("space", "more")
 		if md := m.modal; md != nil && (md.kind == "input" || md.kind == "confirm") || md == nil && (m.palette || m.filtering) {
 			more = button{word: "More", tap: func(m *model) tea.Cmd { m.next(); return nil }} // there a space is typed, or chooses
@@ -924,6 +933,7 @@ func (p *page) window(room int) int {
 type spot struct {
 	x, y, w int
 	tap     action
+	quits   bool
 }
 
 // screen draws the page.
@@ -931,7 +941,7 @@ func (m *model) screen() (rows []string, spots []spot) {
 	p, msg, bar, room := m.layout()
 	put := func(text string, tap action) {
 		if tap != nil {
-			spots = append(spots, spot{0, len(rows), p.w + 2, tap})
+			spots = append(spots, spot{0, len(rows), p.w + 2, tap, false})
 		}
 		rows = append(rows, text)
 	}
@@ -964,7 +974,7 @@ func (m *model) screen() (rows []string, spots []spot) {
 	for _, buttons := range bar {
 		text, x := band.Render(" "), 1
 		for _, b := range buttons {
-			spots = append(spots, spot{x - 1, len(rows), b.width() + 2, b.tap})
+			spots = append(spots, spot{x - 1, len(rows), b.width() + 2, b.tap, b.quits})
 			text += b.draw() + band.Render("  ")
 			x += b.width() + 2
 		}
@@ -1192,7 +1202,7 @@ func (m *model) next() {
 }
 
 // scroll moves a page by n lines. What is chosen in a list comes along when it
-// would leave the screen.
+// would leave the screen; the answer to a question is not chosen that way.
 func (m *model) scroll(n int) {
 	p, _, _, room := m.layout()
 	if p.end {
@@ -1201,7 +1211,7 @@ func (m *model) scroll(n int) {
 	}
 	top := max(0, min(p.window(room)+n, len(p.lines)-room))
 	*p.top = top
-	if p.sel < 0 || p.sel >= len(p.items) {
+	if p.sel < 0 || p.sel >= len(p.items) || m.modal != nil && m.modal.kind == "confirm" {
 		return
 	}
 	i := p.sel
@@ -1226,9 +1236,9 @@ type place struct {
 // touch is a finger on a page: a tap, or a swipe, which comes as the wheel.
 //
 // On a slow line people tap again before the screen answers, so the taps after
-// the one that opened a page come down on a page they have not seen. There the
-// first one on the same row only lights a line, and the answer that accepts a
-// question is never near that row.
+// the one that opened a page come down on a page they have not seen. As long as
+// they follow each other on the same row within a second, they only light a
+// line; and the answer that accepts a question is never near that row.
 func (m *model) touch(e tea.MouseMsg) tea.Cmd {
 	if m.tiny() {
 		return nil
@@ -1243,24 +1253,32 @@ func (m *model) touch(e tea.MouseMsg) tea.Cmd {
 	case e.Button == tea.MouseButtonLeft && e.Action == tea.MouseActionPress:
 		_, spots := m.screen() // as it was when the finger came down
 		here, waited, said, from := m.place(), m.tapped, m.toast, m.from
+		again := from > 0 && near(e.Y, from)                  // where a tap opened this page
+		quick := again && m.now().Sub(m.fromAt) < time.Second // and still the same hand
 		m.toast, m.from = "", 0
 		var cmd tea.Cmd
 		for _, s := range spots {
 			if e.Y == s.y && e.X >= s.x && e.X < s.x+s.w {
+				if s.quits && again {
+					return nil // "home" was here: the second of two taps on it
+				}
 				cmd = s.tap(m)
 				break
 			}
 		}
 		switch {
 		case m.tapped == "":
-		case m.tapped == waited, from > 0 && near(e.Y, from):
+		case m.tapped == waited, quick:
 			m.tapped = "" // a tap elsewhere, or still the hand that opened the page: not the first of two
 		default:
 			m.toast = said // it goes with the second tap: nothing may move between the two
 		}
-		if m.place() != here {
-			m.from = e.Y
+		switch {
+		case m.place() != here:
+			m.from, m.fromAt = max(1, e.Y), m.now() // 0 is no row here, and a finger on the top line slips to the next
 			m.keepOff(e.Y)
+		case quick && !here.first(): // there only "quit" waits for a tap more, and once
+			m.from, m.fromAt = from, m.now()
 		}
 		return cmd
 	}
@@ -1268,6 +1286,9 @@ func (m *model) touch(e tea.MouseMsg) tea.Cmd {
 }
 
 func (m *model) place() place { return place{m.modal, m.palette, m.navFocus, m.sec} }
+
+// first tells whether it is the list of sections.
+func (p place) first() bool { return p.nav && p.box == nil && !p.palette }
 
 // near tells whether two taps can be meant for one spot.
 func near(a, b int) bool { return a-b <= 1 && b-a <= 1 }

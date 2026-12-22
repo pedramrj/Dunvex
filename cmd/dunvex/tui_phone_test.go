@@ -449,6 +449,41 @@ func TestPhoneAsksBeforeItSaves(t *testing.T) {
 	}
 }
 
+// What is typed right after a form opened goes into its first field, on a small
+// screen as on a wide one: nobody has to tap on the field first.
+func TestFormsTakeWhatIsTypedAtOnce(t *testing.T) {
+	menu := phoneMenus(t)
+	for _, c := range []struct {
+		name string
+		page []string // the keys to its line
+		key  string
+	}{
+		{"New user", []string{"2"}, "n"},
+		{"Add data", []string{"2", "enter", "j", "j"}, "d"},
+		{"Change panel port", []string{"8", "j", "j", "j"}, "p"},
+		{"Reset admin login", []string{"8", "j", "j", "j", "j"}, "a"},
+	} {
+		for _, size := range append([][2]int{{28, 8}, {64, 18}, {140, 42}}, phoneSizes...) {
+			ways := map[string]func(m *model){"a key": func(m *model) { press(m, c.key) }}
+			if m := menu(size[0], size[1]); m.phone() && c.name != "New user" {
+				ways["a finger"] = func(m *model) { tap(t, m, c.name); tap(t, m, c.name) }
+			}
+			for way, open := range ways {
+				m := menu(size[0], size[1])
+				press(m, c.page...)
+				if open(m); m.modal == nil || m.modal.title != c.name {
+					t.Fatalf("%v: %s does not open %s: %+v", size, way, c.name, m.modal)
+				}
+				before := m.modal.inputs[0].Value()
+				write(m, "8443")
+				if got := m.modal.inputs[0].Value(); got != before+"8443" {
+					t.Errorf("%v: %s, opened with %s: %q, and after typing 8443 %q", size, c.name, way, before, got)
+				}
+			}
+		}
+	}
+}
+
 // A new password has to be read and copied: it stays on the screen.
 func TestPhoneKeepsANewPassword(t *testing.T) {
 	m := phoneMenus(t)(40, 22)

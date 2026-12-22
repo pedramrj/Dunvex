@@ -184,11 +184,14 @@ type model struct {
 	toastAt  time.Time
 
 	// a phone's page: the section it shows (-1: the list of them), the first line
-	// in view of it and of the palette, what waits for a second tap, and the row
-	// where a tap opened the page (0: a key did, or it has been used since)
+	// in view of it and of the palette, what waits for a second tap, the row where
+	// a tap opened the page (0: a key did, or it has been used since) and when a
+	// finger was there last
 	at, top, ptop int
 	tapped        string
 	from          int
+	fromAt        time.Time
+	now           func() time.Time // the clock for that; a test has its own
 }
 
 func newModel(home string, st *store.Store) *model {
@@ -201,7 +204,7 @@ func newModel(home string, st *store.Store) *model {
 	pf.PromptStyle = stCyan
 	pf.PlaceholderStyle = stDim
 	sp := spinner.New(spinner.WithSpinner(spinner.MiniDot), spinner.WithStyle(stCyan))
-	m := &model{home: home, st: st, navFocus: true, filter: f, pfilter: pf, spin: sp, panel: "…"}
+	m := &model{home: home, st: st, navFocus: true, filter: f, pfilter: pf, spin: sp, panel: "…", now: time.Now}
 	m.logCh = make(chan string, 256)
 	return m
 }
@@ -445,6 +448,7 @@ func (m *model) runService(i int) tea.Cmd {
 					return "Panel now on port " + strconv.Itoa(p), err
 				})
 			}}
+		return m.modal.inputs[0].Focus()
 	case 4:
 		user := "admin"
 		if a, err := st.FirstAdmin(); err == nil {
@@ -468,6 +472,7 @@ func (m *model) runService(i int) tea.Cmd {
 				m.say("Admin "+name+" · password "+pass, err)
 				return toastLater(m.toastAt)
 			}}
+		return m.modal.inputs[0].Focus()
 	case 5:
 		return m.backupNow()
 	case 6:
