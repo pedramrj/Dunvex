@@ -126,7 +126,7 @@ func TestRealFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Logf("loaded %s in %v", db.Source, time.Since(start))
-	for a, want := range map[string]string{"8.8.8.8": "US", "91.107.138.242": "DE", "2.144.0.1": "IR", "5.160.0.1": "IR", "2a01:4f8::1": "DE"} {
+	for a, want := range map[string]string{"8.8.8.8": "US", "193.99.144.80": "DE", "2.144.0.1": "IR", "5.160.0.1": "IR", "2a01:4f8::1": "DE"} {
 		if got := db.Lookup(ip(a)); got != want {
 			t.Errorf("%s: got %q, want %q", a, got, want)
 		}
