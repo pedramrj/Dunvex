@@ -57,6 +57,9 @@ func readMarzban(tabs map[string]*table, env map[string]string) (*Backup, error)
 		status := strings.ToLower(t.str(row, "status"))
 		status = strings.TrimPrefix(status, "userstatus.")
 		u := User{Name: name, Key: strings.ToLower(name), UUID: ids[t.num(row, "id")], ResetPeriod: "none"}
+		if b.Secret != "" { // the name says who it is only in this panel
+			u.Marks = []string{markOf(Marzban, b.Secret, u.Key)}
+		}
 		u.Enabled = status != "disabled"
 		u.DataLimit = t.num(row, "data_limit")
 		u.Used = t.num(row, "used_traffic")

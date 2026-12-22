@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/pedramrj/dunvex/internal/store"
@@ -80,12 +81,32 @@ func (c *client) closeLinks() {
 	}
 }
 
+// oneServer is for a test with many cases: a server of its own for each would
+// take minutes. It returns the same one again and again, empty each time.
+func oneServer(t *testing.T) func(*testing.T) (*Server, *store.Store, *client) {
+	srv, st, boss, _ := safetyServer(t)
+	srv.dom.noKick = true
+	t.Cleanup(srv.CloseOldLinks)
+	return func(t *testing.T) (*Server, *store.Store, *client) {
+		t.Helper()
+		owner := *boss
+		owner.t = t
+		owner.closeLinks()
+		for _, table := range []string{"users", "sub_aliases"} {
+			if _, err := st.DB.Exec(`DELETE FROM ` + table); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return srv, st, &owner
+	}
+}
+
 // asV145 turns users who came in here into what v1.45 made of the same people:
 // it kept no marks, and wrote the name they had into the note. users is the
 // name here → the name and the note there.
 func asV145(t *testing.T, st *store.Store, users map[string][2]string) {
 	t.Helper()
-	if _, err := st.DB.Exec(`DELETE FROM sub_aliases WHERE source IN ('marks','joined')`); err != nil {
+	if _, err := st.DB.Exec(`DELETE FROM sub_aliases WHERE source='marks' OR source LIKE 'joined:%' OR source LIKE 'lent:%'`); err != nil {
 		t.Fatal(err)
 	}
 	for name, was := range users {
@@ -118,6 +139,7 @@ func TestJoinThemCanBeTakenBack(t *testing.T) {
 	people := func(key string, n int, secret func(int) string) []oldUser {
 		return []oldUser{{"ali", key + "1", secret(n + 1), n + 1}, {"mina", key + "2", secret(n + 2), n + 2}}
 	}
+	empty := oneServer(t)
 	for what, c := range map[string]struct {
 		here string // the settings of the panel that ali and mina here came from ("" = made by hand)
 		file func(t *testing.T) string
@@ -143,9 +165,7 @@ func TestJoinThemCanBeTakenBack(t *testing.T) {
 		}, [2]string{uuidOf(21), uuidOf(22)}},
 	} {
 		t.Run(what, func(t *testing.T) {
-			srv, st, owner, _ := safetyServer(t)
-			srv.dom.noKick = true
-			t.Cleanup(srv.CloseOldLinks)
+			srv, st, owner := empty(t)
 			first := ""
 			if c.here != "" {
 				first = xuiBackup(t, "vless", "id", c.here, people(keyA, 10, uuidOf)...)
@@ -210,12 +230,11 @@ func TestJoinThemCanBeTakenBack(t *testing.T) {
 // backup of their panel in which it is not to be found asks nothing: "New name"
 // would leave the link where it is, with somebody else.
 func TestAnAnswerHoldsWhileTheLinkIsOpen(t *testing.T) {
+	empty := oneServer(t)
 	for what, newer := range map[string]string{"its subscriptions are off now": panelB + subsOff, "its links are elsewhere now": panelB + ownPath} {
 		for id, key := range map[string]string{"3X-UI's own link id": "bbbbbbbbbbbbbbb1", "one typed by hand": "1"} {
 			t.Run(what+", "+id, func(t *testing.T) {
-				srv, st, owner, _ := safetyServer(t)
-				srv.dom.noKick = true
-				t.Cleanup(srv.CloseOldLinks)
+				srv, st, owner := empty(t)
 				if err := st.CreateUser(srv.newUser("ali")); err != nil {
 					t.Fatal(err)
 				}
@@ -238,12 +257,199 @@ func TestAnAnswerHoldsWhileTheLinkIsOpen(t *testing.T) {
 	}
 }
 
+// One answer goes to everybody the page asks about. Who was joined by an earlier
+// one keeps it while somebody else is asked about: "New name" for the one would
+// give all the others a second account.
+func TestANewQuestionLeavesOldAnswersAlone(t *testing.T) {
+	const id = "bbbbbbbbbbbbbbb" // 16 characters with the number
+	xui := func(settings string) func(...oldUser) string {
+		return func(users ...oldUser) string {
+			for i := range users {
+				users[i].key, users[i].uuid = id+strconv.Itoa(users[i].gb), passwordOf(users[i].gb)
+			}
+			return xuiBackup(t, "trojan", "password", settings, users...)
+		}
+	}
+	empty := oneServer(t)
+	for what, c := range map[string]struct {
+		file   func(...oldUser) string
+		closed bool
+		again  string // what the page says to the same file once more
+	}{
+		"3X-UI with subscriptions off": {xui(panelA + subsOff), false, "here=1 clashes=2"},
+		"3X-UI, the links closed":      {xui(panelA), true, "here=3 clashes=0"},
+		"Marzban, the links closed":    {func(users ...oldUser) string { return marzbanFile(t, users...) }, true, "here=3 clashes=0"},
+		"Hiddify, the links closed": {func(users ...oldUser) string {
+			for i := range users {
+				users[i].key = uuidOf(users[i].gb)
+			}
+			return hiddifyFile(t, "203.0.113.7", users...)
+		}, true, "here=3 clashes=0"},
+	} {
+		t.Run(what, func(t *testing.T) {
+			srv, st, owner := empty(t)
+			for _, name := range []string{"ali", "mina", "reza"} { // by hand, while the owner was moving
+				if err := st.CreateUser(srv.newUser(name)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			ali, mina, reza := oldUser{name: "ali", gb: 1}, oldUser{name: "mina", gb: 2}, oldUser{name: "reza", gb: 3}
+			if prev, _ := owner.bring(c.file(ali, mina), ""); figures(prev, "clashes") != "clashes=2" {
+				t.Fatal(figures(prev, "here", "clashes"))
+			}
+			if c.closed {
+				owner.closeLinks()
+			}
+			prev, res := owner.bring(c.file(reza, ali, mina), "rename") // the new reza is somebody else
+			if got := figures(prev, "here", "clashes") + " " + figures(res, "created", "linked"); got != "here=2 clashes=1 created=1 linked=2" {
+				t.Errorf("somebody new: %s", got)
+			}
+			prev, res = owner.bring(c.file(reza, ali, mina), "")
+			if got := figures(prev, "here", "clashes") + " " + figures(res, "created", "linked"); got != c.again+" created=0 linked=3" {
+				t.Errorf("the same file again: %s", got)
+			}
+			if n := countUsers(t, st); n != 4 {
+				t.Errorf("%d users, want 4", n)
+			}
+		})
+	}
+}
+
+// Of three who were joined, one was somebody else. The page is told who they
+// are, and may send an answer for each.
+func TestOneOfSeveralAnswersIsTakenBack(t *testing.T) {
+	srv, st, owner, _ := safetyServer(t)
+	srv.dom.noKick = true
+	t.Cleanup(srv.CloseOldLinks)
+	for _, name := range []string{"ali", "mina", "reza", "sara"} {
+		if err := st.CreateUser(srv.newUser(name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	people := []oldUser{{"ali", "bbbbbbbbbbbbbbb1", passwordOf(1), 1}, {"mina", "bbbbbbbbbbbbbbb2", passwordOf(2), 2}, {"reza", "bbbbbbbbbbbbbbb3", passwordOf(3), 3}}
+	asked := func(prev map[string]any) (out []string) {
+		rows, _ := prev["asked"].([]any)
+		for _, row := range rows {
+			q := row.(map[string]any)
+			out = append(out, fmt.Sprintf("%v:%v>%v,%v,%v", q["user"], q["name"], q["as"], q["before"], q["answer"]))
+		}
+		return out
+	}
+	prev, _ := owner.bring(xuiBackup(t, "trojan", "password", panelA, people...), "")
+	if got := asked(prev); !slices.Equal(got, []string{"0:ali>ali,false,link", "1:mina>mina,false,link", "2:reza>reza,false,link"}) {
+		t.Errorf("the first time it asks about %v", got)
+	}
+	owner.closeLinks()
+	people = append(people, oldUser{"sara", "bbbbbbbbbbbbbbb4", passwordOf(4), 4}) // a new one, who is the owner's sara
+	_, prev = owner.upload(xuiBackup(t, "trojan", "password", panelA, people...), "")
+	if got := asked(prev); !slices.Equal(got, []string{"0:ali>ali,true,link", "1:mina>mina,true,link", "2:reza>reza,true,link", "3:sara>sara,false,link"}) {
+		t.Errorf("with the links closed it can ask about %v", got)
+	}
+	if got := figures(prev, "here", "clashes"); got != "here=3 clashes=1" {
+		t.Errorf("the page says %s", got)
+	}
+	code, res := owner.do("POST", "/migrate/import", map[string]any{"id": prev["id"], "onClash": "link", "answers": map[string]string{"1": "rename"}})
+	if got := figures(res, "created", "linked", "skipped"); code != 200 || got != "created=1 linked=3 skipped=0" {
+		t.Errorf("%d %s (%v)", code, got, res["error"])
+	}
+	for i, want := range []string{"ali", "mina-2", "reza", "sara"} {
+		if got := opens(t, srv, people[i].key); got != want {
+			t.Errorf("the link of %s opens %q, want %q", people[i].name, got, want)
+		}
+	}
+	// "skip" for one leaves the others as they are
+	_, prev = owner.upload(xuiBackup(t, "trojan", "password", panelA+subsOff, append(people, oldUser{"ali", "bbbbbbbbbbbbbbb5", passwordOf(5), 5})...), "")
+	if code, res := owner.do("POST", "/migrate/import", map[string]any{"id": prev["id"], "answers": map[string]string{"4": "skip"}}); code != 200 || figures(res, "created", "linked", "skipped") != "created=1 linked=4 skipped=0" {
+		t.Errorf("%d %s", code, figures(res, "created", "linked", "skipped"))
+	}
+}
+
+// Two panels gave out the same link ids, typed in by hand, and the second one's
+// people were joined to the first one's of the same name. Closing the links and
+// giving the files again puts it right, in either order, and the ids go back to
+// who had them here first.
+func TestTheSameLinkIDsAreTakenBack(t *testing.T) {
+	people := func(n int) []oldUser {
+		return []oldUser{{"ali", "ali", passwordOf(n + 1), n + 1}, {"mina", "mina", passwordOf(n + 2), n + 2}}
+	}
+	empty := oneServer(t)
+	for what, c := range map[string]struct {
+		place  string // where the second panel's links are
+		only   string // of which address the links are closed ("" = of both)
+		first  bool   // whether the first panel's file comes first, then
+		sub, b [2]int // whom the links open in the end, by the data limit: at the first panel's address, and at the second's
+	}{
+		"one address, the first panel first":          {"", "", true, [2]int{11, 12}, [2]int{11, 12}},
+		"one address, the second panel first":         {"", "", false, [2]int{11, 12}, [2]int{11, 12}},
+		"two addresses, the first panel first":        {ownPath, "", true, [2]int{11, 12}, [2]int{21, 22}},
+		"two addresses, the second panel first":       {ownPath, "", false, [2]int{11, 12}, [2]int{21, 22}},
+		"two addresses, only the second one's closed": {ownPath, "/shop/", false, [2]int{11, 12}, [2]int{21, 22}},
+	} {
+		t.Run(what, func(t *testing.T) {
+			srv, st, owner := empty(t)
+			a, b, at := xuiBackup(t, "trojan", "password", panelA, people(10)...), xuiBackup(t, "trojan", "password", panelB+c.place, people(20)...), "/sub/"
+			if c.place != "" {
+				at = "/shop/"
+			}
+			owner.bring(a, "")
+			if prev, _ := owner.bring(b, ""); figures(prev, "clashes") != "clashes=2" {
+				t.Fatal(figures(prev, "here", "clashes"))
+			}
+			taken := 0
+			if c.place == "" {
+				taken = 2
+			}
+			step := func(when string, first bool) {
+				t.Helper()
+				if first {
+					if prev, res := owner.bring(a, ""); figures(prev, "here", "clashes", "left.taken")+" "+figures(res, "created") != "here=2 clashes=0 left.taken=0 created=0" {
+						t.Errorf("%s, the first panel: %s %s", when, figures(prev, "here", "clashes", "left.taken"), figures(res, "created"))
+					}
+					return
+				}
+				prev, res := owner.bring(b, "rename")
+				want := fmt.Sprintf("here=0 clashes=2 left.taken=%d created=2", taken)
+				if when != "closed" {
+					want = fmt.Sprintf("here=2 clashes=0 left.taken=%d created=0", taken)
+				}
+				if got := figures(prev, "here", "clashes") + " " + figures(res, "left.taken", "created"); got != want {
+					t.Errorf("%s, the second panel: %s, want %s", when, got, want)
+				}
+			}
+			for _, when := range []string{"closed", "closed once more"} {
+				_, all := owner.do("GET", "/migrate", nil)
+				for _, row := range all["sources"].([]any) {
+					if src := row.(map[string]any); c.only == "" || src["routes"].([]any)[0].(map[string]any)["path"] == c.only {
+						if code, _ := owner.do("DELETE", "/migrate/"+src["id"].(string), nil); code != 200 {
+							t.Fatal(code)
+						}
+					}
+				}
+				step(when, c.first)
+				step(when, !c.first)
+				for i, key := range []string{"ali", "mina"} {
+					if got := opensFor(t, srv, "/sub/", key); got != c.sub[i] {
+						t.Errorf("%s: /sub/%s opens who has %d GB, want %d", when, key, got, c.sub[i])
+					}
+					if got := opensFor(t, srv, at, key); got != c.b[i] {
+						t.Errorf("%s: %s%s opens who has %d GB, want %d", when, at, key, got, c.b[i])
+					}
+				}
+			}
+			if n := countUsers(t, st); n != 4 {
+				t.Errorf("%d users, want 4", n)
+			}
+		})
+	}
+}
+
 // v1.45 kept everybody's UUID and link id. Who has their own, and only a name
 // in common with somebody it brought in, is somebody else.
 func TestANameInAnOldNoteIsNotEnough(t *testing.T) {
 	own := [2]string{"k3v9x2m1q8w7e5r4", "p7u2n5c8z1b6h4j9"} // the link ids in the first panel
 	theirs := [2]string{"t6y3f8d1s5g2k7l4", "w9e4r7q2a6x1v5m3"}
 	came := [2]string{"Ali", "Maryam"}
+	empty := oneServer(t)
 	for what, c := range map[string]struct {
 		protocol, secret, settings string
 		ids                        func(int) string
@@ -254,13 +460,12 @@ func TestANameInAnOldNoteIsNotEnough(t *testing.T) {
 		"VLESS at its own address":            {"vless", "id", panelB + ownPath, uuidOf, own, theirs, came},
 		"VLESS with subscriptions off":        {"vless", "id", panelB + subsOff, uuidOf, own, theirs, [2]string{}},
 		"Trojan":                              {"trojan", "password", panelB, passwordOf, own, theirs, came},
+		"Trojan with subscriptions off":       {"trojan", "password", panelB + subsOff, passwordOf, own, theirs, [2]string{}},
 		"Trojan, with link ids typed by hand": {"trojan", "password", panelB, passwordOf, own, [2]string{"1", "2"}, came},
 		"Trojan, with the same ones in both":  {"trojan", "password", panelB, passwordOf, [2]string{"1", "2"}, [2]string{"2", "1"}, [2]string{"user-2", "user-1"}},
 	} {
 		t.Run(what, func(t *testing.T) {
-			srv, st, owner, _ := safetyServer(t)
-			srv.dom.noKick = true
-			t.Cleanup(srv.CloseOldLinks)
+			srv, st, owner := empty(t)
 			first := xuiBackup(t, "vless", "id", panelA, oldUser{"علی", c.first[0], uuidOf(11), 11}, oldUser{"مریم", c.first[1], uuidOf(12), 12})
 			owner.bring(first, "")
 			ali, maryam := importName("", c.first[0], 0), importName("", c.first[1], 1)
@@ -291,6 +496,12 @@ func TestANameInAnOldNoteIsNotEnough(t *testing.T) {
 			if a, m := opens(t, srv, c.first[0]), opens(t, srv, c.first[1]); a != ali || m != maryam {
 				t.Errorf("the first panel's links open %q and %q", a, m)
 			}
+			if on, off := strings.CutSuffix(c.settings, subsOff); off { // and later they are on
+				owner.bring(xuiBackup(t, c.protocol, c.secret, on, oldUser{"علی", c.keys[0], c.ids(21), 21}, oldUser{"مریم", c.keys[1], c.ids(22), 22}), "")
+				if a, m := opens(t, srv, c.keys[0]), opens(t, srv, c.keys[1]); a != "Ali" || m != "Maryam" || countUsers(t, st) != 4 {
+					t.Errorf("with subscriptions on the links open %q and %q, %d users", a, m, countUsers(t, st))
+				}
+			}
 		})
 	}
 }
@@ -319,6 +530,7 @@ func TestTheNotesOfAnOldImport(t *testing.T) {
 		list[5].key = list[4].key
 		return list
 	}
+	empty := oneServer(t)
 	for what, c := range map[string]struct {
 		settings      string
 		people, newer []oldUser
@@ -331,9 +543,7 @@ func TestTheNotesOfAnOldImport(t *testing.T) {
 		"link ids that others have now":         {panelA, typed(people), typed(newer), true, "here=1 clashes=6"},
 	} {
 		t.Run(what, func(t *testing.T) {
-			srv, st, owner, _ := safetyServer(t)
-			srv.dom.noKick = true
-			t.Cleanup(srv.CloseOldLinks)
+			srv, st, owner := empty(t)
 			ali := srv.newUser("ali")
 			if err := st.CreateUser(ali); err != nil {
 				t.Fatal(err)
@@ -507,6 +717,7 @@ func TestOnlyLinksThatOpenAreCounted(t *testing.T) {
 			`INSERT INTO proxies VALUES (1,1,'Trojan','{"password":"x"}')`}, more...)...)
 		return file
 	}
+	empty := oneServer(t)
 	for _, c := range []struct {
 		what, file, links string
 		want              int
@@ -520,9 +731,7 @@ func TestOnlyLinksThatOpenAreCounted(t *testing.T) {
 		{"Marzban without its signing key", marzban(), "", 0},
 	} {
 		t.Run(c.what, func(t *testing.T) {
-			srv, _, owner, _ := safetyServer(t)
-			srv.dom.noKick = true
-			t.Cleanup(srv.CloseOldLinks)
+			_, _, owner := empty(t)
 			code, prev := owner.upload(c.file, c.links)
 			if code != 200 {
 				t.Fatalf("%d %v", code, prev["error"])

@@ -22,11 +22,13 @@ var aliasTables = []string{
 	`CREATE INDEX IF NOT EXISTS sub_aliases_user ON sub_aliases(user_id)`,
 }
 
-// The sources in sub_aliases of what is not a link: the marks an imported user
-// is known by when their old panel's backup comes again.
+// The sources in sub_aliases of what is not a link. The last two are followed by
+// the source they are about: people who are a user here only because the owner
+// said so, and about whom he may say otherwise once its links are closed.
 const (
-	Marks  = "marks"
-	Joined = "joined" // of people who are this user only because the owner said so, and may say otherwise
+	Marks  = "marks"   // what an imported user is known by when their old panel's backup comes again
+	Joined = "joined:" // the marks of such people (of no source: its links are closed, or never came in)
+	Lent   = "lent:"   // their links that opened nobody before
 )
 
 // Imported is one user brought over from another panel: the user, the key its
@@ -51,6 +53,14 @@ type Imported struct {
 func (s *Store) ImportUsers(source string, items []Imported, settings map[string]string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	links, err := s.SourceAliases(source)
+	if err != nil {
+		return err
+	}
+	lent, err := s.SourceAliases(Lent + source)
+	if err != nil {
+		return err
+	}
 	tx, err := s.DB.Begin()
 	if err != nil {
 		return err
@@ -81,13 +91,19 @@ func (s *Store) ImportUsers(source string, items []Imported, settings map[string
 			return err
 		}
 		if it.Alias != "" {
-			if err := keep(source, it.Alias, it.Since); err != nil {
+			err := keep(source, it.Alias, it.Since)
+			if err == nil && it.Joined && links[it.Alias] == 0 {
+				err = keep(Lent+source, it.Alias, 0)
+			} else if err == nil && !it.Joined && lent[it.Alias] != 0 {
+				_, err = tx.Exec(`DELETE FROM sub_aliases WHERE source=? AND alias=?`, Lent+source, it.Alias)
+			}
+			if err != nil {
 				return fmt.Errorf("old link of %s: %w", u.Name, err)
 			}
 		}
 		marks := Marks
 		if it.Joined {
-			marks = Joined
+			marks = Joined + source
 		}
 		for _, m := range it.Marks {
 			if err := keep(marks, m, 0); err != nil {
@@ -96,7 +112,7 @@ func (s *Store) ImportUsers(source string, items []Imported, settings map[string
 		}
 	}
 	// who has a user of their own is not somebody else's any more
-	if _, err := tx.Exec(`DELETE FROM sub_aliases WHERE source=? AND alias IN (SELECT alias FROM sub_aliases WHERE source=?)`, Joined, Marks); err != nil {
+	if _, err := tx.Exec(`DELETE FROM sub_aliases WHERE source LIKE ? AND alias IN (SELECT alias FROM sub_aliases WHERE source=?)`, Joined+"%", Marks); err != nil {
 		return err
 	}
 	if err := setSettings(tx, settings); err != nil {
@@ -146,6 +162,28 @@ func (s *Store) SourceAliases(source string) (map[string]int64, error) {
 	return out, rows.Err()
 }
 
+// Aliases is all of it: source → key → user.
+func (s *Store) Aliases() (map[string]map[string]int64, error) {
+	rows, err := s.DB.Query(`SELECT source, alias, user_id FROM sub_aliases`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]map[string]int64{}
+	for rows.Next() {
+		var source, alias string
+		var id int64
+		if err := rows.Scan(&source, &alias, &id); err != nil {
+			return nil, err
+		}
+		if out[source] == nil {
+			out[source] = map[string]int64{}
+		}
+		out[source][alias] = id
+	}
+	return out, rows.Err()
+}
+
 // AliasCounts is how many old links each source keeps.
 func (s *Store) AliasCounts() map[string]int {
 	out := map[string]int{}
@@ -181,10 +219,32 @@ func (s *Store) AliasesOf(userID int64) map[string]string {
 	return out
 }
 
-// DeleteAliases forgets every old link of a source (its users stay).
-func (s *Store) DeleteAliases(source string) error {
+// CloseAliases ends the old links of a source (its users stay). The source closed
+// keeps whose they were, so that the next backup finds these people again, but
+// not who had one only because the owner said so: that he can take back now.
+func (s *Store) CloseAliases(source, closed string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	_, err := s.DB.Exec(`DELETE FROM sub_aliases WHERE source=?`, source)
-	return err
+	tx, err := s.DB.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	const (
+		drop = `DELETE FROM sub_aliases WHERE source=? AND alias IN (SELECT alias FROM sub_aliases WHERE source=?)`
+		move = `UPDATE sub_aliases SET source=? WHERE source=?`
+	)
+	for _, q := range [][3]string{
+		{drop, source, Lent + source},
+		{drop, Lent + source, Lent + source}, // all of it
+		{drop, closed, source},               // who had a link last
+		{move, closed, source},
+		{drop, Joined, Joined + source},
+		{move, Joined, Joined + source},
+	} {
+		if _, err := tx.Exec(q[0], q[1], q[2]); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }

@@ -134,7 +134,7 @@ func readHiddify(path string) (*Backup, error) {
 // hiddifyUser is one user of a backup made at made (Unix milliseconds), with
 // Hiddify's rules for what is left to them.
 func hiddifyUser(m map[string]any, id string, made int64) User {
-	u := User{Name: asString(m["name"]), Key: id, UUID: id, ResetPeriod: "none", Note: asString(m["comment"])}
+	u := User{Name: asString(m["name"]), Key: id, UUID: id, ResetPeriod: "none", Note: asString(m["comment"]), Marks: []string{markOf(Hiddify, id)}}
 	if u.Name == "" {
 		u.Name = "user-" + id[:8]
 	}

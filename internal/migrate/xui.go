@@ -276,7 +276,11 @@ func xuiMark(panel, email, secret string) string {
 	if email != "" && long {
 		panel = ""
 	}
-	sum := sha256.Sum256([]byte(strings.Join([]string{XUI, panel, strings.ToLower(email), secret}, "\x00")))
+	return markOf(XUI, panel, strings.ToLower(email), secret)
+}
+
+func markOf(what ...string) string {
+	sum := sha256.Sum256([]byte(strings.Join(what, "\x00")))
 	return hex.EncodeToString(sum[:16])
 }
 
