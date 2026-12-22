@@ -100,6 +100,7 @@ func readXUI(tabs map[string]*table) (*Backup, error) {
 	}
 	var order []string
 	groups := map[string]*group{}
+	owner := map[string]*group{} // of a secret, nil: two of them have it
 	for i, c := range clients {
 		k := "sub:" + c.subID
 		if c.subID == "" {
@@ -115,11 +116,26 @@ func readXUI(tabs map[string]*table) (*Backup, error) {
 			order = append(order, k)
 		}
 		g.clients = append(g.clients, c)
+		for _, s := range c.secrets {
+			if o, ok := owner[s]; ok && o != g {
+				owner[s] = nil
+			} else {
+				owner[s] = g
+			}
+		}
 	}
 
 	for n, k := range order {
 		g := groups[k]
 		u := User{Key: g.key, ResetPeriod: "none"}
+		mark := func(email, secret string) {
+			if m := xuiMark(set["secret"], email, secret); m != "" && !contains(u.Marks, m) {
+				u.Marks = append(u.Marks, m)
+			}
+		}
+		if len(g.key) >= 16 { // 3X-UI's own: nobody else has it, and it is there with the subscriptions off, too
+			mark("", g.key)
+		}
 		var names, notes []string
 		never, anyEnabled, unlimited := false, false, false
 		var limit, expiry, delay, created int64
@@ -159,8 +175,8 @@ func readXUI(tabs map[string]*table) (*Backup, error) {
 				notes = append(notes, c.comment)
 			}
 			for _, s := range c.secrets {
-				if m := xuiMark(set["secret"], c.email, s); m != "" && !contains(u.Marks, m) {
-					u.Marks = append(u.Marks, m)
+				if c.email != "" || owner[s] == g {
+					mark(c.email, s)
 				}
 			}
 			if u.UUID == "" && isUUID(c.uuid) {
@@ -250,12 +266,14 @@ func readXUI(tabs map[string]*table) (*Backup, error) {
 // xuiMark is a mark (see User.Marks) of the client email, "" if there is
 // nothing to tell them by. 3X-UI's own passwords have 10 characters or more. A
 // shorter one was typed in by hand and may be somebody else's in another panel,
-// so it counts only within this one, which its own secret tells from others.
+// so it counts only within this one, which its own secret tells from others. So
+// does a long one without an email; a short one says nothing then.
 func xuiMark(panel, email, secret string) string {
-	if email == "" || secret == "" {
+	long := len(secret) >= 10
+	if secret == "" || email == "" && !long {
 		return ""
 	}
-	if len(secret) >= 10 {
+	if email != "" && long {
 		panel = ""
 	}
 	sum := sha256.Sum256([]byte(strings.Join([]string{XUI, panel, strings.ToLower(email), secret}, "\x00")))
