@@ -12,9 +12,5 @@ dunvex-home/
 *.db
 *.db-wal
 *.db-shm
-# browser test scratch
-.playwright-mcp/
-# impeccable runtime
-.impeccable/questions/
-.impeccable/mocks/
-.impeccable/review/
+# the README artwork is drawn by scripts/readme; its libraries are installed there
+scripts/readme/node_modules/
