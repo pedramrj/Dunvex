@@ -204,3 +204,20 @@ func TestSeriesRangeStart(t *testing.T) {
 }
 
 func itoa(n int64) string { return strconv.FormatInt(n, 10) }
+
+// TimescaleDB may be installed and not loaded at start (PostgreSQL 16 and older
+// refused to set it up): PostgreSQL then ends the connection that asks for the
+// extension. The panel starts all the same, with plain tables.
+func TestSeriesWhereTimescaleIsNotLoaded(t *testing.T) {
+	ask, create := timescaleAsk, timescaleMake
+	t.Cleanup(func() { timescaleAsk, timescaleMake = ask, create })
+	timescaleAsk, timescaleMake = `SELECT false, true`, `SELECT pg_terminate_backend(pg_backend_pid())`
+	st := openTest(t)
+	if st.Timescale() {
+		t.Error("the series say that they run on TimescaleDB")
+	}
+	var tables int
+	if err := st.DB.QueryRow(`SELECT count(*) FROM pg_tables WHERE tablename LIKE 'traffic_user_1%'`).Scan(&tables); err != nil || tables != 3 {
+		t.Errorf("%d plain tables of traffic_user, want 3 (%v)", tables, err)
+	}
+}

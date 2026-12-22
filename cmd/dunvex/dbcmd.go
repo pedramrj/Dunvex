@@ -159,7 +159,7 @@ func openStore(home string) (*store.Store, error) {
 		if err != nil {
 			return nil, err
 		}
-	} else if pglocal.Root() && dbRole == "panel" && !util.FileExists(extrasMark(home)) {
+	} else if pglocal.Root() && wantsExtras(home) {
 		upgradeLocal(home, dsn, os.Stderr)
 	}
 	st, err := openWait(dsn)
@@ -323,6 +323,7 @@ func dbCmd(home string, args []string) error {
 		if role == "" {
 			role = detectRole()
 		}
+		dbRole = role
 		if setupOnly {
 			if dbTarget(home) != "" {
 				return nil
@@ -515,8 +516,10 @@ func withoutService(home string, work func(hold *os.File) error) error {
 }
 
 // detectRole: a node's service runs `dunvex node serve`.
+var unitFile = "/etc/systemd/system/dunvex.service" // a test has its own
+
 func detectRole() string {
-	if b, err := os.ReadFile("/etc/systemd/system/dunvex.service"); err == nil && strings.Contains(string(b), " node serve") {
+	if b, err := os.ReadFile(unitFile); err == nil && strings.Contains(string(b), " node serve") {
 		return "node"
 	}
 	return "panel"
@@ -832,6 +835,13 @@ func enablePITR(c *pglocal.Cluster, out io.Writer) {
 
 // extrasMark says the one-time upgrade below ran (or a fresh setup did it).
 func extrasMark(home string) string { return filepath.Join(home, "pg-extras.done") }
+
+// wantsExtras says whether the upgrade below has still to run: for a panel, once.
+// A node or a relay keeps its small PostgreSQL as it is, whatever command opens
+// the database there.
+func wantsExtras(home string) bool {
+	return dbRole == "panel" && detectRole() == "panel" && !util.FileExists(extrasMark(home))
+}
 
 // upgradeLocal gives a panel whose PostgreSQL an earlier version set up here
 // what this version adds, once: TimescaleDB (while the analytics series have
