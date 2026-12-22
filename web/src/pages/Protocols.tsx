@@ -123,7 +123,7 @@ export function ProtocolsPage({ arg }: { arg?: string }) {
                 <SectionTitle color={color} action={<button onClick={() => navigate("protocols", "add-" + id)} className="text-[12.5px] text-ink3 hover:text-ink inline-flex items-center gap-1"><Plus className="size-3.5" />{t("addProtocol")}</button>}>
                   {t(label)} {list.length > 0 && <span className="text-ink3 font-normal num">{n(list.length)}</span>}
                 </SectionTitle>
-                {list.length > 0 && <div className="stagger grid sm:grid-cols-2 xl:grid-cols-3 gap-4">
+                {list.length > 0 && <div className="stagger grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
                   {list.map((i) => {
                     const p = byId[i.preset];
                     const state = !i.enabled ? "var(--color-ink3)" : i.error ? "var(--color-bad)" : color;
@@ -188,7 +188,7 @@ export function ProtocolsPage({ arg }: { arg?: string }) {
                       <span className="text-[12.5px] font-medium text-ink2">{t("pcOffTitle")}</span>
                       {firstOff && <span className="text-[12px] text-ink3">{t("pcOffHint")}</span>}
                     </div>
-                    <div className="grid sm:grid-cols-2 xl:grid-cols-3 gap-2.5">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-2.5">
                       {off.map((p) => (
                         <Slot key={p.id} p={p} color={color} hasDomain={hasDomain} busy={quick === p.id} locked={quick !== null && quick !== p.id} onAdd={() => quickAdd(p)} />
                       ))}

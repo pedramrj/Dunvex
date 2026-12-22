@@ -49,10 +49,12 @@ export function IranBadge({ s }: { s: IranSummary }) {
     return <span title={`${via}${sep}${where}`}><Badge color="var(--warn)" icon={<ShieldOff className="size-3" />}>{t("iranDown")}</Badge></span>;
   const why = s.stage ? t(stageKey[s.stage]) : "";
   return (
-    <span title={`${via}${why ? sep + why : ""}`}>
-      <Badge color="var(--color-bad)" icon={<ShieldAlert className="size-3" />}>
-        {t("rgBlockedFromSince").replace("{country}", where).replace("{ago}", ago(s.since, lang))}
-        {s.total > 1 && <span className="num">{sep}{n(s.blocked)}/{n(s.total)}</span>}
+    <span title={`${via}${why ? sep + why : ""}`} className="max-w-full">
+      <Badge wrap color="var(--color-bad)" icon={<ShieldAlert className="size-3 shrink-0" />}>
+        <span>
+          {t("rgBlockedFromSince").replace("{country}", where).replace("{ago}", ago(s.since, lang))}
+          {s.total > 1 && <span className="num whitespace-nowrap">{sep}{n(s.blocked)}/{n(s.total)}</span>}
+        </span>
       </Badge>
     </span>
   );
@@ -166,7 +168,7 @@ function OoniBlock({ view, owner, onSave }: { view: IranView; owner: boolean; on
       {o.on && o.error && <p className="mt-2 text-[12.5px] text-warn">{o.error}</p>}
       {o.on && !o.error && o.rows.length === 0 && !o.running && <p className="mt-2 text-[12.5px] text-ink3">{t("rgOoniEmpty")}</p>}
       {o.on && byCountry.size > 0 && (
-        <div className="mt-3 grid gap-3 md:grid-cols-2">
+        <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2">
           {[...byCountry.entries()].map(([cc, rows]) => (
             <div key={cc} className="rounded-xl border border-hair bg-fg/[.02] px-3 py-2.5">
               <div className="flex items-center gap-1.5 text-[12.5px] font-semibold mb-1.5"><Flag cc={cc} />{c.name(cc)}</div>

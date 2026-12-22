@@ -394,9 +394,10 @@ export function Avatar({ name, size = 36, online }: { name: string; size?: numbe
   );
 }
 
-export function Badge({ children, color = "var(--text2)", className, icon }: { children: ReactNode; color?: string; className?: string; icon?: ReactNode }) {
+/** wrap: for a sentence, which goes on to a second line instead of out of its card. */
+export function Badge({ children, color = "var(--text2)", className, icon, wrap }: { children: ReactNode; color?: string; className?: string; icon?: ReactNode; wrap?: boolean }) {
   return (
-    <span className={cx("inline-flex items-center gap-1.5 h-6 px-2.5 rounded-full text-[12px] font-medium whitespace-nowrap border", className)}
+    <span className={cx("inline-flex items-center gap-1.5 px-2.5 rounded-full text-[12px] font-medium border", wrap ? "max-w-full min-h-6 py-0.5" : "h-6 whitespace-nowrap", className)}
       style={{ color, background: `color-mix(in oklab, ${color} 12%, transparent)`, borderColor: `color-mix(in oklab, ${color} 32%, transparent)` }}>
       {icon}
       {children}

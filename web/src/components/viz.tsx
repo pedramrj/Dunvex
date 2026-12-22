@@ -662,9 +662,10 @@ export function Kpi({ label, value, sub, delta, spark, sparkColor, icon, onClick
   );
 }
 
-/** A figure with its unit set small, e.g. "۲٫۴ ترابایت". */
+/** A figure with its unit set small, e.g. "۲٫۴ ترابایت". Some languages group
+ * thousands with a space ("7 371 RUB"), so groups of three digits stay in the figure. */
 export function Figure({ text, className }: { text: string; className?: string }) {
-  const m = text.match(/^([^\s]+)\s+(.+)$/);
+  const m = text.match(/^(\S+(?:\s\p{Nd}{3}(?!\p{Nd})(?:[.,٫]\p{Nd}+)?)*)\s+(.+)$/u);
   if (!m) return <span className={cx("num", className)}>{text}</span>;
   return (
     <span className={cx("lux-fig", className)}>
