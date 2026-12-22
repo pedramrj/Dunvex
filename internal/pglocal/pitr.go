@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -95,6 +96,17 @@ func (c Cluster) pgbackrest(args ...string) ([]byte, error) {
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		return out, fmt.Errorf("pgbackrest %s: %v: %s", args[len(args)-1], err, LastLine(out))
+	}
+	return out, nil
+}
+
+// ask runs a pgBackRest command that only reads, and gives what it says.
+func (c Cluster) ask(command string, args ...string) ([]byte, error) {
+	cmd := AsPostgres("pgbackrest", append([]string{"--config=" + ConfPath(c), "--stanza=" + Stanza, command}, args...)...)
+	ownSession(cmd)
+	out, err := cmd.Output()
+	if err != nil {
+		return nil, fmt.Errorf("pgbackrest %s: %v", command, err)
 	}
 	return out, nil
 }
@@ -220,6 +232,9 @@ type PITRBackup struct {
 	Size  int64  `json:"size"`  // the database
 	Repo  int64  `json:"repo"`  // in the repository (compressed)
 	Error bool   `json:"error"` // pgBackRest found a problem in it
+
+	line uint64 // the timeline it was taken on
+	end  uint64 // where in the WAL it ended
 }
 
 // PITRInfo is what point-in-time recovery can do now.
@@ -229,22 +244,25 @@ type PITRInfo struct {
 	Status  string       `json:"status"`
 	WALMin  string       `json:"walMin"`
 	WALMax  string       `json:"walMax"`
+
+	wal string // the folder of this database's WAL in the repository
 }
 
 // PITRInfo reads the repository (pgbackrest info).
 func (c Cluster) PITRInfo() (PITRInfo, error) {
-	cmd := AsPostgres("pgbackrest", "--config="+ConfPath(c), "--stanza="+Stanza, "--output=json", "info")
-	out, err := cmd.Output()
+	out, err := c.ask("info", "--output=json")
 	if err != nil {
-		return PITRInfo{}, fmt.Errorf("pgbackrest info: %v", err)
+		return PITRInfo{}, err
 	}
 	var raw []struct {
-		Archive []struct{ Min, Max string } `json:"archive"`
+		Archive []struct{ ID, Min, Max string } `json:"archive"`
 		Backup  []struct {
 			Label     string `json:"label"`
 			Type      string `json:"type"`
 			Error     bool   `json:"error"`
 			Timestamp struct{ Start, Stop int64 }
+			Archive   struct{ Start string }
+			LSN       struct{ Stop string }
 			Info      struct {
 				Size       int64 `json:"size"`
 				Repository struct {
@@ -263,11 +281,11 @@ func (c Cluster) PITRInfo() (PITRInfo, error) {
 	r := raw[0]
 	info := PITRInfo{Status: r.Status.Message, Backups: []PITRBackup{}}
 	for _, a := range r.Archive {
-		info.WALMin, info.WALMax = a.Min, a.Max
+		info.WALMin, info.WALMax, info.wal = a.Min, a.Max, "archive/"+Stanza+"/"+a.ID
 	}
 	for _, b := range r.Backup {
 		info.Backups = append(info.Backups, PITRBackup{Label: b.Label, Type: b.Type, Start: b.Timestamp.Start, Stop: b.Timestamp.Stop,
-			Size: b.Info.Size, Repo: b.Info.Repository.Delta, Error: b.Error})
+			Size: b.Info.Size, Repo: b.Info.Repository.Delta, Error: b.Error, line: timeline(b.Archive.Start), end: lsn(b.LSN.Stop)})
 		if !b.Error && (info.From == 0 || b.Timestamp.Stop < info.From) {
 			info.From = b.Timestamp.Stop
 		}
@@ -311,6 +329,134 @@ func (c Cluster) BackupTick(now time.Time) (string, error) {
 	return kind, c.Backup(kind)
 }
 
+// timeline reads the timeline from the name of a file in the archive: its first
+// eight digits. lsn reads a place in the WAL, like 8/20000148.
+func timeline(name string) uint64 {
+	n, _ := strconv.ParseUint(name[:min(8, len(name))], 16, 32)
+	return n
+}
+
+func lsn(s string) uint64 {
+	high, low, _ := strings.Cut(s, "/")
+	h, _ := strconv.ParseUint(high, 16, 32)
+	l, _ := strconv.ParseUint(low, 16, 32)
+	return h<<32 | l
+}
+
+// files lists a folder of the repository: what is in it, and when each file came
+// there (0 for a folder).
+func (c Cluster) files(folder string) (map[string]int64, error) {
+	out, err := c.ask("repo-ls", "--output=json", folder)
+	if err != nil {
+		return nil, err
+	}
+	var list map[string]struct{ Time int64 }
+	err = json.Unmarshal(out, &list)
+	files := map[string]int64{}
+	for name, f := range list {
+		files[name] = f.Time
+	}
+	return files, err
+}
+
+// way is how a restore gets to a moment: the backup it starts from ("" when none
+// leads there) and the timeline it follows, as pgBackRest names it. wal is what is
+// in the folder of the WAL (nothing: then the backups alone say which timelines
+// there are). last says that the moment may be from after the last change on that
+// timeline, when the database was down for the next restore.
+func (c Cluster) way(at int64, info PITRInfo, wal map[string]int64) (set, follow string, last bool) {
+	began, newest := map[uint64]int64{}, uint64(0)
+	for name, t := range wal {
+		if strings.HasSuffix(name, ".history") {
+			began[timeline(name)], newest = t, max(newest, timeline(name))
+		}
+	}
+	b, line := pick(at, info.Backups, began, func(line uint64) string {
+		out, _ := c.ask("repo-get", fmt.Sprintf("%s/%08X.history", info.wal, line))
+		return string(out)
+	})
+	if b == nil {
+		return "", "", false
+	}
+	follow = "current" // the one of the backup
+	if b.line != line {
+		follow = strconv.FormatUint(line, 10)
+	}
+	if line < newest || len(wal) > 0 && c.Unfinished() {
+		// the last of its WAL was archived when PostgreSQL stopped, some seconds after
+		// the change that restoreTo makes last (a minute is enough for a slow server)
+		stopped, err := c.lastWAL(line, info, wal)
+		last = err == nil && at >= stopped-60
+	}
+	return b.Label, follow, last
+}
+
+// lastWAL is when the last segment of a timeline was archived (0: there is none).
+func (c Cluster) lastWAL(line uint64, info PITRInfo, wal map[string]int64) (at int64, err error) {
+	folder := "" // the last one of the timeline: 16 digits of its segments' 24
+	for name := range wal {
+		if len(name) == 16 && timeline(name) == line {
+			folder = max(folder, name)
+		}
+	}
+	if folder == "" {
+		return 0, nil
+	}
+	files, err := c.files(info.wal + "/" + folder)
+	for name, t := range files {
+		if len(name) > 24 && name[24] == '-' { // a segment and its checksum; the others are notes on backups
+			at = max(at, t)
+		}
+	}
+	return at, err
+}
+
+// pick finds the backup that a restore to a moment starts from (nil: there is
+// none) and the timeline the database was on then. began says when the timelines
+// after the first one began; history is the file that PostgreSQL wrote for one.
+//
+// A restore to a moment begins a new timeline and leaves the one before it as it
+// was, with all that it undid. So a moment from before that restore is on the older
+// one. And a backup of the undone part does not lead to the newer one: a moment
+// after the restore starts from the backup that was taken after it, or, when that
+// failed, from one before the undone part.
+func pick(at int64, backups []PITRBackup, began map[uint64]int64, history func(line uint64) string) (*PITRBackup, uint64) {
+	line := uint64(0)
+	for n, t := range began {
+		if t <= at {
+			line = max(line, n)
+		}
+	}
+	for _, b := range backups {
+		if b.Stop <= at && !b.Error {
+			line = max(line, b.line)
+		}
+	}
+	var left map[uint64]uint64               // where in the WAL that one left each of those it comes from
+	for i := len(backups) - 1; i >= 0; i-- { // the newest first
+		b := &backups[i]
+		if b.Stop > at || b.Error {
+			continue
+		}
+		if b.line == line {
+			return b, line
+		}
+		if left == nil {
+			left = map[uint64]uint64{}
+			for _, l := range strings.Split(history(line), "\n") { // its number, the place, why
+				if f := strings.Fields(l); len(f) > 1 {
+					n, _ := strconv.ParseUint(f[0], 10, 32)
+					left[n] = lsn(f[1])
+				}
+			}
+		}
+		if place, ok := left[b.line]; ok && b.end <= place {
+			return b, line
+		}
+	}
+	return nil, line
+}
+
 // CheckArchive switches to a new WAL segment and waits until it is archived:
 // after it, a restore can reach the present.
 func (c Cluster) CheckArchive() error {
@@ -337,9 +483,9 @@ func ParseTarget(s string) (time.Time, error) {
 // is archived first (a moment of the last few minutes may be in WAL not yet
 // archived); then the cluster stops, its files come back from the last backup
 // before the moment (only those that differ), it starts and replays the
-// archived WAL up to the moment, and becomes a primary on a new timeline. A
-// later restore follows this history: the moment chosen, then what came after
-// the restore. A differential backup after it is the new starting point.
+// archived WAL up to the moment, and becomes a primary on a new timeline. What it
+// undid stays within reach of a later one (pick). A differential backup after it
+// is the new starting point.
 //
 // It is all or nothing. One that fails half way is undone, from the same
 // archive; with an error the cluster is what it was, unless it is Unfinished:
@@ -360,7 +506,9 @@ func (c *Cluster) RestorePITR(p *Pending, hold *os.File, out io.Writer) error {
 		err = errors.New("that moment is in the future")
 	case p.Tries > 1 && c.restoredTo(when):
 		fmt.Fprintln(out, "• Its files are back already: PostgreSQL goes on from them ...")
-		err = c.replay()
+		if err = c.replay(); err != nil && p.Tries <= MaxTries {
+			err = c.restoreTo(target, when, out)
+		}
 	case p.Tries > MaxTries && p.Failed != "":
 		err = errors.New(p.Failed)
 	case p.Tries > MaxTries:
@@ -376,7 +524,7 @@ func (c *Cluster) RestorePITR(p *Pending, hold *os.File, out io.Writer) error {
 	} else if c.Unfinished() {
 		fmt.Fprintln(out, "  !", err)
 		fmt.Fprintln(out, "• The database goes back to what it was before ...")
-		if e := c.putBack("--type=default"); e != nil { // the archive to its end
+		if e := c.putBack(c.back()...); e != nil {
 			p.Failed = err.Error()
 			return fmt.Errorf("%w; and going back to what it was failed too: %w", err, e)
 		}
@@ -423,20 +571,42 @@ func (c *Cluster) restoreTo(target time.Time, when string, out io.Writer) error 
 	if err != nil {
 		return err
 	}
-	set := ""
-	for _, b := range info.Backups { // the newest backup that ended before the moment
-		if !b.Error && b.Stop <= target.Unix() {
-			set = b.Label
-		}
-	}
-	if set == "" {
-		if info.From == 0 {
-			return errors.New("there is no backup to restore from yet")
-		}
+	wal, _ := c.files(info.wal)
+	set, follow, last := c.way(target.Unix(), info, wal)
+	switch {
+	case set != "":
+	case info.From == 0:
+		return errors.New("there is no backup to restore from yet")
+	case target.Unix() < info.From:
 		return fmt.Errorf("the earliest moment a restore can reach is %s", time.Unix(info.From, 0).Format("2006-01-02 15:04:05 MST"))
+	default:
+		return errors.New("no backup leads to that moment: an earlier restore undid the ones from before it. Choose another moment")
 	}
+	args := []string{"--set=" + set, "--target-timeline=" + follow}
 	fmt.Fprintf(out, "• PostgreSQL %s stops: restoring backup %s and replaying the WAL to %s ...\n", c, set, when)
-	return c.putBack("--set="+set, "--type=time", "--target="+when, "--target-action=promote")
+	err = c.putBack(append(args, "--type=time", "--target="+when, "--target-action=promote")...)
+	if err != nil && last && c.restoredTo(when) { // PostgreSQL failed, not pgBackRest
+		// It stops at the first change after the moment, and fails where there is none:
+		// then the end of that timeline is what the database was.
+		fmt.Fprintln(out, "• The database was down then, for a later restore: replaying the WAL to where it went down ...")
+		err = c.putBack(append(args, "--type=default")...)
+	}
+	return err
+}
+
+// back is how the database gets back to what it was: to the end of the newest
+// timeline, from a backup that leads there. pgBackRest by itself takes the newest
+// backup, and that may be one of the part that an earlier restore undid.
+func (c Cluster) back() []string {
+	args := []string{"--type=default"}
+	if info, err := c.PITRInfo(); err == nil {
+		if wal, err := c.files(info.wal); err == nil {
+			if set, follow, _ := c.way(math.MaxInt64, info, wal); set != "" {
+				args = append(args, "--set="+set, "--target-timeline="+follow)
+			}
+		}
+	}
+	return args
 }
 
 // putBack has pgBackRest put the cluster's files back, and PostgreSQL replay the

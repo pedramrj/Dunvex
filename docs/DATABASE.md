@@ -227,7 +227,8 @@ A restore, from the panel or the command line:
    replays the archived WAL up to the moment, and promotes it (a new timeline);
 4. takes a differential backup as the new starting point, and writes the outcome to the panel's log.
 
-After a restore, the history is the moment chosen and what came after the restore: a later restore reaches those.
+After a restore, every moment of the window stays within reach, also one that the restore undid: a later restore puts the
+database back to what it was then. So a moment that turns out to be the wrong one is no loss: choose another.
 
 A restore is **all or nothing**, and one that has begun goes to its end:
 
