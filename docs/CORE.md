@@ -1,8 +1,8 @@
 # Dunvex Core
 
-Dunvex Core is Dunvex's own family of transport engines, shipped as one program
-(`dunvex-core`, the way Xray-core is one program) and embedded in the relay and
-the node agent. It has three members:
+Dunvex Core is Dunvex's own family of transport engines, in `core/`. Dunvex builds
+them in as packages; `dunvex-core` (`cmd/dunvex-core`) runs them on their own, for
+tests. It has three members:
 
 - **Dunvex Nox** ("night") — the border tunnel for the worst days. It keeps a
   link alive across the narrowest path still open (ping, DNS, Cloudflare ports, a
@@ -15,11 +15,16 @@ the node agent. It has three members:
   relay measure, decides which tier of censorship the border is in, and moves the
   traffic between Velox and Nox, and back again.
 
+**Where each one stands.** Velox runs in the panel and on its servers as a beta
+protocol for users, server side only: it waits for the Dunvex app, which is not
+released yet. Nox runs in the lab, and the [Bridge](BRIDGE.md) does its job today.
+Lynx is written and tested, and no relay uses it yet.
+
 Phases 1 and 2 are server to server. Users keep connecting to the relay inside
 Iran with the protocols their apps already know (VLESS, REALITY, Hysteria2, SSH and
 the rest); Dunvex Core only carries those bytes across the border, between two
-servers we own. A new protocol spoken by phones needs a Dunvex app (phase 3), which
-is sketched at the end and not built.
+servers of yours. Phase 3 is for phones: the Dunvex app speaks Velox to a server
+itself.
 
 Dunvex Core, Dunvex Nox, Dunvex Velox and Dunvex Lynx are names belonging to
 Pedram and are not licensed under the AGPL; the code is AGPL-3.0-or-later like the
@@ -190,7 +195,7 @@ Orientation is the Bridge's: the relay inside Iran listens, the server abroad
 dials it (the server abroad sends the ICMP echo requests, since echoes *from*
 abroad are dropped). Nox uses the Bridge's carriers unchanged — they implement the
 same six-method contract — so ICMP, fake TCP, UDP, TLS-CDN with ECH and DNS all
-work under Nox, and so will the carriers shutdown-relays adds.
+work under Nox, and so can any other Bridge carrier.
 
 | Carrier | Nox shaping default | Why |
 |---|---|---|
@@ -206,11 +211,11 @@ per-install padding and random probe timing; packets/s caps as well as bytes/s;
 hot standby. The relay chooses `bridge` (v1, for older nodes) or `nox` (v2) per
 link, so both ends can be upgraded at different times.
 
-Planned with shutdown-relays (their carriers, not built here): an adaptive ICMP
-poll that follows the backlog instead of polling every 4 ms when idle, and realistic
-TCP options (timestamps, window scale) on the fake-TCP carrier. The WebRTC
-data-channel carrier (for Bale Meet, beta) is also theirs; Nox carries over it when
-it has a signaler rather than writing its own.
+Planned for the Bridge's carriers, which Nox shares: an adaptive ICMP poll that
+follows the backlog instead of polling every 4 ms when idle, and realistic TCP
+options (timestamps, window scale) on the fake-TCP carrier. The Bridge also has the
+transport half of a WebRTC data-channel carrier (for Bale Meet, beta, not in use
+yet); Nox can carry over it once it has a signaler.
 
 Looked at and **not added**: a relay through a Google product (an Apps Script web
 app or similar). Google ended domain fronting in 2018, and using a Google service as
@@ -258,8 +263,8 @@ so two Velox servers do not look alike.
 ## Dunvex Lynx — states and switching
 
 Lynx does not probe the network itself: the relay already has a shutdown detector
-(shutdown-relays' work) and the engines already measure every carrier. Lynx fuses
-the two and decides. Its inputs are carrier reports from the engines (kind, up or
+([Shutdown-ready relays](SHUTDOWN-RELAYS.md)) and the engines already measure every
+carrier. Lynx fuses the two and decides. Its inputs are carrier reports from the engines (kind, up or
 down, delivered rate, loss, budget) and, through a small adapter, the relay
 detector's state.
 
@@ -283,45 +288,40 @@ The relay asks Lynx's **router** for streams. The router opens on the chosen
 engine and, if that fails, on any other engine that is up, so a stream never waits
 for the next decision.
 
-## Phase 3: a Dunvex app (sketch only)
+## Phase 3: the Dunvex app
 
-Phones could speak Velox directly (vtls over TCP and vudp over UDP to the relay)
-and Nox's DNS and CDN carriers. This needs a Dunvex client app on Android and iOS;
-the protocol is ready for it, the app is not built, and the decision is the user's.
+Phones can speak Velox directly (vtls over TCP and vudp over UDP to the relay) and,
+later, Nox's DNS and CDN carriers. This needs the Dunvex client app; the protocol is
+ready for it, and the app is in development.
 
 ## Velox and Nox user inbounds (phase 3)
 
 Phase 3 lets a phone's Dunvex app speak Velox (and, later, Nox) straight to a node
-or relay, instead of Dunvex Core only carrying bytes between two servers we own.
-This section is the contract the three sessions build to.
+or relay, instead of Dunvex Core only carrying bytes between two servers of yours.
+This section is the contract its three parts are built to:
 
-Three sides, three owners:
-
-- **Server side (this work).** A Velox or Nox *user inbound*: a `core/velox` or
+- **Server side.** A Velox or Nox *user inbound*: a `core/velox` or
   `core/nox` server a user's app dials directly. It is one more inbound in the
   existing node/relay inbound model (`internal/node`, `internal/relay`,
   `store.Inbound`) — its own traffic counters, listed in a user's `InboundIDs`
   like any protocol — plus panel admin management (the inbound type, key
   generation, ports) and a server-side function that returns, for one user, the
   entry data the emitter needs.
-- **Panel emitter** — the app-ui session (`docs/APP.md`): emits the entry in the
-  app's own subscription format.
-- **Client parser** — the app-core session (`clients/core/API.md`): reads the
-  entry and opens the session.
+- **Panel emitter**: writes the entry in the app's own subscription format.
+- **Client parser**, in the app: reads the entry and opens the session.
 
 ### Per-user credential
 
-Today a Velox entry carries only the server's shared `psk` and `serverPub`, so
-every user would share one key: the panel could not revoke a single user, enforce
-that user's limits, or attribute traffic. The `psk` stays as the endpoint's shared
-obfuscation key — it makes the endpoint uniform and is not a user secret. We add a
-per-user credential:
+A Velox entry carries the server's shared `psk` and `serverPub`. The `psk` is the
+endpoint's shared obfuscation key: it makes the endpoint uniform and is not a user
+secret. So that the panel can revoke one user, enforce that user's limits and count
+their traffic, each entry also carries a per-user credential:
 
 - **`userKey`** — a per-user secret (base64), issued and stored by the panel per
   user (as a VLESS `uuid` or a Trojan password is today), carried in the Velox
   (and later Nox) entry. The app presents it *inside* the established, encrypted
-  dvx session (on its first stream, the way Trojan sends its password); the server
-  validates it against the user store, attributes the session to that user,
+  dvx session, at the start of every stream (the way Trojan sends its password); the
+  server validates it against the user store, attributes the stream to that user,
   enforces that user's data/device/expiry limits, and revokes by disabling the
   user or rotating the key. The key is opaque to the app, which only carries and
   presents it. One `userKey` per user covers all that user's Velox/Nox inbounds.
@@ -330,7 +330,7 @@ Rejection happens at two separate layers. *Before* the dvx handshake, a probe th
 fails the PSK path never becomes a session: vtls splices it to the decoy site,
 exactly as it does today. *After* the handshake the session is already dvx and can
 no longer be spliced, so a missing, malformed, revoked or over-limit `userKey` is
-answered by closing the session after a short random delay, saying nothing — a
+answered by closing that stream after a short random delay, saying nothing — a
 prober cannot tell a wrong key from a dead port.
 
 One threat `userKey` does not close: every subscriber of a server holds that
@@ -340,7 +340,7 @@ revocation, per-user limits and attribution, not this. The mitigations (rotating
 the `psk`, or a per-group `psk` so a leak scopes to one group) are later work, not
 phase 3.
 
-The entry shape (Velox), one field added to the app-core shape:
+The entry shape (Velox), one field added to the app's own shape:
 
     {"key":"…","name":"Velox","velox":{"psk":"…","serverPub":"…",
      "serverName":"…","userKey":"…","endpoints":[{"ip":"…","udpLo":0,
@@ -351,14 +351,14 @@ already loops over a user's inbounds and their relay variants; for a Velox inbou
 it calls this function for `{psk, serverPub, serverName, userKey, endpoints[]}` and
 fills the common fields (`key`, `group`, `family`, `country`, `emergency`) as it
 does for the other kinds — the Velox inbound is one more entry in the user's
-`InboundIDs`. The exact Go signature is agreed with the app-ui session.
+`InboundIDs`.
 
 ### Order and the pairing rule
 
 - **Velox user inbound first** — the app already has a Velox client.
-- The **Nox server inbound** is built now (it is not a user preset, so the
-  app-has-no-Nox-client rule does not block it), but **no Nox user preset** ships
-  until app-core's Nox client lands — the two go out in one batch.
+- The **Nox server inbound** can be built before the app's Nox client, because it is
+  not a user preset. **No Nox user preset** ships until the app has that client: the
+  two go out together.
 
 ### Emergency pack
 
@@ -368,8 +368,7 @@ a shutdown updates the emergency pack (`internal/server/emergency*.go`,
 
 ### Country profiles
 
-Not defined here; the regions work owns them (`docs/COUNTRIES.md`). Once these
-inbounds exist, its "what works where" table should list them.
+Not defined here; see [Countries](COUNTRIES.md).
 
 ## The program
 
@@ -382,8 +381,8 @@ dunvex-core selftest
 ```
 
 Clients expose a local SOCKS5 port or fixed TCP forwards; servers dial targets.
-The relay and the node agent embed the same packages (`core/nox`, `core/velox`,
-`core/lynx`) instead of running the binary.
+Dunvex itself uses the packages (`core/velox` today, `core/nox` and `core/lynx` when
+they are connected) instead of running the binary.
 
 ## Testing
 
@@ -397,8 +396,8 @@ The relay and the node agent embed the same packages (`core/nox`, `core/velox`,
 - A WSL network-namespace lab with `tc netem` and nftables rules over a real `veth`
   pair, pushing a fixed payload through a Nox forward under several border
   conditions (results below).
-- Third-party cores are not built or run without the user's approval, and nothing
-  touches the production servers without it.
+- No third-party core was built or run for these tests, and none of them touched a
+  production server.
 
 ## Lab results
 
@@ -436,7 +435,7 @@ formula — FEC and the reorder buffer earning their place. ICMP-only carrying
 
 What is **not** yet tested: real carriers against a real border, the full relay/node
 wiring (Lynx driven by the live shutdown detector, per-link engine choice), and
-long-run IP-budget behaviour. Those need the live tests listed for the user.
+long-run IP-budget behaviour. Those need live tests.
 
 ## Countries other than Iran (to build)
 
@@ -480,9 +479,9 @@ has to fill them from the user's country (`regions.Profile.Probes()`); Lynx itse
 
 # هستهٔ Dunvex (Dunvex Core)
 
-Dunvex Core خانوادهٔ موتورهای انتقال خود Dunvex است: یک برنامهٔ مستقل
-(`dunvex-core`، همان‌طور که Xray-core یک برنامه است) که داخل رله و ایجنت نود هم
-جاسازی می‌شود. سه عضو دارد:
+خانوادهٔ موتورهای انتقال خود Dunvex نامش Dunvex Core است و کدش در `core/`. این موتورها
+بستهٔ داخلی خود Dunvex هستند؛ برنامهٔ `dunvex-core` (در `cmd/dunvex-core`) آن‌ها را برای
+آزمون به‌تنهایی اجرا می‌کند. سه عضو دارد:
 
 - **Dunvex Nox** («شب») — تونل مرزی برای بدترین روزها. ارتباط را از باریک‌ترین
   راهی که هنوز باز است زنده نگه می‌دارد (پینگ، DNS، پورت‌های Cloudflare، سرور
@@ -494,10 +493,15 @@ Dunvex Core خانوادهٔ موتورهای انتقال خود Dunvex است:
   تشخیص می‌دهد مرز در کدام سطح فیلترینگ است، و ترافیک را بین Velox و Nox جابه‌جا
   می‌کند و دوباره برمی‌گرداند.
 
+**هر کدام کجای راه است.** موتور Velox در پنل و روی سرورهایش یک پروتکل آزمایشی برای
+کاربران است، فعلاً فقط سمت سرور: منتظر اپ Dunvex که هنوز منتشر نشده. موتور Nox در
+آزمایشگاه کار می‌کند و امروز [پل](BRIDGE.md) کارش را انجام می‌دهد. موتور Lynx نوشته و آزموده
+شده و هنوز هیچ رله‌ای از آن استفاده نمی‌کند.
+
 فاز ۱ و ۲ سرور‌به‌سرور است: کاربران مثل قبل با پروتکل‌هایی که اپشان می‌شناسد
 (VLESS، REALITY، Hysteria2، SSH و…) به رلهٔ داخل ایران وصل می‌شوند و Dunvex Core
-فقط همان بایت‌ها را بین دو سرور خودمان از مرز عبور می‌دهد. پروتکل تازه برای گوشی
-به اپ Dunvex نیاز دارد (فاز ۳) که فقط طرحش در انتهای این سند آمده و ساخته نشده است.
+فقط همان بایت‌ها را بین دو سرور خودتان از مرز عبور می‌دهد. فاز ۳ برای گوشی است: اپ
+Dunvex خودش با سرور Velox صحبت می‌کند.
 
 نام‌های Dunvex Core، Dunvex Nox، Dunvex Velox و Dunvex Lynx متعلق به Pedram است و
 مشمول مجوز AGPL نیست؛ خود کد مثل بقیهٔ Dunvex تحت AGPL-3.0-or-later است (فایل `NOTICE`).
@@ -612,14 +616,14 @@ Nox و Velox دو پروفایل از یک لایهٔ جلسه‌اند (نسخ�
 ## Dunvex Nox — تونل مرزی
 
 جهت همان پل است: رلهٔ داخل گوش می‌دهد و سرور خارج وصل می‌شود. حامل‌های پل بدون تغییر
-زیر Nox کار می‌کنند (همان قرارداد شش‌متدی) و حامل‌های تازهٔ shutdown-relays هم کار
-خواهند کرد. پیش‌فرض ICMP: حداکثر ۴۵ هزار بسته و ۲۷ مگابایت در ثانیه. افزوده‌ها نسبت به
+زیر Nox کار می‌کنند (همان قرارداد شش‌متدی) و هر حامل دیگر پل هم می‌تواند زیر آن کار
+کند. پیش‌فرض ICMP: حداکثر ۴۵ هزار بسته و ۲۷ مگابایت در ثانیه. افزوده‌ها نسبت به
 پل: ترکیب حامل‌ها، نرخ‌دهی از تحویل واقعی، بافر ترتیب، FEC تطبیقی، رازداری پیشرو، پد
 و زمان‌بندی تصادفی هر نصب، سقف بسته بر ثانیه، آماده‌باش داغ. رله برای هر لینک بین
 `bridge` (نسخهٔ ۱) و `nox` (نسخهٔ ۲) انتخاب می‌کند تا دو سر جدا ارتقا یابند.
 
-حامل WebRTC (کانال داده، برای Bale Meet، بتا) هم مالِ shutdown-relays است؛ Nox وقتی
-signaler داشته باشد روی همان سوار می‌شود، نه حاملِ خودش. **افزوده نشد**: رله از طریق
+پل نیمهٔ انتقالِ یک حامل WebRTC (کانال داده، برای Bale Meet، بتا) را هم دارد که هنوز به
+کار گرفته نشده؛ Nox وقتی signaler آماده شود روی همان سوار می‌شود. **افزوده نشد**: رله از طریق
 یک محصول Google (وب‌اپ Apps Script یا مشابه)؛ Google از ۲۰۱۸ domain fronting را بست و
 استفاده از سرویس Google به‌عنوان پراکسی ترافیک خلاف قوانینش است و حساب را می‌بندد، پس
 Nox از آن استفاده نمی‌کند.
@@ -646,8 +650,8 @@ Nox از آن استفاده نمی‌کند.
 
 ## Dunvex Lynx — وضعیت‌ها و جابه‌جایی
 
-Lynx خودش شبکه را پروب نمی‌کند: رله آشکارساز قطعی دارد (کار shutdown-relays) و
-موتورها هر حامل را اندازه می‌گیرند؛ Lynx این دو را ترکیب و تصمیم می‌گیرد. رفتن به سطح
+Lynx خودش شبکه را پروب نمی‌کند: رله آشکارساز قطعی دارد
+([آمادگی رله برای قطعی](SHUTDOWN-RELAYS.md#آمادگی-رله-برای-قطعی)) و موتورها هر حامل را اندازه می‌گیرند؛ Lynx این دو را ترکیب و تصمیم می‌گیرد. رفتن به سطح
 بدتر با دو تأیید پشت‌سرهم (حدود ۱۰ ثانیه)، برگشت به سطح بهتر با یک دقیقه شواهد خوب،
 و بعد از هر جابه‌جایی دست‌کم ۳۰ ثانیه ثبات. موتور ناموفق با فاصلهٔ نمایی تا ۵ دقیقه
 دوباره آزموده می‌شود. عادی و حجمی: Velox و Nox در آماده‌باش؛ سفیدفهرست، فقط‌پینگ و
@@ -655,43 +659,38 @@ Lynx خودش شبکه را پروب نمی‌کند: رله آشکارساز ق
 از **router** در Lynx می‌خواهد که اگر موتور انتخابی شکست بخورد فوراً سراغ موتور سالم
 دیگر می‌رود.
 
-## فاز ۳: اپ Dunvex (فقط طرح)
+## فاز ۳: اپ Dunvex
 
-گوشی می‌تواند مستقیماً Velox (vtls و vudp تا رله) و حامل‌های DNS و CDN در Nox را صحبت
-کند. این به اپ Dunvex برای اندروید و iOS نیاز دارد؛ پروتکل آماده است، اپ ساخته نشده و
-تصمیمش با کاربر است.
+گوشی می‌تواند مستقیماً Velox (vtls و vudp تا رله) و بعدها حامل‌های DNS و CDN در Nox را
+صحبت کند. این به اپ Dunvex نیاز دارد؛ پروتکل آماده است و اپ در دست ساخت است.
 
 ## ورودی‌های کاربری Velox و Nox (فاز ۳)
 
 فاز ۳ به اپ Dunvex روی گوشی اجازه می‌دهد مستقیماً با یک نود یا رله Velox (و بعدها
-Nox) صحبت کند، به‌جای اینکه Dunvex Core فقط بایت‌ها را میان دو سروری که خودمان داریم
-جابه‌جا کند. این بخش قراردادی است که سه نشست بر اساسش می‌سازند.
+Nox) صحبت کند، به‌جای اینکه Dunvex Core فقط بایت‌ها را میان دو سرور خودتان
+جابه‌جا کند. این بخش قراردادی است که سه بخشِ کار بر اساسش ساخته می‌شوند:
 
-سه سمت، سه مالک:
-
-- **سمت سرور (این کار).** یک *ورودی کاربری* Velox یا Nox: سروری در `core/velox` یا
+- **سمت سرور.** یک *ورودی کاربری* Velox یا Nox: سروری در `core/velox` یا
   `core/nox` که اپِ کاربر مستقیم با آن تماس می‌گیرد. این یک ورودی دیگر در همان مدل
   ورودیِ نود/رلهٔ موجود است (`internal/node`، `internal/relay`، `store.Inbound`) —
   شمارنده‌های ترافیک خودش، فهرست‌شده در `InboundIDs` کاربر مثل هر پروتکل دیگر — به‌علاوهٔ
   مدیریت ادمین در پنل (نوع ورودی، ساخت کلید، پورت‌ها) و تابعی سمت سرور که برای یک
   کاربر دادهٔ ورودیِ موردنیاز امیتر را برمی‌گرداند.
-- **امیتر پنل (emitter)** — نشست app-ui (`docs/APP.md`): ورودی را در قالب اشتراکِ خودِ
-  اپ منتشر می‌کند.
-- **تجزیه‌گر کلاینت** — نشست app-core (`clients/core/API.md`): ورودی را می‌خواند و جلسه
-  را باز می‌کند.
+- **امیتر پنل (emitter)**: ورودی را در قالب اشتراکِ خودِ اپ می‌نویسد.
+- **تجزیه‌گر کلاینت**، داخل اپ: ورودی را می‌خواند و جلسه را باز می‌کند.
 
 ### اعتبارنامهٔ هر کاربر
 
-امروز ورودی Velox فقط `psk` و `serverPub` مشترکِ سرور را حمل می‌کند، پس همهٔ کاربران
-یک کلید مشترک دارند: پنل نمی‌تواند یک کاربر را باطل کند، محدودیت‌هایش را اعمال کند یا
-ترافیکش را نسبت دهد. `psk` همچنان کلید پوششِ مشترکِ نقطهٔ پایانی می‌ماند — نقطهٔ پایانی
-را یکدست می‌کند و رازِ کاربر نیست. یک اعتبارنامهٔ هر کاربر اضافه می‌کنیم:
+ورودی Velox کلیدهای مشترک سرور، یعنی `psk` و `serverPub`، را دارد. `psk` کلید پوششِ
+مشترکِ نقطهٔ پایانی است: آن را یکدست می‌کند و رازِ کاربر نیست. برای این‌که پنل بتواند
+دسترسی یک کاربر را ببندد، محدودیت‌هایش را اعمال کند و ترافیکش را جدا بشمارد، هر ورودی
+یک اعتبارنامهٔ مخصوص همان کاربر هم دارد:
 
 - **`userKey`** — رازی برای هر کاربر (base64) که پنل برای هر کاربر صادر و ذخیره می‌کند
   (همان‌طور که امروز `uuid` در VLESS یا گذرواژه در Trojan)، و در ورودی Velox (و بعدها
-  Nox) حمل می‌شود. اپ آن را **درونِ** جلسهٔ dvxِ برقرار و رمزشده ارائه می‌دهد (روی اولین
-  استریم، همان‌طور که Trojan گذرواژه‌اش را می‌فرستد)؛ سرور آن را با مخزن کاربران بررسی
-  می‌کند، جلسه را به آن کاربر نسبت می‌دهد، محدودیت‌های حجم/دستگاه/انقضای آن کاربر را
+  Nox) حمل می‌شود. اپ آن را **درونِ** جلسهٔ dvxِ برقرار و رمزشده ارائه می‌دهد (در ابتدای
+  هر استریم، همان‌طور که Trojan گذرواژه‌اش را می‌فرستد)؛ سرور آن را با مخزن کاربران بررسی
+  می‌کند، استریم را به آن کاربر نسبت می‌دهد، محدودیت‌های حجم/دستگاه/انقضای آن کاربر را
   اعمال می‌کند، و با غیرفعال‌کردن کاربر یا چرخاندن کلید باطلش می‌کند. کلید برای اپ مات
   است؛ اپ تنها آن را حمل و ارائه می‌کند. یک `userKey` برای هر کاربر همهٔ ورودی‌های
   Velox/Nox آن کاربر را پوشش می‌دهد.
@@ -699,8 +698,8 @@ Nox) صحبت کند، به‌جای اینکه Dunvex Core فقط بایت‌ه
 رد کردن در دو لایهٔ جداگانه رخ می‌دهد. **پیش از** هندشیک dvx، پروبی که مسیر PSK را رد
 نکند هرگز جلسه نمی‌شود و سایت واقعی (decoy) می‌گیرد — همان کاری که vtls امروز می‌کند.
 **پس از** هندشیک، جلسه دیگر dvx است و دیگر نمی‌توان سایت واقعی به آن داد، پس یک
-`userKey` که غایب، بدشکل، باطل یا فراتر از حد باشد با بستن جلسه پس از یک تأخیر کوتاه و
-تصادفی و بی‌هیچ پاسخی رد می‌شود — پروب‌کننده نمی‌تواند کلید اشتباه را از پورت مرده
+`userKey` که غایب، بدشکل، باطل یا فراتر از حد باشد با بستن همان استریم پس از یک تأخیر
+کوتاه و تصادفی و بی‌هیچ پاسخی رد می‌شود — پروب‌کننده نمی‌تواند کلید اشتباه را از پورت مرده
 تشخیص دهد.
 
 یک تهدید هست که `userKey` نمی‌بنددش: هر مشترکِ یک سرور `psk` و `serverPub` آن را دارد،
@@ -709,7 +708,7 @@ Nox) صحبت کند، به‌جای اینکه Dunvex Core فقط بایت‌ه
 می‌کند، نه این را. راه‌کارهای کاهش (چرخاندن `psk`، یا `psk` برای هر گروه تا نشت به یک
 گروه محدود شود) کار بعدی‌اند، نه فاز ۳.
 
-قالب ورودی (Velox)، یک فیلد به قالب app-core اضافه می‌شود:
+قالب ورودی (Velox)، یک فیلد به قالب خود اپ اضافه می‌شود:
 
     {"key":"…","name":"Velox","velox":{"psk":"…","serverPub":"…",
      "serverName":"…","userKey":"…","endpoints":[{"ip":"…","udpLo":0,
@@ -719,15 +718,14 @@ Nox) صحبت کند، به‌جای اینکه Dunvex Core فقط بایت‌ه
 حالا روی ورودی‌های یک کاربر و گونه‌های رله‌شان حلقه می‌زند؛ برای یک ورودی Velox این
 تابع را برای `{psk, serverPub, serverName, userKey, endpoints[]}` صدا می‌زند و
 فیلدهای مشترک (`key`، `group`، `family`، `country`، `emergency`) را مثل بقیهٔ انواع پر
-می‌کند — ورودی Velox یک مدخل دیگر در `InboundIDs` کاربر است. امضای دقیق Go با نشست
-app-ui توافق می‌شود.
+می‌کند — ورودی Velox یک مدخل دیگر در `InboundIDs` کاربر است.
 
 ### ترتیب و قاعدهٔ جفت‌شدن
 
 - **اول ورودی کاربری Velox** — اپ همین حالا کلاینت Velox دارد.
-- **ورودی سروری Nox** همین حالا ساخته می‌شود (پریست کاربری نیست، پس قاعدهٔ «اپ کلاینت
-  Nox ندارد» آن را مسدود نمی‌کند)، اما **هیچ پریست کاربری Nox** تا وقتی کلاینت Nox
-  نشست app-core برسد منتشر نمی‌شود — این دو در یک بسته با هم بیرون می‌آیند.
+- **ورودی سروری Nox** می‌تواند پیش از کلاینت Nox در اپ ساخته شود، چون پریست کاربری
+  نیست. **هیچ پریست کاربری Nox** تا وقتی اپ آن کلاینت را نداشته باشد منتشر نمی‌شود: این
+  دو با هم بیرون می‌آیند.
 
 ### بستهٔ اضطراری
 
@@ -737,16 +735,15 @@ app-ui توافق می‌شود.
 
 ### پروفایل‌های کشور
 
-اینجا تعریف نمی‌شوند؛ کار regions مالکشان است (`docs/COUNTRIES.md`). به‌محض اینکه این
-ورودی‌ها وجود داشته باشند، جدولِ «چه چیزی کجا کار می‌کند»ِ آن باید فهرستشان کند.
+اینجا تعریف نمی‌شوند؛ [کشورها](COUNTRIES.md) را ببینید.
 
 ## آزمون‌ها
 
 آزمون Go برای هر بسته (هندشیک، رکورد، زمان‌بند، بافر ترتیب، FEC، بودجه، حامل vtls و
 هر گذار Lynx)، خودآزمایی تشخیص (`core/selftest`)، و آزمایشگاه namespace در WSL روی یک
 جفت `veth` واقعی با `tc netem` و قواعد nftables که حجم ثابتی را از یک forwardِ Nox زیر
-چند شرط مرزی عبور می‌دهد. هیچ کد شخص ثالثی بدون اجازهٔ کاربر ساخته یا اجرا نشد و هیچ
-چیز به سرورهای تولید دست نزد.
+چند شرط مرزی عبور می‌دهد. برای این آزمون‌ها هیچ هستهٔ شخص ثالثی ساخته یا اجرا نشد و هیچ
+چیز به سرورهای اصلی دست نزد.
 
 ## نتایج آزمایشگاه
 
@@ -781,8 +778,8 @@ Nox) در یک namespace و سرور خارج (آغازگر Nox) در دیگری
 تا سر کار می‌کند.
 
 آنچه هنوز آزموده **نشده**: حامل واقعی روبه‌روی مرز واقعی، اتصال کامل رله/نود (Lynx با
-آشکارساز قطعی زنده، انتخاب موتور هر لینک)، و رفتار بلندمدت بودجهٔ IP. اینها به آزمون
-زندهٔ فهرست‌شده برای کاربر نیاز دارند.
+آشکارساز قطعی زنده، انتخاب موتور هر لینک)، و رفتار بلندمدت بودجهٔ IP. این‌ها آزمون زنده
+می‌خواهند.
 
 ## کشورهای دیگر جز ایران (برای ساختن)
 
