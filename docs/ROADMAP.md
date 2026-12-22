@@ -50,6 +50,9 @@ Dunvex is built and owned by **Pedram**. One binary, one database file, and one 
 ## SSH control centre (v1.4) ✅
 - [x] Full-screen menu (Bubble Tea): gradient header, panes, live dashboard, users, protocols, logs, backups, service,
       network and login + QR; command palette, dialogs, toasts, mouse; works down to 80×24
+- [x] The same menu on a phone: one page at a time from 28 columns, numbers, letters and taps (v1.46)
+- [x] The installer has a screen of its own on a first installation: the steps, the code that runs and what each command
+      prints, each part green or red with its reason; after a lost connection the same command goes on (v1.46)
 
 ## One port and first-run setup (v1.5) ✅
 - [x] Port 443 for everything: an SNI router shares TCP 443 between the panel, the subscription page and any number of
