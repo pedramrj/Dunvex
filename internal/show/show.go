@@ -30,6 +30,13 @@ func say(kind byte, text string) {
 	}
 }
 
+// Line is one line of output, for work that prints nothing itself.
+func Line(text string) {
+	if On {
+		fmt.Fprintln(out, text)
+	}
+}
+
 // Source shows the code of a function; src is the file it is in. The functions
 // after it come along: the screen goes on with them while the work lasts.
 func Source(file, src, name string) {

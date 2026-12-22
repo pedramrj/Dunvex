@@ -1241,10 +1241,21 @@ need_deps() {
   # AmneziaWG (on by default) sends its clients out through NAT
   command -v iptables >/dev/null 2>&1 || command -v nft >/dev/null 2>&1 || NEED+=(iptables)
 }
+apt_update() { # a new server may be fetching the lists of packages itself just now: it waits for that
+  local i said rc
+  for ((i = 0; i < 200; i++)); do
+    rc=0; said=$(apt-get update -q 2>&1) || rc=$?
+    if [ "$rc" = 0 ] || [[ $said != */lists/lock* ]]; then break; fi
+    [ "$i" != 0 ] || echo "This server is updating its own list of packages. Waiting for it ..."
+    sleep 3
+  done
+  printf '%s\n' "$said"
+  return "$rc"
+}
 install_deps() {
   if command -v apt-get >/dev/null 2>&1; then
     export DEBIAN_FRONTEND=noninteractive
-    apt-get update -q && apt-get install -y -q -o DPkg::Lock::Timeout=600 "${NEED[@]}"
+    apt_update && apt-get install -y -q -o DPkg::Lock::Timeout=600 "${NEED[@]}"
   elif command -v dnf >/dev/null 2>&1; then dnf install -y -q "${NEED[@]}"
   elif command -v yum >/dev/null 2>&1; then yum install -y -q "${NEED[@]}"
   elif command -v pacman >/dev/null 2>&1; then pacman -Sy --noconfirm "${NEED[@]}"

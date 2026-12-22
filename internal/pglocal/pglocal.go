@@ -283,20 +283,28 @@ func (c Cluster) WaitReady(primary bool, limit time.Duration) error {
 // ---------------------------------------------------------------- packages
 
 // Apt runs apt-get without questions; the error carries its last line. A new
-// server is often still busy with its own updates: it waits for them. And where
-// an installation was cut off, dpkg finishes that first.
+// server is often still busy with its own updates: it waits for them, up to ten
+// minutes. And where an installation was cut off, dpkg finishes that first.
 func Apt(args ...string) error {
 	quiet := "-qq"
 	if show.On {
 		quiet = "-q"
 	}
-	run := func(name string, args ...string) ([]byte, error) {
+	command := func(name string, args ...string) *exec.Cmd {
 		c := exec.Command(name, args...)
 		c.Env = append(os.Environ(), "DEBIAN_FRONTEND=noninteractive")
-		return show.Run(c)
+		return c
 	}
+	run := func(name string, args ...string) ([]byte, error) { return show.Run(command(name, args...)) }
 	all := append([]string{"-y", quiet, "-o", "DPkg::Lock::Timeout=600", "-o", "Dpkg::Options::=--force-confold"}, args...)
 	o, err := run("apt-get", all...)
+	if listsTaken(o, err) { // for these, apt has no option to wait
+		show.Line("This server is updating its own list of packages. Waiting for it ...")
+		for end := time.Now().Add(10 * time.Minute); listsTaken(o, err) && time.Now().Before(end); {
+			time.Sleep(aptPause)
+			o, err = command("apt-get", all...).CombinedOutput()
+		}
+	}
 	if err != nil && strings.Contains(string(o), "dpkg --configure -a") {
 		run("dpkg", "--force-confold", "--configure", "-a")
 		o, err = run("apt-get", all...)
@@ -305,6 +313,14 @@ func Apt(args ...string) error {
 		return fmt.Errorf("apt-get %s: %v: %s", args[0], err, LastLine(o))
 	}
 	return nil
+}
+
+var aptPause = 3 * time.Second // a test does not wait that long
+
+// listsTaken says whether apt-get failed because somebody else is fetching the
+// lists of packages just now.
+func listsTaken(out []byte, err error) bool {
+	return err != nil && strings.Contains(string(out), "/lists/lock")
 }
 
 // InstallPackages installs PostgreSQL: 17 from the PostgreSQL project
@@ -320,7 +336,9 @@ func InstallPackages(role string, out io.Writer) error {
 			if err == nil {
 				c := exec.Command("/usr/share/postgresql-common/pgdg/apt.postgresql.org.sh", "-y")
 				c.Env = append(os.Environ(), "DEBIAN_FRONTEND=noninteractive")
-				if o, e := show.Run(c); e != nil {
+				if o, e := show.Run(c); listsTaken(o, e) {
+					err = Apt("update") // all it had left to do
+				} else if e != nil {
 					err = fmt.Errorf("adding apt.postgresql.org: %v %s", e, LastLine(o))
 				}
 			}

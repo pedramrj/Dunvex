@@ -1,11 +1,13 @@
 package pglocal
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -90,5 +92,36 @@ func TestProcessesOfAContainer(t *testing.T) {
 	start(container)
 	if got := (Cluster{Data: data}).processes(); !slices.Equal(got, want) {
 		t.Errorf("processes %v, want %v", got, want)
+	}
+}
+
+// A new server fetches its lists of packages itself at the first start, and
+// apt-get update fails at once meanwhile: Apt asks again until it is through,
+// but not when something else is wrong.
+func TestAptWaitsForTheLists(t *testing.T) {
+	bin, was := t.TempDir(), aptPause
+	aptPause = time.Millisecond
+	t.Cleanup(func() { aptPause = was })
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	for _, c := range []struct {
+		what, says string
+		times      int // that it fails
+		calls      int
+		ok         bool
+	}{
+		{"the lists are taken", "E: Could not get lock /var/lib/apt/lists/lock. It is held by process 412 (apt-get)", 3, 4, true},
+		{"no internet", "E: Failed to fetch http://deb.debian.org/debian", 3, 1, false},
+		{"all is well", "", 0, 1, true},
+	} {
+		count := filepath.Join(t.TempDir(), "calls")
+		script := fmt.Sprintf("#!/bin/sh\necho x >> %s\n[ $(wc -l < %s) -gt %d ] && exit 0\necho '%s'\nexit 100\n", count, count, c.times, c.says)
+		if err := os.WriteFile(filepath.Join(bin, "apt-get"), []byte(script), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		err := Apt("update")
+		b, _ := os.ReadFile(count)
+		if calls := strings.Count(string(b), "x"); calls != c.calls || (err == nil) != c.ok {
+			t.Errorf("%s: %d calls (%v), want %d", c.what, calls, err, c.calls)
+		}
 	}
 }
