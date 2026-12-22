@@ -192,6 +192,11 @@ type model struct {
 	from          int
 	fromAt        time.Time
 	now           func() time.Time // the clock for that; a test has its own
+
+	// what the menu does to the server; a test has its own
+	shell    func(name string, args ...string) (string, error)
+	running  func(bin string) bool
+	programs []program // what "Update cores" fetches
 }
 
 func newModel(home string, st *store.Store) *model {
@@ -204,7 +209,8 @@ func newModel(home string, st *store.Store) *model {
 	pf.PromptStyle = stCyan
 	pf.PlaceholderStyle = stDim
 	sp := spinner.New(spinner.WithSpinner(spinner.MiniDot), spinner.WithStyle(stCyan))
-	m := &model{home: home, st: st, navFocus: true, filter: f, pfilter: pf, spin: sp, panel: "…", now: time.Now}
+	m := &model{home: home, st: st, navFocus: true, filter: f, pfilter: pf, spin: sp, panel: "…", now: time.Now,
+		shell: shell, running: procRunning, programs: corePrograms}
 	m.logCh = make(chan string, 256)
 	return m
 }
@@ -239,7 +245,7 @@ func (m *model) panelCmd() tea.Cmd {
 
 // snapCmd gathers everything slower than a sample, off the UI goroutine.
 func (m *model) snapCmd() tea.Cmd {
-	home, st := m.home, m.st
+	home, st, running := m.home, m.st, m.running
 	return func() tea.Msg {
 		var s snapshot
 		out, _ := exec.Command("systemctl", "is-active", "dunvex").Output()
@@ -250,7 +256,13 @@ func (m *model) snapCmd() tea.Cmd {
 			}
 		}
 		_, binDir, _ := paths(home)
-		s.xray, s.sbox = procRunning(filepath.Join(binDir, "xray")), procRunning(filepath.Join(binDir, "sing-box"))
+		// after an update a core runs on from its old file until the next restart, and
+		// Linux adds a word to the path of that one
+		runs := func(core string) bool {
+			bin := filepath.Join(binDir, core)
+			return running(bin) || running(bin+" (deleted)")
+		}
+		s.xray, s.sbox = runs("xray"), runs("sing-box")
 		now := time.Now()
 		canConnect := 0
 		if us, err := st.Users(); err == nil {
@@ -388,7 +400,7 @@ func (m *model) busy(title string, fn func() (string, error)) tea.Cmd {
 }
 
 func (m *model) runService(i int) tea.Cmd {
-	home, st := m.home, m.st
+	home, st, shell := m.home, m.st, m.shell
 	switch i {
 	case 0:
 		return m.busy("Restarting dunvex.service", func() (string, error) {
@@ -409,23 +421,10 @@ func (m *model) runService(i int) tea.Cmd {
 			return "Updated to " + tag + " · restart the menu to use it", err
 		})
 	case 2:
+		programs := m.programs
 		return m.busy("Updating Xray and sing-box", func() (string, error) {
 			_, binDir, _ := paths(home)
-			shell("systemctl", "stop", "dunvex")
-			xv, err := coremgr.InstallXray(binDir)
-			if err != nil {
-				shell("systemctl", "start", "dunvex")
-				return "", err
-			}
-			sv, err := coremgr.InstallSingBox(binDir)
-			if err == nil {
-				coremgr.InstallMTG(binDir) // the Telegram proxy, AmneziaWG, Mieru and TrustTunnel ride along; all optional
-				coremgr.InstallAWG(binDir)
-				coremgr.InstallMita(binDir)
-				coremgr.InstallTrustTunnel(binDir)
-			}
-			shell("systemctl", "start", "dunvex")
-			return "Xray " + xv + " · sing-box " + sv, err
+			return updateCores(programs, binDir, shell)
 		})
 	case 3:
 		m.modal = &modal{kind: "input", title: "Change panel port", msg: "The panel restarts on the new port.",
@@ -494,6 +493,51 @@ func (m *model) runService(i int) tea.Cmd {
 			}}
 	}
 	return nil
+}
+
+// program is one that "Update cores" fetches.
+type program struct {
+	name     string
+	install  func(binDir string) (version string, err error)
+	optional bool // the update goes on without it
+}
+
+var corePrograms = []program{
+	{"Xray", coremgr.InstallXray, false},
+	{"sing-box", coremgr.InstallSingBox, false},
+	{"Telegram proxy", coremgr.InstallMTG, true},
+	{"AmneziaWG", coremgr.InstallAWG, true},
+	{"Mieru", coremgr.InstallMita, true},
+	{"TrustTunnel", coremgr.InstallTrustTunnel, true},
+}
+
+// updateCores puts the new programs in place while the service runs, and only
+// then has systemd restart it, which goes on without the menu. A menu that stops
+// the service itself may not be there to start it again: it ends with the
+// connection, and the stop cuts off an owner who comes in through his own VPN.
+func updateCores(programs []program, binDir string, shell func(name string, args ...string) (string, error)) (string, error) {
+	var fresh, old []string
+	for _, p := range programs {
+		v, err := p.install(binDir)
+		switch {
+		case err != nil && p.optional:
+			old = append(old, p.name)
+		case err != nil:
+			err = fmt.Errorf("%s not updated, nothing was stopped: %w", p.name, err)
+			if len(fresh) > 0 {
+				err = fmt.Errorf("%w; the next restart uses %s", err, strings.Join(fresh, " and "))
+			}
+			return "", err
+		case !p.optional:
+			fresh = append(fresh, p.name+" "+v)
+		}
+	}
+	note := strings.Join(fresh, " · ")
+	if len(old) > 0 {
+		note += " · not updated: " + strings.Join(old, ", ")
+	}
+	_, err := shell("systemctl", "restart", "dunvex")
+	return note, err
 }
 
 // databaseAction shows the database, or moves an old data.db into PostgreSQL:
