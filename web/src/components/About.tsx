@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Pedram
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Additional terms under section 7 of the license: see NOTICE. The author's credit below is one of them.
+
 // Settings › About. The panel's nameplate, as the instrument would carry it on
 // its back: the approved mark on the same brushed metal as the membership plate
 // and the rack units (graphite at night, aluminium by day), the version that is running (the server writes it

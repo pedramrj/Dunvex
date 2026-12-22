@@ -10,20 +10,44 @@ This program is distributed in the hope that it will be useful, but WITHOUT ANY
 WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A
 PARTICULAR PURPOSE. See the GNU Affero General Public License for more details.
 
-In short: anyone who changes Dunvex, or runs a changed version as a service for
-other people, must publish the complete source of that version under this same
-license and keep this notice and the author's name.
+In short: use Dunvex, sell access to it, change it. Anyone who gives a changed
+version to others, or lets others use one over a network, must offer them the
+complete source of that version under this same license, keep this notice and
+the author's credit, and give it a name of its own.
+
+Additional terms (AGPL-3.0 section 7)
+Sections 7(b) to 7(e) of the license let a copyright holder add the terms below.
+They apply to all of Dunvex that Pedram holds the copyright of, travel with
+every copy, and take away no right that the license itself gives.
+
+  1. Credit, 7(b). Keep this file, the copyright notices, and the author's
+     credit wherever Dunvex shows it: the line "Dunvex · Powered by Pedram" with
+     its link to https://github.com/pedramrj/Dunvex in the panel, on the page of
+     each user, in the shop and on the notice pages, and the name of Pedram
+     beside Dunvex in the installer and the terminal menu. This is the author's
+     attribution in the Appropriate Legal Notices. A modified version keeps it
+     too, readable and in a comparable place, and may add its own credit beside
+     it.
+
+  2. Origin, 7(c). Do not misrepresent where Dunvex comes from. A modified
+     version says so in its interface and its documentation: that it is based on
+     Dunvex, and that it has been changed.
+
+  3. Publicity, 7(d). Do not use the name of Pedram, or of anyone who
+     contributed to Dunvex, to advertise or endorse a product or a service
+     without their written permission.
+
+  4. Trademarks, 7(e). The license grants no right to the names and the logo of
+     Dunvex: the names Dunvex, Dunvex Core, Dunvex Nox, Dunvex Velox and Dunvex
+     Lynx, the DV emblem and the wordmark (assets/branding, web/public/brand)
+     belong to Pedram. TRADEMARKS.md says what anyone may do with them.
 
 Additional permission (AGPL-3.0 section 7): you may combine Dunvex with the GSAP
 animation library (GreenSock, https://gsap.com/standard-license) under its own
 Standard License and convey the combined work; the GSAP code itself stays under
 that license.
 
-Brand
-The Dunvex name and logo (assets/branding, web/public/brand), and the names
-Dunvex Core, Dunvex Nox, Dunvex Velox and Dunvex Lynx, belong to Pedram. They
-are not licensed under the AGPL; a modified version must not use them in a way
-that suggests it comes from Pedram.
+Contributions come in under this same license; see CONTRIBUTING.md.
 
 Third-party software
 Dunvex runs these programs as separate processes; they are downloaded at install
@@ -42,6 +66,9 @@ time and keep their own licenses:
   - VayDNS server (CC0 1.0)  https://github.com/net2share/vaydns  (a dnstt
     fork; downloaded unchanged from its v0.2.8 release, checked against a
     pinned SHA-256, with the first VayDNS)
+  - usque         (MIT)  https://github.com/Diniboy1123/usque  (Cloudflare WARP
+    over MASQUE; downloaded unchanged from its latest release, checked against
+    the release's SHA-256, when WARP uses MASQUE)
   - cloudflared   (Apache-2.0)  https://github.com/cloudflare/cloudflared  (by
     Cloudflare; the Cloudflare Tunnel of the entry networks, downloaded
     unchanged from its 2026.11.2 release, checked against a pinned SHA-256,
@@ -61,6 +88,9 @@ Bundled fonts (SIL Open Font License 1.1, licence texts in web/src/fonts/):
   - JetBrains Mono (The JetBrains Mono Project Authors)
 Estedad and Vazirmatn also set Arabic and Urdu. Chinese and Burmese text uses
 the fonts of the reader's own device; no font for them is bundled.
+The pictures of the README files (docs/readme) are drawn with these fonts, and
+their Chinese words with Noto Sans SC (The Noto Project Authors, the same
+license), as outlines: scripts/readme downloads that font when it draws them.
 
 Built in: the dnstt server and client code by David Fifield (public domain,
 CC0 1.0, https://www.bamsoftware.com/software/dnstt/), in internal/dnstt, with

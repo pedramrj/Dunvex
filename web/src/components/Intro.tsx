@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Pedram
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Additional terms under section 7 of the license: see NOTICE. The author's credit below is one of them.
+
 import { useEffect, useRef, useState } from "react";
 import gsap from "gsap";
 import { useGSAP } from "@gsap/react";

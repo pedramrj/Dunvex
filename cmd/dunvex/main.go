@@ -1,7 +1,9 @@
+// Copyright (C) 2026 Pedram
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Additional terms under section 7 of the license: see NOTICE. The author's credit below is one of them.
+
 // Command dunvex is the Dunvex VPN panel: one binary for the panel, the
 // subscription server, core supervision and the admin command line.
-//
-// Copyright (c) 2026 Pedram. All rights reserved where not licensed otherwise.
 package main
 
 import (

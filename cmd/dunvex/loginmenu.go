@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Pedram
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Additional terms under section 7 of the license: see NOTICE. The author's credit below is one of them.
+
 package main
 
 // The login menu: like Hiddify's, the Dunvex control centre opens by itself
