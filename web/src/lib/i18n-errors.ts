@@ -1,5 +1,5 @@
 // Raw server errors as sentences an owner can act on (lib/errors.ts).
-// {host}, {core}, {n} and {max} are filled in by the panel.
+// {host}, {core}, {n}, {max}, {need} and {free} are filled in by the panel.
 
 export const errorsFa = {
   errDunvexBackup: "این فایل پشتیبانِ خود Dunvex است",
@@ -34,6 +34,8 @@ export const errorsFa = {
   errStillDamagedFix: "لحظه‌ای زودتر را انتخاب کنید",
   errNoCopy: "نسخه‌ای از پیش از این بازگردانی نیست، چون پایگاه داده دیگر خوانده نمی‌شد",
   errNotPutBackNoCopy: "نسخه‌ای از آن نیست؛ پشتیبان دیگری را بازگردانی کنید",
+  errPitrRoom: "دیسک سرور برای این بازگردانی جا ندارد و چیزی تغییر نکرد: حدود {need} دیگر لازم است و {free} خالی است",
+  errPitrRoomFix: "روی سرور جا باز کنید، یا لحظه‌ای را انتخاب کنید که کمی بعد از یکی از پشتیبان‌ها باشد",
   errRestoreCutOff: "بازگردانی {n} بار نیمه‌کاره ماند، چون پنل یا سرور وسط کار متوقف شد",
   errRestoreCutOffFix: "حافظه و فضای دیسک سرور را بررسی کنید و دوباره امتحان کنید",
   errNotPutBack: "بازگردانی نیمه‌کاره ماند و پایگاه دادهٔ قبلی هم سر جایش برنگشت",
@@ -106,6 +108,8 @@ export const errorsEn: typeof errorsFa = {
   errStillDamagedFix: "Choose an earlier moment",
   errNoCopy: "There is no copy from before this restore, because the database could no longer be read",
   errNotPutBackNoCopy: "There is no copy of it: restore another backup",
+  errPitrRoom: "The server's disk has no room for this restore, and nothing was changed: it needs about {need} more, and {free} is free",
+  errPitrRoomFix: "Make room on the server, or choose a moment soon after one of the backups",
   errRestoreCutOff: "The restore was cut off {n} times: the panel or the server stopped in the middle of it",
   errRestoreCutOffFix: "Check the server's memory and disk, then try again",
   errNotPutBack: "The restore broke off, and the database from before could not be put back",

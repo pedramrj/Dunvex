@@ -847,6 +847,67 @@ func TestNoMomentRestoreWithoutItsCopy(t *testing.T) {
 	}
 }
 
+// segment is the size of one in the database's WAL (it lies there, and takes no room).
+func (m *momentServer) segment(size int64) {
+	m.t.Helper()
+	file := "data/pg_wal/000000010000000000000006"
+	os.MkdirAll(filepath.Dir(filepath.Join(m.dir, file)), 0o755)
+	m.put(file, "")
+	if err := os.Truncate(filepath.Join(m.dir, file), size); err != nil {
+		m.t.Fatal(err)
+	}
+}
+
+// PostgreSQL keeps most of the WAL that it replays, and a disk that is full by that stops it
+// for good: such a restore does not begin, and it says how much room it needs. One that was
+// cut off has put half of the files back already, and goes on.
+func TestNoMomentRestoreThatFillsTheDisk(t *testing.T) {
+	const small = "no restore: the replay of the WAL up to that moment needs about "
+	t.Run("command", func(t *testing.T) {
+		m := newMomentServer(t)
+		m.segment(1 << 40) // 1 TB each: no disk has room for ten
+		out, err := m.run("command")
+		if err == nil || !strings.Contains(out, small) || !strings.Contains(out, " is free: ") {
+			t.Errorf("%v\n%s", err, out)
+		}
+		if did := m.did(); did != "" || util.FileExists(pglocal.PendingFile(m.home)) {
+			t.Errorf("done:\n%s", did)
+		}
+	})
+	t.Run("service", func(t *testing.T) { // as the page asks for it, and the disk filled up since
+		m := newMomentServer(t)
+		m.segment(1 << 40)
+		(&pglocal.Pending{To: m.to}).Save(m.home)
+		if out, err := m.run("service"); err != nil {
+			t.Errorf("%v\n%s", err, out)
+		}
+		if did := m.did(); strings.Contains(did, "pg stop") || strings.Contains(did, "restore") {
+			t.Errorf("done:\n%s", did)
+		}
+		m.ended(small)
+	})
+	t.Run("cut off", func(t *testing.T) {
+		m := newMomentServer(t)
+		m.put("at-restore", "kill -KILL $PPID; kill -KILL $$\n")
+		if out, err := m.run("command"); err == nil {
+			t.Fatalf("it was not cut off:\n%s", out)
+		}
+		m.segment(1 << 40)
+		if out, err := m.run("command"); err != nil {
+			t.Errorf("%v\n%s", err, out)
+		}
+		m.ended("")
+	})
+	t.Run("room", func(t *testing.T) {
+		m := newMomentServer(t)
+		m.segment(1 << 10)
+		if out, err := m.run("command"); err != nil {
+			t.Errorf("%v\n%s", err, out)
+		}
+		m.ended("")
+	})
+}
+
 // The tables may be another version's, after an update that was taken back: their copy is
 // made all the same.
 func TestAMomentRestoreOverTablesOfAnotherVersion(t *testing.T) {

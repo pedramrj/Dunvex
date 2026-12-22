@@ -118,6 +118,10 @@ func (s *Server) restorePITR(w http.ResponseWriter, r *http.Request) {
 		fail(w, 409, "WAL archiving fails now, so a restore could lose the changes since: see /var/log/pgbackrest on the server")
 		return
 	}
+	if err := c.Room(in.To); err != nil {
+		fail(w, 409, err.Error())
+		return
+	}
 	if err := (&pglocal.Pending{To: in.To}).Save(s.Home); err != nil {
 		fail(w, 500, err.Error())
 		return

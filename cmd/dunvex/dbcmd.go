@@ -976,6 +976,11 @@ func pitrRestore(home, to string, yes bool) error {
 	if backup.Staged(home) {
 		return errBackupWaits
 	}
+	if cut := pglocal.ReadPending(home); cut == nil || !cut.Begun() { // one that has begun goes to its end
+		if err := c.Room(target.Unix()); err != nil {
+			return err
+		}
+	}
 	first := "a pg_dump copy of it as it is now is kept first, in the backups: restoring it undoes this"
 	if !c.Online {
 		first = "PostgreSQL is down: if it does not start, there will be no copy of the database as it is now"

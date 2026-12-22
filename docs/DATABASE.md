@@ -244,7 +244,11 @@ A restore is **all or nothing**, and one that has begun goes to its end:
 
 - A lost SSH connection does not stop `dunvex db pitr restore`, and neither does Ctrl+C once the copy (1) is made; before
   that it gives up, and nothing is changed. It starts the service again whatever happens.
-- One that fails (a full disk, a damaged backup) is undone: the database goes back to what it was before, and the panel
+- One that the disk has no room for does not begin. PostgreSQL keeps most of the WAL that it replays (a segment of 16 MB
+  for every 5 minutes, or more on a busy panel: about 4.7 GB for a moment 24 hours after its backup), and a full disk would
+  stop it half way. The refusal says how much room is needed and how much is free: make room, or choose a moment soon after
+  a backup.
+- One that fails (a damaged backup, for example) is undone: the database goes back to what it was before, and the panel
   and the command say why.
 - One that is cut off all the same (the command killed, the service stopped, the server without power) leaves a database
   that is neither what it was nor what it was at that moment, and that PostgreSQL mostly cannot start with. The service
@@ -339,7 +343,9 @@ at the same time (shared sessions and limits).
 - بازگردانی به هر لحظه (pgBackRest): هر تغییر حداکثر ۵ دقیقه بعد بایگانی می‌شود، هر هفته پشتیبان کامل و هر روز
   پشتیبان تفاضلی گرفته می‌شود، و پایگاه داده را می‌توان از پنل (تنظیمات › پشتیبان) یا با
   `dunvex db pitr restore --to "<زمان>"` به هر ثانیه‌ای در یک تا دو هفتهٔ اخیر برگرداند. پیش از آن یک نسخه از وضع
-  کنونی نگه داشته می‌شود؛ بعد از آن نه قطع شدن SSH کار را متوقف می‌کند و نه Ctrl+C. اگر بازگردانی ناموفق بماند،
+  کنونی نگه داشته می‌شود؛ بعد از آن نه قطع شدن SSH کار را متوقف می‌کند و نه Ctrl+C. اگر دیسک برای آن جا
+  نداشته باشد، شروع نمی‌شود و می‌گوید چقدر جا لازم است و چقدر خالی است: جا باز کنید، یا لحظه‌ای را انتخاب کنید که کمی
+  بعد از یکی از پشتیبان‌ها باشد (برای لحظه‌ای ۲۴ ساعت بعد از پشتیبان، حدود ۴٫۷ گیگابایت). اگر بازگردانی ناموفق بماند،
   پایگاه داده به وضع قبلش برمی‌گردد؛ و اگر وسط کار بریده شود (مثلاً سرور خاموش شود)، سرویس در شروع بعدی خودش آن را
   تمام می‌کند (`systemctl start dunvex`).
 - پایگاه دادهٔ آسیب‌دیده (فایل‌هایش خوانده نمی‌شود، یا PostgreSQL بالا نمی‌آید) را به لحظه‌ای پیش از آسیب برگردانید.
