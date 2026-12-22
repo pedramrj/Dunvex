@@ -399,8 +399,8 @@ func TestTheSameFileAfterAnOldImport(t *testing.T) {
 	if prev, res := bring(""); !strings.HasPrefix(prev, "here=0 clashes=3") || !strings.Contains(res, "linked=3 skipped=0") {
 		t.Errorf("joined: %s; %s", prev, res)
 	}
-	// from now on they are known
-	if prev, res := bring(""); prev != "here=4 clashes=0 renamed=0" || res != "created=0 linked=4 skipped=0" {
+	// from now on it asks about those three by the answer, and joins them again
+	if prev, res := bring(""); prev != "here=1 clashes=3 renamed=0" || res != "created=0 linked=4 skipped=0" {
 		t.Errorf("once more: %s; %s", prev, res)
 	}
 }

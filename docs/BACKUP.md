@@ -102,11 +102,17 @@ in, or none.
   user is called.
 - **Names**: Dunvex names are Latin letters, digits, `_`, `-` and `.`. A Persian or Arabic name is written in Latin
   letters (بهرام کاوه becomes `Bahram_Kaveh`) and the old name goes to the user's note. Two users never share a name.
-- **Who is who**: a user is joined to one who is already here only by their old link, their UUID, the name and password
-  they had in 3X-UI (from an earlier import of it), or the very same name; a name that was rewritten in Latin letters
-  proves nothing, and neither does one that two users of the backup have. With the very same name you choose: the same
-  person, a new name, or leave them out. Importing the same file again, or a newer backup of the same panel, adds nobody
-  twice. For people who came from 3X-UI under a rewritten name with Dunvex 1.45 or older, the page asks this once more.
+- **Who is who**: a user is joined to one who is already here only by their old link, their UUID, what an earlier import
+  of 3X-UI kept of them, or the very same name; a name that was rewritten in Latin letters proves nothing, and neither
+  does one that two users of the backup have. What is kept from 3X-UI is a hash of the name and password they had there
+  (of the password alone if they had no name) and of the link id that 3X-UI made for them, which is in its backup also
+  when its subscriptions are off. Importing the same file again, or a newer backup of the same panel, adds nobody twice,
+  as long as one of these is still the same.
+- **With the very same name you choose**: the same person, a new name, or leave them out. To change the answer, close
+  that panel's old links and give its file again: the page asks once more, and a new name then gives these people users
+  of their own, which their old links open. (Two panels that had one address are one entry there: give both files
+  again.) About people without an old link it asks every time. It also asks about people from 3X-UI who have neither a
+  UUID nor an old link and came in with Dunvex 1.45 or older: all that is left of them is the old name in a user's note.
 - **A link id in two panels**: 3X-UI lets its owner type the id in a link by hand, so two panels may have given out the
   same one. It goes on opening the user who had it here first. The other comes in without it, and the page says how many
   need their new link.

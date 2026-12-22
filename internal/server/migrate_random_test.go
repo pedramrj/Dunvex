@@ -1,0 +1,434 @@
+package server
+
+import (
+	"fmt"
+	"maps"
+	"math/rand/v2"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/pedramrj/dunvex/internal/store"
+)
+
+// somebody is a client of a made-up 3X-UI panel, and the truth about them that
+// the imports are measured against.
+type somebody struct {
+	email, remark string // who has no email is named by their inbound
+	vless         bool   // else Trojan
+	secret, key   string
+	gb            int  // their data limit, which nobody else has
+	gone          bool // deleted in the old panel
+
+	home   int64           // their user here (0 = none)
+	joined bool            // the owner said that this user is them
+	known  map[string]bool // what an import has seen of them since they have it
+}
+
+// proofs are what somebody can be known by: their name with what they connect
+// with, and a link id that 3X-UI made.
+func (p *somebody) proofs() (secret, key string) {
+	if len(p.key) >= 16 {
+		key = "link " + p.key
+	}
+	return p.email + " " + p.secret, key
+}
+
+type madeUpPanel struct {
+	name, path string
+	off        bool // its subscriptions
+	ids        int  // link ids typed by hand: 1, 2, 3 in every panel
+	people     []*somebody
+}
+
+func (o *madeUpPanel) living() []*somebody {
+	return slices.DeleteFunc(slices.Clone(o.people), func(p *somebody) bool { return p.gone })
+}
+
+func (o *madeUpPanel) hasEmail(name string) bool {
+	return slices.ContainsFunc(o.people, func(p *somebody) bool { return strings.EqualFold(p.email, name) })
+}
+
+func (o *madeUpPanel) backup(t *testing.T) string {
+	settings := `('secret','` + strings.Repeat(o.name, 32) + `'),('subPath','` + o.path + `')`
+	if o.off {
+		settings += subsOff
+	}
+	var in []xuiInbound
+	for _, p := range o.living() {
+		protocol, field := "trojan", "password"
+		if p.vless {
+			protocol, field = "vless", "id"
+		}
+		in = append(in, xuiInbound{p.remark, protocol, []map[string]any{{field: p.secret, "email": p.email, "subId": p.key, "totalGB": p.gb << 30, "enable": true}}})
+	}
+	return xuiPanel(t, settings, in...)
+}
+
+// Three old panels, two of them with one address, and an owner who brings
+// their backups again and again while people come, go and get new secrets there
+// and are deleted, renamed and given new keys here, and the old links are
+// closed at times. After every import exactly who was missing is new, the page
+// had said so, and no old link opens somebody else's account.
+func TestManyImports(t *testing.T) {
+	srv, st, owner, _ := safetyServer(t)
+	srv.dom.noKick = true
+	t.Cleanup(srv.CloseOldLinks)
+	seen := map[string]int{}
+	for _, seed := range []uint64{6, 21} { // all of the below comes up in them
+		importsAtRandom(t, srv, st, owner, seed, 20, seen)
+	}
+	for _, what := range []string{"somebody new", "somebody known again", "a question", "the question again", "an answer that holds", "an answer taken back", "a link that is another's"} {
+		if seen[what] == 0 {
+			t.Errorf("%s: never in %v, so nothing is known of it", what, seen)
+		}
+	}
+}
+
+// importsAtRandom is one such story, and counts in seen what came up in it.
+func importsAtRandom(t *testing.T, srv *Server, st *store.Store, owner *client, seed uint64, rounds int, seen map[string]int) {
+	rnd := rand.New(rand.NewPCG(seed, 45))
+	one := func(of int) bool { return rnd.IntN(of) == 0 }
+	names := []string{"ali", "mina", "reza", "sara", "omid", "علی", "مینا", "رضا", "سارا", "sara@shop"}
+	panels := []*madeUpPanel{{name: "a", path: "/sub/"}, {name: "b", path: "/sub/"}, {name: "c", path: "/shop/"}}
+	paths := []string{"/sub/", "/shop/"}
+	links := map[string]map[string]int64{"/sub/": {}, "/shop/": {}} // the old links that are open: whose user they open
+	// open says whether an old link of p opens their user, at any address
+	open := func(p *somebody) bool {
+		return p.home != 0 && slices.ContainsFunc(paths, func(path string) bool { return links[path][p.key] == p.home })
+	}
+	var story []string
+	tell := func(format string, a ...any) { story = append(story, fmt.Sprintf(format, a...)) }
+	fatal := func(format string, a ...any) {
+		t.Helper()
+		t.Fatalf("seed %d: %s\n%s", seed, fmt.Sprintf(format, a...), strings.Join(story, "\n"))
+	}
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			fatal("%v", err)
+		}
+	}
+	here := func() []*store.User {
+		all, err := st.Users()
+		must(err)
+		slices.SortFunc(all, func(a, b *store.User) int { return int(a.ID - b.ID) })
+		return all
+	}
+	free := func(name string) bool { _, err := st.UserByName(name); return err != nil }
+	drop := func(id int64) { // a user here is gone, with their old links
+		for _, o := range panels {
+			for _, p := range o.people {
+				if p.home == id {
+					p.home, p.joined, p.known = 0, false, nil
+				}
+			}
+		}
+		for _, list := range links {
+			maps.DeleteFunc(list, func(_ string, to int64) bool { return to == id })
+		}
+	}
+	for _, u := range here() { // of the seed before
+		must(st.DeleteUser(u.ID))
+	}
+	owner.closeLinks()
+
+	n := 0 // for secrets, link ids and limits
+	newKey := func(o *madeUpPanel) string {
+		switch {
+		case one(6):
+			return ""
+		case one(4):
+			o.ids++
+			return strconv.Itoa(o.ids)
+		}
+		n++
+		return fmt.Sprintf("%c%015d", 'a'+rune(seed), n)
+	}
+	newSecret := func(vless bool) string {
+		if n++; vless {
+			return uuidOf(n)
+		}
+		return passwordOf(n)
+	}
+	inOldPanel := func(o *madeUpPanel) {
+		if all := o.living(); len(all) < 3 || len(all) < 8 && one(3) {
+			p := &somebody{vless: one(2), remark: "in"}
+			if one(5) {
+				p.remark = []string{"room", "اتاق"}[rnd.IntN(2)]
+			} else if p.email = names[rnd.IntN(len(names))]; o.hasEmail(p.email) {
+				return
+			}
+			p.secret, p.key = newSecret(p.vless), newKey(o)
+			n++
+			p.gb = n
+			o.people = append(o.people, p)
+			tell("  %s: %d is new there: %q, link %q", o.name, p.gb, p.email, p.key)
+			return
+		}
+		p := o.people[rnd.IntN(len(o.people))]
+		secret, key := p.proofs()
+		switch rnd.IntN(5) {
+		case 0:
+			if p.gone = !p.gone; len(o.living()) > 8 {
+				p.gone = true
+			}
+			tell("  %d is gone there: %v", p.gb, p.gone)
+		case 1, 2: // a new secret; who has no home here can change all at once
+			if p.home == 0 || p.known[key] {
+				p.secret = newSecret(p.vless)
+				tell("  %d has a new secret there", p.gb)
+			}
+		case 3:
+			if p.home == 0 || p.known[secret] {
+				p.key = newKey(o)
+				tell("  %d has the link %q there", p.gb, p.key)
+			}
+		case 4:
+			if name := names[rnd.IntN(len(names))]; p.email != "" && !o.hasEmail(name) && (p.home == 0 || p.known[key]) {
+				p.email = name
+				tell("  %d is called %q there", p.gb, name)
+			}
+		}
+	}
+	inDunvex := func() {
+		all, name := here(), names[rnd.IntN(5)]
+		if len(all) == 0 || one(6) {
+			if free(name) {
+				must(st.CreateUser(srv.newUser(name)))
+				tell("  %s is made by hand", name)
+			}
+			return
+		}
+		u := all[rnd.IntN(len(all))]
+		switch rnd.IntN(4) {
+		case 0:
+			must(st.DeleteUser(u.ID))
+			drop(u.ID)
+			tell("  %s is deleted", u.Name)
+		case 1:
+			if free(name) {
+				tell("  %s is called %s", u.Name, name)
+				u.Name = name
+				must(st.UpdateUser(u))
+			}
+		case 2:
+			n++
+			u.UUID = uuidOf(n)
+			must(st.UpdateUser(u))
+			tell("  %s has new keys", u.Name)
+		case 3:
+			path := paths[rnd.IntN(len(paths))]
+			for _, src := range srv.oldSources() {
+				if src.Routes[0].Path == path {
+					code, _ := owner.do("DELETE", "/migrate/"+src.ID, nil)
+					if code != 200 {
+						fatal("closing the old links: %d", code)
+					}
+					tell("  the links under %s are closed", path)
+				}
+			}
+			clear(links[path])
+		}
+	}
+
+	o := panels[0]
+	for round := range rounds {
+		if round == 0 || !one(4) { // else the same file again
+			o = panels[rnd.IntN(len(panels))]
+			for range rnd.IntN(4) {
+				inOldPanel(o)
+			}
+			for range rnd.IntN(3) {
+				inDunvex()
+			}
+			for len(o.living()) == 0 {
+				inOldPanel(o)
+			}
+			if one(5) {
+				o.off = !o.off
+			}
+			if one(8) {
+				o.path = paths[rnd.IntN(len(paths))]
+			}
+		}
+		answer := []string{"link", "link", "rename", "skip"}[rnd.IntN(4)]
+		tell("round %d: %s at %s (off: %v), %s", round, o.name, o.path, o.off, answer)
+		before, people := here(), o.living()
+		byName, byID := map[string]*store.User{}, map[int64]*store.User{}
+		for _, u := range before {
+			byName[u.Name], byID[u.ID] = u, u
+		}
+		prev, res := owner.bring(o.backup(t), answer)
+
+		// what the page said about everybody
+		rows := prev["sample"].([]any)
+		if len(rows) != len(people) {
+			fatal("%d rows for %d people", len(rows), len(people))
+		}
+		said := make([]*store.User, len(people)) // who the page took them for
+		claims := map[int64]int{}
+		for i := range people {
+			row := rows[i].(map[string]any)
+			if row["here"] == true || row["clash"] == true {
+				if said[i] = byName[row["as"].(string)]; said[i] == nil {
+					fatal("%v is said to be %v, who is not here", row["name"], row["as"])
+				}
+				claims[said[i].ID]++
+			}
+		}
+		created, linked, skipped, renamed, withLink, lost := 0, 0, 0, 0, 0, 0
+		asked, isNew := make([]bool, len(people)), make([]bool, len(people))
+		for i, p := range people {
+			row := rows[i].(map[string]any)
+			name, as := row["name"].(string), row["as"].(string)
+			tell("  %d %q is %s: here %v, asked %v, link %v", p.gb, name, as, row["here"], row["clash"], row["link"])
+			switch {
+			case row["here"] == true:
+				if p.home != said[i].ID {
+					fatal("%q is taken for %s without a question, and is not", name, as)
+				}
+				if p.joined && !open(p) {
+					fatal("%q was joined to %s by the owner, and is not asked about again", name, as)
+				}
+				if p.joined {
+					seen["an answer that holds"]++
+				}
+				seen["somebody known again"]++
+				linked++
+			case row["clash"] == true:
+				asked[i] = true
+				if p.home != 0 && !p.joined {
+					fatal("%q is asked about, but came in before", name)
+				}
+				if open(p) {
+					fatal("%q is asked about, with an old link that opens %s", name, byID[p.home].Name)
+				}
+				if p.home != said[i].ID && !(p.home == 0 || claims[p.home] > 0) {
+					fatal("%q was joined to %s, but the question is about %s", name, byID[p.home].Name, as)
+				}
+				if p.home != said[i].ID && !strings.EqualFold(as, strings.ReplaceAll(name, " ", "_")) {
+					fatal("%q is asked about for no reason: %s", name, as)
+				}
+				if claims[said[i].ID] > 1 {
+					fatal("%s is offered to %q, and is another's of this backup", as, name)
+				}
+				if seen["a question"]++; p.home != 0 {
+					if seen["the question again"]++; answer == "rename" {
+						seen["an answer taken back"]++
+					}
+				}
+				switch answer {
+				case "link":
+					linked++
+				case "rename":
+					created++
+				case "skip":
+					skipped++
+				}
+			default:
+				isNew[i] = true
+				if p.home != 0 && !(p.joined && claims[p.home] > 0) {
+					fatal("%q comes in as new, and has %s already", name, byID[p.home].Name)
+				}
+				seen["somebody new"]++
+				created++
+				if as != name {
+					renamed++
+				}
+			}
+			to := links[o.path][p.key]
+			keeps := !o.off && p.key != "" && (to == 0 || said[i] != nil && to == said[i].ID)
+			if row["link"] != keeps {
+				fatal("%q: the page says of the old link %v, and it is %v", name, row["link"], keeps)
+			}
+			if keeps {
+				withLink++
+			} else if !o.off && p.key != "" {
+				seen["a link that is another's"]++
+				lost++
+			}
+		}
+		if got, want := figures(prev, "users", "here", "clashes", "renamed", "withLink", "left.taken"), fmt.Sprintf("users=%d here=%d clashes=%d renamed=%d withLink=%d left.taken=%d",
+			len(people), len(people)-created-linked-skipped+count(rows, "here"), count(rows, "clash"), renamed, withLink, lost); got != want {
+			fatal("the page says %s, its rows %s", got, want)
+		}
+
+		// what came of it
+		if got, want := figures(res, "created", "linked", "skipped"), fmt.Sprintf("created=%d linked=%d skipped=%d", created, linked, skipped); got != want {
+			fatal("the import: %s, want %s", got, want)
+		}
+		if got := figures(res, "renamed", "left.taken"); answer == "link" && got != fmt.Sprintf("renamed=%d left.taken=%d", renamed, lost) {
+			fatal("the import: %s, the page said renamed=%d left.taken=%d", got, renamed, lost)
+		}
+		came := map[int64]*store.User{} // by the data limit, which tells who it is
+		after := here()
+		for _, u := range after {
+			if byID[u.ID] == nil {
+				came[u.DataLimit>>30] = u
+			}
+		}
+		if len(after) != len(before)+created || len(came) != created {
+			fatal("%d users were here and %d came, now %d", len(before), created, len(after))
+		}
+		for i, p := range people {
+			switch {
+			case isNew[i], asked[i] && answer == "rename":
+				u := came[int64(p.gb)]
+				if u == nil {
+					fatal("%d did not come in", p.gb)
+				}
+				if as := rows[i].(map[string]any)["as"]; answer != "rename" && u.Name != as {
+					fatal("%d is called %s, the page said %v", p.gb, u.Name, as)
+				}
+				p.home, p.joined, p.known = u.ID, false, map[string]bool{}
+			case asked[i] && answer == "link":
+				if p.home != said[i].ID {
+					p.known = map[string]bool{}
+				}
+				p.home, p.joined = said[i].ID, true
+			case asked[i]:
+				continue
+			}
+			secret, key := p.proofs()
+			p.known[secret], p.known[key] = true, key != ""
+			if to := links[o.path][p.key]; !o.off && p.key != "" && (to == 0 || to == p.home) {
+				links[o.path][p.key] = p.home
+			}
+		}
+		for path, want := range links {
+			got := map[string]int64{}
+			for _, src := range srv.oldSources() {
+				if src.Routes[0].Path == path {
+					rows, err := st.SourceAliases(src.ID)
+					must(err)
+					got = rows
+				}
+			}
+			if fmt.Sprint(got) != fmt.Sprint(want) {
+				fatal("the old links under %s open %v, want %v", path, got, want)
+			}
+		}
+		for _, o := range panels { // an id typed by hand may be in two panels, and is whose it was first
+			for _, p := range o.people {
+				for path, list := range links {
+					if to := list[p.key]; len(p.key) >= 16 && to != 0 && to != p.home {
+						fatal("the old link of %d under %s opens another's account", p.gb, path)
+					}
+				}
+			}
+		}
+	}
+}
+
+// count is how many rows of the preview say yes to what.
+func count(rows []any, what string) int {
+	n := 0
+	for _, row := range rows {
+		if row.(map[string]any)[what] == true {
+			n++
+		}
+	}
+	return n
+}

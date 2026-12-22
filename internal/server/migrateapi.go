@@ -83,7 +83,7 @@ type migrateSample struct {
 	ExpireAt  int64  `json:"expireAt"`
 	Days      int    `json:"days"`
 	Link      bool   `json:"link"`
-	Clash     bool   `json:"clash"` // a Dunvex user has the name
+	Clash     bool   `json:"clash"` // may be the Dunvex user As: the owner says
 	Here      bool   `json:"here"`  // is in Dunvex already
 }
 
@@ -117,7 +117,7 @@ type migratePreview struct {
 	Waiting  int               `json:"waiting"`
 	Used     int64             `json:"used"`
 	Skipped  int               `json:"skipped"`
-	Clashes  int               `json:"clashes"` // a Dunvex user has the very same name
+	Clashes  int               `json:"clashes"` // may be a Dunvex user, by the name or an earlier answer: the owner says
 	Here     int               `json:"here"`    // in Dunvex already, from an earlier import
 	Renamed  int               `json:"renamed"` // new users who get another name
 	Left     []migrate.Left    `json:"left"`    // what stays behind
@@ -256,7 +256,7 @@ func importName(name, key string, n int) string {
 const (
 	isNew  = "new"
 	isHere = "here"  // an earlier import brought them, or their UUID is here
-	isSame = "clash" // a user here has, or had, the very same name: the owner says whether they are one person
+	isSame = "clash" // a user here may be them: the owner says whether they are one person
 )
 
 type incoming struct {
@@ -264,23 +264,25 @@ type incoming struct {
 	as   string      // the name they get in Dunvex
 	what string      // isNew, isHere or isSame
 	user *store.User // the one here, for isHere and isSame
+	sure bool        // more than their link says who they are: that may open who the owner said
 	lost bool        // their old link opens somebody else here, and goes on doing so (no Key)
 }
 
 // whoIsWho finds every user of a backup in Dunvex, or a free name for them
-// (rename: for those with the same name as a user here, too). An old link
-// must never open somebody else's account, so two users are taken for one
-// only by the link itself, by the UUID, by the name and password they had in
-// the old panel (their marks), or, if the owner says so, by a name that is the
-// same as it was written: one that had to be put in Latin letters proves
-// nothing, nor does one that two people of the backup have. An import of v1.45
-// or before kept no marks, but it wrote the name they had into the note.
-func (s *Server) whoIsWho(b *migrate.Backup, source string, rename bool) ([]incoming, error) {
+// (rename: for those the owner would be asked about, too). An old link must
+// never open somebody else's account, so two users are taken for one only by
+// the link itself, by the UUID, or by what they had in the old panel (their
+// marks). About others the owner is asked: who was joined by an answer before,
+// which can be another one once their old link is closed, whose name v1.45 wrote
+// into the note of a user here, and who has the very same name as one. A name
+// that had to be put in Latin letters proves nothing, nor does one that two
+// people of the backup have.
+func (s *Server) whoIsWho(b *migrate.Backup, src oldSource, rename bool) ([]incoming, error) {
 	users, err := s.St.Users()
 	if err != nil {
 		return nil, err
 	}
-	links, err := s.St.SourceAliases(source)
+	links, err := s.St.SourceAliases(src.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -288,46 +290,78 @@ func (s *Server) whoIsWho(b *migrate.Backup, source string, rename bool) ([]inco
 	if err != nil {
 		return nil, err
 	}
-	byID, byUUID, byName := map[int64]*store.User{}, map[string]*store.User{}, map[string]*store.User{}
-	byNote := map[string]*store.User{} // nil: two of them had that name
-	for _, u := range users {
-		byID[u.ID], byUUID[strings.ToLower(u.UUID)], byName[strings.ToLower(u.Name)] = u, u, u
-		if _, had, ok := strings.Cut(" · "+u.Note, " · "+migrate.Title(b.Panel)+": "); ok {
-			if _, two := byNote[had]; two {
-				u = nil
+	joined, err := s.St.SourceAliases(store.Joined)
+	if err != nil {
+		return nil, err
+	}
+	type link struct {
+		key  string
+		user int64
+	}
+	open := map[link]bool{} // wherever they come in, which another backup of the panel may not say
+	for _, o := range s.oldSources() {
+		if o.Panel == b.Panel {
+			list, err := s.St.SourceAliases(o.ID)
+			if err != nil {
+				return nil, err
 			}
-			byNote[had] = u
+			for key, user := range list {
+				open[link{key, user}] = true
+			}
 		}
 	}
 	shared := map[string]int{} // how many users of the backup have a UUID or a mark
+	called := map[string]int{} // how many have a name
 	for _, u := range b.Users {
 		shared[strings.ToLower(u.UUID)]++
+		called[strings.TrimSpace(u.Name)]++
 		for _, m := range u.Marks {
 			shared[m]++
+		}
+	}
+	byID, byUUID, byName := map[int64]*store.User{}, map[string]*store.User{}, map[string]*store.User{}
+	byNote := map[string][]*store.User{}
+	for _, u := range users {
+		byID[u.ID], byUUID[strings.ToLower(u.UUID)], byName[strings.ToLower(u.Name)] = u, u, u
+		for _, name := range oldNames(u.Note, b.Panel) {
+			if called[name] > 0 {
+				byNote[name] = append(byNote[name], u)
+				break
+			}
 		}
 	}
 
 	out := make([]incoming, len(b.Users))
 	asWritten := make([]bool, len(b.Users))
-	named := map[string]int{}       // how many users of the backup have a name, as it was written
-	known := map[*store.User]bool{} // the users here who are one of the backup's
+	named := map[string]int{}       // how many users of the backup have a name that stays as it was written
+	known := map[*store.User]bool{} // the users here who are one of the backup's, or may be
 	for i, u := range b.Users {
 		in := incoming{User: u, as: importName(u.Name, u.Key, i), what: isNew}
 		if in.as == strings.ReplaceAll(strings.TrimSpace(u.Name), " ", "_") {
 			asWritten[i] = true
 			named[strings.ToLower(in.as)]++
-		} else {
-			named[u.Name]++
 		}
-		id := strings.ToLower(u.UUID)
-		if h := byID[links[u.Key]]; h != nil && onlyTheirs(b, u.Key) {
+		if !src.opens() {
+			in.Key = ""
+		}
+		in.Marks = slices.DeleteFunc(slices.Clone(u.Marks), func(m string) bool { return shared[m] > 1 })
+		if h := byID[links[in.Key]]; h != nil && onlyTheirs(b, in.Key) {
 			in.user = h
-		} else if id != "" && shared[id] == 1 {
-			in.user = byUUID[id]
 		}
-		for _, m := range u.Marks {
-			if in.user == nil && shared[m] == 1 {
-				in.user = byID[marks[m]]
+		proof := func(h *store.User) {
+			if h != nil && (in.user == nil || in.user == h) {
+				in.user, in.sure = h, true
+			}
+		}
+		if id := strings.ToLower(u.UUID); id != "" && shared[id] == 1 {
+			proof(byUUID[id])
+		}
+		for _, m := range in.Marks {
+			proof(byID[marks[m]])
+		}
+		for _, m := range in.Marks { // what the owner said holds as long as their old link is open
+			if h := byID[joined[m]]; h != nil && in.user == nil && open[link{u.Key, h.ID}] {
+				in.user = h
 			}
 		}
 		if in.user != nil {
@@ -335,17 +369,43 @@ func (s *Server) whoIsWho(b *migrate.Backup, source string, rename bool) ([]inco
 		}
 		out[i] = in
 	}
+	ask := func(in *incoming, h *store.User) {
+		if h != nil && in.what == isNew && !rename && !known[h] {
+			in.what, in.user, known[h] = isSame, h, true
+		}
+	}
+	for i := range out {
+		for _, m := range out[i].Marks {
+			ask(&out[i], byID[joined[m]])
+		}
+	}
+	// v1.45 kept no marks, but the UUID and the link: who has one of those and
+	// was not found by it is somebody else. If two had the same link, though,
+	// it went to who came last, and the other one was left without
+	linked := map[int64]bool{}
+	for _, id := range links {
+		linked[id] = true
+	}
+	for i := range out {
+		in := &out[i]
+		name := strings.TrimSpace(in.Name)
+		if in.UUID != "" || called[name] > 1 {
+			continue
+		}
+		for _, h := range byNote[name] {
+			if to := links[in.Key]; in.Key == "" || to == h.ID || to != 0 && !linked[h.ID] {
+				ask(in, h)
+			}
+		}
+	}
+	for i := range out {
+		if name := strings.ToLower(out[i].as); asWritten[i] && named[name] == 1 {
+			ask(&out[i], byName[name])
+		}
+	}
 	given := map[string]bool{} // the links of those before in the backup
 	for i := range out {
 		in := &out[i]
-		name := strings.ToLower(in.as)
-		h := byName[name]
-		if !asWritten[i] {
-			name, h = in.Name, byNote[in.Name]
-		}
-		if h != nil && in.what == isNew && !rename && named[name] == 1 && !known[h] {
-			in.what, in.user = isSame, h
-		}
 		if in.user != nil {
 			in.as = in.user.Name
 		}
@@ -383,6 +443,29 @@ func (s *Server) whoIsWho(b *migrate.Backup, source string, rename bool) ([]inco
 // by hand, and 3X-UI panels that kept its port and path look like one.
 func onlyTheirs(b *migrate.Backup, key string) bool { return b.Secret != "" || len(key) >= 16 }
 
+// opens says whether the source's links can open anybody: where they come in must
+// be known and, for Marzban, the key they are signed with.
+func (o oldSource) opens() bool {
+	return len(o.Routes) > 0 && (o.Panel != migrate.Marzban || o.Secret != "")
+}
+
+// oldNames are what v1.45 may have said in a user's note that they were called
+// in the old panel, the longest first: it wrote "3X-UI: name" at the end, and
+// the owner may have gone on after it.
+func oldNames(note, panel string) (names []string) {
+	tag := migrate.Title(panel) + ": "
+	at := strings.LastIndex(note, tag)
+	if at < 0 {
+		return nil
+	}
+	for rest := note[at+len(tag):]; ; rest = rest[:at] {
+		names = append(names, strings.TrimSpace(rest))
+		if at = max(strings.LastIndex(rest, " · "), strings.LastIndex(rest, "\n")); at < 0 {
+			return names
+		}
+	}
+}
+
 // leftBehind is what of a backup does not come over, with the old links lost.
 func leftBehind(b *migrate.Backup, lost int) []migrate.Left {
 	if lost == 0 {
@@ -401,7 +484,7 @@ func (s *Server) previewOf(r *http.Request, id string, p *pendingImport, example
 	if s.Sys != nil {
 		v.ServerIP = s.Sys.PublicIP()
 	}
-	who, err := s.whoIsWho(b, s.sourceFor(b).ID, false)
+	who, err := s.whoIsWho(b, s.sourceFor(b), false)
 	if err != nil {
 		return v, err
 	}
@@ -514,7 +597,7 @@ func (s *Server) importMigration(w http.ResponseWriter, r *http.Request) {
 	}
 	b := p.b
 	src := s.sourceFor(b)
-	who, err := s.whoIsWho(b, src.ID, in.OnClash == "rename")
+	who, err := s.whoIsWho(b, src, in.OnClash == "rename")
 	if err != nil {
 		fail(w, 500, err.Error())
 		return
@@ -544,12 +627,9 @@ func (s *Server) importMigration(w http.ResponseWriter, r *http.Request) {
 		if mu.lost {
 			lost++
 		}
-		if len(src.Routes) == 0 {
-			mu.Key = "" // no link comes in anywhere, so there is no source to keep it under
-		}
 		if mu.what != isNew { // the user here keeps everything; the old link opens them
 			if mu.Key != "" || len(mu.Marks) > 0 {
-				items = append(items, store.Imported{User: mu.user, Alias: mu.Key, Marks: mu.Marks, Since: mu.Since, Existing: true})
+				items = append(items, store.Imported{User: mu.user, Alias: mu.Key, Marks: mu.Marks, Since: mu.Since, Existing: true, Joined: !mu.sure})
 			}
 			linked++
 			continue

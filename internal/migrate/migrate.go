@@ -83,8 +83,9 @@ type User struct {
 	// the user (Marzban's "revoke subscription", and its creation time).
 	Since int64 `json:"since,omitempty"`
 	// Marks tell the user from everybody else where the key and the UUID do
-	// not, so that the next backup of the same panel finds them again: a hash
-	// of the name and a secret they had there, for each of their secrets.
+	// not, so that the next backup of the same panel finds them again: hashes
+	// of the name with each secret they had there, and of what nobody else had
+	// (3X-UI's own subscription id, the password of a client without a name).
 	Marks []string `json:"-"`
 }
 

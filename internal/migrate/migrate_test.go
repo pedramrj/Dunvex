@@ -149,8 +149,8 @@ func TestXUIMarks(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(b.Users) != 1 {
-			t.Fatalf("users: %+v", b.Users)
+		if len(b.Users) == 0 {
+			t.Fatal("no users")
 		}
 		return b.Users[0].Marks
 	}
@@ -173,6 +173,13 @@ func TestXUIMarks(t *testing.T) {
 		{"a password typed by hand", read("one", inInbound(`{"password":"1234","email":"sara@shop"}`)), read("one", inInbound(`{"password":"1234","email":"sara@shop"}`)), true},
 		{"the same one in another panel", read("one", inInbound(`{"password":"1234","email":"sara@shop"}`)), read("two", inInbound(`{"password":"1234","email":"sara@shop"}`)), false},
 		{"no password at all", read("one", inInbound(`{"email":"sara@shop"}`)), read("one", inInbound(`{"email":"sara@shop"}`)), false},
+		{"only the link id is what it was", read("one", inInbound(`{"password":"Qm9uam91cg10","email":"sara@shop","subId":"k3v9x2m1q8w7e5r4"}`)), read("one", inInbound(`{"password":"Qm9uam91cg11","email":"sara","subId":"k3v9x2m1q8w7e5r4"}`)), true},
+		{"that link id in another panel", read("one", inInbound(`{"email":"sara@shop","subId":"k3v9x2m1q8w7e5r4"}`)), read("two", inInbound(`{"email":"sara@shop","subId":"k3v9x2m1q8w7e5r4"}`)), false},
+		{"a link id typed by hand", read("one", inInbound(`{"email":"sara@shop","subId":"12"}`)), read("one", inInbound(`{"email":"sara@shop","subId":"12"}`)), false},
+		{"a password without a name", read("one", inInbound(`{"password":"Qm9uam91cg10"}`)), read("one", inInbound(`{"password":"Qm9uam91cg10"}`)), true},
+		{"that password in another panel", read("one", inInbound(`{"password":"Qm9uam91cg10"}`)), read("two", inInbound(`{"password":"Qm9uam91cg10"}`)), false},
+		{"a short one without a name", read("one", inInbound(`{"password":"1234"}`)), read("one", inInbound(`{"password":"1234"}`)), false},
+		{"one that another client has as well", read("one", inInbound(`{"password":"Qm9uam91cg10"}`)), read("one", inInbound(`{"password":"Qm9uam91cg10"},{"password":"Qm9uam91cg10","email":"sara@shop"}`)), false},
 	} {
 		if same := slices.ContainsFunc(c.a, func(m string) bool { return slices.Contains(c.b, m) }); same != c.same {
 			t.Errorf("%s: one person %v, want %v", c.what, same, c.same)
