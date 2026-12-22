@@ -2,8 +2,13 @@ package pglocal
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
+	"slices"
+	"strconv"
+	"syscall"
 	"testing"
+	"time"
 )
 
 // Where there is no pg_lsclusters (RHEL and the like), the one PostgreSQL is
@@ -40,5 +45,50 @@ func TestClustersWithoutAnAnswer(t *testing.T) {
 		if want := (Cluster{Version: "16", Name: "main", Port: 5432, Data: data, Online: c.online}); !ok || got != want {
 			t.Errorf("%s: %+v %v, want %+v", c.what, got, ok, want)
 		}
+	}
+}
+
+// A PostgreSQL in a container works in a folder of the same name, and seen from here it is
+// the same: it is not this server's own, which would never seem to have stopped.
+func TestProcessesOfAContainer(t *testing.T) {
+	dir := t.TempDir()
+	data, inside := filepath.Join(dir, "data"), filepath.Join(dir, "container")
+	os.Mkdir(data, 0o700)
+	os.Mkdir(inside, 0o700)
+	os.WriteFile(filepath.Join(dir, "postgres"), []byte("#!/bin/sh\nwhile :; do sleep 0.1; done\n"), 0o755)
+	start := func(c *exec.Cmd) int {
+		if err := c.Start(); err != nil {
+			t.Skip("no namespaces here: ", err)
+		}
+		ended := make(chan bool)
+		go func() { c.Wait(); close(ended) }()
+		t.Cleanup(func() { c.Process.Kill(); <-ended })
+		for range 100 {
+			at, _ := os.Readlink(filepath.Join("/proc", strconv.Itoa(c.Process.Pid), "cwd"))
+			name, _ := os.ReadFile(filepath.Join("/proc", strconv.Itoa(c.Process.Pid), "comm"))
+			if at == data && string(name) == "postgres\n" {
+				return c.Process.Pid
+			}
+			select {
+			case <-ended:
+				t.Skip("no namespaces here")
+			case <-time.After(50 * time.Millisecond):
+			}
+		}
+		t.Fatal("it did not start")
+		return 0
+	}
+	own := exec.Command(filepath.Join(dir, "postgres"))
+	own.Dir = data
+	want := []int{start(own)}
+	container := exec.Command("/bin/sh", "-c", `mount --bind "$1/container" "$1/data" && cd "$1/data" && exec "$1/postgres"`, "sh", dir)
+	container.SysProcAttr = &syscall.SysProcAttr{
+		Cloneflags:  syscall.CLONE_NEWUSER | syscall.CLONE_NEWNS,
+		UidMappings: []syscall.SysProcIDMap{{HostID: os.Getuid(), Size: 1}},
+		GidMappings: []syscall.SysProcIDMap{{HostID: os.Getgid(), Size: 1}},
+	}
+	start(container)
+	if got := (Cluster{Data: data}).processes(); !slices.Equal(got, want) {
+		t.Errorf("processes %v, want %v", got, want)
 	}
 }

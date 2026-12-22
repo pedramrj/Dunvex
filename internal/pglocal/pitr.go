@@ -718,12 +718,13 @@ func (c *Cluster) putBack(args ...string) error {
 }
 
 // processes are those of PostgreSQL that work on the cluster's files, also when it answers
-// nobody: each has their folder as its own.
+// nobody: each has their folder as its own. Its name does not tell, for a PostgreSQL in a
+// container on this server has one of the same name.
 func (c Cluster) processes() (pids []int) {
-	data, err := filepath.EvalSymlinks(c.Data)
+	data, err := os.Stat(c.Data)
 	procs, _ := filepath.Glob("/proc/[0-9]*")
 	for _, proc := range procs {
-		if at, _ := os.Readlink(proc + "/cwd"); err == nil && at == data {
+		if at, gone := os.Stat(proc + "/cwd"); err == nil && gone == nil && os.SameFile(at, data) {
 			name, _ := os.ReadFile(proc + "/comm")
 			if n := strings.TrimSpace(string(name)); n == "postgres" || n == "postmaster" {
 				pid, _ := strconv.Atoi(filepath.Base(proc))
