@@ -46,13 +46,11 @@ func ConfPath(c Cluster) string {
 	return ConfDir + "/pgbackrest-" + c.Name + ".conf"
 }
 
+// RepoDir is where pgBackRest keeps what it has.
+var RepoDir = "/var/lib/pgbackrest"
+
 // RepoPath is where the cluster's backups and archived WAL are kept.
-func RepoPath(c Cluster) string {
-	if c.Name == "main" {
-		return "/var/lib/pgbackrest"
-	}
-	return "/var/lib/pgbackrest-" + c.Name
-}
+func RepoPath(c Cluster) string { return RepoDir + c.suffix() }
 
 func (c Cluster) suffix() string {
 	if c.Name == "main" {
@@ -141,11 +139,12 @@ func AddPgBackRest() error {
 	}
 	switch {
 	case Command("apt-get") != "":
-		if err := Apt("install", "pgbackrest"); err != nil {
+		err := Apt("install", "pgbackrest")
+		if err != nil && !errors.Is(err, ErrBusy) {
 			Apt("update")
-			return Apt("install", "pgbackrest")
+			err = Apt("install", "pgbackrest")
 		}
-		return nil
+		return err
 	case Command("dnf", "yum") != "":
 		if o, err := exec.Command(Command("dnf", "yum"), "install", "-y", "-q", "pgbackrest").CombinedOutput(); err != nil {
 			return fmt.Errorf("installing pgbackrest: %v %s", err, LastLine(o))
@@ -329,6 +328,23 @@ func (info PITRInfo) newest(wal map[string]int64) (line uint64) {
 		line = max(line, b.line)
 	}
 	return line
+}
+
+// DisablePITR turns point-in-time recovery off again and deletes its archive. v1.42 to
+// v1.45 set it up on nodes too, where nobody takes the backups that clear old WAL away:
+// it grew there until the disk was full.
+func (c Cluster) DisablePITR() error {
+	// PostgreSQL turns archive_mode off at its next start; until then a command that keeps nothing
+	if err := c.PSQL("postgres", alterSystem("archive_command", "/bin/true", "archive_mode", "off")+
+		"ALTER SYSTEM RESET archive_timeout;\nSELECT pg_reload_conf();\n"); err != nil {
+		return fmt.Errorf("WAL archiving: %w", err)
+	}
+	for _, kind := range []string{"archive", "backup"} {
+		if err := os.RemoveAll(filepath.Join(RepoPath(c), kind, Stanza)); err != nil {
+			return err
+		}
+	}
+	return os.Remove(ConfPath(c))
 }
 
 // BackupTick takes the scheduled backup when one is due: a full one when the

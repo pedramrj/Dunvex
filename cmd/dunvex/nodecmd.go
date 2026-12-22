@@ -224,6 +224,7 @@ func nodeServe(home string) error {
 	if !isNode(st) {
 		return errors.New("this server is not a node yet: dunvex node init")
 	}
+	noMoments(st)
 	certDir := filepath.Join(home, "certs")
 	cert, fp, err := node.LoadOrCreateCert(certDir, "agent", "dunvex-node")
 	if err != nil {

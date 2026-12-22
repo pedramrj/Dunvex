@@ -1,6 +1,7 @@
 package pglocal
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -99,9 +100,9 @@ func TestProcessesOfAContainer(t *testing.T) {
 // apt-get update fails at once meanwhile: Apt asks again until it is through,
 // but not when something else is wrong.
 func TestAptWaitsForTheLists(t *testing.T) {
-	bin, was := t.TempDir(), aptPause
+	bin, was, patience := t.TempDir(), aptPause, Patience
 	aptPause = time.Millisecond
-	t.Cleanup(func() { aptPause = was })
+	t.Cleanup(func() { aptPause, Patience = was, patience })
 	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
 	for _, c := range []struct {
 		what, says string
@@ -112,6 +113,7 @@ func TestAptWaitsForTheLists(t *testing.T) {
 		{"the lists are taken", "E: Could not get lock /var/lib/apt/lists/lock. It is held by process 412 (apt-get)", 3, 4, true},
 		{"no internet", "E: Failed to fetch http://deb.debian.org/debian", 3, 1, false},
 		{"all is well", "", 0, 1, true},
+		{"apt has waited for another one, in vain", "E: Could not get lock /var/lib/dpkg/lock-frontend. It is held by process 412 (apt-get)", 3, 1, false},
 	} {
 		count := filepath.Join(t.TempDir(), "calls")
 		script := fmt.Sprintf("#!/bin/sh\necho x >> %s\n[ $(wc -l < %s) -gt %d ] && exit 0\necho '%s'\nexit 100\n", count, count, c.times, c.says)
@@ -123,5 +125,14 @@ func TestAptWaitsForTheLists(t *testing.T) {
 		if calls := strings.Count(string(b), "x"); calls != c.calls || (err == nil) != c.ok {
 			t.Errorf("%s: %d calls (%v), want %d", c.what, calls, err, c.calls)
 		}
+		if busy := strings.Contains(c.says, "/dpkg/lock"); errors.Is(err, ErrBusy) != busy {
+			t.Errorf("%s: %v", c.what, err)
+		}
+	}
+	// the lists are taken for longer than anybody waits
+	Patience = 200 * time.Millisecond
+	os.WriteFile(filepath.Join(bin, "apt-get"), []byte("#!/bin/sh\necho 'E: Could not get lock /var/lib/apt/lists/lock. It is held by process 412 (apt-get)'\nexit 100\n"), 0o755)
+	if err := Apt("update"); !errors.Is(err, ErrBusy) {
+		t.Errorf("the lists stay taken: %v", err)
 	}
 }

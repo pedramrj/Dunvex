@@ -181,9 +181,9 @@ func (m *momentServer) ways() string {
 
 // asRootWith is a root process with the stand-ins' pgBackRest config.
 func asRootWith(t *testing.T, conf string) {
-	root, dir := pglocal.Root, pglocal.ConfDir
-	pglocal.Root, pglocal.ConfDir = func() bool { return true }, conf
-	t.Cleanup(func() { pglocal.Root, pglocal.ConfDir = root, dir })
+	root, dir, repo := pglocal.Root, pglocal.ConfDir, pglocal.RepoDir
+	pglocal.Root, pglocal.ConfDir, pglocal.RepoDir = func() bool { return true }, conf, conf+"/repo"
+	t.Cleanup(func() { pglocal.Root, pglocal.ConfDir, pglocal.RepoDir = root, dir, repo })
 }
 
 func (m *momentServer) put(file, content string) {
