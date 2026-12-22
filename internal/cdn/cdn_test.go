@@ -33,7 +33,7 @@ func TestClean(t *testing.T) {
 }
 
 func TestCloudflareRangesAndPorts(t *testing.T) {
-	for ip, want := range map[string]bool{"104.16.132.229": true, "172.67.1.1": true, "2606:4700::6810:84e5": true, "8.8.8.8": false, "91.107.138.242": false} {
+	for ip, want := range map[string]bool{"104.16.132.229": true, "172.67.1.1": true, "2606:4700::6810:84e5": true, "8.8.8.8": false, "203.0.113.242": false} {
 		if IsCloudflare(net.ParseIP(ip)) != want {
 			t.Errorf("%s: want %v", ip, want)
 		}

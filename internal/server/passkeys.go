@@ -27,7 +27,7 @@ import (
 // browser proves the user is present and verified, so a passkey sign-in is
 // two-step on its own. Passkeys belong to a domain: the panel has to be opened
 // by a name on HTTPS (or on localhost), never by an IP address. They are made
-// for the registrable domain (esfvip.shop for vpn.esfvip.shop), so the same
+// for the registrable domain (example.com for vpn.example.com), so the same
 // passkey works on every name of it.
 
 // pkTTL is how long a started passkey ceremony may take.

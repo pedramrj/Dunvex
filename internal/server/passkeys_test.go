@@ -95,8 +95,8 @@ func (k *softKey) get(t *testing.T, options map[string]any, origin string) map[s
 
 func TestPasskeyRP(t *testing.T) {
 	for host, want := range map[string][3]string{
-		"vpn.esfvip.shop":          {"https", "esfvip.shop", "https://vpn.esfvip.shop"},
-		"vpn.esfvip.shop:443":      {"https", "esfvip.shop", "https://vpn.esfvip.shop"},
+		"vpn.main.example":         {"https", "main.example", "https://vpn.main.example"},
+		"vpn.main.example:443":     {"https", "main.example", "https://vpn.main.example"},
 		"panel.example.co.uk:8443": {"https", "example.co.uk", "https://panel.example.co.uk:8443"},
 		"localhost:18543":          {"http", "localhost", "http://localhost:18543"},
 	} {
@@ -110,10 +110,10 @@ func TestPasskeyRP(t *testing.T) {
 			t.Errorf("%s: %q %q %v", host, rp, origin, err)
 		}
 	}
-	for host, want := range map[string]error{"57.131.56.65:443": errPasskeyIP, "[2001:db8::1]:443": errPasskeyIP, "vpn.esfvip.shop": errPasskeyHTTP} {
+	for host, want := range map[string]error{"203.0.113.65:443": errPasskeyIP, "[2001:db8::1]:443": errPasskeyIP, "vpn.main.example": errPasskeyHTTP} {
 		r := httptest.NewRequest("GET", "/", nil)
 		r.Host = host
-		if host != "vpn.esfvip.shop" {
+		if host != "vpn.main.example" {
 			r.TLS = &tls.ConnectionState{}
 		}
 		if _, _, err := passkeyRP(r); err != want {
