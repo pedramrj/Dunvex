@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -1740,49 +1741,41 @@ func (s *Server) cores(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// coreInstallers put the newest version of a core into a folder.
+var coreInstallers = map[string]func(binDir string) (string, error){
+	"xray": coremgr.InstallXray, "sing-box": coremgr.InstallSingBox, "mtg": coremgr.InstallMTG, "amneziawg": coremgr.InstallAWG,
+	"mita": coremgr.InstallMita, "trusttunnel": coremgr.InstallTrustTunnel, "slipstream-server": coremgr.InstallSlipstream, "vaydns-server": coremgr.InstallVaydns,
+}
+
+// installCore updates a core, or installs it. What runs goes on with its own file
+// until the new one is there: a download takes minutes on a slow line, and one that
+// fails changes nothing.
 func (s *Server) installCore(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
-	var ver string
-	var err error
-	binDir := s.Mgr.Xray.BinDir
-	switch name {
-	case "xray":
-		s.Mgr.Xray.Stop()
-		ver, err = coremgr.InstallXray(binDir)
-		s.Mgr.Xray.ResetVersion()
-	case "sing-box":
-		s.Mgr.SingBox.Stop()
-		ver, err = coremgr.InstallSingBox(binDir)
-		s.Mgr.SingBox.ResetVersion()
-	case "mtg":
-		s.Mgr.MTG.Stop()
-		ver, err = coremgr.InstallMTG(binDir)
-		s.Mgr.MTG.ResetVersion()
-	case "amneziawg":
-		s.Mgr.AWG.Stop()
-		ver, err = coremgr.InstallAWG(s.Mgr.AWG.BinDir)
-		s.Mgr.AWG.ResetVersion()
-	case "mita":
-		s.Mgr.Mita.Stop()
-		ver, err = coremgr.InstallMita(binDir)
-		s.Mgr.Mita.ResetVersion()
-	case "trusttunnel":
-		s.Mgr.TT.Stop()
-		ver, err = coremgr.InstallTrustTunnel(binDir)
-		s.Mgr.TT.ResetVersion()
-	case "slipstream-server":
-		s.Mgr.Slip.Stop()
-		ver, err = coremgr.InstallSlipstream(binDir)
-		s.Mgr.Slip.ResetVersion()
-	case "vaydns-server":
-		s.Mgr.Vay.Stop()
-		ver, err = coremgr.InstallVaydns(binDir)
-		s.Mgr.Vay.ResetVersion()
-	default:
+	install := coreInstallers[name]
+	if install == nil {
 		fail(w, 404, "unknown core")
 		return
 	}
-	s.Mgr.Apply()
+	var core interface {
+		Stop()
+		ResetVersion()
+	} = s.Mgr.AWG
+	if name != "amneziawg" {
+		core = s.Mgr.CoreByName(name)
+	}
+	locked := runtime.GOOS == "windows" // the file of a program that runs
+	if locked {
+		core.Stop()
+	}
+	ver, err := install(s.Mgr.Xray.BinDir)
+	if err == nil {
+		core.Stop()
+		core.ResetVersion()
+	}
+	if err == nil || locked {
+		s.Mgr.Apply() // starts it again
+	}
 	if err != nil {
 		fail(w, 500, err.Error())
 		return
