@@ -5,35 +5,43 @@
 package main
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
 )
 
-// The login menu wears the panel's look, Signal Console: an anodized-black
-// ground, warm printed ink, a brushed-platinum mark, one action blue and LED
-// colours for state. Lip Gloss lowers the colours to 256 or 16 when a terminal
-// has fewer. Only glyphs one column wide in every Linux terminal are used (box
-// drawing, block elements, the bullet): no emoji, no dingbats.
-var (
-	colText    = lipgloss.Color("#ECE9E2")
-	colMuted   = lipgloss.Color("#AAA69C")
-	colDim     = lipgloss.Color("#8A867D")
-	colFaint   = lipgloss.Color("#4A4D55")
-	colLine2   = lipgloss.Color("#2D3138")
-	colPlat    = lipgloss.Color("#CDD2DA")
-	colPlat2   = lipgloss.Color("#8E95A1")
-	colBlue    = lipgloss.Color("#2F6AF0")
-	colElec    = lipgloss.Color("#3D8BFF")
-	colCyan    = lipgloss.Color("#24CFD2")
-	colViolet  = lipgloss.Color("#9085E9")
-	colOK      = lipgloss.Color("#3AD48A")
-	colWarn    = lipgloss.Color("#FFB23F")
-	colBad     = lipgloss.Color("#FF4F5E")
-	colSel     = lipgloss.Color("#1D2025")
-	colBar     = lipgloss.Color("#17191D")
-	colSurface = lipgloss.Color("#121317")
+// The login menu goes on where the installer ends: a black ground of its own,
+// the installer's greens, and the name in the same light with its author below
+// it. A colour that is no green says something: amber asks for a look, red is a
+// fault, sky and violet tell things apart. They are the 256 of every terminal,
+// by number: over SSH hardly one says that it has more, and what Lip Gloss makes
+// of other dark colours there is black. Only glyphs one column wide in every
+// Linux terminal are used (box drawing, block elements, the bullet): no emoji,
+// no dingbats.
+const (
+	colGround = lipgloss.Color("16")
+	colText   = lipgloss.Color("255")
+	colMuted  = lipgloss.Color("151")
+	colDim    = lipgloss.Color("108")
+	colFaint  = lipgloss.Color("65")
+	colLine2  = lipgloss.Color("237")
+	colPale   = lipgloss.Color("194")
+	colLeaf   = lipgloss.Color("35")
+	colLight  = lipgloss.Color("48") // what is lit, and what is well
+	colSky    = lipgloss.Color("81")
+	colViolet = lipgloss.Color("141")
+	colRose   = lipgloss.Color("205")
+	colOK     = colLight
+	colWarn   = lipgloss.Color("214")
+	colBad    = lipgloss.Color("203")
+	colSel    = lipgloss.Color("22")
+	colBar    = lipgloss.Color("235")
+
+	// the two ways of the traffic
+	colDown, colDownDeep = colLight, lipgloss.Color("29")
+	colUp, colUpDeep     = colSky, lipgloss.Color("24")
 )
 
 var (
@@ -42,13 +50,18 @@ var (
 	stMuted = lipgloss.NewStyle().Foreground(colMuted)
 	stDim   = lipgloss.NewStyle().Foreground(colDim)
 	stFaint = lipgloss.NewStyle().Foreground(colFaint)
-	stPlat  = lipgloss.NewStyle().Foreground(colPlat)
-	stCyan  = lipgloss.NewStyle().Foreground(colCyan)
-	stElec  = lipgloss.NewStyle().Foreground(colElec)
+	stPale  = lipgloss.NewStyle().Foreground(colPale)
+	stSky   = lipgloss.NewStyle().Foreground(colSky)
+	stLight = lipgloss.NewStyle().Foreground(colLight)
 	stOK    = lipgloss.NewStyle().Foreground(colOK)
 	stWarn  = lipgloss.NewStyle().Foreground(colWarn)
 	stBad   = lipgloss.NewStyle().Foreground(colBad)
-	stKey   = lipgloss.NewStyle().Foreground(colPlat).Bold(true)
+	stDown  = lipgloss.NewStyle().Foreground(colDown)
+	stUp    = lipgloss.NewStyle().Foreground(colUp)
+	stKey   = lipgloss.NewStyle().Foreground(colPale).Bold(true)
+	// a badge: black letters on a colour, as the installer's last row begins
+	stLeaf  = lipgloss.NewStyle().Foreground(colLeaf)
+	stBadge = lipgloss.NewStyle().Foreground(colGround).Background(colLight).Bold(true)
 	// a printed label: small capitals, spaced (Latin only)
 	stLabel = lipgloss.NewStyle().Foreground(colDim).Bold(true)
 )
@@ -107,9 +120,12 @@ var glyphs = map[rune][]string{
 	' ': {"..", "..", "..", "..", "..", ".."},
 }
 
-// metal is the brushed-platinum shading of the mark: light along the top edge,
-// a darker band, a soft return, as on the DV emblem.
-var metal = []string{"#F4F5F7", "#B9BFC9", "#8E95A1"}
+// light is the shading of the name, from above: as the installer writes it.
+// figure is a calmer one, for numbers.
+var (
+	light  = []string{"194", "120", "48"}
+	figure = []string{"255", "194", "157"}
+)
 
 // pixels draws text in the pixel font as three rows of half blocks, each row
 // in its own colour (top to bottom).
@@ -150,61 +166,111 @@ func pixels(text string, rows []string) []string {
 	return out
 }
 
-func wordmarkRows() []string { return pixels("DUNVEX", metal) }
+// smallName is the name for a phone, as the installer writes it there.
+var smallName = []string{
+	"██▀█▄ ██ ██ ██▄ ██ ██ ██ ██▀▀▀ ▀█▄█▀",
+	"██ ██ ██ ██ ██▀▄██ ██ ██ ██▀▀   ▄█▄ ",
+	"██▄█▀ ▀███▀ ██ ▀██  ▀█▀  ██▄▄▄ ██ ██",
+}
 
-// header is the top band: the platinum mark, the console's name and maker,
-// then the live state at the far end (lamps, host, clock).
-func header(width int, version, state string) string {
-	logo := wordmarkRows()
-	sub := []string{
-		ss("signal console") + stFaint.Render("  ·  ") + stDim.Render(version),
-		stPlat.Render("Dunvex") + stDim.Render(" by ") + stPlat.Bold(true).Render("Pedram"),
-		"",
+// name is the menu's name in large letters, with two empty columns on both
+// sides: disturbed for a moment, and still else.
+func (m *model) name(small bool) []string {
+	rows := slices.Clone(smallName)
+	if !small {
+		rows = pixels("DUNVEX", light)
+		for i, r := range rows {
+			rows[i] = ansi.Strip(r)
+		}
 	}
-	lines := []string{}
-	for i, r := range logo {
-		left := "  " + r + "   " + sub[i]
+	if m.opening > 1 || m.shaking > 1 {
+		return shaken(rows, m.shake)
+	}
+	for i, r := range rows {
+		rows[i] = "  " + lipgloss.NewStyle().Foreground(lipgloss.Color(light[i])).Render(r) + "  "
+	}
+	return rows
+}
+
+// author is whose work it is: below the name, as wide as the name, with a rule
+// on both sides where there is room for one.
+func author(w int) string {
+	const text = "P O W E R E D   B Y   P E D R A M"
+	n := (w - len(text) - 2) / 2
+	if n < 2 {
+		return center(stBold.Render(text), w)
+	}
+	return stLeaf.Render(strings.Repeat("─", n)) + " " + stBold.Render(text) + " " + stLeaf.Render(strings.Repeat("─", w-len(text)-2-n))
+}
+
+// headRows is the height of the header: the name, and its author below it.
+const headRows = 4
+
+// header is the top band: the name with its author, and the live state at the
+// far end (lamps, clock).
+func header(width int, name []string, version, state string) string {
+	lines := append(slices.Clone(name), "  "+author(lipgloss.Width(name[0])-4))
+	for i, left := range lines {
 		right := ""
-		if i == 1 {
+		switch i {
+		case 1:
 			right = state
+		case 2:
+			right = stDim.Render("dunvex ") + stFaint.Render("› ") + stMuted.Render(version)
 		}
-		gap := width - lipgloss.Width(left) - lipgloss.Width(right) - 2
-		if gap < 1 {
-			right, gap = "", max(0, width-lipgloss.Width(left))
+		if gap := width - lipgloss.Width(left) - lipgloss.Width(right) - 2; gap > 0 {
+			lines[i] = left + strings.Repeat(" ", gap) + right
 		}
-		lines = append(lines, left+strings.Repeat(" ", gap)+right)
 	}
 	return strings.Join(lines, "\n")
 }
 
+// ---------------------------------------------------------------- the screen itself
+
+// onGround paints the menu's own ground: every cell of the screen, whatever the
+// terminal's colours are.
+func onGround(view string, w int) string {
+	seq := lipgloss.ColorProfile().Color(string(colGround)).Sequence(true)
+	if seq == "" {
+		return view
+	}
+	on := "\x1b[" + seq + "m"
+	rows := strings.Split(view, "\n")
+	for i, r := range rows {
+		r = strings.ReplaceAll(strings.ReplaceAll(r, "\x1b[m", "\x1b[0m"), "\x1b[0m", "\x1b[0m"+on)
+		rows[i] = on + r + strings.Repeat(" ", max(0, w-lipgloss.Width(r))) + "\x1b[0m"
+	}
+	return strings.Join(rows, "\n")
+}
+
 // ---------------------------------------------------------------- panes
 
-// pane draws a machined panel: a rounded hairline frame, the title printed in
-// spaced capitals on the top edge, a platinum key light when the pane has the
+// pane draws a hairline frame with its title on the top edge, as the installer
+// titles its code and its output; the frame is lit when the pane has the
 // keyboard.
 func pane(title string, w, h int, active bool, body string) string {
 	if w < 4 || h < 3 {
 		return ""
 	}
-	bc := colLine2
+	bc, what := colLine2, stDim
 	if active {
-		bc = colPlat2
+		bc, what = colLeaf, stBold
 	}
 	border := lipgloss.NewStyle().Foreground(bc)
 	inner := w - 2
 	t := ""
-	if title != "" {
-		lamp := stFaint.Render("●")
-		if active {
-			lamp = stElec.Render("●")
+	if title != "" { // "in › what"
+		if in, name, ok := strings.Cut(title, " › "); ok {
+			t = " " + stDim.Render(in) + stFaint.Render(" › ") + what.Render(name) + " "
+		} else {
+			t = " " + what.Render(title) + " "
 		}
-		t = " " + lamp + " " + ss(title) + " "
 	}
 	tw := lipgloss.Width(t)
 	if tw > inner-2 {
 		t, tw = "", 0
 	}
-	top := border.Render("╭─") + t + border.Render(strings.Repeat("─", max(0, inner-1-tw))+"╮")
+	top := border.Render("┌─") + t + border.Render(strings.Repeat("─", max(0, inner-1-tw))+"┐")
 	lines := strings.Split(body, "\n")
 	out := []string{top}
 	for i := 0; i < h-2; i++ {
@@ -215,7 +281,7 @@ func pane(title string, w, h int, active bool, body string) string {
 		l = ansi.Truncate(l, inner-2, "…")
 		out = append(out, border.Render("│")+" "+l+strings.Repeat(" ", max(0, inner-2-lipgloss.Width(l)))+" "+border.Render("│"))
 	}
-	out = append(out, border.Render("╰"+strings.Repeat("─", inner)+"╯"))
+	out = append(out, border.Render("└"+strings.Repeat("─", inner)+"┘"))
 	return strings.Join(out, "\n")
 }
 
@@ -254,8 +320,12 @@ func zone(p float64) lipgloss.Color {
 	return colOK
 }
 
-// segMeter is the console's level meter: lit cells up to p (each cell in the
-// colour of its own zone), unlit cells faint.
+// ramp is the light of the installer's bar, from its beginning to its end.
+var ramp = []lipgloss.Color{"22", "28", "35", "41", "48", "84", "121", "158"}
+
+// segMeter is a level in the light of the installer's bar: lighter towards its
+// end, amber from 75% and red from 90%, and dots for what is left. Half as high
+// as a row, so that levels below each other stay apart.
 func segMeter(p float64, cells int) string {
 	if cells <= 0 {
 		return ""
@@ -267,10 +337,14 @@ func segMeter(p float64, cells int) string {
 	}
 	var b strings.Builder
 	for i := 0; i < cells; i++ {
-		if i < lit {
-			b.WriteString(lipgloss.NewStyle().Foreground(zone(float64(i+1) * 100 / float64(cells))).Render("▌"))
-		} else {
-			b.WriteString(lipgloss.NewStyle().Foreground(colLine2).Render("▌"))
+		at := float64(i+1) * 100 / float64(cells)
+		switch {
+		case i >= lit:
+			b.WriteString(lipgloss.NewStyle().Foreground(colLine2).Render("·"))
+		case zone(at) != colOK:
+			b.WriteString(lipgloss.NewStyle().Foreground(zone(at)).Render("▄"))
+		default:
+			b.WriteString(lipgloss.NewStyle().Foreground(ramp[min(len(ramp)-1, i*len(ramp)/max(1, lit))]).Render("▄"))
 		}
 	}
 	return b.String()
@@ -323,7 +397,7 @@ func pill(text string, fg lipgloss.Color) string {
 
 // keycap is a key drawn as a small lit cap.
 func keycap(k string) string {
-	return lipgloss.NewStyle().Foreground(colText).Background(colSel).Bold(true).Render(" " + k + " ")
+	return lipgloss.NewStyle().Foreground(colLight).Background(colSel).Bold(true).Render(" " + k + " ")
 }
 
 // keyHint renders "key action" pairs.
@@ -396,7 +470,7 @@ func pitch(n, w int) (bw, gap int) {
 
 // columns draws one block column per value (scaled to the largest), height
 // rows tall, with a gap between columns when there is room.
-func columns(vals []float64, w, height int, c lipgloss.Color) []string {
+func columns(vals []float64, w, height int) []string {
 	n := len(vals)
 	if n == 0 {
 		return make([]string, height)
@@ -408,9 +482,9 @@ func columns(vals []float64, w, height int, c lipgloss.Color) []string {
 	}
 	levels := []rune(" ▁▂▃▄▅▆▇█")
 	out := make([]string, height)
-	st := lipgloss.NewStyle().Foreground(c)
 	base := lipgloss.NewStyle().Foreground(colLine2)
 	for row := 0; row < height; row++ {
+		st := lipgloss.NewStyle().Foreground(ramp[4-min(4, row*4/height)]) // lighter towards the top
 		var b strings.Builder
 		for _, v := range vals {
 			units := 0.0

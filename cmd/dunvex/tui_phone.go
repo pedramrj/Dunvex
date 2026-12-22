@@ -144,7 +144,7 @@ func (p *page) say(st lipgloss.Style, text string) {
 // link adds an address, all of it: it is broken at the edge, not shortened.
 func (p *page) link(text string) {
 	for _, r := range strings.Split(ansi.Hardwrap(text, p.w, true), "\n") {
-		p.add(stElec.Render(r))
+		p.add(stLight.Render(r))
 	}
 }
 
@@ -239,9 +239,9 @@ func (e entry) draw(w int, chosen bool) []string {
 		}
 		return s
 	}
-	mark := st(colElec).Render(" ")
+	mark := st(colLight).Render(" ")
 	if chosen {
-		mark = st(colElec).Render("▌") // also seen where a terminal has no such grey
+		mark = st(colLight).Render("▌") // also seen where a terminal has no such grey
 	}
 	first := mark
 	switch {
@@ -269,8 +269,11 @@ func (e entry) draw(w int, chosen bool) []string {
 		first += name.Render(text)
 	}
 	more, beside := st(colDim), e.more
+	if chosen {
+		more = st(colMuted)
+	}
 	if e.now != "" {
-		more, beside = st(colElec), e.now
+		more, beside = st(colLight), e.now
 	}
 	below := e.below(w)
 	if e.more != "" && below == nil {
@@ -338,13 +341,32 @@ func (m *model) serviceState() (string, lipgloss.Color) {
 func (m *model) firstPage(p *page) {
 	p.name = "DUNVEX"
 	p.note, p.noteCol = m.serviceState()
+	apart := m.h >= 2*len(sections)+10 // the lines of the list, for a finger
+	rows := len(sections)
+	if apart {
+		rows *= 2
+	}
+	named := m.w >= 40 && m.h >= rows+13 // the name in large letters, where no reading has to leave the screen for it
+	if named {
+		p.name = "root"
+		if m.snap.hostname != "" {
+			p.name += "@" + m.snap.hostname
+		}
+		if m.h >= rows+16 {
+			p.fixed = append(p.fixed, line{})
+		}
+		name := m.name(m.w < 48)
+		for _, r := range append(name, "  "+author(lipgloss.Width(name[0])-4), "") {
+			p.fixed = append(p.fixed, line{text: strings.Repeat(" ", (m.w-lipgloss.Width(name[0]))/2) + r})
+		}
+	}
 	p.sel, p.pick = m.navSel, func(m *model, i int) { m.navSel, m.sec, m.itemSel = i, section(i), 0 }
 	p.buttons = []button{{key: "q", word: "quit", tap: pressing("q"), quits: true}, keyed("?", "keys"), keyed(":", "commands")}
 	counts := m.navCounts()
 	for i, s := range sections {
 		open := func(m *model) tea.Cmd { m.open(section(i)); return nil }
 		p.item(entry{key: sectionKey(i), name: s.name, lit: sectionLetters[i : i+1], end: counts[section(i)], tap: open})
-		if m.h >= 2*len(sections)+10 { // room for a finger
+		if apart {
 			p.lines = append(p.lines, line{tap: open})
 		}
 	}
@@ -356,11 +378,15 @@ func (m *model) firstPage(p *page) {
 		return stDim.Render(name+" ") + stBold.Render(fmt.Sprintf("%.0f%%", v))
 	}
 	p.flow(reading("cpu", m.cpu), reading("memory", m.ram), reading("disk", m.disk))
-	p.flow(stElec.Render("down "+human(uint64(m.down))+"/s"), stOK.Render("up "+human(uint64(m.up))+"/s"))
+	p.flow(stDown.Render("down "+human(uint64(m.down))+"/s"), stUp.Render("up "+human(uint64(m.up))+"/s"))
 	if m.snap.ready {
 		p.add(stMuted.Render(fmt.Sprintf("%d of %d users online", m.snap.online, len(m.snap.users))))
 	}
-	p.add(stPlat.Render("Dunvex") + stDim.Render(" by ") + stPlat.Bold(true).Render("Pedram") + stDim.Render("  "+Version))
+	if named {
+		p.add(stDim.Render("dunvex ") + stFaint.Render("› ") + stMuted.Render(Version))
+	} else {
+		p.add(stDim.Render("powered by ") + stPale.Bold(true).Render("Pedram") + stDim.Render("  "+Version))
+	}
 }
 
 // open shows a section.
@@ -378,7 +404,7 @@ func (m *model) sectionPage(p *page) {
 		p.note = fmt.Sprintf("%d/%d on", m.protocolsOn(), len(m.snap.inbounds))
 		for _, in := range m.snap.inbounds {
 			remark, name, group, core := protocolWords(in)
-			e := entry{lamp: famColor(group), name: remark, end: portOf(in), endCol: colCyan, more: core}
+			e := entry{lamp: famColor(group), name: remark, end: portOf(in), endCol: colSky, more: core}
 			if remark != name {
 				e.more = name + " · " + core
 			}
@@ -420,7 +446,7 @@ func (m *model) sectionPage(p *page) {
 			p.say(stDim, "No backups in /root yet.")
 		}
 		for _, b := range m.snap.backups {
-			p.show(entry{lamp: colPlat2, name: strings.TrimPrefix(b.path, "/root/"), more: human(uint64(b.size)) + " · " + b.at.Format("2006-01-02 15:04")})
+			p.show(entry{lamp: colLeaf, name: strings.TrimPrefix(b.path, "/root/"), more: human(uint64(b.size)) + " · " + b.at.Format("2006-01-02 15:04")})
 		}
 		p.add("")
 		p.say(stDim, "A backup is a copy of the database in /root. Restore one in the web panel: Settings › Backup.")
@@ -452,29 +478,29 @@ func (m *model) dashPage(p *page) {
 	p.add(stMuted.Render(padTo("online", 8)) + online)
 
 	p.head("download", stBold.Render(human(uint64(m.down))+"/s"), stDim.Render("peak "+human(uint64(peak(m.downH)))+"/s"))
-	p.add(areaChart(m.downH, p.w, 3, colElec, lipgloss.Color("#1E3B6E"))...)
+	p.add(areaChart(m.downH, p.w, 3, colDown, colDownDeep)...)
 	p.head("upload", stBold.Render(human(uint64(m.up))+"/s"), stDim.Render("peak "+human(uint64(peak(m.upH)))+"/s"))
-	p.add(areaChart(m.upH, p.w, 3, colOK, lipgloss.Color("#1B4D37"))...)
+	p.add(areaChart(m.upH, p.w, 3, colUp, colUpDeep)...)
 
 	p.head("traffic · 24 hours")
 	p.flow(stDim.Render("today ")+stBold.Render(human(uint64(m.snap.today))), stDim.Render("this month ")+stBold.Render(human(uint64(m.snap.month))))
-	p.add(columns(m.hourlyTraffic(), p.w, 3, colElec)...)
+	p.add(columns(m.hourlyTraffic(), p.w, 3)...)
 	p.add(stFaint.Render(hourAxis(24, p.w)))
 
 	p.head("users")
 	p.flow(
 		pill(strconv.Itoa(st[store.StatusActive])+" active", colOK),
-		pill(strconv.Itoa(st[store.StatusPending])+" waiting", colCyan),
+		pill(strconv.Itoa(st[store.StatusPending])+" waiting", colSky),
 		pill(strconv.Itoa(st[store.StatusLimited])+" data used up", colWarn),
 		pill(strconv.Itoa(st[store.StatusExpired])+" ended", colBad),
 		pill(strconv.Itoa(st[store.StatusDisabled])+" off", colDim))
 	p.add(stack(p.w, []float64{float64(st[store.StatusActive]), float64(st[store.StatusPending]), float64(st[store.StatusLimited]), float64(st[store.StatusExpired]), float64(st[store.StatusDisabled])},
-		[]lipgloss.Color{colOK, colCyan, colWarn, colBad, colFaint}))
+		[]lipgloss.Color{colOK, colSky, colWarn, colBad, colFaint}))
 
 	if len(m.snap.top) > 0 && m.snap.top[0].Bytes > 0 {
 		p.head("top users · 30 days")
 		for _, t := range m.snap.top {
-			p.rank(t.Name, float64(t.Bytes), float64(m.snap.top[0].Bytes), colElec)
+			p.rank(t.Name, float64(t.Bytes), float64(m.snap.top[0].Bytes), colLight)
 		}
 	}
 	p.head("protocols", stBold.Render(fmt.Sprintf("%d/%d", m.protocolsOn(), len(m.snap.inbounds)))+stDim.Render(" on"))
@@ -578,7 +604,7 @@ func (m *model) analyticsPage(p *page) {
 		vals = append(vals, float64(b.Up+b.Down))
 	}
 	p.head("traffic · 14 days")
-	p.add(columns(vals, p.w, 4, colElec)...)
+	p.add(columns(vals, p.w, 4)...)
 	p.add(stFaint.Render(dayAxis(a.days, p.w)))
 	for _, r := range []struct {
 		name  string
@@ -593,7 +619,7 @@ func (m *model) analyticsPage(p *page) {
 		}
 	}
 	p.head("users")
-	p.flow(pill(strconv.Itoa(a.newMonth)+" new this month", colElec), pill(strconv.Itoa(a.ending3)+" end within 3 days", colWarn), pill(strconv.Itoa(a.nearLimit)+" over 80% of data", colBad))
+	p.flow(pill(strconv.Itoa(a.newMonth)+" new this month", colLight), pill(strconv.Itoa(a.ending3)+" end within 3 days", colWarn), pill(strconv.Itoa(a.nearLimit)+" over 80% of data", colBad))
 	p.add("")
 	p.say(stDim, "Every chart and drill-down is in the web panel: Analytics.")
 }
@@ -632,11 +658,11 @@ func (m *model) networkPage(p *page) {
 	p.head("listening tcp ports")
 	ports := []string{}
 	for _, port := range m.snap.listen {
-		ports = append(ports, stCyan.Render(port))
+		ports = append(ports, stSky.Render(port))
 	}
 	p.flow(ports...)
 	p.head("traffic now")
-	p.flow(stElec.Render("down "+human(uint64(m.down))+"/s"), stOK.Render("up "+human(uint64(m.up))+"/s"))
+	p.flow(stDown.Render("down "+human(uint64(m.down))+"/s"), stUp.Render("up "+human(uint64(m.up))+"/s"))
 }
 
 func (m *model) loginPage(p *page) {
@@ -820,7 +846,7 @@ func (m *model) twice(e entry, pick func(m *model), run action) entry {
 	switch {
 	case m.tapped != e.name:
 	case e.more == "":
-		e.end, e.endCol = "tap again", colElec
+		e.end, e.endCol = "tap again", colLight
 	default:
 		e.now = "tap again to run it"
 	}
@@ -847,7 +873,7 @@ func (b button) draw() string {
 	if b.key == "" {
 		return keycap(b.word)
 	}
-	return keycap(b.key) + lipgloss.NewStyle().Background(colSurface).Foreground(colMuted).Render(" "+b.word)
+	return keycap(b.key) + lipgloss.NewStyle().Background(colBar).Foreground(colMuted).Render(" "+b.word)
 }
 
 // bar puts the buttons in rows, n at most; the last ones are left out when they
@@ -945,16 +971,16 @@ func (m *model) screen() (rows []string, spots []spot) {
 		}
 		rows = append(rows, text)
 	}
-	band := lipgloss.NewStyle().Background(colSurface)
-	name, c := p.name, colPlat
+	band := lipgloss.NewStyle().Background(colBar)
+	name, badge := p.name, stBadge
 	if p.back != nil {
 		name = "‹ " + name
 	}
 	if p.red {
-		c = colBad
+		badge = badge.Background(colBad)
 	}
-	name = ansi.Truncate(name, p.w-lipgloss.Width(p.note)-1, "…")
-	put(band.Foreground(c).Bold(true).Render(padTo(" "+name, p.w+1-lipgloss.Width(p.note)))+band.Foreground(p.noteCol).Render(p.note+" "), p.back)
+	name = badge.Render(" " + ansi.Truncate(name, p.w-lipgloss.Width(p.note)-1, "…") + " ")
+	put(name+band.Render(strings.Repeat(" ", p.w+1-lipgloss.Width(name)-lipgloss.Width(p.note)))+band.Foreground(p.noteCol).Render(p.note+" "), p.back)
 	for _, l := range p.fixed {
 		put(l.text, l.tap)
 	}

@@ -74,7 +74,7 @@ func columnsOf(row string) []string {
 func content(t *testing.T, m *model) []string {
 	t.Helper()
 	out := []string{}
-	for _, l := range screenOf(t, m)[4 : m.h-2] {
+	for _, l := range screenOf(t, m)[headRows+1 : m.h-2] {
 		_, l, ok := strings.Cut(l, "││")
 		if !ok {
 			t.Fatalf("no page beside the menu at %d columns", m.w)
@@ -113,8 +113,8 @@ func TestWideMenuColumnCutsNoCount(t *testing.T) {
 					m.sec, m.navSel, m.navFocus = section(at), at, focus
 					screen := screenOf(t, m)
 					for i, s := range sections {
-						row, _, _ := strings.Cut(screen[5+i], "││")
-						got := strings.Join(strings.Fields(strings.Trim(row, "│● ")), " ")
+						row, _, _ := strings.Cut(screen[headRows+2+i], "││")
+						got := strings.Join(strings.Fields(strings.Trim(row, "│▌ ")), " ")
 						if text := strings.TrimSpace(sectionKey(i) + " " + s.name + " " + want[section(i)]); got != text {
 							t.Errorf("%d columns, %s open: the menu says %q, want %q", w, sections[at].name, got, text)
 						}
@@ -122,7 +122,7 @@ func TestWideMenuColumnCutsNoCount(t *testing.T) {
 				}
 			}
 			for at, s := range sections { // a click opens the row it lands on
-				m.Update(tea.MouseMsg{X: 4, Y: 5 + at, Action: tea.MouseActionPress, Button: tea.MouseButtonLeft})
+				m.Update(tea.MouseMsg{X: 4, Y: headRows + 2 + at, Action: tea.MouseActionPress, Button: tea.MouseButtonLeft})
 				if m.sec != section(at) {
 					t.Errorf("%d columns: a click on %q opened %q", w, s.name, sections[m.sec].name)
 				}

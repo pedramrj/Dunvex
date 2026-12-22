@@ -82,7 +82,7 @@ func TestTUIShots(t *testing.T) {
 	if dir == "" {
 		t.Skip("set DUNVEX_TUI_SHOTS to a folder to write the menu's screens")
 	}
-	lipgloss.SetColorProfile(termenv.TrueColor)
+	lipgloss.SetColorProfile(termenv.ANSI256)
 	m := sampleMenu(t, 24*8)
 	menu := menusOf(m)
 	shot := func(name string) {
@@ -105,9 +105,20 @@ func TestTUIShots(t *testing.T) {
 	m.palette = true
 	shot("palette")
 	m.palette = false
+	for m.opening, m.shake = openingPictures, 0; m.opening > 1; m.glitch() {
+		shot(fmt.Sprintf("opening-%d", openingPictures-m.opening))
+	}
+	for m.opening, m.shaking = 0, shakingPictures; m.shaking > 1; m.glitch() {
+		shot(fmt.Sprintf("shaking-%d", shakingPictures-m.shaking))
+	}
+	m.shaking = 0
 	m.Update(tea.WindowSizeMsg{Width: 92, Height: 32})
 	shot("small")
-	for _, size := range [][2]int{{40, 14}, {40, 22}, {40, 46}, {96, 12}} {
+	m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	shot("smaller")
+	m.Update(tea.WindowSizeMsg{Width: 64, Height: 18})
+	shot("smallest")
+	for _, size := range [][2]int{{40, 14}, {40, 22}, {40, 46}, {48, 34}, {96, 12}} {
 		for _, p := range phonePages {
 			m = menu(size[0], size[1])
 			for i := 0; i < 30; i++ {
