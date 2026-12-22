@@ -988,7 +988,7 @@ con_source() { # the code of a step, as it runs here
   case $1 in # these can take their time
     DEPS) con_later need_deps task con_task log_end step_fail ;;
     FETCH) con_later download con_download file_size con_hear con_live ;;
-    DB) con_later db_extras db_note con_task con_part con_share ;;
+    DB) con_later db_note con_task con_part con_share ;;
     SERVICE) con_later wait_active finale_install ;;
   esac
 }
@@ -1239,7 +1239,7 @@ need_deps() {
   for c in curl tar; do command -v "$c" >/dev/null 2>&1 || NEED+=("$c"); done
   [ -e /etc/ssl/certs/ca-certificates.crt ] || [ -e /etc/pki/tls/certs/ca-bundle.crt ] || NEED+=(ca-certificates)
   # AmneziaWG (on by default) sends its clients out through NAT
-  command -v iptables >/dev/null 2>&1 || command -v nft >/dev/null 2>&1 || NEED+=(iptables)
+  command -v iptables >/dev/null 2>&1 || command -v nft >/dev/null 2>&1 || NEED+=(nftables)
 }
 apt_update() { # a new server may be fetching the lists of packages itself just now: it waits for that
   local i said rc
@@ -1491,12 +1491,13 @@ move_data() { # data.db into PostgreSQL with the service stopped; on a failure t
   return 1
 }
 
-db_extras() { # what a panel's database has besides, as far as it could be set up
-  [ "$1" = panel ] || return 0
-  grep -q '^  ! TimescaleDB' "$LOG" || printf ' · TimescaleDB'
-  grep -q '^  ! not set up' "$LOG" || printf ' · point-in-time recovery'
+db_note() { # what this step has done, as the program said it
+  printf 'PostgreSQL · 127.0.0.1'
+  ! grep -q '^• Tuning PostgreSQL' "$LOG" || printf ' · tuned for a %s' "$1"
+  ! grep -q ' a new password' "$LOG" || printf ' · new password in db.dsn'
+  ! grep -q '^  ✓ TimescaleDB' "$LOG" || printf ' · TimescaleDB'
+  ! grep -q '^  ✓ every change archived' "$LOG" || printf ' · point-in-time recovery'
 }
-db_note() { printf 'PostgreSQL · 127.0.0.1 · tuned for a %s · new password in db.dsn' "$1"; db_extras "$1"; }
 
 db_step() { # db_step <role>: the database before anything uses it
   case "$DB_CHOICE" in
@@ -1654,7 +1655,7 @@ do_update() {
     STEP_T=$((STEP_T + 2))
     fetch_binary stage
     export DUNVEX_HOME="$HOME_DIR"
-    TASK_NOTE="PostgreSQL · tuned for a $role$(db_extras "$role")" task DB "database" "$BIN.new" db install-postgres --role "$role" --setup-only
+    TASK_NOTE="@db_note $role" task DB "database" "$BIN.new" db install-postgres --role "$role" --setup-only
     TASK_NOTE="data.db → PostgreSQL, counts checked, a copy kept" task MOVE "move the data" move_data
     keep_previous
     mv -f "$BIN.new" "$BIN"

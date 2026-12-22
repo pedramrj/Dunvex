@@ -58,6 +58,9 @@ dunvex_here() {
 }
 `
 
+// instDB is what the program says while it sets the database up.
+const instDB = `"• Tuning PostgreSQL 17 for a panel (3911 MB of memory) ..." "  ✓ TimescaleDB 2.32.3" "  ✓ every change archived (at most 5m0s later)" "  ✓ PostgreSQL 17 on 127.0.0.1:5432, a new password in db.dsn"`
+
 // instSteps are the notes of an installation, as do_install gives them.
 const instSteps = `
 STEP_T=10
@@ -66,7 +69,7 @@ STEP_N=2; step_ok RELEASE "latest release" "$TAG"
 STEP_N=3; step_ok FETCH "dunvex $TAG (amd64)" "16.2 MB · 2s"
 STEP_N=4; step_ok VERIFY "checksum" "sha256 match"
 STEP_N=5; step_ok UNPACK "install binary" "0s"
-STEP_N=6; step_ok DB "database" "PostgreSQL · 127.0.0.1 · tuned for a panel · new password in db.dsn$(db_extras panel)"
+STEP_N=6; LOG=$(mktemp); printf '%s\n' ` + instDB + ` >"$LOG"; step_ok DB "database" "$(db_note panel)"; rm -f "$LOG"
 STEP_N=7; step_ok CORES "cores and admin" "cores + geoip + 8 protocols"
 STEP_N=8; step_ok TUNE "network tuning" "bbr · fq · fast open"
 STEP_N=9; step_ok SHIELD "firewall" "443 42738 26915 · tcp + udp"
@@ -314,12 +317,28 @@ func TestInstallerPutsLongNotesBelowTheirStep(t *testing.T) {
 	}
 }
 
+// The note of the database names what the program says it did: nothing of what could not be
+// set up, nor what an earlier run may have done.
+func TestInstallerNamesWhatTheDatabaseGot(t *testing.T) {
+	t.Parallel()
+	for said, want := range map[string]string{
+		instDB: "PostgreSQL · 127.0.0.1 · tuned for a panel · new password in db.dsn · TimescaleDB · point-in-time recovery",
+		`"• PostgreSQL is already installed: using it" "  ! TimescaleDB is not installed ( 503 ): plain tables" "  ! not set up ( 503 ): pg_dump files only" "  ✓ PostgreSQL 16 on 127.0.0.1:5432, a new password in db.dsn"`: "PostgreSQL · 127.0.0.1 · new password in db.dsn",
+		`"• This server already has its database: PostgreSQL 17"`: "PostgreSQL · 127.0.0.1",
+	} {
+		s := instShow(t, installer(t, 200, 36, false, "istanbul", `STEP_T=10; STEP_N=6; LOG=$(mktemp); printf '%s\n' `+said+` >"$LOG"; step_ok DB "database" "$(db_note panel)"; rm -f "$LOG"`))
+		if rows := strings.Join(s.rows, "\n"); !strings.HasSuffix(strings.TrimSpace(rows), "✔ "+want) {
+			t.Errorf("the program says %s\nthe step says %s", said, rows)
+		}
+	}
+}
+
 // From 110 columns up, and without colours at any width, the lines of the
 // installer are what they were in v1.46.0, byte for byte. A change there has to
 // be on purpose: then take the new sums.
 func TestInstallerOnAWideScreenIsUnchanged(t *testing.T) {
 	t.Parallel()
-	short := "CLOCK_NOTE='Dunvex keeps the clock itself'\n" + strings.Replace(instSteps, " · new password in db.dsn$(db_extras panel)", "", 1)
+	short := "CLOCK_NOTE='Dunvex keeps the clock itself'\n" + strings.Replace(instSteps, instDB, `"• Tuning PostgreSQL 17 for a panel (3911 MB of memory) ..."`, 1)
 	for _, c := range []struct {
 		w     int
 		plain bool

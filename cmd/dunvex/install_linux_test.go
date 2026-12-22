@@ -65,10 +65,10 @@ db)
   echo "• TimescaleDB for the analytics series ..."
   sleep 0.4
   if fails timescale; then echo "  ! TimescaleDB is not installed: 503 Service Unavailable"; else echo "  ✓ TimescaleDB 2.32.3"; fi
-  echo "• Point-in-time recovery ..."
+  echo "• Point-in-time recovery (pgBackRest, WAL archiving) ..."
   sleep 0.4
-  echo "  ✓ Point-in-time recovery: one full backup is taken"
-  echo "  ✓ PostgreSQL 17 on 127.0.0.1:5432, database and user dunvex, a new password"
+  echo "  ✓ every change archived (at most 5m0s later), a full backup weekly and a differential daily, in /var/lib/pgbackrest"
+  echo "  ✓ PostgreSQL 17 on 127.0.0.1:5432, database and user dunvex, a new password in db.dsn (root only)"
   touch "$W/db-done" "$DUNVEX_HOME/db.dsn"
   ;;
 setup)
