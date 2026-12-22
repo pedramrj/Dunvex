@@ -1,0 +1,265 @@
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"math"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
+	"github.com/muesli/termenv"
+	"github.com/pedramrj/dunvex/internal/pgtest"
+	"github.com/pedramrj/dunvex/internal/store"
+)
+
+// TestFilmShots writes the menu's screens for the README's terminal film: FILM_DIR, FILM_W, FILM_H. On a phone's
+// screen a finger drives it, and taps.json says where it came down.
+func TestFilmShots(t *testing.T) {
+	dir := os.Getenv("FILM_DIR")
+	if dir == "" {
+		t.Skip("set FILM_DIR")
+	}
+	W, _ := strconv.Atoi(os.Getenv("FILM_W"))
+	H, _ := strconv.Atoi(os.Getenv("FILM_H"))
+	Version = "v1.46.0"
+	lipgloss.SetColorProfile(termenv.TrueColor)
+	home := t.TempDir()
+	t.Setenv("DUNVEX_DB", pgtest.DSN(t))
+	st, err := openStore(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	now := time.Now()
+	if err := st.UpsertAdmin("pedram", "-"); err != nil {
+		t.Fatal(err)
+	}
+	// the protocols of the panel tour's server (internal/server/devseed_history.go), the busiest first
+	for _, p := range []struct {
+		id, name string
+		port     int
+	}{{"vless-reality-vision", "Main", 2443}, {"vless-reality-xhttp", "Reality XHTTP", 8443}, {"hysteria2", "Hysteria2", 443}, {"trusttunnel", "TrustTunnel", 443},
+		{"vless-ws-tls", "CDN", 2087}, {"amneziawg", "Amnezia", 51821}, {"tuic", "TUIC", 4445}, {"trojan-reality", "Trojan", 2083}, {"anytls", "AnyTLS", 4447},
+		{"shadowsocks-2022", "Backup", 8388}, {"mieru", "Mieru", 26915}, {"vless-xicmp", "xICMP", 28417}, {"mtproto", "Telegram", 443}, {"naive", "Naive", 8444}} {
+		if err := st.CreateInbound(&store.Inbound{Preset: p.id, Remark: p.name, Port: p.port, Enabled: true, Params: map[string]any{}, CreatedAt: now.Unix()}); err != nil {
+			t.Fatal(p.id, err)
+		}
+	}
+	names := strings.Fields("elif mei andrei ivan tina farzad taraneh kaveh parisa office-1 yasaman arash-tv negar dariush family farhad mehmet olga li-wei sara reza leyla omid katya ahmad nima zeynep pavel shirin cn-team bahar hamid deniz kian maryam viktor aylin sina roya anton mina saeed wei lena babak elena ali noor yuki amir selin dmitri hana pouya")
+	for i, n := range names {
+		// what a customer uses, most of them little and a few a lot, and a plan that fits: two ran out, some are close
+		weight := 8 + 230*math.Pow(float64(i*37%54)/53, 1.7)
+		limit := int64(20)
+		for _, gb := range []int64{20, 30, 50, 80, 100, 150} {
+			if limit = gb; float64(gb) > weight*0.19*(1.12+float64(i%4)*0.5) {
+				break
+			}
+		}
+		if i%27 == 11 {
+			limit = int64(weight*0.19) - 1
+		}
+		u := &store.User{Name: n, UUID: fmt.Sprintf("00000000-0000-0000-0000-%012d", i), Password: "p", SubToken: fmt.Sprintf("tok%d", i), Enabled: i != 9 && i != 40,
+			DataLimit: limit << 30, ExpireAt: now.Add(time.Duration((i*11)%58+3) * 24 * time.Hour).Unix(), ResetPeriod: "none", InboundIDs: []int64{}, IPLimit: 1 + i%3,
+			CreatedAt: now.Add(-time.Duration(40-(i%6/5)*36) * 24 * time.Hour).Unix(), LastOnlineAt: now.Unix() - int64(i%3)*500}
+		if i%11 == 4 {
+			u.ExpireAt = now.Add(-24 * time.Hour).Unix()
+		}
+		if err := st.CreateUser(u); err != nil {
+			t.Fatal(err)
+		}
+		tr := map[int64]store.Traffic{}
+		for h := 0; h < 24*8; h++ {
+			k := 1 + math.Sin(float64(h)/24*2*math.Pi)
+			if h >= 24 { // the last day hour by hour, the week before it in larger steps
+				if h%4 != 0 {
+					continue
+				}
+				k *= 4
+			}
+			tr[u.ID] = store.Traffic{Up: int64(k * float64(3+(i*7)%9) * (1 << 20)), Down: int64(k * weight * (1 << 20))}
+			st.AddTraffic(now.Add(-time.Duration(h)*time.Hour), tr, nil)
+		}
+	}
+	ins, _ := st.Inbounds()
+	day := now.Unix() / 86400
+	rows := []store.ISPRow{}
+	gigabytes, share := []float64{96, 71, 43, 27, 18, 11, 7, 5, 4, 3, 2, 1, 1, 1}, []float64{.36, .27, .18, .12, .07}
+	for k, asn := range []uint32{44244, 197207, 58224, 57218, 31549} {
+		st.SetISPOrg(asn, "", "IR")
+		for j, in := range ins {
+			rows = append(rows, store.ISPRow{Day: day - int64(j%3), ASN: asn, CC: "IR", Inbound: in.ID, Who: fmt.Sprintf("u:%s", names[(k+j)%len(names)]), Bytes: int64(gigabytes[j] * share[k] * (1 << 30))})
+		}
+	}
+	st.AddISPUsage(rows)
+	st.Log("user", "elif connected for the first time; plan of 30 days started")
+	st.Log("protocol", "Reality XHTTP added on port 8443")
+	st.Log("user", "office-1 used 4 devices at once (limit 1) and is paused for 10 minutes")
+
+	m := newModel(home, st)
+	m.Update(tea.WindowSizeMsg{Width: W, Height: H})
+	if msg, ok := m.snapCmd()().(snapMsg); ok {
+		m.Update(msg)
+	}
+	m.Update(panelMsg("https://203.0.113.24:443/h3Kd9w/"))
+	s := &m.snap
+	s.service, s.xray, s.sbox = "active", true, true
+	s.online, s.cores, s.memTotal, s.hostname, s.osName, s.kernel, s.uptime = 32, 2, 3819<<20, "istanbul", "ubuntu 26.04", "7.0.0-14-generic", 2003400
+	s.tcp, s.udp, s.admins = 418, 96, []string{"pedram · owner"}
+	s.listen = []string{"22/tcp", "443/tcp", "2087/tcp", "8388/tcp", "8443/tcp"}
+	s.sysctl = [][2]string{{"net.ipv4.tcp_congestion_control", "bbr"}, {"net.core.default_qdisc", "fq"}, {"net.ipv4.tcp_fastopen", "3"}, {"net.ipv4.ip_forward", "1"}}
+	// two full weeks, as on a server that has been running for a while
+	for i := range s.an.days {
+		s.an.days[i].Down = int64((24 + 9*math.Sin(float64(i)*0.9) + float64(i)*0.9) * (1 << 30))
+		s.an.days[i].Up = s.an.days[i].Down / 8
+	}
+	s.an.week, s.an.weekPrev = 290<<30, 258<<30
+	s.an.revenue, s.an.currency, s.an.paid, s.an.waiting, s.an.failed = 82, "USD", 21, 1, 3
+	var sent, recv uint64
+	add := func(i int) {
+		w := math.Sin(float64(i)/7+3.3) + 1.25 + 0.18*math.Sin(float64(i)*1.9)
+		sent += uint64(1_600_000 * w)
+		recv += uint64(11_000_000 * w)
+		m.Update(sampleMsg{cpu: 14 + 8*w, ram: 36 + float64(i%3)*0.4, disk: 24, sent: sent, recv: recv, at: now.Add(time.Duration(i-70) * time.Second)})
+	}
+	for i := 0; i < 70; i++ {
+		add(i)
+	}
+	secs := 0
+	shot := func(name string) {
+		if err := os.WriteFile(filepath.Join(dir, name+".ans"), []byte(m.View()), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	m.sec, m.navSel, m.navFocus = secDash, 0, true
+	// the opening, and the moment the name is disturbed
+	for m.opening, m.shake = openingPictures, 0; m.opening > 1; m.glitch() {
+		shot(fmt.Sprintf("opening-%d", openingPictures-m.opening))
+	}
+	for m.opening, m.shaking = 0, shakingPictures; m.shaking > 1; m.glitch() {
+		shot(fmt.Sprintf("shaking-%d", shakingPictures-m.shaking))
+	}
+	m.shaking = 0
+	if W < 64 {
+		st.SetSetting("sub_base_url", "https://203.0.113.24")
+		phoneShots(t, m, dir, shot, func() { add(70 + secs); secs++ })
+		return
+	}
+	// the dashboard, second by second
+	for f := 0; f < 8; f++ {
+		shot(fmt.Sprintf("dash-%d", f))
+		add(70 + f)
+	}
+	// then the keys a person would press
+	key := func(k string) {
+		msg := tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(k)}
+		switch k {
+		case "down":
+			msg = tea.KeyMsg{Type: tea.KeyDown}
+		case "enter":
+			msg = tea.KeyMsg{Type: tea.KeyEnter}
+		case "esc":
+			msg = tea.KeyMsg{Type: tea.KeyEsc}
+		}
+		m.Update(msg)
+	}
+	key("2")
+	shot("users-0")
+	key("down")
+	shot("users-1")
+	key("down")
+	shot("users-2")
+	key("enter")
+	shot("user-menu")
+	key("esc")
+	key("3")
+	shot("analytics")
+	key("4")
+	shot("protocols")
+	key("9")
+	shot("network")
+	key("0")
+	shot("login")
+}
+
+// phoneShots goes through the pages of a phone as a person with a thumb would.
+func phoneShots(t *testing.T, m *model, dir string, shot func(string), second func()) {
+	type tap struct {
+		Shot string `json:"shot"` // the page it was on
+		X    int    `json:"x"`
+		Y    int    `json:"y"`
+		Wide int    `json:"wide"` // how much of the row answers
+	}
+	taps := []tap{}
+	touch := func(page, text string) { // a tap on the row (or the button) that says text
+		for y, row := range strings.Split(ansi.Strip(m.View()), "\n") {
+			i := strings.Index(row, text)
+			if i < 0 {
+				continue
+			}
+			x := lipgloss.Width(row[:i]) + lipgloss.Width(text)/2
+			taps = append(taps, tap{page, x, y, lipgloss.Width(text)})
+			_, cmd := m.Update(tea.MouseMsg{X: x, Y: y, Button: tea.MouseButtonLeft, Action: tea.MouseActionPress})
+			if cmd != nil && text == "Link & QR" {
+				if msg := cmd(); msg != nil {
+					m.Update(msg)
+				}
+			}
+			return
+		}
+		t.Fatalf("no %q on the page %s:\n%s", text, page, ansi.Strip(m.View()))
+	}
+	swipe := func(n int) { // a phone's SSH app sends a swipe as the wheel, line by line
+		for i := 0; i < n; i++ {
+			m.Update(tea.MouseMsg{X: 10, Y: 10, Button: tea.MouseButtonWheelDown, Action: tea.MouseActionPress})
+		}
+	}
+	whole := func(name string) { // the page from its first line to far below the screen
+		w, h := m.w, m.h
+		m.Update(tea.WindowSizeMsg{Width: w, Height: 96})
+		shot(name)
+		m.Update(tea.WindowSizeMsg{Width: w, Height: h})
+	}
+	shot("home-0")
+	second()
+	shot("home-1")
+	touch("home-1", "Dashboard")
+	for i := 0; i < 4; i++ {
+		second()
+		shot(fmt.Sprintf("dash-%d", i))
+	}
+	whole("dash-all")
+	swipe(24)
+	shot("dash-low")
+	touch("dash-low", "‹")
+	shot("home-2")
+	touch("home-2", "Analytics")
+	shot("analytics")
+	whole("analytics-all")
+	swipe(16)
+	shot("analytics-low")
+	touch("analytics-low", "‹")
+	second()
+	shot("home-3")
+	touch("home-3", "Users")
+	shot("users")
+	whole("users-all")
+	swipe(8)
+	shot("users-low")
+	touch("users-low", "kaveh")
+	shot("user")
+	touch("user", "Link & QR") // the first tap chooses, the second runs it
+	shot("user-chosen")
+	touch("user-chosen", "Link & QR")
+	shot("link")
+	b, _ := json.MarshalIndent(taps, "", " ")
+	if err := os.WriteFile(filepath.Join(dir, "taps.json"), append(b, '\n'), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}

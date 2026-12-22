@@ -1,0 +1,34 @@
+{
+  "name": "English",
+  "dir": "ltr",
+  "hero": {
+    "alt": "Nine protocol lines run into a filter. As the network goes from normal to heavy filtering, a whitelist and ping only, its gates close one by one, and the lines still open keep feeding Dunvex and the world behind it.",
+    "tagline": "Every line, one interchange.",
+    "states": { "normal": "Normal", "filtered": "Heavy filtering", "whitelist": "Whitelist", "ping": "Ping only" },
+    "open": { "normal": "9 lines open", "filtered": "7 lines open", "whitelist": "3 lines open", "ping": "1 line still open" },
+    "lines": { "dns": "DNS tunnel", "ping": "Ping tunnel" }
+  },
+  "tour": {
+    "alt": "A tour of the Dunvex panel with sample data: the live network on a map and a globe, every protocol drawn as a line, protocols tested from inside Iran and Russia, the users, the page each customer gets on a phone, and the analytics, first dark and then light.",
+    "chapters": [
+      { "title": "The whole network, live", "text": "Servers, relays and people on a map, a globe or a rack.",
+        "lines": ["Servers, relays and people", "on a map, a globe or a rack."] },
+      { "title": "Every protocol is a line", "text": "What runs, where it leaves from and how much it carries.",
+        "lines": ["What runs, where it leaves from", "and how much it carries."] },
+      { "title": "Tested from inside the country", "text": "Relays on the spot report what opens and what was just blocked.",
+        "lines": ["Relays on the spot report what opens", "and what was just blocked."] },
+      { "title": "A page of their own", "text": "Data left, days left, routes and one-tap setup for every customer.",
+        "lines": ["Data left, days left, routes and", "one-tap setup for every customer."] },
+      { "title": "Numbers to act on", "text": "Traffic, operators, revenue and security, in light, dark or OLED.",
+        "lines": ["Traffic, operators, revenue and", "security, in light, dark or OLED."] }
+    ]
+  },
+  "layers": {
+    "alt": "Dunvex opened into its three layers: the panel, the board with its engines (Xray, sing-box, AmneziaWG, Mieru, MTProto, TrustTunnel and Dunvex Core), and below them the servers and relays.",
+    "parts": [
+      { "title": "One panel", "lines": ["Users, shop, bot and API in a", "single Go program on PostgreSQL."] },
+      { "title": "Many engines", "lines": ["Every core side by side, counted,", "watched and restarted by Dunvex."] },
+      { "title": "Any number of servers", "lines": ["Abroad or inside the country,", "all under one subscription."] }
+    ]
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "name": "dunvex-readme-art",
+  "private": true,
+  "type": "module",
+  "description": "Draws the animated pictures of the README, in every language it has.",
+  "license": "AGPL-3.0-or-later",
+  "author": "Pedram",
+  "scripts": {
+    "build": "node build.mjs",
+    "check": "node check.mjs"
+  },
+  "devDependencies": {
+    "@fontsource-variable/noto-sans-sc": "5.3.2",
+    "fontkit": "3.1.1",
+    "subset-font": "2.10.0"
+  }
+}
