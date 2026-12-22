@@ -85,7 +85,8 @@ type User struct {
 	// Marks tell the user from everybody else where the key and the UUID do
 	// not, so that the next backup of the same panel finds them again: hashes
 	// of the name with each secret they had there, and of what nobody else had
-	// (3X-UI's own subscription id, the password of a client without a name).
+	// (3X-UI's own subscription id, the password of a client without a name,
+	// Marzban's user name, Hiddify's UUID).
 	Marks []string `json:"-"`
 }
 

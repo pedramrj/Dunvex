@@ -103,19 +103,26 @@ in, or none.
 - **Names**: Dunvex names are Latin letters, digits, `_`, `-` and `.`. A Persian or Arabic name is written in Latin
   letters (بهرام کاوه becomes `Bahram_Kaveh`) and the old name goes to the user's note. Two users never share a name.
 - **Who is who**: a user is joined to one who is already here only by their old link, their UUID, what an earlier import
-  of 3X-UI kept of them, or the very same name; a name that was rewritten in Latin letters proves nothing, and neither
-  does one that two users of the backup have. What is kept from 3X-UI is a hash of the name and password they had there
-  (of the password alone if they had no name) and of the link id that 3X-UI made for them, which is in its backup also
-  when its subscriptions are off. Importing the same file again, or a newer backup of the same panel, adds nobody twice,
-  as long as one of these is still the same.
-- **With the very same name you choose**: the same person, a new name, or leave them out. To change the answer, close
-  that panel's old links and give its file again: the page asks once more, and a new name then gives these people users
-  of their own, which their old links open. (Two panels that had one address are one entry there: give both files
-  again.) About people without an old link it asks every time. It also asks about people from 3X-UI who have neither a
-  UUID nor an old link and came in with Dunvex 1.45 or older: all that is left of them is the old name in a user's note.
+  kept of them, or the very same name; a name that was rewritten in Latin letters proves nothing, and neither does one
+  that two users of the backup have. What is kept is whose each old link was, also once it is closed, and hashes: from
+  3X-UI of the name and password they had there (of the password alone if they had no name) and of the link id that
+  3X-UI made for them, which is in its backup also when its subscriptions are off; from Marzban of the name with that
+  panel's key; from Hiddify of the UUID. Importing the same file again, or a newer backup of the same panel, adds nobody
+  twice, as long as one of these is still the same.
+- **With the very same name you choose**: the same person, a new name, or leave them out. The answer is for everybody
+  the page asks about. Who was joined by an earlier answer stays joined while the page asks about somebody new. To
+  change an answer, close that panel's old links and give its file again: the page asks once more, and a new name then
+  gives these people users of their own, which their old links open. (A panel whose links moved to another port or path
+  has two entries there: close both. Two panels that had one address are one entry: give both files again, in any
+  order.) About people without an old link it asks every time.
+- **People who came in with Dunvex 1.45 or older** are known again by their UUID and their link id, also after you
+  closed their links here. The page asks about people from 3X-UI without a UUID who had no link id, had one that was
+  typed by hand, or whose links were closed while 1.45 was running, which forgot whose they were. All that is left of
+  them is their name, or the old name in a user's note. If that fits more than one user here, somebody with an old link
+  comes in as a new user, so that the link does not open another person's account.
 - **A link id in two panels**: 3X-UI lets its owner type the id in a link by hand, so two panels may have given out the
-  same one. It goes on opening the user who had it here first. The other comes in without it, and the page says how many
-  need their new link.
+  same one. It goes on opening the user who had it here first, also after you closed the links and gave the files again.
+  The other comes in without it, and the page says how many need their new link.
 - **What stays behind**, from Hiddify: its admins (they sign in there by a secret link, here by a name and password), the
   users' links to its Telegram bot, their WireGuard and SSH keys, its proxies, templates, outbounds, other servers,
   certificates, tags and settings. These belong to the old server, and Dunvex has its own. Users deleted in Hiddify are

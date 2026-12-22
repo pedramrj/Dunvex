@@ -187,6 +187,43 @@ func TestXUIMarks(t *testing.T) {
 	}
 }
 
+// What the owner says about somebody from Marzban or Hiddify is remembered by a
+// mark, too: Marzban's names mean somebody only under its own signing key.
+func TestMarksOfMarzbanAndHiddify(t *testing.T) {
+	marzban := func(key, name string) []string {
+		t.Helper()
+		path := filepath.Join(t.TempDir(), "db.sqlite3")
+		makeDB(t, path, `CREATE TABLE users (id INTEGER PRIMARY KEY, username VARCHAR(34), status VARCHAR(8))`, `INSERT INTO users VALUES (1,'`+name+`','active')`,
+			`CREATE TABLE proxies (id INTEGER PRIMARY KEY, user_id INTEGER, type VARCHAR(11), settings JSON)`,
+			`CREATE TABLE jwt (id INTEGER PRIMARY KEY, secret_key VARCHAR(64))`, `INSERT INTO jwt VALUES (1,'`+key+`')`)
+		b, err := Read(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b.Users[0].Marks
+	}
+	of := func(id, name string) []string {
+		return hiddify(t, `{"users":[{"name":"`+name+`","uuid":"`+id+`"}],"domains":[],"hconfigs":[{"key":"proxy_path","value":"p"}]}`).Users[0].Marks
+	}
+	const one, two = "11111111-2222-4333-8444-555555555551", "11111111-2222-4333-8444-555555555552"
+	for _, c := range []struct {
+		what string
+		a, b []string
+		same bool
+	}{
+		{"Marzban, the same name", marzban("key", "Sara"), marzban("key", "sara"), true},
+		{"Marzban, another name", marzban("key", "sara"), marzban("key", "ali"), false},
+		{"Marzban, the name in another panel", marzban("key", "sara"), marzban("another", "sara"), false},
+		{"Marzban without its key", marzban("", "sara"), marzban("", "sara"), false},
+		{"Hiddify, the same UUID", of(one, "sara"), of(strings.ToUpper(one), "Sara"), true},
+		{"Hiddify, another UUID", of(one, "sara"), of(two, "sara"), false},
+	} {
+		if same := slices.ContainsFunc(c.a, func(m string) bool { return slices.Contains(c.b, m) }); same != c.same {
+			t.Errorf("%s: one person %v, want %v", c.what, same, c.same)
+		}
+	}
+}
+
 func marzbanTables() []string {
 	return []string{
 		`CREATE TABLE users (id INTEGER PRIMARY KEY, username VARCHAR(34) COLLATE NOCASE, status VARCHAR(8), used_traffic BIGINT, data_limit BIGINT, data_limit_reset_strategy VARCHAR(8), expire INTEGER, sub_revoked_at DATETIME, created_at DATETIME, note VARCHAR(500), on_hold_expire_duration BIGINT)`,
@@ -393,7 +430,7 @@ func TestHiddifyFullBackup(t *testing.T) {
 		if !isUUID(got.Key) || got.Key != got.UUID {
 			t.Errorf("%s: the link names the user by UUID: %q, %q", want.Name, got.Key, got.UUID)
 		}
-		want.Key, want.UUID = got.Key, got.UUID
+		want.Key, want.UUID, want.Marks = got.Key, got.UUID, got.Marks
 		if !reflect.DeepEqual(got, want) {
 			t.Errorf("user %d\n got %+v\nwant %+v", i, got, want)
 		}
