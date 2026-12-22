@@ -51,47 +51,60 @@ var private = []string{"10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.
 
 func addNAT(iface, subnet string) (natRules, error) {
 	if _, err := exec.LookPath("iptables"); err == nil {
-		r := natRules{iface: iface}
-		tag := []string{"-m", "comment", "--comment", "dunvex-awg"}
-		rules := [][]string{
-			append([]string{"-t", "nat", "POSTROUTING", "-s", subnet, "!", "-o", iface, "-j", "MASQUERADE"}, tag...),
-			append([]string{"FORWARD", "-i", iface, "-o", iface, "-j", "DROP"}, tag...), // clients cannot reach each other
-		}
-		for _, p := range private { // nor this server's private networks
-			rules = append(rules, append([]string{"FORWARD", "-i", iface, "-d", p, "-j", "DROP"}, tag...))
-		}
-		rules = append(rules,
-			append([]string{"FORWARD", "-o", iface, "-m", "conntrack", "--ctstate", "RELATED,ESTABLISHED", "-j", "ACCEPT"}, tag...),
-			append([]string{"FORWARD", "-i", iface, "-j", "ACCEPT"}, tag...))
-		// inserted bottom-up at the top of FORWARD, so they end in this order: drops first
-		for i := len(rules) - 1; i >= 0; i-- {
-			if err := iptables(rules[i], true); err != nil {
-				r.remove()
-				return natRules{}, err
-			}
-			r.ipt = append(r.ipt, rules[i])
-		}
-		return r, nil
+		return iptablesNAT(iface, subnet)
 	}
 	if _, err := exec.LookPath("nft"); err == nil {
-		set := strings.Join(private, ", ")
-		script := fmt.Sprintf(`table inet dunvex_awg {
+		return nftNAT(iface, subnet)
+	}
+	return natRules{}, fmt.Errorf("neither iptables nor nft is installed; AmneziaWG needs one of them for NAT")
+}
+
+func iptablesNAT(iface, subnet string) (natRules, error) {
+	r := natRules{iface: iface}
+	tag := []string{"-m", "comment", "--comment", "dunvex-awg"}
+	rules := [][]string{
+		append([]string{"-t", "nat", "POSTROUTING", "-s", subnet, "!", "-o", iface, "-j", "MASQUERADE"}, tag...),
+		append([]string{"FORWARD", "-i", iface, "-o", iface, "-j", "DROP"}, tag...), // clients cannot reach each other
+	}
+	for _, p := range private { // nor this server's private networks
+		rules = append(rules, append([]string{"FORWARD", "-i", iface, "-d", p, "-j", "DROP"}, tag...))
+	}
+	rules = append(rules,
+		append([]string{"FORWARD", "-o", iface, "-m", "conntrack", "--ctstate", "RELATED,ESTABLISHED", "-j", "ACCEPT"}, tag...),
+		append([]string{"FORWARD", "-i", iface, "-j", "ACCEPT"}, tag...))
+	// inserted bottom-up at the top of FORWARD, so they end in this order: drops first
+	for i := len(rules) - 1; i >= 0; i-- {
+		if err := iptables(rules[i], true); err != nil {
+			r.remove()
+			return natRules{}, err
+		}
+		r.ipt = append(r.ipt, rules[i])
+	}
+	return r, nil
+}
+
+// nftNAT is the same with nft alone, as on a plain Debian.
+func nftNAT(iface, subnet string) (natRules, error) {
+	exec.Command("nft", "delete", "table", "inet", "dunvex_awg").Run()
+	cmd := exec.Command("nft", "-f", "-")
+	cmd.Stdin = strings.NewReader(nftTable(iface, subnet))
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return natRules{}, fmt.Errorf("nft: %v %s", err, strings.TrimSpace(string(out)))
+	}
+	return natRules{nft: true, iface: iface}, nil
+}
+
+// nftTable is what nft reads. A chain cannot have the name of a statement:
+// "fwd", "dup" or "log" is a syntax error.
+func nftTable(iface, subnet string) string {
+	return fmt.Sprintf(`table inet dunvex_awg {
 	chain post { type nat hook postrouting priority 100; ip saddr %s oifname != "%s" masquerade; }
-	chain fwd { type filter hook forward priority -10;
+	chain forward { type filter hook forward priority -10;
 		iifname "%s" oifname "%s" drop
 		iifname "%s" ip daddr { %s } drop
 	}
 }
-`, subnet, iface, iface, iface, iface, set)
-		exec.Command("nft", "delete", "table", "inet", "dunvex_awg").Run()
-		cmd := exec.Command("nft", "-f", "-")
-		cmd.Stdin = strings.NewReader(script)
-		if out, err := cmd.CombinedOutput(); err != nil {
-			return natRules{}, fmt.Errorf("nft: %v %s", err, strings.TrimSpace(string(out)))
-		}
-		return natRules{nft: true, iface: iface}, nil
-	}
-	return natRules{}, fmt.Errorf("neither iptables nor nft is installed; AmneziaWG needs one of them for NAT")
+`, subnet, iface, iface, iface, iface, strings.Join(private, ", "))
 }
 
 // iptables adds a rule once (checks first); FORWARD rules go to the top.
