@@ -48,13 +48,30 @@ type starterItem struct {
 	none bool // listens on no port (xICMP)
 }
 
+// starterOpen tells whether the starter set is still to be made. The mark is
+// there from the beginning of a first installation until the whole set is, so
+// one that was cut off goes on. It is asked before the owner's account is made:
+// an unattended installation has one before its protocols.
+func starterOpen(st *store.Store) bool {
+	if list, _ := st.Inbounds(); len(list) == 0 && st.NoAdmin() {
+		st.SetSetting("starter_set", "open")
+	}
+	return st.GetSetting("starter_set", "") == "open"
+}
+
 // starterInbounds creates the starter set on an empty server and describes it.
+// Of a set that was cut off it makes what is missing.
 func starterInbounds(st *store.Store, env starterEnv) []starterItem {
 	show.Source("starter.go", starterSource, "starterInbounds")
 	pp, _ := strconv.Atoi(st.GetSetting("panel_port", "0"))
 	shared := pp == 443 // the panel's router hands TCP 443 out by server name
 	var made []starterItem
 	taken := map[string]bool{protocol.DefaultReality: true, protocol.DefaultFakeTLS: true}
+	there := map[string]*store.Inbound{}
+	before, _ := st.Inbounds()
+	for _, in := range before {
+		there[in.Preset], taken[in.Str("sni")] = in, true
+	}
 	installed := func(name string) bool {
 		if runtime.GOOS == "windows" {
 			name += ".exe"
@@ -87,6 +104,11 @@ func starterInbounds(st *store.Store, env starterEnv) []starterItem {
 		return 0
 	}
 	add := func(preset, remark string, port int, params map[string]any, item starterItem) *store.Inbound {
+		if in := there[preset]; in != nil {
+			item.port = in.Port
+			made = append(made, item)
+			return in
+		}
 		p := protocol.Get(preset)
 		if p == nil || port == 0 {
 			return nil
@@ -125,7 +147,7 @@ func starterInbounds(st *store.Store, env starterEnv) []starterItem {
 	// Reality XHTTP: ordinary-looking HTTP requests, against connection-length detection
 	xsni := ""
 	for _, s := range xhttpSites {
-		if !taken[s] && env.goodSNI(s) {
+		if there["vless-reality-xhttp"] == nil && !taken[s] && env.goodSNI(s) {
 			xsni = s
 			break
 		}

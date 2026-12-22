@@ -125,6 +125,11 @@ func nodeInit(home string, args []string) error {
 	if !st.NoAdmin() {
 		return errors.New("this server runs a panel; a node needs its own server (or another --home)")
 	}
+	one, err := oneSetup(home)
+	if err != nil {
+		return err
+	}
+	defer one.Close()
 	if *port > 0 {
 		st.SetSetting("node_port", strconv.Itoa(*port))
 	}

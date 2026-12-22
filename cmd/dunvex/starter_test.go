@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -136,5 +137,126 @@ func TestStarterSetWithout443(t *testing.T) {
 			t.Errorf("%s and %s on %d", in.Preset, other, in.Port)
 		}
 		seen[key] = in.Preset
+	}
+}
+
+// An installation that was cut off while it made its protocols, wherever that was: the next one
+// makes those that are missing, none of them twice, and leaves the others as they are.
+func TestStarterSetGoesOn(t *testing.T) {
+	for cut := range 8 {
+		st, bin := starterStore(t, "443")
+		env := starterEnv{
+			binDir:   bin,
+			free:     func(int, bool) bool { return true },
+			goodSNI:  func(h string) bool { return h == ttSites[0] }, // the one that TrustTunnel would take
+			icmpOK:   func() error { return nil },
+			randPort: seqPorts(30000),
+		}
+		names := func(items []starterItem) (all []string) {
+			for _, it := range items {
+				all = append(all, it.name)
+			}
+			return all
+		}
+		whole := names(starterInbounds(st, env))
+		first, _ := st.Inbounds()
+		for _, in := range first[cut:] {
+			st.DeleteInbound(in.ID)
+		}
+		if again := names(starterInbounds(st, env)); !slices.Equal(again, whole) {
+			t.Errorf("cut after %d: %v, want %v", cut, again, whole)
+		}
+		ins, _ := st.Inbounds()
+		if len(ins) != 8 || !slices.EqualFunc(ins[:cut], first[:cut], func(a, b *store.Inbound) bool { return a.ID == b.ID && a.Port == b.Port }) {
+			t.Errorf("cut after %d: %d protocols, or not the same ones as before", cut, len(ins))
+		}
+		sites := map[string]string{}
+		for _, in := range ins {
+			if s := in.Str("sni"); in.Port == 443 && s != "" {
+				if sites[s] != "" {
+					t.Errorf("cut after %d: %s and %s share the name %s", cut, sites[s], in.Preset, s)
+				}
+				sites[s] = in.Preset
+			}
+		}
+	}
+}
+
+// `dunvex setup` as the installer runs it, cut off and run again: with an account of the owner's
+// own (DUNVEX_PASS) it has its admin before its protocols, and goes on all the same.
+func TestSetupGoesOn(t *testing.T) {
+	was := goodSite
+	t.Cleanup(func() { goodSite = was })
+	run := func(t *testing.T, home string, good func(string) bool, args ...string) (line string) {
+		t.Helper()
+		goodSite = good
+		out, err := os.Create(filepath.Join(t.TempDir(), "out"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		stdout := os.Stdout
+		os.Stdout = out
+		func() {
+			defer func() { recover() }() // the server goes down there
+			err = setup(home, append([]string{"-no-cores"}, args...))
+		}()
+		os.Stdout = stdout
+		out.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _ := os.ReadFile(out.Name())
+		_, line, _ = strings.Cut(string(b), "starter inbounds: ")
+		line, _, _ = strings.Cut(line, "\n")
+		return line
+	}
+	yes, down := func(string) bool { return true }, func(string) bool { panic("the server goes down") }
+	own := []string{"-user", "owner", "-pass", "a-password-of-his-own"}
+	for _, c := range []struct {
+		name string
+		args []string
+	}{{"the owner makes the account later", nil}, {"with an account", own}} {
+		t.Run(c.name, func(t *testing.T) {
+			home := t.TempDir()
+			t.Setenv("DUNVEX_DB", pgtest.DSN(t))
+			_, bin, _ := paths(home)
+			os.MkdirAll(bin, 0o755)
+			name := "mita"
+			if runtime.GOOS == "windows" {
+				name += ".exe"
+			}
+			os.WriteFile(filepath.Join(bin, name), []byte("stand-in"), 0o755)
+			st, err := openStore(home)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer st.Close()
+			st.SetSetting("host", "vpn.example.com")
+			count := func() int { list, _ := st.Inbounds(); return len(list) }
+
+			run(t, home, down, c.args...)
+			if n := count(); n != 2 {
+				t.Fatalf("cut off after %d protocols, not 2", n)
+			}
+			line := run(t, home, yes, c.args...)
+			all := count()
+			if all < 4 || !strings.Contains(line, "Mieru (port ") {
+				t.Fatalf("%d protocols after the second run, which says %q", all, line)
+			}
+			// a later step failed: the installer opens the ports that the third run names
+			if again := run(t, home, down, c.args...); again != line || count() != all {
+				t.Errorf("the third run says %q (%d protocols), the second one %q (%d)", again, count(), line, all)
+			}
+			if c.args == nil {
+				st.UpsertAdmin("owner", "x")
+			}
+			list, _ := st.Inbounds()
+			for _, in := range list {
+				st.DeleteInbound(in.ID)
+			}
+			if run(t, home, yes); count() != 0 {
+				t.Errorf("setup gave %d protocols back that the owner had removed", count())
+			}
+		})
 	}
 }
