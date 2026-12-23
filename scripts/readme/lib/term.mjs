@@ -100,6 +100,7 @@ export function term({ w, h, size = w / 0.6 }) {
           else for (let k = i; k < e; k++) box(fills, colour, k, k + 1, FILL[c]);
         } else if (SHADE[c]) box(shades, `${colour} ${SHADE[c]}`, i, e, [0, 0, 1, 1]);
         else if (c === "━") add(heavy, colour, `M${r(x + i * w)} ${r(top + h / 2)}h${r((e - i) * w)}`);
+        else if (c === "┃") for (let k = i; k < e; k++) add(heavy, colour, `M${r(x + (k + 0.5) * w)} ${r(top)}v${r(h)}`);
         else if (LINE[c] || DOUBLE[c]) {
           const sides = LINE[c] ?? DOUBLE[c], mid = top + h / 2;
           if (sides === "lr") for (const o of LINE[c] ? [0] : [-0.09, 0.09]) add(strokes, colour, `M${r(x + i * w)} ${r(mid + o * h)}h${r((e - i) * w)}`);
@@ -136,10 +137,10 @@ export function term({ w, h, size = w / 0.6 }) {
           let s = "", k = i;
           while (k < cells.length) {
             const z = cells[k], next = cells[k + 1];
-            const letter = z.c.trim() && !FILL[z.c] && !LINE[z.c] && !DOUBLE[z.c] && !SHADE[z.c] && !/[━●✔⟩›▸▲▰▱⠀-⣿]/u.test(z.c);
+            const letter = z.c.trim() && !FILL[z.c] && !LINE[z.c] && !DOUBLE[z.c] && !SHADE[z.c] && !/[━┃●✔⟩›▸▲▰▱⠀-⣿]/u.test(z.c);
             if ((z.fg || plain) !== colour || z.bold !== bold || z.bg !== bg) break;
             if (!letter && !(z.c === " " && next?.c.trim() && s)) break;
-            if (z.c === " " && ((next.fg || plain) !== colour || next.bold !== bold || next.bg !== bg || FILL[next.c] || LINE[next.c] || DOUBLE[next.c] || SHADE[next.c] || /[━●✔⟩›▸▲▰▱⠀-⣿]/u.test(next.c))) break;
+            if (z.c === " " && ((next.fg || plain) !== colour || next.bold !== bold || next.bg !== bg || FILL[next.c] || LINE[next.c] || DOUBLE[next.c] || SHADE[next.c] || /[━┃●✔⟩›▸▲▰▱⠀-⣿]/u.test(next.c))) break;
             s += z.c;
             used.add(z.c);
             k++;
