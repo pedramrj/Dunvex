@@ -705,7 +705,8 @@ func createUser(q execer, u *User) error {
 	return nil
 }
 
-// UpdateUser saves every editable field of a user.
+// UpdateUser saves every editable field of a user. Their credentials are not
+// among them: those change with NewKeys only.
 func (s *Store) UpdateUser(u *User) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -718,13 +719,13 @@ func updateUser(q execer, u *User) error {
 	tags, _ := json.Marshal(u.Tags)
 	reset := b2i(u.ResetUsage)
 	u.ResetUsage = false
-	_, err := q.Exec(`UPDATE users SET name=?,uuid=?,password=?,sub_token=?,enabled=?,data_limit=?,
+	_, err := q.Exec(`UPDATE users SET name=?,enabled=?,data_limit=?,
 		used_up=CASE WHEN ?=1 THEN 0 ELSE used_up END, used_down=CASE WHEN ?=1 THEN 0 ELSE used_down END,
 		expire_at=?,duration_days=?,first_use_at=?,reset_period=?,last_reset_at=?,inbound_ids=?,note=?,
-		ip_limit=?,paused_until=?,owner_id=?,tg_chat=?,notified=?,tags=?,region=?,lang=?,tz=?,user_key=? WHERE id=?`,
-		u.Name, u.UUID, u.Password, u.SubToken, b2i(u.Enabled), u.DataLimit, reset, reset,
+		ip_limit=?,paused_until=?,owner_id=?,tg_chat=?,notified=?,tags=?,region=?,lang=?,tz=? WHERE id=?`,
+		u.Name, b2i(u.Enabled), u.DataLimit, reset, reset,
 		u.ExpireAt, u.DurationDays, u.FirstUseAt, u.ResetPeriod, u.LastResetAt, string(ids), u.Note,
-		u.IPLimit, u.PausedUntil, u.OwnerID, u.TGChat, u.Notified, string(tags), u.Region, u.Lang, u.TZ, u.UserKey, u.ID)
+		u.IPLimit, u.PausedUntil, u.OwnerID, u.TGChat, u.Notified, string(tags), u.Region, u.Lang, u.TZ, u.ID)
 	if err != nil && isDuplicate(err) {
 		return fmt.Errorf("a user named %q already exists", u.Name)
 	}

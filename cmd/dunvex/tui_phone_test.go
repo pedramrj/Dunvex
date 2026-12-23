@@ -536,12 +536,11 @@ func TestPhoneShowsWholeLinks(t *testing.T) {
 			m := menu(size[0], size[1])
 			m.snap.users = []*store.User{m.snap.users[0]}
 			u := m.snap.users[0]
-			u.SubToken = "0123456789abcdefghijkl"
-			if err := m.st.UpdateUser(u); err != nil {
+			if err := m.st.NewKeys(u); err != nil {
 				t.Fatal(err)
 			}
 			press(m, "2", "enter", "l")
-			whole(t, m, "https://vpn.example.com:2096/sub/0123456789abcdefghijkl")
+			whole(t, m, "https://vpn.example.com:2096/sub/"+u.SubToken)
 
 			m = menu(size[0], size[1])
 			m.st.SetSetting("setup_token", "0123456789abcdef0123456789abcdef")

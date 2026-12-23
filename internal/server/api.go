@@ -640,9 +640,9 @@ func (in *userInput) apply(u *store.User) error {
 func (s *Server) NewUser(name string) *store.User { return s.newUser(name) }
 
 func (s *Server) newUser(name string) *store.User {
-	priv, pub := util.WireGuardKeys()
-	return &store.User{Name: name, UUID: util.UUID(), Password: util.RandomString(20), SubToken: util.RandomString(22),
-		Enabled: true, ResetPeriod: "none", WGPrivate: priv, WGPublic: pub, WGIndex: s.St.NextWGIndex()}
+	u := &store.User{Name: name, Enabled: true, ResetPeriod: "none", WGIndex: s.St.NextWGIndex()}
+	u.GiveKeys()
+	return u
 }
 
 func (s *Server) createUsers(w http.ResponseWriter, r *http.Request) {
@@ -811,8 +811,10 @@ func (s *Server) regenerateUser(w http.ResponseWriter, r *http.Request) {
 	if u == nil {
 		return
 	}
-	u.UUID, u.Password, u.SubToken = util.UUID(), util.RandomString(20), util.RandomString(22)
-	s.St.UpdateUser(u)
+	if err := s.St.NewKeys(u); err != nil {
+		fail(w, 500, err.Error())
+		return
+	}
 	s.St.Log("user", "credentials of %s regenerated", u.Name)
 	s.Mgr.RequestApply()
 	writeJSON(w, 200, s.view(r, u, s.Mgr.OnlineUsers(60)))
