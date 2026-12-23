@@ -476,7 +476,7 @@ function PointInTime({ info, restore, locked }: { info: BackupInfo; restore: Res
             <p className="text-[12.5px] text-ink2 leading-relaxed max-w-[72ch]">{t("pitrOffHelp")}</p>
             <CopyField className="mt-3 sm:max-w-sm" sensitive={false} value="dunvex db pitr enable" />
           </>
-        ) : <ErrText raw={p.reason} className="text-ink2" />}
+        ) : !(stopped && p.why) && <ErrText raw={p.reason} className="text-ink2" />}
         {last}
       </Panel>
     );
@@ -506,8 +506,8 @@ function PointInTime({ info, restore, locked }: { info: BackupInfo; restore: Res
       ) : restore.err ? (
         <Notice show tone="bad" icon={<CircleAlert className="size-4" />}><ErrText raw={restore.err} /></Notice>
       ) : null}
-      {stopped && <ArchiveStopped p={p} />}
-      <p className="text-[12.5px] text-ink2 leading-relaxed max-w-[72ch]">{t("pitrHelp").replace("{min}", n(Math.round(p.every / 60)))}</p>
+      {stopped ? <ArchiveStopped p={p} />
+        : <p className="text-[12.5px] text-ink2 leading-relaxed max-w-[72ch]">{t("pitrHelp").replace("{min}", n(Math.round(p.every / 60)))}</p>}
       {p.pending > 0 && <p className="mt-3 text-[12.5px] text-warn">{t("pitrPending").replace("{when}", dateTime(p.pending, lang))}</p>}
       {last}
       <div className="mt-4 flex flex-wrap items-end gap-3">
