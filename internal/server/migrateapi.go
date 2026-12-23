@@ -831,7 +831,7 @@ func (s *Server) importMigration(w http.ResponseWriter, r *http.Request) {
 		}
 		if mu.what != isNew { // the user here keeps everything; the old link opens them
 			if mu.Key != "" || len(mu.Marks) > 0 {
-				items = append(items, store.Imported{User: mu.user, Alias: mu.Key, Marks: mu.Marks, Since: mu.Since, Existing: true, Joined: !mu.sure})
+				items = append(items, store.Imported{User: mu.user, Alias: mu.Key, Marks: mu.Marks, KeyMark: mu.KeyMark, Since: mu.Since, Existing: true, Joined: !mu.sure})
 			}
 			linked++
 			continue
@@ -869,7 +869,7 @@ func (s *Server) importMigration(w http.ResponseWriter, r *http.Request) {
 			u.Note = string(r[:500])
 		}
 		u.Tags = []string{panelTag(b.Panel)}
-		items = append(items, store.Imported{User: u, Alias: mu.Key, Marks: mu.Marks, Since: mu.Since})
+		items = append(items, store.Imported{User: u, Alias: mu.Key, Marks: mu.Marks, KeyMark: mu.KeyMark, Since: mu.Since})
 		created++
 	}
 	// the old panel's users: these, and whoever else an earlier backup of it

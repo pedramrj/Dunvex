@@ -88,6 +88,9 @@ type User struct {
 	// (3X-UI's own subscription id, the password of a client without a name,
 	// Marzban's user name, Hiddify's UUID).
 	Marks []string `json:"-"`
+	// KeyMark is the one of them that is of the key itself, which nobody else has ("" where
+	// somebody may have typed it in).
+	KeyMark string `json:"-"`
 }
 
 // Route is where the panel served its subscription links: the user's key

@@ -30,15 +30,16 @@ const (
 	Marks  = "marks"   // what an imported user is known by when their old panel's backup comes again
 	Joined = "joined:" // the marks of such people (of no source: its links are closed, or never came in)
 	Lent   = "lent:"   // their links that opened nobody before
-	ended  = "ended:"  // those of them that new keys had ended, once that source is closed
+	ended  = "ended:"  // the same once that source is closed: for new keys to end them, before or after
 )
 
 // Imported is one user brought over from another panel: the user, the key its
 // old links name it by ("" = it had no link), and its marks.
 type Imported struct {
-	User  *User
-	Alias string
-	Marks []string
+	User    *User
+	Alias   string
+	Marks   []string
+	KeyMark string // the one of them that is of the old link itself ("" = none)
 	// Since: links made before this time (unix milliseconds) no longer open
 	// the user, as Marzban refused them after "revoke subscription". A link
 	// that does not say when it was made is older than any such time.
@@ -88,20 +89,18 @@ func (s *Store) ImportUsers(source string, items []Imported, settings map[string
 				return err
 			}
 		}
-		keep := func(source, alias string, since int64) error {
-			_, err := tx.Exec(`INSERT INTO sub_aliases(source,alias,user_id,since) VALUES(?,?,?,?)
-				ON CONFLICT (source, alias) DO UPDATE SET user_id=excluded.user_id, since=excluded.since`, source, alias, u.ID, since)
+		// what new keys ended stays ended when its panel's backup comes again. A link is known by its mark,
+		// too: that is there when the link is not, because it did not open anybody or was closed
+		keep := func(source, alias, mark string, since int64) error {
+			_, err := tx.Exec(`INSERT INTO sub_aliases(source,alias,user_id,since)
+				VALUES(?,?,?,GREATEST(?, (SELECT MAX(since) FROM sub_aliases WHERE alias IN (?,?) AND user_id=?)))
+				ON CONFLICT (source, alias) DO UPDATE SET user_id=excluded.user_id, since=excluded.since`, source, alias, u.ID, since, alias, mark, u.ID)
 			return err
 		}
 		if it.Alias != "" {
-			// a link that new keys ended stays ended when its panel's backup comes again
-			var since int64
-			err := tx.QueryRow(`SELECT GREATEST(?, MAX(since)) FROM sub_aliases WHERE alias=? AND user_id=?`, it.Since, it.Alias, u.ID).Scan(&since)
-			if err == nil {
-				err = keep(source, it.Alias, since)
-			}
+			err := keep(source, it.Alias, it.KeyMark, it.Since)
 			if err == nil && it.Joined && links[it.Alias] == 0 {
-				err = keep(Lent+source, it.Alias, 0)
+				err = keep(Lent+source, it.Alias, "", 0)
 			} else if err == nil && !it.Joined && lent[it.Alias] != 0 {
 				_, err = tx.Exec(`DELETE FROM sub_aliases WHERE source=? AND alias=?`, Lent+source, it.Alias)
 			}
@@ -114,7 +113,7 @@ func (s *Store) ImportUsers(source string, items []Imported, settings map[string
 			marks = Joined + source
 		}
 		for _, m := range it.Marks {
-			if err := keep(marks, m, 0); err != nil {
+			if err := keep(marks, m, "", 0); err != nil {
 				return fmt.Errorf("the old panel's %s: %w", u.Name, err)
 			}
 		}
@@ -230,7 +229,8 @@ func (s *Store) AliasesOf(userID int64) map[string]string {
 // CloseAliases ends the old links of a source (its users stay). The source closed
 // keeps whose they were, so that the next backup finds these people again, but
 // not who had one only because the owner said so: that he can take back now. Such
-// a link does not come to life again by that, where new keys had ended it.
+// a link is noted for its user alone, so that new keys end it, whether they come
+// before the closing or after it: the same answer does not bring it to life again.
 func (s *Store) CloseAliases(source, closed string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -240,7 +240,7 @@ func (s *Store) CloseAliases(source, closed string) error {
 	}
 	defer tx.Rollback()
 	if _, err := tx.Exec(`INSERT INTO sub_aliases(source,alias,user_id,since) SELECT ? || user_id, alias, user_id, since FROM sub_aliases
-		WHERE source=? AND since > 0 AND alias IN (SELECT alias FROM sub_aliases WHERE source=?)
+		WHERE source=? AND alias IN (SELECT alias FROM sub_aliases WHERE source=?)
 		ON CONFLICT (source, alias) DO UPDATE SET since=excluded.since`, ended, source, Lent+source); err != nil {
 		return err
 	}

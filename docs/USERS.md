@@ -34,6 +34,10 @@ new keys for every protocol, WireGuard and AmneziaWG too, and all they had befor
 they came from, and every config. Send them the new link. An app that is connected at that moment may stay connected
 until it connects again, and on a server with a WireGuard inbound Xray starts again for the change.
 
+The Telegram proxy (MTProto), and a DNS tunnel whose **Sign-in** is *Open, no password*, have one link for everybody,
+which **New keys** does not change. To cut somebody off there, delete the Telegram proxy and add it again, or set the
+tunnel's sign-in to each user's name and password; everybody needs the new link then.
+
 A Telegram chat that was linked with the old link stays linked, and the page of an old order goes on showing the user's
 link, the new one too. If somebody else had the old link, send the new one another way.
 
