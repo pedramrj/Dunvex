@@ -103,7 +103,14 @@ func noiseFrom(get func(k, def string) string) *protocol.Noise {
 	return &n
 }
 
-func (s *Server) setting(k, def string) string { return s.St.GetSetting(k, def) }
+// setting is a setting, or def when there is none. One that was stored empty is
+// none: its field was emptied, and the page shows the default there.
+func (s *Server) setting(k, def string) string {
+	if v := s.St.GetSetting(k, def); v != "" {
+		return v
+	}
+	return def
+}
 
 // mux is the multiplexing the apps get, nil when the owner keeps it off.
 func (s *Server) mux() *protocol.Mux {
@@ -168,7 +175,8 @@ func directEnv(in *store.Inbound, env protocol.Env) protocol.Env {
 
 // checkTricks checks the anti-censorship settings of a change as they will be
 // used together: the request's values over the saved ones. It tidies in (on or
-// off become "true" or "false") and reports whether anything changed.
+// off become "true" or "false", nothing the default) and reports whether
+// anything changed.
 func (s *Server) checkTricks(in map[string]string) (changed bool, err error) {
 	for _, k := range trickSettings {
 		v, ok := in[k]
@@ -181,6 +189,9 @@ func (s *Server) checkTricks(in map[string]string) (changed bool, err error) {
 		}
 		if k == echNameSetting {
 			v = strings.ToLower(strings.TrimSuffix(v, "."))
+		}
+		if v == "" {
+			v = trickDefaults[k] // an emptied field
 		}
 		in[k] = v
 		changed = changed || v != s.setting(k, trickDefaults[k])

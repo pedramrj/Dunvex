@@ -23,6 +23,10 @@ import (
 
 type obj = map[string]any
 
+// subUpdateHours is how often the apps fetch the subscription, unless the owner
+// sets something else.
+const subUpdateHours = "12"
+
 func (s *Server) serveSub(w http.ResponseWriter, r *http.Request, rest string) {
 	token, format, _ := strings.Cut(rest, "/")
 	u, err := s.St.UserByToken(token)
@@ -74,7 +78,7 @@ func (s *Server) serveSubUser(w http.ResponseWriter, r *http.Request, u *store.U
 	now := time.Now().Unix()
 	title := s.St.GetSetting("sub_title", "Dunvex")
 	w.Header().Set("Subscription-Userinfo", fmt.Sprintf("upload=%d; download=%d; total=%d; expire=%d", u.UsedUp, u.UsedDown, u.DataLimit, u.ExpireAt))
-	w.Header().Set("Profile-Update-Interval", s.St.GetSetting("sub_update_hours", "12"))
+	w.Header().Set("Profile-Update-Interval", s.setting("sub_update_hours", subUpdateHours))
 	w.Header().Set("Profile-Title", "base64:"+base64.StdEncoding.EncodeToString([]byte(title+" · "+u.Name)))
 	w.Header().Set("Profile-Web-Page-Url", s.SubURL(r, u))
 	if sup := s.St.GetSetting("support_url", ""); sup != "" {
