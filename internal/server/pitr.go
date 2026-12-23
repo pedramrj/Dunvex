@@ -275,7 +275,7 @@ func (s *Server) PITRWatch() bool {
 // ("": nothing).
 func archiveNews(was, now pglocal.Archive) string {
 	switch {
-	case now.Begun:
+	case now.Begun, now.State == "on" && (was.State == "paused" || was.State == "off"): // or the owner had it go on
 		return "WAL archiving works now, from a new backup on: a restore to a moment does not reach the changes right before it"
 	case now.State == was.State:
 	case now.State == "fails":

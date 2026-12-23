@@ -133,7 +133,7 @@ func TestTheOwnerIsToldOfAnArchiveThatStopped(t *testing.T) {
 // What the owner is told when the state of the archive changes.
 func TestNewsOfTheArchive(t *testing.T) {
 	on, fails := pglocal.Archive{State: "on"}, pglocal.Archive{State: "fails", Why: "x", Waits: 3 << 20, Free: 5 << 30}
-	stopped, begun := pglocal.Archive{State: "paused", Why: "x"}, pglocal.Archive{State: "on", Begun: true}
+	stopped, off, begun := pglocal.Archive{State: "paused", Why: "x"}, pglocal.Archive{State: "off"}, pglocal.Archive{State: "on", Begun: true}
 	for _, c := range []struct {
 		was, now pglocal.Archive
 		want     string // what it begins with
@@ -145,6 +145,8 @@ func TestNewsOfTheArchive(t *testing.T) {
 		{fails, on, "WAL archiving works again: nothing is missing"},
 		{stopped, begun, "WAL archiving works now, from a new backup on"},
 		{pglocal.Archive{}, begun, "WAL archiving works now, from a new backup on"},
+		{stopped, on, "WAL archiving works now, from a new backup on"}, // dunvex db pitr enable had it go on
+		{off, on, "WAL archiving works now, from a new backup on"}, {on, off, ""}, {pglocal.Archive{}, off, ""},
 	} {
 		if got := archiveNews(c.was, c.now); !strings.HasPrefix(got, c.want) || (got == "") != (c.want == "") {
 			t.Errorf("%s to %s: %q, want %q", c.was.State, c.now.State, got, c.want)
