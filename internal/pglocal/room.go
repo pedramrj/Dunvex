@@ -9,14 +9,15 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/pedramrj/dunvex/internal/util"
 )
 
-// Room is what speaks against a restore to a moment: the disk would be full before its end
-// (nil: there is room, or nobody can tell). PostgreSQL keeps most of the WAL that it
-// replays. When the disk is full by that it goes down and does not start any more, and it
-// cannot go back to what it was either.
+// Room is what speaks against a restore to a moment: the disk would be full before its end,
+// or a part of the WAL is not in the archive (nil: nothing does, or nobody can tell).
+// PostgreSQL keeps most of the WAL that it replays. When the disk is full by that it goes
+// down and does not start any more, and it cannot go back to what it was either.
 func (c Cluster) Room(at int64) error {
 	info, err := c.PITRInfo()
 	if err != nil {
@@ -44,16 +45,9 @@ func (c Cluster) room(at int64, set, follow string, info PITRInfo, wal map[strin
 		return nil
 	}
 	b := info.Backups[i]
-	line, err := strconv.ParseUint(follow, 10, 32)
-	if err != nil { // "current"
-		line = b.line
-	}
-	segs := map[string]int64{}
-	for folder := range wal {
-		if len(folder) == 16 && timeline(folder) == line && folder[8:] >= b.first[8:16] {
-			files, _ := c.files(info.wal + "/" + folder)
-			maps.Copy(segs, files)
-		}
+	segs := c.segments(b, follow, info, wal)
+	if err := c.gap(at, b, segs, size, info, wal); err != nil {
+		return err
 	}
 	// What it no longer needs it clears away late: seen with up to 4 times max_wal_size there.
 	most := int64(2048) // MB, as Tuning sets it
@@ -69,6 +63,48 @@ func (c Cluster) room(at int64, set, follow string, info PITRInfo, wal map[strin
 		"Make room there, or choose a moment sooner after a backup (dunvex db pitr lists them)", util.HumanBytes(need), dir, util.HumanBytes(free))
 }
 
+// segments are the files of the WAL that a restore from a backup finds on the timeline that it
+// follows, and when each was archived.
+func (c Cluster) segments(b PITRBackup, follow string, info PITRInfo, wal map[string]int64) map[string]int64 {
+	line, err := strconv.ParseUint(follow, 10, 32)
+	if err != nil { // "current"
+		line = b.line
+	}
+	segs := map[string]int64{}
+	for folder := range wal {
+		if len(folder) == 16 && timeline(folder) == line && folder[8:] >= b.first[8:16] {
+			files, _ := c.files(info.wal + "/" + folder)
+			maps.Copy(segs, files)
+		}
+	}
+	return segs
+}
+
+// gap says when a restore cannot get to a moment, or could not be undone, since a part of the
+// WAL is not in the archive: PostgreSQL let go of it while that did not work (Watch).
+func (c Cluster) gap(at int64, b PITRBackup, segs map[string]int64, size int64, info PITRInfo, wal map[string]int64) error {
+	when := func(t int64) string { return time.Unix(t, 0).Format("2006-01-02 15:04:05 MST") }
+	if from, _ := hole(b.first, at, segs, size); from > 0 {
+		next := "after the next backup"
+		for _, n := range info.Backups {
+			if !n.Error && n.Stop > at {
+				next = "from " + when(n.Stop) + " on"
+				break
+			}
+		}
+		return fmt.Errorf("no restore: the archive has no WAL from %s on until the backup after it, since archiving did not work then. Choose a moment before that, or %s", when(from), next)
+	}
+	set, follow, _ := c.way(math.MaxInt64, 0, info, wal)
+	i := slices.IndexFunc(info.Backups, func(n PITRBackup) bool { return n.Label == set })
+	if i < 0 || len(info.Backups[i].first) != 24 {
+		return nil
+	}
+	if from, _ := hole(info.Backups[i].first, math.MaxInt64, c.segments(info.Backups[i], follow, info, wal), size); from > 0 {
+		return fmt.Errorf("no restore: the archive has no WAL from %s on until it began again, and no backup since, so a restore that fails could not be undone: take a new backup first (dunvex db pitr backup)", when(from))
+	}
+	return nil
+}
+
 // pause is how long nothing is archived, in seconds, when no segment waits for it any more:
 // where archiving fails, PostgreSQL tries again within a minute.
 const pause = 90
@@ -81,24 +117,54 @@ const pause = 90
 // (archiving did not work for a while, or was slower than the changes) that says little:
 // then it may be in any of those that followed without a pause.
 func replayed(first string, at int64, segs map[string]int64, size int64) int64 {
-	nth := func(name string) int64 { // they are counted in parts of 4 GB
-		part, _ := strconv.ParseInt(name[8:16], 16, 64)
-		n, _ := strconv.ParseInt(name[16:24], 16, 64)
-		return part*(1<<32/size) + n
-	}
-	last, after := nth(first), int64(math.MaxInt64)
-	for _, name := range slices.Sorted(maps.Keys(segs)) {
-		if len(name) <= 24 || name[24] != '-' { // a note on a backup, not a segment and its checksum
-			continue
-		}
+	last, after := nth(first, size), int64(math.MaxInt64)
+	for _, name := range inOrder(segs) {
 		t := segs[name]
 		if t-pause > after {
 			break
 		}
-		last = max(last, nth(name))
+		last = max(last, nth(name, size))
 		if t >= at {
 			after = t
 		}
 	}
-	return last - nth(first) + 1
+	return last - nth(first, size) + 1
+}
+
+// nth counts the segments of the WAL: their names do that in parts of 4 GB.
+func nth(name string, size int64) int64 {
+	part, _ := strconv.ParseInt(name[8:16], 16, 64)
+	n, _ := strconv.ParseInt(name[16:24], 16, 64)
+	return part*(1<<32/size) + n
+}
+
+// inOrder are the segments among the files of the WAL (a segment and its checksum; the others
+// are notes on backups).
+func inOrder(files map[string]int64) (names []string) {
+	for _, name := range slices.Sorted(maps.Keys(files)) {
+		if len(name) > 24 && name[24] == '-' {
+			names = append(names, name)
+		}
+	}
+	return names
+}
+
+// hole is where the WAL from a backup to a moment breaks off: when the last segment before that
+// was archived, and the first one after it (0: it does not).
+func hole(first string, at int64, segs map[string]int64, size int64) (from, to int64) {
+	last := int64(-1)
+	for _, name := range inOrder(segs) {
+		n, t := nth(name, size), segs[name]
+		if n < nth(first, size) {
+			continue
+		}
+		if last >= 0 && n > last+1 {
+			return from, t
+		}
+		if t >= at {
+			return 0, 0
+		}
+		last, from = n, t
+	}
+	return 0, 0
 }
