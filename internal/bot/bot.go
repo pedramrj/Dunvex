@@ -736,10 +736,11 @@ type newUserPlan struct {
 
 // newUserLine reads "name GB days [devices]", in the digits of any keyboard. It
 // is false when a word is no number, or the data or the time is left out: that
-// is not "no limit".
+// is not "no limit". Nor is it when there is a word too many: of "ali 1 000 30"
+// nobody can tell which number is which.
 func newUserLine(text string) (p newUserPlan, ok bool) {
 	f := strings.Fields(text)
-	if len(f) < 3 {
+	if len(f) < 3 || len(f) > 4 {
 		return p, false
 	}
 	n := [3]float64{}
@@ -774,7 +775,9 @@ func (b *Bot) createUser(chat int64, text string) {
 		return
 	}
 	u := b.d.NewUser(name)
-	u.DataLimit, u.IPLimit = int64(p.gb*(1<<30)), p.devices
+	if u.DataLimit, u.IPLimit = int64(p.gb*(1<<30)), p.devices; p.gb > 0 {
+		u.DataLimit = max(u.DataLimit, 1) // 0 is no limit
+	}
 	if p.days > 0 {
 		u.DurationDays = p.days
 		u.ExpireAt = time.Now().Unix() + int64(p.days)*86400
@@ -789,8 +792,13 @@ func (b *Bot) createUser(chat int64, text string) {
 }
 
 func (b *Bot) sendBackup(chat int64) {
-	path := filepath.Join(os.TempDir(), fmt.Sprintf("dunvex-%s.dump", time.Now().Format("20060102-1504")))
-	defer os.Remove(path)
+	dir, err := os.MkdirTemp("", "dunvex-backup-") // its own: two admins may ask in the same minute
+	if err != nil {
+		b.send(chat, "⚠️ "+esc(err.Error()), nil)
+		return
+	}
+	defer os.RemoveAll(dir)
+	path := filepath.Join(dir, fmt.Sprintf("dunvex-%s.dump", time.Now().Format("20060102-1504")))
 	if err := b.d.St.Backup(path); err != nil {
 		b.send(chat, "⚠️ "+esc(err.Error()), nil)
 		return

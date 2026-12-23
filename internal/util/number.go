@@ -8,9 +8,13 @@ import (
 )
 
 // LatinDigits writes the digits of any keyboard as 0 to 9: Persian, Arabic and
-// Burmese ones, and the full width of a Chinese one.
+// Burmese ones, and the full width of a Chinese one. Marks of direction, which are
+// copied along unseen, are left out.
 func LatinDigits(s string) string {
 	return strings.Map(func(r rune) rune {
+		if r >= '\u200b' && r <= '\u200f' || r == '\u061c' || r >= '\u202a' && r <= '\u202e' || r >= '\u2066' && r <= '\u2069' || r == '\ufeff' {
+			return -1
+		}
 		for _, zero := range [...]rune{'۰', '٠', '၀', '０'} {
 			if zero <= r && r <= zero+9 {
 				return '0' + r - zero
@@ -36,8 +40,6 @@ var (
 func ReadNumber(s string) (float64, bool) {
 	s = strings.Map(func(r rune) rune {
 		switch {
-		case r >= '\u200b' && r <= '\u200f', r == '\u061c', r >= '\u202a' && r <= '\u202e', r >= '\u2066' && r <= '\u2069', r == '\ufeff':
-			return -1 // marks of direction that were copied along
 		case unicode.IsSpace(r):
 			return ' '
 		case r == '،':
