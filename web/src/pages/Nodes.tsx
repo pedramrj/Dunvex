@@ -638,13 +638,18 @@ const relayForm = (x?: NodeView): RelayForm => ({
   country: x?.country ?? "", // "": from its address
 });
 
-/** The first of its fields without a number. A shift of 0 moves every port of the relay, and a cap of 0 is none. */
-const relayGap = (f: RelayForm): Key | undefined => firstGap({
-  relayTunnelPort: f.mode === "reverse" ? given(f.port) : 0,
-  bridgePort: f.mode === "bridge" && f.bridge.carriers.some((c) => c.port === null) ? null : 0,
-  bridgeCap: f.mode === "bridge" && f.bridge.carriers.some((c) => c.capMBps === null) ? null : 0,
-  relayShift: given(f.shift),
-});
+/** The first of its fields without a number. A shift of 0 moves every port of the relay, and a cap of 0 is none. The budget and the emergency port may stay empty. */
+const relayGap = (f: RelayForm): Key | undefined => {
+  const { carriers = [], shutdown: sd = {} }: Partial<BridgeSettings> = f.mode === "bridge" ? f.bridge : {};
+  return firstGap({
+    relayTunnelPort: f.mode === "reverse" ? given(f.port) : 0,
+    bridgePort: carriers.some((c) => c.port === null) ? null : 0,
+    bridgeCap: carriers.some((c) => c.capMBps === null) ? null : 0,
+    sdBudget: sd.budgetGb === null || sd.budgetDays === null ? null : 0,
+    sdEmPort: sd.emergencyDomain && sd.emergencyPort === null ? null : 0,
+    relayShift: given(f.shift),
+  });
+};
 
 const relayBody = (f: RelayForm) => ({
   relayTarget: Number(f.target), relayShift: given(f.shift) ?? 0, relayOnly: f.only, relayMode: f.mode, country: f.country,
@@ -669,7 +674,7 @@ function RelayFields({ servers, f, set, region }: { servers: NodeView[]; f: Rela
       </div>
       {f.mode === "reverse" && (
         <label><Label hint={t("relayTunnelPortHint")}>{t("relayTunnelPort")}</Label>
-          <Input type="number" min={1} max={65535} dir="ltr" className="num max-w-40" value={f.port} onChange={(e) => up("port", e.target.value)} /></label>
+          <Input type="number" min={1} max={65535} inputMode="numeric" dir="ltr" className="num max-w-40" value={f.port} onChange={(e) => up("port", e.target.value)} /></label>
       )}
       {f.mode === "bridge" && <BridgeFields bridge={f.bridge} set={(b) => up("bridge", b)} servers={servers} country={formCountry(f, region, regions)} />}
       <label><Label hint={given(f.shift) === null ? <Needed /> : t("relayShiftHint")}>{t("relayShift")}</Label>

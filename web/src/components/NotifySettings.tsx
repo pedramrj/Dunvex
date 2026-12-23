@@ -91,7 +91,7 @@ export function NotifyTab() {
                 <div className={cx("mt-3 ms-[54px] flex flex-wrap items-center gap-x-5 gap-y-3", !r.on && "opacity-60")}>
                   {name === "expiry" && (
                     <span className="inline-flex items-center gap-2 text-[13px] text-ink2">
-                      <Input type="number" min={1} max={30} value={r.days || d.days || 3} aria-label={t("ntDaysBefore")}
+                      <Input type="number" min={1} max={30} inputMode="numeric" value={r.days || d.days || 3} aria-label={t("ntDaysBefore")}
                         onChange={(e) => set(name, { days: Math.max(1, Math.min(30, given(e.target.value) || 3)) })} className="num !h-8 !w-16 text-center" />
                       {t("ntDaysBefore")}
                     </span>
@@ -136,7 +136,7 @@ export function NotifyTab() {
 
       <Panel icon={<Timer className="size-4" />} title={t("ntEvery")}>
         <div className="flex flex-wrap items-center gap-2 text-[13px] text-ink2">
-          <Input type="number" min={15} max={360} step={5} value={every} aria-label={t("ntEvery")}
+          <Input type="number" min={15} max={360} step={5} inputMode="numeric" value={every} aria-label={t("ntEvery")}
             onChange={(e) => setEvery(given(e.target.value) || 30)} onBlur={() => setEvery(Math.max(15, Math.min(360, every)))} className="num !h-9 !w-20 text-center" />
           {t("ntMinutes")}
         </div>

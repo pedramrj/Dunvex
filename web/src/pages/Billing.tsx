@@ -523,7 +523,7 @@ function Wallets() {
   const save = () => {
     if (!adjust || !change) return;
     api(`billing/wallets/${adjust.id}`, { method: "POST", body: { amount: change, note } })
-      .then(() => { toast(t("saved")); setAdjust(null); setAmount(""); setNote(""); load(); })
+      .then(() => { toast(t("saved")); setAdjust(null); load(); })
       .catch((e) => toast(e.message, "error"));
   };
   if (!list) return err ? <ErrorState message={err} onRetry={load} /> : <Skeleton className="h-40" />;
@@ -536,7 +536,7 @@ function Wallets() {
               <span className="flex-1 font-medium" dir="ltr">{w.username}</span>
               <span className="num font-semibold">{m.amount(w.balance)} <span className="text-ink3 font-normal text-[12px]">{m.label()}</span></span>
               <Button size="sm" onClick={() => setHistory(w)}>{t("walletHistory")}</Button>
-              <Button size="sm" onClick={() => setAdjust(w)}>{t("adjustBalance")}</Button>
+              <Button size="sm" onClick={() => { setAmount(""); setNote(""); setAdjust(w); }}>{t("adjustBalance")}</Button>
             </li>
           ))}
         </ul>

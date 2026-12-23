@@ -1629,8 +1629,11 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 			if v == "" {
 				v = subUpdateHours // an emptied field
 			}
+			if v == s.St.GetSetting(k, "") {
+				continue // v1.46.0 stored any text here
+			}
 			if n, err := strconv.Atoi(v); err != nil || n < 0 || n > 8760 {
-				fail(w, 400, "the hours between two updates of a subscription are a number up to 8760")
+				fail(w, 400, "the hours between two updates of a subscription are a whole number up to 8760")
 				return
 			}
 		case "panel_port":

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, ChevronDown, CircleCheck, CircleSlash, CircleX, Globe2, Link2, Plus, Radar, RefreshCw, Server, Sparkles, Trash2 } from "lucide-react";
 import { api, type Field, type Group, type HealthResult, type Inbound, type NodeView, type Preset } from "../lib/api";
-import { given } from "../lib/digits";
+import { given, optional } from "../lib/digits";
 import { ago, bytes, cx, groupColor, groups } from "../lib/format";
 import { msColor, useHealth, worstByInbound } from "../lib/health";
 import { iranByInbound, useIran } from "../lib/iran";
@@ -294,7 +294,7 @@ const shortLabel = (f: Field, lang: string) => {
 
 /** The first field the protocol cannot work without that is still empty. */
 const missingField = (fields: Field[], values: Record<string, any>) =>
-  fields.find((f) => f.required && !String(values[f.key] ?? "").trim());
+  fields.find((f) => f.type === "number" && values[f.key] === null || f.required && !String(values[f.key] ?? "").trim()); // null: a text that is no number
 
 /**
  * Adding a protocol: first which one, line by line, each line saying what it is
@@ -333,12 +333,13 @@ function AddSheet({ open, group, initial, presets, inbounds, nodes, hasDomain, o
 
   const noDomain = !!pick?.needsDomain && hasDomain === false && server === "0";
   const missing = pick ? missingField(pick.fields, params) : undefined;
-  const why = noDomain ? t("needsDomain") : missing ? t("asFillFirst").replace("{field}", shortLabel(missing, lang)) : "";
+  const portNo = optional(port); // empty: the panel picks one
+  const why = noDomain ? t("needsDomain") : portNo === null || missing ? t("asFillFirst").replace("{field}", missing && portNo !== null ? shortLabel(missing, lang) : t("port")) : "";
 
   const submit = () => {
     if (!pick || why) return;
     setBusy(true);
-    api<{ warning?: string }>("inbounds", { body: { preset: pick.id, port: +port || 0, remark, params, nodeId: +server } })
+    api<{ warning?: string }>("inbounds", { body: { preset: pick.id, port: portNo, remark, params, nodeId: +server } })
       .then((r) => { r.warning ? toast(r.warning, "error") : toast(t("saved")); onDone(); })
       .catch((e) => toast(e.message, "error"))
       .finally(() => setBusy(false));
@@ -419,7 +420,7 @@ function AddSheet({ open, group, initial, presets, inbounds, nodes, hasDomain, o
           <div className="grid sm:grid-cols-2 gap-x-3 gap-y-4">
             <label>
               <Label>{t("port")}</Label>
-              <Input type="number" value={port} placeholder={pick.defaultPort ? String(pick.defaultPort) : t("randomPort")} onChange={(e) => setPort(e.target.value)} className="num" />
+              <Input type="number" min={0} inputMode="numeric" value={port} placeholder={pick.defaultPort ? String(pick.defaultPort) : t("randomPort")} onChange={(e) => setPort(e.target.value)} className="num" />
               <span className="block mt-1.5 text-[12px] leading-5 text-ink3">{portHint}</span>
             </label>
             <label>
@@ -453,10 +454,12 @@ function EditSheet({ inbound, preset, nodes, original, onClose, onDone }: { inbo
   const [params, setParams] = useState<Record<string, any>>(inbound.params);
   const [busy, setBusy] = useState(false);
   const missing = missingField(preset.fields, params);
+  const portNo = given(port);
+  const gap = portNo === null ? t("port") : missing && shortLabel(missing, lang);
   const save = () => {
-    if (missing) return;
+    if (gap) return;
     setBusy(true);
-    api<{ warning?: string }>(`inbounds/${inbound.id}`, { method: "PUT", body: { port: +port, remark, params, nodeId: +server, ...(serversChanged ? { servers } : {}) } })
+    api<{ warning?: string }>(`inbounds/${inbound.id}`, { method: "PUT", body: { port: portNo, remark, params, nodeId: +server, ...(serversChanged ? { servers } : {}) } })
       .then((r) => { r.warning ? toast(r.warning, "error") : toast(t("saved")); if (serversChanged) setRev((x) => x + 1); onDone(); })
       .catch((e) => toast(e.message, "error"))
       .finally(() => setBusy(false));
@@ -465,9 +468,9 @@ function EditSheet({ inbound, preset, nodes, original, onClose, onDone }: { inbo
     <Sheet open onClose={onClose} wide title={<span dir="ltr">{preset.name}</span>}
       footer={<>
         <ConfirmButton icon={<Trash2 className="size-4" />} onConfirm={() => api(`inbounds/${inbound.id}`, { method: "DELETE" }).then(() => { onDone(); onClose(); })}>{t("delete")}</ConfirmButton>
-        <span role="status" className="me-auto min-w-0 truncate text-[12.5px] text-ink3">{missing ? t("asFillFirst").replace("{field}", shortLabel(missing, lang)) : ""}</span>
+        <span role="status" className="me-auto min-w-0 truncate text-[12.5px] text-ink3">{gap ? t("asFillFirst").replace("{field}", gap) : ""}</span>
         <Button variant="quiet" onClick={onClose}>{t("cancel")}</Button>
-        <Button variant="primary" loading={busy} disabled={!!missing} onClick={save}>{t("save")}</Button>
+        <Button variant="primary" loading={busy} disabled={!!gap} onClick={save}>{t("save")}</Button>
       </>}>
       <div className="flex flex-col gap-5">
         <p className="text-ink2 text-[13.5px] -mt-1">{lang === "fa" ? preset.descFa : preset.desc}</p>
@@ -487,7 +490,7 @@ function EditSheet({ inbound, preset, nodes, original, onClose, onDone }: { inbo
           </div>
         )}
         <div className="grid grid-cols-2 gap-3">
-          <label><Label>{t("port")}</Label><Input type="number" value={port} onChange={(e) => setPort(e.target.value)} className="num" /></label>
+          <label><Label>{t("port")}</Label><Input type="number" min={0} inputMode="numeric" value={port} onChange={(e) => setPort(e.target.value)} className="num" /></label>
           <label><Label>{t("remark")}</Label><Input value={remark} onChange={(e) => setRemark(e.target.value)} dir="ltr" /></label>
         </div>
         <Params fields={preset.fields} values={params} onChange={setParams} group={preset.group} />
@@ -636,7 +639,7 @@ function Params({ fields, values, onChange, group }: { fields: Field[]; values: 
       <label key={f.key}>
         <Label hint={f.required ? <span className={cx(!String(v ?? "").trim() && "text-warn")}>{t("asRequired")}</span> : undefined}>{label}</Label>
         <div className="flex gap-2">
-          <Input value={v ?? ""} type={f.type === "number" ? "number" : "text"} onChange={(e) => set(f.key, f.type === "number" ? given(e.target.value) ?? 0 : e.target.value)} dir="ltr"
+          <Input value={v ?? ""} type={f.type === "number" ? "number" : "text"} inputMode={f.type === "number" ? "numeric" : undefined} onChange={(e) => set(f.key, f.type === "number" ? optional(e.target.value) : e.target.value)} dir="ltr"
             placeholder={f.type === "secret" || f.key === "publicKey" ? "auto" : f.placeholder ?? ""} aria-required={f.required || undefined} className={f.type === "secret" ? "mono text-[12px] sensitive" : ["path", "serviceName", "shortId"].includes(f.key) ? "sensitive" : ""} />
           {f.key === "sni" && group === "reality" && <SniTest onPick={(d) => onChange({ ...values, sni: d, target: d + ":443" })} />}
         </div>

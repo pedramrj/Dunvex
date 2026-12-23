@@ -90,6 +90,7 @@ export default {
   errTlsFix: "请在“域名”页面检查该域名的证书",
   errPortBusy: "另一个程序占用了该端口",
   errPortBusyFix: "请换一个端口，或停止那个程序",
+  errUpdateHours: "两次更新的间隔小时数请填整数，最大 {max}",
   errDenied: "服务器不允许此操作",
   errReset: "连接在中途断开",
   errAuth: "被拒绝：密钥或令牌错误",

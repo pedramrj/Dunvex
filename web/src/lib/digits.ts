@@ -8,6 +8,9 @@ export const latinDigits = (s: string) => s.replace(/[۰-۹٠-٩၀-၉０-９]/
   return String(c - ZEROS.find((zero) => c >= zero && c <= zero + 9)!);
 });
 
+/** A typed text without what cannot be seen in it: marks of direction that were copied along, and spaces around it. */
+const plain = (text: string) => latinDigits(text).replace(/[\u200b-\u200f\u061c\u202a-\u202e\u2066-\u2069\ufeff]/g, "").trim();
+
 /** The digits of what was typed or pasted (0-9), at most max of them: for a code or a port. An amount would lose its decimal sign here. */
 export const digits = (s: string, max?: number) => latinDigits(s).replace(/\D/g, "").slice(0, max);
 
@@ -19,9 +22,7 @@ export const digits = (s: string, max?: number) => latinDigits(s).replace(/\D/g,
  * and none anywhere else. The server reads the same (internal/util/number.go); test/numbers.json holds both to it.
  */
 export function readNumber(text: string, decimals?: number): number | null {
-  const m = /^([-+]?)([\d., ٬]*)(?:٫(\d*))?$/.exec(latinDigits(text)
-    .replace(/[\u200b-\u200f\u061c\u202a-\u202e\u2066-\u2069\ufeff]/g, "") // marks of direction that were copied along
-    .trim().replace(/\s/g, " ").replace(/^−/, "-").replace(/،/g, ",").replace("/", "٫"));
+  const m = /^([-+]?)([\d., ٬]*)(?:٫(\d*))?$/.exec(plain(text).replace(/\s/g, " ").replace(/^−/, "-").replace(/،/g, ",").replace("/", "٫"));
   if (!m) return null;
   let whole = m[2], part = m[3];
   const at = Math.max(whole.lastIndexOf("."), whole.lastIndexOf(","));
@@ -38,14 +39,21 @@ export function readNumber(text: string, decimals?: number): number | null {
   return Number.isFinite(v) ? v || 0 : null; // no "-0"
 }
 
-/** What a number field hands on: the number in plain digits, "" when there is none. Below 0 is none where least is not, and so is a part of 1 where it counts whole things. */
+/** What a number field hands on for a text that is no number. "" is an empty field, which stands for the default in some places: this one does nowhere. */
+export const NO_NUMBER = "NaN";
+
+/** What a number field hands on: the number in plain digits, "" while it is empty, else NO_NUMBER. Below 0 is none where least is not, and so is a part of 1 where it counts whole things. */
 export function fieldNumber(text: string, least = -Infinity, whole = false): string {
+  if (!plain(text)) return "";
   const v = readNumber(text);
-  return v === null || (v < 0 && least >= 0) || (whole && !Number.isInteger(v)) ? "" : String(v);
+  return v === null || (v < 0 && least >= 0) || (whole && !Number.isInteger(v)) ? NO_NUMBER : String(v);
 }
 
 /** What a number field handed on, for a form: null while there is no number, which is not 0 ("no limit"). */
-export const given = (value: string): number | null => (value === "" ? null : Number(value));
+export const given = (value: string): number | null => (value === "" || value === NO_NUMBER ? null : Number(value));
+
+/** The same for a field that may stay empty, where 0 is the default: null only for a text that is no number. */
+export const optional = (value: string): number | null => (value === "" ? 0 : given(value));
 
 /** The first field without a number, by its name in the texts: it keeps the form from being saved. */
 export const firstGap = <K extends string>(fields: Record<K, number | null>): K | undefined =>
@@ -60,18 +68,25 @@ export function wholeNumber(text: string): number | null {
   return v !== null && v >= 0 && Number.isInteger(v) ? v : null;
 }
 
-/** Gigabytes as a limit in bytes; null without a number, which is not "no limit", or with more than the server counts. */
+/** Gigabytes as a limit in bytes; null without a number, which is not "no limit", or above ten million, which nobody means. */
 export const limitBytes = (gb: number | null): number | null => (gb === null || !(gb >= 0 && gb <= 1e7) ? null : gb && Math.max(1, Math.round(gb * 2 ** 30)));
 
 /** Gigabytes as typed, in bytes, or null. */
 export const gigabytes = (text: string): number | null => limitBytes(readNumber(text));
 
-/** A limit in bytes as a field for gigabytes shows it. It is rounded: who did not touch it keeps the bytes. */
+/** A limit in bytes as a field for gigabytes shows it. It is rounded: who did not touch it keeps the bytes (keptLimit). */
 export const gigabytesText = (bytes: number) => String(+(bytes / 2 ** 30).toFixed(4));
+
+/** The limit of a form that was opened with one: the stored bytes while its field says the same, whatever they are. */
+export const keptLimit = (gb: number | null, opened: number | null, stored: number): number | null => (gb === opened ? stored : limitBytes(gb));
+
+/** What was changed in a form: the fields that are not as it was opened. The others can be different by now (the user was renewed meanwhile), and have to stay so. */
+export const changed = <T extends object>(form: T, opened: T): Partial<T> =>
+  Object.fromEntries(Object.entries(form).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(opened[k as keyof T]))) as Partial<T>;
 
 /** The limits of a plan as typed, for the server; each is null while its field has no number. */
 export const planLimits = (typed: { gb: string; days: string; devices: string }, was: { dataLimit: number }) => ({
-  dataLimit: typed.gb === gigabytesText(was.dataLimit) ? was.dataLimit : gigabytes(typed.gb),
+  dataLimit: keptLimit(readNumber(typed.gb), +gigabytesText(was.dataLimit), was.dataLimit),
   days: wholeNumber(typed.days),
   ipLimit: wholeNumber(typed.devices),
 });
