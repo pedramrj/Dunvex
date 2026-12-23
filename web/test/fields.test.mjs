@@ -25,3 +25,11 @@ test("a number field is the panel's own: a browser takes the digits of its own l
   assert.deepEqual(where(/<input\b[^>]*type="number"/), []);
   assert.deepEqual(where(/rest\.type === "number"\) return <NumberField/).map((at) => at.split(":")[0]), ["components/ui.tsx"]);
 });
+
+test("a window takes the keyboard once, when it opens: the page behind it is drawn anew every few seconds", () => {
+  const effects = pages.flatMap((p) => [...p.text.matchAll(/useEffect\(\(\) => [^]*?\}, \[([^\]]*)\]\)/g)].map((m) => ({ at: p.file, text: m[0], on: m[1] })));
+  const taking = effects.filter((e) => e.text.includes(".focus()"));
+  assert.ok(taking.length > 1, "the effects were not found: " + taking.length);
+  // a function that the page hands in is another one each time: the effect would run again, and 45 typed over 30 became 4530
+  assert.deepEqual(taking.filter((e) => /\bon[A-Z]/.test(e.on)).map((e) => `${e.at}: [${e.on}]`), []);
+});
