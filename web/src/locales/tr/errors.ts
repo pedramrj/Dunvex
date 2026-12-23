@@ -39,6 +39,7 @@ export default {
   errPitrRoomBackFix: "Sunucuda yer açıp yeniden deneyin",
   errMomentUnusable: "Panel, veritabanının o andaki hâlini kullanamadı; veritabanı geri yüklemeden önceki hâline döndürüldü",
   errMomentUnusableFix: "Başka bir an seçin, örneğin daha sonraki bir anı",
+  errMomentPast: "PostgreSQL o anda durmadı; veritabanı geri yüklemeden önceki hâline döndürüldü",
   errMomentSilent: "O andaki veritabanı yanıt vermedi; veritabanı geri yüklemeden önceki hâline döndürüldü",
   errMomentSilentFix: "Sunucunun belleğini ve diskini denetleyin, sonra aynı anı yeniden deneyin",
   errMomentFirst: "Bu geri yükleme yapılmadı, ama bir önceki yapıldı ve veritabanı o önceki anda",

@@ -39,6 +39,7 @@ export default {
   errPitrRoomBackFix: "请在服务器上腾出空间后重试",
   errMomentUnusable: "面板无法使用该时刻的数据库，因此数据库已回到恢复前的状态",
   errMomentUnusableFix: "请选择其他时刻，例如更晚的时刻",
+  errMomentPast: "PostgreSQL 没有停在该时刻，因此数据库已回到恢复前的状态",
   errMomentSilent: "该时刻的数据库没有响应，因此数据库已回到恢复前的状态",
   errMomentSilentFix: "请检查服务器的内存和磁盘，然后再次尝试同一时刻",
   errMomentFirst: "本次恢复没有执行，但上一次恢复已完成，数据库停留在那个更早的时刻",
