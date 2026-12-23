@@ -1550,7 +1550,7 @@ func (s *Server) getSettings(w http.ResponseWriter, r *http.Request) {
 	for _, k := range editableSettings {
 		out[k] = all[k]
 	}
-	defaults := map[string]string{"sub_title": "Dunvex", "sub_update_hours": "12", "block_torrent": "true",
+	defaults := map[string]string{"sub_title": "Dunvex", "sub_update_hours": subUpdateHours, "block_torrent": "true",
 		"cert_mode": "self", "panel_path": s.PanelPath(), "sub_path": s.SubPath(), "sub_info_entry": "true", subFlagsSetting: "true",
 		"ip_pause_minutes": "10", healthHoursSetting: healthDefaultHours, "tg_lang": "fa",
 		"tg_daily_hour": "9", "tg_backup": "true", "tg_user_bot": "true", emergencySetting: "true", clockSetting: "true"}
@@ -1623,6 +1623,14 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 			n, err := strconv.Atoi(v)
 			if err != nil || n < 0 || (k == "tg_daily_hour" && n > 23) || n > 1440 {
 				fail(w, 400, "invalid number for "+k)
+				return
+			}
+		case "sub_update_hours":
+			if v == "" {
+				v = subUpdateHours // an emptied field
+			}
+			if n, err := strconv.Atoi(v); err != nil || n < 0 || n > 8760 {
+				fail(w, 400, "the hours between two updates of a subscription are a number up to 8760")
 				return
 			}
 		case "panel_port":

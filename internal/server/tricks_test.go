@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -184,6 +185,46 @@ func TestTrickSettings(t *testing.T) {
 	}
 	if !strings.Contains(string(xray), srv.St.GetSetting(echKeysSetting, "")) || !strings.Contains(string(sb), `"multiplex"`) || strings.Contains(string(sb), `"brutal"`) {
 		t.Fatalf("server configs:\n%s\n%s", xray, sb)
+	}
+}
+
+// An emptied field is its default, as the page shows it. Stored as nothing, it
+// turned the rest off as well: Brutal, and the streams the owner had chosen.
+func TestEmptySettingsAreTheirDefaults(t *testing.T) {
+	srv, owner, _ := tricksServer(t, false)
+	if code, out := owner.do("PUT", "/settings", map[string]string{"mux": "true", "mux_protocol": "yamux", "mux_streams": "12", "mux_brutal": "true",
+		"mux_up": "", "mux_down": " ", "wg_noise": "true", "wg_noise_count": "", "ech_name": "", "sub_update_hours": ""}); code != 200 {
+		t.Fatalf("settings: %d %v", code, out)
+	}
+	for k, want := range map[string]string{brutalUpSetting: strconv.Itoa(protocol.BrutalUp), brutalDownSetting: strconv.Itoa(protocol.BrutalDown),
+		noiseCountSetting: strconv.Itoa(protocol.NoiseCount), echNameSetting: DefaultECHName, "sub_update_hours": "12"} {
+		if got := srv.St.GetSetting(k, "none"); got != want {
+			t.Errorf("%s is stored as %q, want %q", k, got, want)
+		}
+	}
+	for _, bad := range []string{"abc", "-1", "1.5", "99999"} {
+		if code, _ := owner.do("PUT", "/settings", map[string]string{"sub_update_hours": bad}); code != 400 {
+			t.Errorf("%q hours between two updates: %d", bad, code)
+		}
+	}
+	// what an earlier version stored empty
+	for _, k := range []string{brutalUpSetting, brutalDownSetting, noiseCountSetting, echNameSetting, "sub_update_hours"} {
+		srv.St.SetSetting(k, "")
+	}
+	if m := muxFrom(srv.setting, true); m == nil || m.Protocol != "yamux" || m.Streams != 12 || m.Brutal == nil || m.Brutal.Up != protocol.BrutalUp || m.Brutal.Down != protocol.BrutalDown {
+		t.Errorf("the multiplex with empty rows: %+v", m)
+	}
+	if n := srv.noise(); n == nil || n.Count != protocol.NoiseCount {
+		t.Errorf("the noise with empty rows: %+v", n)
+	}
+	if h := srv.setting(echNameSetting, DefaultECHName); h != DefaultECHName {
+		t.Errorf("the ECH name with an empty row: %q", h)
+	}
+	r := httptest.NewRequest("GET", "/sub/sara-token-0123456789", nil)
+	w := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(w, r)
+	if h := w.Header().Get("Profile-Update-Interval"); h != "12" {
+		t.Errorf("the apps are told to update every %q hours", h)
 	}
 }
 
