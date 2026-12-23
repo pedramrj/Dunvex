@@ -138,7 +138,7 @@ type modal struct {
 	inputs []textinput.Model
 	focus  int
 	onOK   func(m *model, vals []string) tea.Cmd
-	top    int   // the first line in view on a phone
+	top    int   // the first line in view where it has no room for all
 	stand  stand // where its answers are there
 }
 
@@ -186,10 +186,10 @@ type model struct {
 	toastErr bool
 	toastAt  time.Time
 
-	// a phone's page: the section it shows (-1: the list of them), the first line
-	// in view of it and of the palette, what waits for a second tap, the row where
-	// a tap opened the page (0: a key did, or it has been used elsewhere since) and
-	// when a finger was there last
+	// the page: the section it shows (-1: a phone's list of them) and the first
+	// line in view of it and, on a phone, of the palette; there too what waits for
+	// a second tap, the row where a tap opened the page (0: a key did, or it has
+	// been used elsewhere since) and when a finger was there last
 	at, top, ptop int
 	tapped        string
 	from          int
@@ -796,6 +796,13 @@ func (m *model) key(k tea.KeyMsg) tea.Cmd {
 		case "busy":
 			return nil
 		case "help", "show":
+			if m.panes() {
+				_, _, part := m.inBox(m.boxLines())
+				if n := part.by(s); part.all > 0 && n != 0 { // it scrolls
+					md.top = part.top + n
+					return nil
+				}
+			}
 			m.modal = nil
 			return nil
 		case "menu":
@@ -872,6 +879,9 @@ func (m *model) key(k tea.KeyMsg) tea.Cmd {
 			if len(list) > 0 {
 				m.psel = (m.psel + 1) % len(list)
 			}
+			return nil
+		case "pgup", "pgdown":
+			m.command(span{room: m.commandRoom()}.by(s))
 			return nil
 		case "enter":
 			m.palette = false
@@ -963,6 +973,8 @@ func (m *model) key(k tea.KeyMsg) tea.Cmd {
 			m.sec, m.itemSel = section(m.navSel), 0
 		case "enter", "right", "l":
 			m.navFocus = false
+		case "pgup", "pgdown", "home", "end": // from here too these mean the page
+			return m.contentKey(s)
 		}
 		return nil
 	}
@@ -1007,10 +1019,12 @@ func (m *model) contentKey(s string) tea.Cmd {
 			if m.userSel > 0 {
 				m.userSel--
 			}
+			return nil
 		case "down", "j":
 			if m.userSel < total-1 {
 				m.userSel++
 			}
+			return nil
 		case "enter":
 			if list := m.visibleUsers(); m.userSel < len(list) {
 				return m.userActions(list[m.userSel])
@@ -1028,15 +1042,20 @@ func (m *model) contentKey(s string) tea.Cmd {
 			m.logOff += m.logFits(len(m.logs)-1-m.logOff, -1)
 		case "pgdown":
 			m.logOff = max(0, m.logOff-m.logFits(len(m.logs)-m.logOff, 1))
+		case "home":
+			m.logOff = len(m.logs)
 		case "end", "G":
 			m.logOff = 0
 		}
+		return nil
 	case secBackups:
 		switch s {
 		case "up", "k":
 			move(-1, len(m.snap.backups)+1)
+			return nil
 		case "down", "j":
 			move(1, len(m.snap.backups)+1)
+			return nil
 		case "enter", "n":
 			if m.itemSel == 0 || s == "n" {
 				return m.backupNow()
@@ -1046,11 +1065,17 @@ func (m *model) contentKey(s string) tea.Cmd {
 		switch s {
 		case "up", "k":
 			move(-1, len(serviceActions))
+			return nil
 		case "down", "j":
 			move(1, len(serviceActions))
+			return nil
 		case "enter":
 			return m.runService(m.itemSel)
 		}
+	}
+	if m.panes() { // a phone scrolls in its own way
+		_, part := m.sheet()
+		m.roll(part.by(s))
 	}
 	return nil
 }
@@ -1059,16 +1084,13 @@ func (m *model) mouse(e tea.MouseMsg) tea.Cmd {
 	if m.phone() {
 		return m.touch(e)
 	}
-	if m.modal != nil || m.palette {
-		return nil
-	}
 	switch e.Button {
 	case tea.MouseButtonWheelUp:
-		return m.contentKey("up")
+		m.wheel(-1)
 	case tea.MouseButtonWheelDown:
-		return m.contentKey("down")
+		m.wheel(1)
 	case tea.MouseButtonLeft:
-		if e.Action != tea.MouseActionPress {
+		if e.Action != tea.MouseActionPress || m.modal != nil || m.palette {
 			return nil
 		}
 		// the sections start below the header, the frame and an empty line
