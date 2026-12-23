@@ -58,6 +58,7 @@ const rules: Rule[] = [
   [/the restore before this one went through, and the database stays at its moment/i, () => ({ k: "errMomentFirst", fix: "errMomentFirstFix" })],
   [/^the panel could not look at the database as it was at that moment/i, () => ({ k: "errMomentSilent", fix: "errMomentSilentFix" })],
   [/^the panel cannot use the database as it was at that moment/i, () => ({ k: "errMomentUnusable", fix: "errMomentUnusableFix" })],
+  [/^PostgreSQL did not stop at that moment/i, () => ({ k: "errMomentPast", fix: "errPitrReplayFix" })],
   [/the database from before could not be put back(.*there is no copy of it)?/i, (m) => ({ k: "errNotPutBack", fix: m[1] ? "errNotPutBackNoCopy" : "errNotPutBackFix" })],
   [/files of the backup could not be taken out again/i, () => ({ k: "errFilesStay", fix: "errRestoreCutOffFix" })],
   [/^no restore: the database is damaged/i, () => ({ k: "errDamaged", fix: "errDamagedFix" })],
