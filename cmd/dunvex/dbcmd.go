@@ -591,6 +591,8 @@ func installPostgres(home, role string) error {
 // migrateToPostgres imports data.db with the service stopped (when it runs
 // from this home), setting the database up first when there is none.
 func migrateToPostgres(home, dsn string, force bool) error {
+	db, _, _ := paths(home)
+	moved := false // the panel goes on with another database than the one it runs on
 	if dsn != "" {
 		if !store.IsPostgresTarget(dsn) {
 			return errors.New("usage: dunvex db migrate-to-postgres [postgres://user:password@host:5432/database] [--force]")
@@ -603,23 +605,34 @@ func migrateToPostgres(home, dsn string, force bool) error {
 		if err != nil {
 			return err
 		}
+		empty := errors.Is(st.HasOwner(), store.ErrNoOwner)
 		st.Close()
 		if cur := dbTarget(home); cur != "" && cur != dsn {
+			if empty && !force && !util.FileExists(db) && !ownerless(cur) {
+				return fmt.Errorf("the panel is on PostgreSQL already (%s), and the other database is empty: it would start empty there, and ask for a new owner. Nothing was changed. "+
+					"Take it along first: systemctl stop dunvex; dunvex db backup move.dump; DUNVEX_DB='<the new address>' dunvex db restore move.dump; then this command again, and systemctl start dunvex", store.Redact(cur))
+			}
 			fmt.Println("  the database moves from", store.Redact(cur))
+			moved = true
 		}
 		if err := writeDSN(home, dsn); err != nil {
 			return err
 		}
 	}
-	db, _, _ := paths(home)
 	if !util.FileExists(db) && !force {
-		st, err := openStore(home)
-		if err != nil {
-			return err
+		look := func(*os.File) error {
+			st, err := openStore(home)
+			if err != nil {
+				return err
+			}
+			defer st.Close()
+			fmt.Println("• Nothing to move: no data.db here.", engineLine(st))
+			return nil
 		}
-		defer st.Close()
-		fmt.Println("• Nothing to move: no data.db here.", engineLine(st))
-		return nil
+		if moved { // the service still works with the other one
+			return withoutService(home, look)
+		}
+		return look(nil)
 	}
 	return withoutService(home, func(*os.File) error {
 		st, err := openStore(home) // sets PostgreSQL up when needed; imports when it is empty
@@ -638,6 +651,17 @@ func migrateToPostgres(home, dsn string, force bool) error {
 		}
 		return nil
 	})
+}
+
+// ownerless says whether the database at an address is there, and holds no panel that somebody has
+// set up.
+func ownerless(dsn string) bool {
+	st, err := store.Open(dsn)
+	if err != nil {
+		return false
+	}
+	defer st.Close()
+	return errors.Is(st.HasOwner(), store.ErrNoOwner)
 }
 
 func dbBackup(home, file string) error {
