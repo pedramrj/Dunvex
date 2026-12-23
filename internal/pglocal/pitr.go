@@ -7,6 +7,7 @@ package pglocal
 // WAL after the older one) are kept.
 
 import (
+	"bytes"
 	"cmp"
 	_ "embed"
 	"encoding/json"
@@ -72,7 +73,17 @@ func (c Cluster) archiveCommand() string {
 
 // PITREnabled says whether pgBackRest is set up for the cluster.
 func (c Cluster) PITREnabled() bool {
-	return Command("pgbackrest") != "" && exists(ConfPath(c))
+	return Command("pgbackrest") != "" && c.configured()
+}
+
+// configured says whether pgBackRest's config for the cluster is there. One that does not name
+// Dunvex's database is no such one, but theirs: that of a pgBackRest which the owner has set up,
+// and it has the same place.
+func (c Cluster) configured() bool { return exists(ConfPath(c)) && !c.theirs() }
+
+func (c Cluster) theirs() bool {
+	b, err := os.ReadFile(ConfPath(c))
+	return err == nil && len(bytes.TrimSpace(b)) > 0 && !bytes.Contains(b, []byte("["+Stanza+"]"))
 }
 
 func (c Cluster) conf() string {
@@ -165,6 +176,14 @@ func AddPgBackRest() error {
 // comment that names it.
 var place = regexp.MustCompile(`(?m)^(# .*|pg1-(?:path|port)=.*)$`)
 
+// changed says whether the owner has changed something else in the config, which is old.
+func (c Cluster) changed(old []byte) bool {
+	return len(old) > 0 && place.ReplaceAllString(string(old), "") != place.ReplaceAllString(c.conf(), "")
+}
+
+// aside is the name of a config that the owner has changed while it is not in use.
+const aside = ".off"
+
 // WritePITRConf writes pgBackRest's config and makes its folders. What the owner has changed in
 // it since (a bucket, a key, how long backups are kept) stays: there only the place of the
 // database is brought up to date.
@@ -172,8 +191,16 @@ func (c Cluster) WritePITRConf() error {
 	if err := openDir(ConfDir); err != nil {
 		return err
 	}
+	if c.theirs() {
+		return fmt.Errorf("pgBackRest's config %s is not that of Dunvex, which leaves it as it is", ConfPath(c))
+	}
+	if !exists(ConfPath(c)) && exists(ConfPath(c)+aside) {
+		if err := os.Rename(ConfPath(c)+aside, ConfPath(c)); err != nil {
+			return err
+		}
+	}
 	conf := c.conf()
-	if old, err := os.ReadFile(ConfPath(c)); err == nil && len(old) > 0 && place.ReplaceAllString(string(old), "") != place.ReplaceAllString(conf, "") {
+	if old, err := os.ReadFile(ConfPath(c)); err == nil && c.changed(old) {
 		for _, key := range []string{"pg1-path", "pg1-port"} {
 			line := regexp.MustCompile("(?m)^" + key + "=.*$")
 			old = line.ReplaceAllLiteral(old, []byte(line.FindString(conf)))
@@ -226,7 +253,7 @@ func (c *Cluster) EnablePITR(out io.Writer) error {
 		return err
 	}
 	if c.anothers() {
-		return errors.New("this PostgreSQL archives its WAL already, in a way of its own (archive_command, archive_library): it keeps that")
+		return errAnothers
 	}
 	if err := AddPgBackRest(); err != nil {
 		return err
@@ -237,10 +264,12 @@ func (c *Cluster) EnablePITR(out io.Writer) error {
 	}
 	err := c.start(out, true)
 	if err != nil && !was && !c.asked() {
-		os.Remove(ConfPath(*c))
+		c.putAway()
 	}
 	return err
 }
+
+var errAnothers = errors.New("this PostgreSQL archives its WAL already, in a way of its own (archive_command, archive_library): it keeps that")
 
 // Backup takes a backup: full, diff (what changed since the last full) or
 // incr (since the last backup). Backups past the retention go after it.
@@ -280,11 +309,16 @@ type PITRInfo struct {
 	wal string // the folder of this database's WAL in the repository
 }
 
-// PITRInfo reads the repository (pgbackrest info).
+// PITRInfo reads the repository (pgbackrest info). One that is away for a while, such as a bucket,
+// is an error, and not one without a backup.
 func (c Cluster) PITRInfo() (PITRInfo, error) {
 	out, err := c.ask("info", "--output=json")
 	if err != nil {
 		return PITRInfo{}, err
+	}
+	type status struct {
+		Code    int    `json:"code"`
+		Message string `json:"message"`
 	}
 	var raw []struct {
 		Archive []struct {
@@ -306,15 +340,21 @@ func (c Cluster) PITRInfo() (PITRInfo, error) {
 				} `json:"repository"`
 			} `json:"info"`
 		} `json:"backup"`
-		Status struct {
-			Code    int    `json:"code"`
-			Message string `json:"message"`
-		} `json:"status"`
+		Status status `json:"status"`
+		Repo   []struct {
+			Status status `json:"status"`
+		} `json:"repo"`
 	}
 	if err := json.Unmarshal(out, &raw); err != nil || len(raw) == 0 {
 		return PITRInfo{}, fmt.Errorf("pgbackrest info: %v", err)
 	}
 	r := raw[0]
+	if r.Status.Code == 99 { // "other"; the repository itself says what
+		for _, repo := range r.Repo {
+			r.Status = repo.Status
+		}
+		return PITRInfo{}, fmt.Errorf("pgbackrest info: %s", r.Status.Message)
+	}
 	info := PITRInfo{Status: r.Status.Message, Backups: []PITRBackup{}}
 	db := 0 // the last one: before it there may be those that were here earlier (see stanza)
 	for _, a := range r.Archive {
@@ -348,14 +388,32 @@ func (info PITRInfo) newest(wal map[string]int64) (line uint64) {
 
 // PITRSetUp says whether point-in-time recovery was set up here, also where pgBackRest or its
 // config is gone since: then all of the WAL waits for it.
-func (c Cluster) PITRSetUp() bool { return exists(ConfPath(c)) || c.asked() }
+func (c Cluster) PITRSetUp() bool { return c.configured() || c.asked() }
 
-// DisablePITR turns point-in-time recovery off again. What the archive has stays.
-func (c Cluster) DisablePITR() error {
-	if err := c.off(); err != nil {
-		return err
+// DisablePITR turns point-in-time recovery off again. What the archive has stays, and so does a
+// config that the owner has changed, as the file that it names: without its key nobody may be able
+// to read the backups any more.
+func (c Cluster) DisablePITR() (kept string, err error) {
+	if c.anothers() {
+		return "", errAnothers
 	}
-	return removed(ConfPath(c))
+	if err := c.off(); err != nil {
+		return "", err
+	}
+	return c.putAway()
+}
+
+// putAway takes pgBackRest's config away, or puts it aside where the owner has changed it.
+func (c Cluster) putAway() (kept string, err error) {
+	old, _ := os.ReadFile(ConfPath(c))
+	switch {
+	case c.theirs():
+		return "", nil
+	case c.changed(old):
+		kept = ConfPath(c) + aside
+		return kept, os.Rename(ConfPath(c), kept)
+	}
+	return "", removed(ConfPath(c))
 }
 
 func removed(file string) error {
@@ -368,13 +426,18 @@ func removed(file string) error {
 // DropPITR turns it off and deletes its archive too. v1.42 to v1.45 set it up on nodes, where
 // nobody takes the backups that clear old WAL away: it grew there until the disk was full.
 func (c Cluster) DropPITR() error {
-	if err := c.off(); err != nil {
-		return err
+	if !c.anothers() {
+		if err := c.off(); err != nil {
+			return err
+		}
 	}
 	for _, kind := range []string{"archive", "backup"} {
 		if err := os.RemoveAll(filepath.Join(RepoPath(c), kind, Stanza)); err != nil {
 			return err
 		}
+	}
+	if c.theirs() {
+		return nil
 	}
 	return removed(ConfPath(c))
 }
@@ -590,7 +653,8 @@ func ParseTarget(s string) (time.Time, error) {
 // It is all or nothing. One that fails half way is undone, from the same archive,
 // and so is one with whose database the panel cannot work; with an error the
 // cluster is what it was, unless it is Unfinished or Unjudged: then that is still
-// to be done, and p says so. look is what the panel says to a database that came
+// to be done, and p says so. (One that is refused may come after one that nobody had
+// judged yet. When that was a good one the cluster stays there, and the error says so.) look is what the panel says to a database that came
 // back: why it cannot use it (nil: it can), and whether it is sure of that, for a
 // database that does not answer yet may still be a good one. A restore that was
 // cut off (p, kept in home, counts them) goes on with the files it left. hold is
@@ -605,11 +669,12 @@ func (c *Cluster) RestorePITR(home string, p *Pending, hold *os.File, out io.Wri
 	target := time.Unix(p.To, 0)
 	when := target.UTC().Format("2006-01-02 15:04:05-07")
 	var err error
-	goesOn := p.Tries > 1 && c.restored(when)
+	goesOn := p.Tries > 1 && (c.restored(when) || p.AtEnd && c.restored(""))
 	if goesOn {
 		fmt.Fprintln(out, "• Its files are back already: PostgreSQL goes on from them ...")
 	}
-	if goesOn || p.Line > 0 && c.Unjudged() { // or those of the one that this one replaces
+	other := !goesOn && p.Line > 0 && c.Unjudged() // those of the one that this one replaces
+	if goesOn || other {
 		err = c.replay()
 	}
 	switch {
@@ -623,28 +688,43 @@ func (c *Cluster) RestorePITR(home string, p *Pending, hold *os.File, out io.Wri
 	default:
 		err = c.restoreTo(home, p, when, out)
 	}
+	if err == nil { // the moment is there
+		p.Alone = false
+		if p.Tries <= MaxTries {
+			p.Failed = "" // of a try before this one
+		}
+	}
 	undo, unusable := err != nil && c.Unfinished() && p.Begun(), false
 	if err != nil && !undo && c.Ctl("start") == nil { // it may have been stopped for it
 		c.Online = true
 	}
 	if c.Unjudged() {
-		sure, why := true, fmt.Errorf("the look at it was cut off %d times (the service or the server stopped in the middle of it)", p.Tries-1)
-		if p.Failed != "" || p.Tries <= 2*MaxTries {
+		sure, why, cannot := true, fmt.Errorf("the look at it was cut off %d times (the service or the server stopped in the middle of it)", p.Tries-1), "look at"
+		if p.Alone { // it may well be able to, but that is not what the database was
+			why = errors.New("it is that of a backup")
+		} else if p.Failed != "" || p.Tries <= 2*MaxTries {
 			fmt.Fprintln(out, "• Can the panel work with it? ...")
-			sure, why = look()
+			if sure, why = look(); sure {
+				cannot = "use"
+			}
 		}
 		switch {
 		case why == nil && p.Failed != "" && err != nil: // the way back had come to its end before it was cut off
 			err = c.isBack(p, err)
+		case why == nil && other && err != nil:
+			err = fmt.Errorf("%w. The restore before this one went through, and the database stays at its moment (the copy from before that is %s)", err, cmp.Or(p.Safety, "missing"))
 		case why == nil:
 		case !sure && p.Failed == "" && p.Tries < 2*MaxTries:
 			return fmt.Errorf("the database does not answer after the restore: %w", why)
 		default:
 			if err == nil {
 				err = fmt.Errorf("the panel cannot use the database as it was at that moment: %w", why)
+				if cannot != "use" {
+					err = fmt.Errorf("the panel could not look at the database as it was at that moment: %w", why)
+				}
 			}
 			undo, unusable, c.dead = true, true, !sure
-			p.Failed, p.Tries = err.Error(), max(p.Tries, MaxTries) // from here on there is only the way back
+			p.Failed, p.Tries, p.AtEnd = err.Error(), max(p.Tries, MaxTries), false // from here on there is only the way back
 			p.Save(home)
 		}
 	}
@@ -668,7 +748,7 @@ func (c *Cluster) RestorePITR(home string, p *Pending, hold *os.File, out io.Wri
 // standby, nor pass for those of a later restore.
 func (c Cluster) Settle() {
 	c.PSQL("postgres", "ALTER SYSTEM RESET restore_command;\nALTER SYSTEM RESET recovery_target_time;\n"+
-		"ALTER SYSTEM RESET recovery_target_action;\nALTER SYSTEM RESET recovery_target_timeline;\nSELECT pg_reload_conf();\n")
+		"ALTER SYSTEM RESET recovery_target;\nALTER SYSTEM RESET recovery_target_action;\nALTER SYSTEM RESET recovery_target_timeline;\nSELECT pg_reload_conf();\n")
 }
 
 // isBack adds to why a restore failed that the database is what it was before it. PostgreSQL
@@ -792,7 +872,7 @@ func (c *Cluster) restoreTo(home string, p *Pending, when string, out io.Writer)
 			return fmt.Errorf("no restore: %w", err)
 		}
 	}
-	p.Line, p.Back, p.End = line, back, end
+	p.Line, p.Back, p.End, p.AtEnd = line, back, end, false
 	if err := p.Save(home); err != nil {
 		return fmt.Errorf("no restore: %w", err)
 	}
@@ -804,7 +884,36 @@ func (c *Cluster) restoreTo(home string, p *Pending, when string, out io.Writer)
 		// It stops at the first change after the moment, and fails where there is none:
 		// then the end of that timeline is what the database was.
 		fmt.Fprintln(out, "• The archive has no change from after that moment (the database was down): replaying the WAL to its end ...")
+		p.AtEnd = true
+		p.Save(home)
 		err = c.putBack(append(args, "--type=default")...)
+	}
+	return err
+}
+
+// Alone has PostgreSQL run with the files of a backup and nothing else, the newest one that can be put
+// back: where the way back breaks off half way each time (a damaged file, a disk without room for all of
+// the WAL) it has none to start with. What is in that database does not matter: the copy from before the
+// restore takes its place.
+func (c *Cluster) Alone(home string, p *Pending, hold *os.File, out io.Writer) error {
+	c.hold, c.was = hold, p.Line
+	defer func() { c.hold = nil }()
+	info, err := c.PITRInfo()
+	if err != nil {
+		return err
+	}
+	p.Alone = true
+	p.Save(home)
+	err = errors.New("there is no backup")
+	for _, b := range slices.Backward(info.Backups) {
+		if b.Error {
+			continue
+		}
+		fmt.Fprintf(out, "• PostgreSQL gets the files of backup %s, for the copy from before the restore ...\n", b.Label)
+		if err = c.putBack("--set="+b.Label, "--type=immediate", "--target-action=promote", "--recovery-option=recovery_target_timeline=current"); err == nil {
+			return nil
+		}
+		fmt.Fprintln(out, "  !", err)
 	}
 	return err
 }

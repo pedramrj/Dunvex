@@ -53,6 +53,8 @@ const rules: Rule[] = [
   // putting a backup back, or going back to a moment (these three first: the reason follows in them)
   [/the copy from before it is in place now/i, () => ({ k: "errMomentCopy", fix: "errMomentCopyFix" })],
   [/back to what it was before, but not with all of it/i, () => ({ k: "errMomentPartly", fix: "errMomentPartlyFix" })],
+  [/the restore before this one went through, and the database stays at its moment/i, () => ({ k: "errMomentFirst", fix: "errMomentFirstFix" })],
+  [/^the panel could not look at the database as it was at that moment/i, () => ({ k: "errMomentSilent", fix: "errMomentSilentFix" })],
   [/^the panel cannot use the database as it was at that moment/i, () => ({ k: "errMomentUnusable", fix: "errMomentUnusableFix" })],
   [/the database from before could not be put back(.*there is no copy of it)?/i, (m) => ({ k: "errNotPutBack", fix: m[1] ? "errNotPutBackNoCopy" : "errNotPutBackFix" })],
   [/files of the backup could not be taken out again/i, () => ({ k: "errFilesStay", fix: "errRestoreCutOffFix" })],
@@ -70,6 +72,7 @@ const rules: Rule[] = [
   [/the passphrase is missing or wrong/i, () => ({ k: "errPassphrase", fix: "errPassphraseFix" })],
   [/the panel does not run as root on Linux here/i, () => ({ k: "errPitrRoot" })],
   [/the database is not on this server: its own server keeps its backups/i, () => ({ k: "errPitrElsewhere" })],
+  [/^PostgreSQL archives its WAL in a way of its own/i, () => ({ k: "errPitrOthers", fix: "errPitrOthersFix" })],
   [/(pg_\w+) is not installed on this server/i, (m) => ({ k: "errPgTool", fix: "errPgToolFix", v: { core: m[1] } })],
   [/WAL archiving (?:fails now|does not work)|the archive does not say which backup leads/i, () => ({ k: "errPitrArchive", fix: "errPitrArchiveTry" })],
   [/PostgreSQL \S+ (?:stopped while it replayed the WAL|does not answer after the restore)/i, () => ({ k: "errPitrReplay", fix: "errPitrReplayFix" })],

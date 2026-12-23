@@ -74,13 +74,15 @@ esac`,
 case "$q" in
 *pg_is_in_recovery*) [ -e $S/data/recovery.signal ] && echo t || echo f ;;
 *pg_control_checkpoint*) cat $S/data/global/pg_control ;;
-*'RESET recovery_target_time'*) : >$S/data/postgresql.auto.conf ;;
+*'RESET recovery_target_time'*) c=$S/data/postgresql.auto.conf
+	case "$q" in *'RESET recovery_target;'*) : >$c ;; *) grep '^recovery_target = ' $c >$S/left; cat $S/left >$c ;; esac ;;
 *max_wal_size*) [ ! -e $S/max_wal_size ] || cat $S/max_wal_size ;;
 *pg_current_wal_lsn*) [ ! -e $S/lsn ] || cat $S/lsn ;;
 esac`,
-	"pgbackrest": `type= target= set= line= cmd= path=
+	"pgbackrest": `type= target= set= line= option= cmd= path=
 for a; do case "$a" in
 --type=*) type=${a#*=} ;; --target=*) target=${a#*=} ;; --set=*) set=${a#*=} ;; --target-timeline=*) line=${a#*=} ;;
+--recovery-option=recovery_target_timeline=*) line=${a##*=}; option=yes ;;
 --*) ;; *) [ -z "$cmd" ] && cmd=$a || path=$a ;; esac; done
 case "$cmd" in
 info) cat $S/info ;;
@@ -94,7 +96,8 @@ repo-ls) at ls
 repo-get) cat "$S/repo/$path" || exit 55 ;;
 check) did check; [ -e $S/online ] && [ ! -e $S/deaf ] || exit 56; at check ;;
 backup) did backup $type; at backup ;;
-restore) [ ! -e $S/online ] && [ ! -e $S/data/postmaster.pid ] || { echo 'ERROR: [038]: unable to restore while PostgreSQL is running' >&2; exit 38; }
+restore) [ $type != immediate ] || [ -n "$option" ] || { echo "ERROR: [031]: option 'target-timeline' not valid without option 'type' in ('default', 'lsn', 'name', 'standby', 'time', 'xid')" >&2; exit 31; }
+	[ ! -e $S/online ] && [ ! -e $S/data/postmaster.pid ] || { echo 'ERROR: [038]: unable to restore while PostgreSQL is running' >&2; exit 38; }
 	exec 8>$S/restoring; flock -n 8 || { echo 'ERROR: [050]: unable to acquire lock on file' >&2; exit 50; }
 	did restore $type $target
 	echo "$type $set $line" >>$S/way
@@ -103,6 +106,7 @@ restore) [ ! -e $S/online ] && [ ! -e $S/data/postmaster.pid ] || { echo 'ERROR:
 	at restore
 	echo "restore_command = 'x'" >$S/data/postgresql.auto.conf
 	[ $type != time ] || echo "recovery_target_time = '$target'" >>$S/data/postgresql.auto.conf
+	[ $type != immediate ] || echo "recovery_target = 'immediate'" >>$S/data/postgresql.auto.conf
 	touch $S/data/recovery.signal; echo 1 >$S/data/global/pg_control ;; # the backup's timeline
 esac`,
 }

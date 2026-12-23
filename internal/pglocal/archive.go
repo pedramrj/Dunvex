@@ -7,12 +7,14 @@ package pglocal
 // what PostgreSQL has been told, not what pgBackRest's files say.
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -236,7 +238,7 @@ func (c Cluster) push() error {
 
 // Archive is how the archiving of the WAL goes.
 type Archive struct {
-	State string    // "on", "fails" (PostgreSQL keeps the WAL), "paused" (it does not), "off" (it was set up, but PostgreSQL does not archive), or "": there is none
+	State string    // "on", "fails" (PostgreSQL keeps the WAL), "paused" (it does not), "off" (it was set up, but PostgreSQL does not archive), "others" (nor for it, but in a way that somebody else has set up), or "": there is none
 	Since time.Time // when it stopped working
 	Why   string    // and what pgBackRest says about it
 	Waits int64     // how much WAL PostgreSQL keeps for it
@@ -259,7 +261,8 @@ const (
 // Look says how the archiving goes, and has it go on where it can. As long as there is room,
 // the WAL that waits stays: when the cause is gone, nothing is missing. Before the disk is
 // full PostgreSQL lets go of it: the database loses nothing then, but a restore to a moment
-// does not reach the changes since, until the archive begins again with a new backup.
+// does not reach the changes since, until the archive begins again with a new backup. (Where there
+// is no backup that needs it, it goes at once.)
 func (w *Watch) Look(c Cluster, now time.Time) Archive {
 	if a, ok := w.look(c, now); ok { // else PostgreSQL does not answer, which says nothing about its archive
 		w.last = a
@@ -289,8 +292,10 @@ func (c Cluster) archive(now time.Time) (a Archive, full, ok bool) {
 	case f[3] == paused:
 		return Archive{State: "paused", Free: free}, false, true
 	case !strings.Contains(f[3], "--config="+ConfPath(c)+" "):
-		if exists(ConfPath(c)) {
-			a.State = "off"
+		if c.configured() {
+			if a.State = "off"; c.anothers() {
+				a.State = "others"
+			}
 		}
 		return a, false, true
 	}
@@ -311,7 +316,7 @@ func (c Cluster) archive(now time.Time) (a Archive, full, ok bool) {
 func (w *Watch) look(c Cluster, now time.Time) (a Archive, ok bool) {
 	a, full, ok := c.archive(now)
 	switch {
-	case !ok, a.State == "", a.State == "off", a.State == "on" && !full:
+	case !ok, a.State == "", a.State == "off", a.State == "others", a.State == "on" && !full:
 		return a, ok
 	case a.State == "paused":
 		return w.resume(c, now, a.Free), true
@@ -325,9 +330,12 @@ func (w *Watch) look(c Cluster, now time.Time) (a Archive, ok bool) {
 	if err == nil && c.kept() {
 		err = c.stanza()
 	}
-	if !c.kept() {
-		err = c.start(io.Discard, false) // no backup needs what waits: it begins from here
-		a.Begun = err == nil
+	if !c.kept() { // no backup needs what waits: it goes, and the archive begins from here, if there is room
+		if err = c.letGo(); err == nil {
+			a.Free, _ = freeRoom(filepath.Join(c.Data, "pg_wal"))
+			w.tried = time.Time{}
+			return w.resume(c, now, a.Free), true
+		}
 	} else {
 		if err == nil || atWork(err) {
 			err = c.push()
@@ -362,8 +370,8 @@ func (w *Watch) resume(c Cluster, now time.Time, free int64) Archive {
 		return a
 	}
 	w.tried = now
-	if need := c.takes() + spare; free < need {
-		a.Why = fmt.Sprintf("the disk has no room for a new backup: %s is free, and it takes %s", util.HumanBytes(free), util.HumanBytes(need))
+	if why := c.noRoom(); why != "" {
+		a.Why = why
 		return a
 	}
 	switch err := c.start(io.Discard, false); {
@@ -371,10 +379,49 @@ func (w *Watch) resume(c Cluster, now time.Time, free int64) Archive {
 		return Archive{State: "on", Free: free, Begun: true}
 	case atWork(err):
 		w.tried = time.Time{} // it is worth another try soon
+		a.Why = cmp.Or(a.Why, err.Error())
 	default:
 		a.Why = err.Error()
 	}
 	return a
+}
+
+// noRoom is why there is no room for a new backup ("": there is, or nobody can tell). It lies on
+// the disk of the repository, and PostgreSQL's own disk needs some to spare.
+func (c Cluster) noRoom() string {
+	lack := func(dir string, need int64) string {
+		free, ok := freeRoom(dir)
+		if !ok || free >= need {
+			return ""
+		}
+		return fmt.Sprintf("the disk of %s has no room for a new backup: %s is free, and it takes %s", dir, util.HumanBytes(free), util.HumanBytes(need))
+	}
+	why := lack(filepath.Join(c.Data, "pg_wal"), spare)
+	if dir := c.repo(); why == "" && dir != "" {
+		why = lack(dir, c.takes()+spare)
+	}
+	return why
+}
+
+// repo is the folder that pgBackRest keeps the backups in ("": none on this server). The owner may
+// have given it another one, a bucket or another server.
+func (c Cluster) repo() string {
+	conf, _ := os.ReadFile(ConfPath(c))
+	says := func(option string) string {
+		m := regexp.MustCompile(`(?m)^\s*` + option + `\s*=\s*(.*?)\s*$`).FindSubmatch(conf)
+		if m == nil {
+			return ""
+		}
+		return string(m[1])
+	}
+	if kind := says("repo1-type"); kind != "" && kind != "posix" && kind != "cifs" || says("repo1-host") != "" {
+		return ""
+	}
+	dir := cmp.Or(says("repo1-path"), RepoPath(c))
+	for !exists(dir) && dir != filepath.Dir(dir) {
+		dir = filepath.Dir(dir)
+	}
+	return dir
 }
 
 // takes is how much room a new backup needs at most: as much as the last full one, and where

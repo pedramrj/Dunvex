@@ -25,6 +25,9 @@ type Pending struct {
 	// the WAL the last change before it is. (v1.46.0 noted neither.)
 	Back []string `json:"back,omitempty"`
 	End  string   `json:"end,omitempty"`
+
+	AtEnd bool `json:"atEnd,omitempty"` // its files are those of the end of the WAL, which is before the moment: they do not name it
+	Alone bool `json:"alone,omitempty"` // PostgreSQL has the files of a backup alone, and waits for the copy (see Alone)
 }
 
 // MaxTries is how often a restore that is cut off is begun.

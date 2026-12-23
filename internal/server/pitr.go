@@ -68,8 +68,13 @@ func (s *Server) getPITR(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a := c.Archive(time.Now())
-	if a.State == "off" {
+	switch a.State {
+	case "off":
 		v.Reason = "off: PostgreSQL does not archive its WAL: run dunvex db pitr enable on the server"
+	case "others":
+		v.Reason = "PostgreSQL archives its WAL in a way of its own (archive_command), and Dunvex keeps out of that"
+	}
+	if v.Reason != "" {
 		writeJSON(w, 200, v)
 		return
 	}
@@ -233,7 +238,7 @@ func (s *Server) archiveStopped(c pglocal.Cluster) string {
 	case "fails":
 		return cmp.Or(s.archive.last().Why, "PostgreSQL's log says why")
 	case "paused":
-		return cmp.Or(s.archive.last().Why, "it is paused, before the WAL fills the disk")
+		return cmp.Or(s.archive.last().Why, "it is paused, so that the WAL does not fill the disk")
 	}
 	return ""
 }
@@ -275,16 +280,16 @@ func (s *Server) PITRWatch() bool {
 // ("": nothing).
 func archiveNews(was, now pglocal.Archive) string {
 	switch {
-	case now.Begun, now.State == "on" && (was.State == "paused" || was.State == "off"): // or the owner had it go on
+	case now.Begun, now.State == "on" && (was.State == "paused" || was.State == "off" || was.State == "others"): // or the owner had it go on
 		return "WAL archiving works now, from a new backup on: a restore to a moment does not reach the changes right before it"
 	case now.State == was.State:
 	case now.State == "fails":
 		return fmt.Sprintf("WAL archiving does not work: %s. PostgreSQL keeps the WAL for it (%s now, %s free), and the panel tries again every hour",
 			now.Why, util.HumanBytes(now.Waits), util.HumanBytes(now.Free))
 	case now.State == "paused":
-		return fmt.Sprintf("WAL archiving is paused, before the WAL fills the disk: %s. A restore to a moment does not reach the changes from now on; the panel tries again every hour", now.Why)
+		return fmt.Sprintf("WAL archiving is paused, so that the WAL does not fill the disk: %s. A restore to a moment does not reach the changes from now on; the panel tries again every hour", now.Why)
 	case now.State == "on" && was.State != "":
-		return "WAL archiving works again: nothing is missing"
+		return "WAL archiving works again"
 	}
 	return ""
 }
