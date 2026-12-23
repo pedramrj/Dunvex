@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"math"
 	"mime/multipart"
 	"net/http"
 	"os"
@@ -18,6 +19,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"rsc.io/qr"
 
@@ -112,8 +114,8 @@ func (b *Bot) Reload() {
 		api = "https://api.telegram.org"
 	}
 	admins := map[int64]bool{}
-	for _, f := range strings.FieldsFunc(st.GetSetting("tg_admins", ""), func(r rune) bool { return r == ',' || r == ' ' || r == '\n' }) {
-		if id, err := strconv.ParseInt(strings.TrimSpace(f), 10, 64); err == nil {
+	for _, f := range strings.FieldsFunc(util.LatinDigits(st.GetSetting("tg_admins", "")), func(r rune) bool { return unicode.IsSpace(r) || strings.ContainsRune(",;،؛", r) }) {
+		if id, err := strconv.ParseInt(f, 10, 64); err == nil {
 			admins[id] = true
 		}
 	}
@@ -582,10 +584,7 @@ func (b *Bot) onButton(chat, msg int64, data string) {
 		page, _ := strconv.Atoi(arg(parts, 1))
 		b.edit(chat, msg, b.t("users"), b.usersMenu(page, ""))
 	case "new":
-		b.mu.Lock()
-		b.waiting[chat] = "new"
-		b.mu.Unlock()
-		b.send(chat, b.t("ask_new"), nil)
+		b.askNew(chat)
 	case "find":
 		b.mu.Lock()
 		b.waiting[chat] = "find"
@@ -721,34 +720,57 @@ func (b *Bot) userAction(chat, msg, id int64, action string) {
 	b.edit(chat, msg, b.userText(u, true), b.userMenu(u))
 }
 
-// createUser parses "name [GB] [days] [devices]".
-func (b *Bot) createUser(chat int64, text string) {
+// newUserPlan is a user as an admin asks for them in one line (0 = no limit).
+type newUserPlan struct {
+	name          string
+	gb            float64
+	days, devices int
+}
+
+// newUserLine reads "name [GB] [days] [devices]", in the digits of any keyboard.
+// It is false when a word is no number: that is not "no limit".
+func newUserLine(text string) (p newUserPlan, ok bool) {
 	f := strings.Fields(text)
 	if len(f) == 0 {
-		b.send(chat, b.t("ask_new"), nil)
+		return p, false
+	}
+	n := [3]float64{}
+	for i := range min(len(f)-1, len(n)) {
+		if n[i], ok = util.ReadNumber(f[i+1]); !ok || i > 0 && n[i] != math.Trunc(n[i]) {
+			return p, false
+		}
+	}
+	if n[0] > 1<<20 || n[1] > 3650 || n[2] > 100 { // a petabyte; the others as in the panel
+		return p, false
+	}
+	return newUserPlan{f[0], n[0], int(n[1]), int(n[2])}, true
+}
+
+// askNew says how to write a new user and takes the next message for one.
+func (b *Bot) askNew(chat int64) {
+	b.mu.Lock()
+	b.waiting[chat] = "new"
+	b.mu.Unlock()
+	b.send(chat, b.t("ask_new"), nil)
+}
+
+func (b *Bot) createUser(chat int64, text string) {
+	p, ok := newUserLine(text)
+	if !ok {
+		b.askNew(chat)
 		return
 	}
-	name := util.SanitizeName(f[0])
+	name := util.SanitizeName(p.name)
 	if name == "" {
 		b.send(chat, b.t("bad_name"), nil)
 		return
 	}
-	num := func(i int) float64 {
-		if i >= len(f) {
-			return 0
-		}
-		v, _ := strconv.ParseFloat(f[i], 64)
-		return v
-	}
 	u := b.d.NewUser(name)
-	if gb := num(1); gb > 0 {
-		u.DataLimit = int64(gb * (1 << 30))
+	u.DataLimit, u.IPLimit = int64(p.gb*(1<<30)), p.devices
+	if p.days > 0 {
+		u.DurationDays = p.days
+		u.ExpireAt = time.Now().Unix() + int64(p.days)*86400
 	}
-	if days := int(num(2)); days > 0 {
-		u.DurationDays = days
-		u.ExpireAt = time.Now().Unix() + int64(days)*86400
-	}
-	u.IPLimit = int(num(3))
 	if err := b.d.St.CreateUser(u); err != nil {
 		b.send(chat, "⚠️ "+esc(err.Error()), b.backMenu())
 		return

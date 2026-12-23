@@ -7,7 +7,8 @@ import { api, qrURL, saveText, type ConfigEntry, type Event, type Inbound, type 
 import { TagChip, TagInput, TagList, hasTag, normalizeTag, sameTag } from "../components/Tags";
 import { GB, ago, bytes, clock, copyText, cx, date, regionName, speed } from "../lib/format";
 import { operatorName } from "../lib/operators";
-import { useI18n, type Lang } from "../lib/i18n";
+import { gigabytesText } from "../lib/digits";
+import { useI18n, type Key, type Lang } from "../lib/i18n";
 import { useMoney } from "../lib/money";
 import { LangSelect, ZoneSelect } from "../components/LangPicker";
 import {  Avatar, Badge, Button, Chip, ChipSelect, ConfirmButton, CopyField, Dialog, Dot, Empty, ErrorState, IconButton, Input, KV, Label, Meter, Panel, Ring, ringColor, Segmented, Select, Sheet,
@@ -495,8 +496,9 @@ function UserRow({ u, checked, onCheck, onQr, onCopy, onTag, activeTags, viewOnl
 interface FormState {
   name: string;
   count: number;
-  gb: number;
-  days: number;
+  // as typed: null is a field without a number, which is not 0 (no limit)
+  gb: number | null;
+  days: number | null;
   startOnFirstUse: boolean;
   resetPeriod: User["resetPeriod"];
   inboundIds: number[];
@@ -520,7 +522,7 @@ function UserForm({ open, onClose, onSaved, user, tagSuggest = [] }: { open: boo
   const init = (): FormState =>
     user
       ? {
-          name: user.name, count: 1, gb: user.dataLimit > 0 ? +(user.dataLimit / GB).toFixed(2) : 0, days: user.daysLeft ?? 0,
+          name: user.name, count: 1, gb: +gigabytesText(user.dataLimit), days: user.daysLeft ?? 0,
           startOnFirstUse: user.status === "pending", resetPeriod: user.resetPeriod, inboundIds: user.inboundIds, note: user.note, ipLimit: user.ipLimit,
           tags: user.tags ?? [], lang: user.lang ?? "", tz: user.tz ?? "", region: user.region ?? "",
         }
@@ -551,9 +553,13 @@ function UserForm({ open, onClose, onSaved, user, tagSuggest = [] }: { open: boo
   const set = <K extends keyof FormState>(k: K, v: FormState[K]) => setF((x) => ({ ...x, [k]: v }));
 
   const chosen = plans.find((p) => p.id === planId);
+  const gap: Key | undefined = chosen ? undefined : f.gb === null ? "dataLimit" : f.days === null || !Number.isInteger(f.days) ? "duration" : undefined; // a plan brings its own
   const submit = () => {
+    if (gap) return;
     setBusy(true);
-    const body: Record<string, unknown> = { name: f.name, dataLimit: Math.round(f.gb * GB), resetPeriod: f.resetPeriod, note: f.note, ipLimit: f.ipLimit, tags: f.tags, lang: f.lang, tz: f.tz };
+    const body: Record<string, unknown> = { name: f.name, resetPeriod: f.resetPeriod, note: f.note, ipLimit: f.ipLimit, tags: f.tags, lang: f.lang, tz: f.tz };
+    // a limit nobody touched stays as it is, to the byte
+    if (!user || f.gb !== init().gb) body.dataLimit = Math.round((f.gb ?? 0) * GB);
     if (isAdmin) body.inboundIds = f.inboundIds;
     if (regions) body.region = f.region;
     if (!user || daysTouched) {
@@ -571,8 +577,9 @@ function UserForm({ open, onClose, onSaved, user, tagSuggest = [] }: { open: boo
   return (
     <Sheet open={open} onClose={onClose} wide title={user ? t("edit") : t("newUser")} sub={user ? <span dir="ltr">{user.name}</span> : undefined}
       footer={<>
-        {!user && <span className="hidden sm:block me-auto min-w-0 text-[12.5px] text-ink3 truncate"><bdi dir="ltr" className="text-ink">{f.name || "…"}</bdi>{sep}{f.gb > 0 ? (f.gb >= 1024 ? `${n(f.gb / 1024)} ${t("tbUnit")}` : `${n(f.gb)} ${t("gb")}`) : t("unlimited")}{sep}{f.days > 0 ? (f.days === 365 ? t("oneYear") : `${n(f.days)} ${t("days", f.days)}`) : t("never")}<span className="hidden sm:inline">{sep}<kbd className="mono">Ctrl ↵</kbd></span></span>}
-        <Button variant="quiet" onClick={onClose}>{t("cancel")}</Button><Button variant="primary" loading={busy} onClick={submit}>{user ? t("save") : t("createShare")}</Button></>}>
+        {!user && <span className="hidden sm:block me-auto min-w-0 text-[12.5px] text-ink3 truncate"><bdi dir="ltr" className="text-ink">{f.name || "…"}</bdi>{sep}{f.gb ? (f.gb >= 1024 ? `${n(f.gb / 1024)} ${t("tbUnit")}` : `${n(f.gb)} ${t("gb")}`) : f.gb === 0 ? t("unlimited") : "…"}{sep}{f.days ? (f.days === 365 ? t("oneYear") : `${n(f.days)} ${t("days", f.days)}`) : f.days === 0 ? t("never") : "…"}<span className="hidden sm:inline">{sep}<kbd className="mono">Ctrl ↵</kbd></span></span>}
+        {gap && <span role="status" className={cx("min-w-0 truncate text-[12.5px] text-ink3", user && "me-auto")}>{t("asFillFirst").replace("{field}", t(gap))}</span>}
+        <Button variant="quiet" onClick={onClose}>{t("cancel")}</Button><Button variant="primary" loading={busy} disabled={!!gap} onClick={submit}>{user ? t("save") : t("createShare")}</Button></>}>
       <div className="flex flex-col gap-5" onKeyDown={(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); submit(); } }}>
         <FormSection title={t("general")}>
           <div className="grid grid-cols-[1fr_100px] gap-3">
@@ -608,17 +615,17 @@ function UserForm({ open, onClose, onSaved, user, tagSuggest = [] }: { open: boo
         {mustPlan && plans.length === 0 && <div className="rounded-2xl border border-warn/40 bg-warn/[.08] px-4 py-3 text-[13px]">{t("noPlans")}</div>}
 
         {!chosen && <FormSection title={t("volumeTime")}>
-          <Label hint={f.gb > 0 ? `${n(f.gb)} ${t("gb")}` : t("unlimited")}>{t("dataLimit")}</Label>
-          <Segmented value={[10, 30, 50, 100, 200, 500, 1024, 0].includes(f.gb) ? f.gb : -1} onChange={(v) => v >= 0 && set("gb", v)}
+          <Label hint={f.gb === null ? <span className="text-warn">{t("asRequired")}</span> : f.gb > 0 ? `${n(f.gb)} ${t("gb")}` : t("unlimited")}>{t("dataLimit")}</Label>
+          <Segmented value={f.gb !== null && [10, 30, 50, 100, 200, 500, 1024, 0].includes(f.gb) ? f.gb : -1} onChange={(v) => v >= 0 && set("gb", v)}
             options={[10, 30, 50, 100, 200, 500].map((g) => ({ value: g, label: `${n(g)} ${t("gb")}` })).concat([{ value: 1024, label: `${n(1)} ${t("tbUnit")}` }, { value: 0, label: t("unlimited") }])} />
-          <Input type="number" min={0} step="0.5" value={f.gb} onChange={(e) => set("gb", Math.max(0, +e.target.value || 0))} className="num mt-2 max-w-40" aria-label={t("gb")} />
+          <Input type="number" min={0} value={f.gb ?? ""} onChange={(e) => set("gb", e.target.value === "" ? null : Math.max(0, +e.target.value))} className="num mt-2 max-w-40" aria-label={t("gb")} />
 
           <div className="mt-5">
-            <Label hint={f.days > 0 ? `${n(f.days)} ${t("days", f.days)}` : t("never")}>{t("duration")}</Label>
-            <Segmented value={[7, 30, 60, 90, 180, 365, 0].includes(f.days) ? f.days : -1} onChange={(v) => { if (v >= 0) { set("days", v); setDaysTouched(true); } }}
+            <Label hint={f.days === null ? <span className="text-warn">{t("asRequired")}</span> : f.days > 0 ? `${n(f.days)} ${t("days", f.days)}` : t("never")}>{t("duration")}</Label>
+            <Segmented value={f.days !== null && [7, 30, 60, 90, 180, 365, 0].includes(f.days) ? f.days : -1} onChange={(v) => { if (v >= 0) { set("days", v); setDaysTouched(true); } }}
               options={[7, 30, 60, 90, 180].map((d) => ({ value: d, label: `${n(d)} ${t("days", d)}` })).concat([{ value: 365, label: t("oneYear") }, { value: 0, label: t("never") }])} />
-            <Input type="number" min={0} value={f.days} onChange={(e) => { set("days", Math.max(0, +e.target.value || 0)); setDaysTouched(true); }} className="num mt-2 max-w-40" aria-label={t("days")} />
-            {f.days > 0 && (!user || user.firstUseAt === 0) && (
+            <Input type="number" min={0} inputMode="numeric" value={f.days ?? ""} onChange={(e) => { set("days", e.target.value === "" ? null : Math.max(0, +e.target.value)); setDaysTouched(true); }} className="num mt-2 max-w-40" aria-label={t("days")} />
+            {!!f.days && (!user || user.firstUseAt === 0) && (
               <div className="mt-3"><Toggle checked={f.startOnFirstUse} onChange={(v) => { set("startOnFirstUse", v); setDaysTouched(true); }} label={t("startOnFirst")} /></div>
             )}
           </div>

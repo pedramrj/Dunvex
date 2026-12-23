@@ -4,7 +4,7 @@
 
 import { useMemo } from "react";
 import { useSession } from "../App";
-import { latinDigits } from "./digits";
+import { readAmount } from "./digits";
 import { useI18n } from "./i18n";
 import { numberTag, type Lang } from "./langs";
 
@@ -81,19 +81,21 @@ export function amountText(v: number, c: Currency, lang: Lang): string {
 /** An amount for a file: no grouping, a dot before the decimals ("150000", "5.50"). */
 export const plainAmount = (v: number, c: Currency) => (c.decimals ? (v / 10 ** c.decimals).toFixed(c.decimals) : String(v));
 
-/** An amount for an input field, in Latin digits: 150000 → "150,000", 550 → "5.50". */
+/** An amount for an input field, in Latin digits: 150000 → "150000", 550 → "5.50". Without grouping: who deletes a zero of "150,000" would leave "150,00". */
 export function inputText(v: number, c: Currency): string {
   if (!v) return "";
   const div = 10 ** c.decimals;
-  return (v / div).toLocaleString("en-US", { minimumFractionDigits: v % div ? c.decimals : 0, maximumFractionDigits: c.decimals });
+  return (v / div).toLocaleString("en-US", { useGrouping: false, minimumFractionDigits: v % div ? c.decimals : 0, maximumFractionDigits: c.decimals });
 }
 
-/** What someone typed, in the currency's smallest unit: "5.5" → 550 (any digits, either decimal mark). */
-export function parseAmount(text: string, c: Currency): number {
-  const s = latinDigits(text).replace(/[٫,](?=\d{1,2}$)/, ".").replace(/[^\d.]/g, "");
-  const [i, f = ""] = s.split(".");
-  const frac = c.decimals ? (f + "0".repeat(c.decimals)).slice(0, c.decimals) : "";
-  return Math.max(0, parseInt((i || "0") + frac, 10) || 0);
+/**
+ * What someone typed, in the currency's smallest unit: "5.5" → 550 (any digits, either decimal mark), 0 for an
+ * empty field. null for what is no amount, which must not be sent: the server would read it as 0. A negative one
+ * is none either, unless the field takes them (signed).
+ */
+export function parseAmount(text: string, c: Currency, signed = false): number | null {
+  const v = readAmount(text, c.decimals);
+  return v !== null && v < 0 && !signed ? null : v;
 }
 
 /** The shop's money in the reader's language, for components. */

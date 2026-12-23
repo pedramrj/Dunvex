@@ -1,6 +1,7 @@
-import { createContext, forwardRef, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from "react";
+import { createContext, forwardRef, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type ChangeEvent, type InputHTMLAttributes, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { AlertTriangle, Check, Copy, Eye, EyeOff, GripVertical, Loader2, RefreshCw, X } from "lucide-react";
+import { plainNumber, readNumber } from "../lib/digits";
 import { copyText, cx, nf, statusMeta } from "../lib/format";
 import { useI18n } from "../lib/i18n";
 import { isRTL, percentParts, perSecondOf, unitsOf } from "../lib/langs";
@@ -91,7 +92,7 @@ export function Label({ children, hint }: { children: ReactNode; hint?: ReactNod
 }
 
 const fieldCls =
-  "w-full h-11 rounded-xl bg-rail border border-hair px-3.5 text-ink placeholder:text-ink3/80 outline-none transition-[border-color,box-shadow] duration-150 focus:border-primary2/70 focus:shadow-[0_0_0_4px_color-mix(in_oklab,var(--primary)_16%,transparent)] focus-visible:outline-none disabled:opacity-50";
+  "w-full h-11 rounded-xl bg-rail border border-hair px-3.5 text-ink placeholder:text-ink3/80 outline-none transition-[border-color,box-shadow] duration-150 focus:border-primary2/70 focus:shadow-[0_0_0_4px_color-mix(in_oklab,var(--primary)_16%,transparent)] focus-visible:outline-none disabled:opacity-50 aria-invalid:border-bad/60";
 
 /** The look of a field for a box that holds other things (chips and an input):
  * the same surface as Input, lit when anything inside has focus. */
@@ -102,8 +103,30 @@ export function Input({ className, ...rest }: InputHTMLAttributes<HTMLInputEleme
   // a hint in Persian or Arabic, in a field whose value is Latin (an address, a
   // key), keeps its own direction and letters until something is typed
   const hint = /[\u0590-\u08ff]/.test(rest.placeholder ?? "");
+  const look = cx(fieldCls, hint && "rtl-hint", className);
+  if (rest.type === "number") return <NumberField {...rest} className={look} />;
   // panel fields are names, addresses, ports and codes: no spellcheck squiggles
-  return <input spellCheck={false} {...rest} className={cx(fieldCls, hint && "rtl-hint", className)} />;
+  return <input spellCheck={false} {...rest} className={look} />;
+}
+
+/**
+ * A field for a number, from any keyboard. A browser's own takes the digits of one language and hands on "" for
+ * the others, which then counts as 0; it reads 50,5 as 505, and the mouse wheel changes it. This one hands on what
+ * a browser's does, the number in plain digits or "" when there is none, and marks a text that is no number.
+ */
+function NumberField({ type: _type, min, max: _max, step: _step, value, inputMode, onChange, onBlur, ...rest }: InputHTMLAttributes<HTMLInputElement>) {
+  const [typed, setTyped] = useState<string | null>(null); // as it was typed, until the field is left
+  const wrong = typed !== null && typed.trim() !== "" && readNumber(typed) === null;
+  return (
+    <input spellCheck={false} autoComplete="off" {...rest} type="text"
+      inputMode={inputMode ?? (Number(min) < 0 ? undefined : "decimal")} // a phone's number keys have no minus sign
+      value={typed ?? value ?? ""} aria-invalid={wrong || undefined}
+      onChange={(e) => {
+        setTyped(e.target.value);
+        onChange?.({ ...e, target: { value: plainNumber(e.target.value) } } as ChangeEvent<HTMLInputElement>);
+      }}
+      onBlur={(e) => { setTyped(null); onBlur?.(e); }} />
+  );
 }
 
 export const Textarea = forwardRef<HTMLTextAreaElement, React.TextareaHTMLAttributes<HTMLTextAreaElement>>(function Textarea({ className, ...rest }, ref) {

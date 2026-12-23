@@ -173,7 +173,7 @@ function Schedule({ info, locked, onSaved }: { info: BackupInfo; locked: boolean
   const [busy, setBusy] = useState(false);
   const save = (extra: Record<string, unknown> = {}) => {
     setBusy(true);
-    return api<BackupInfo>("backups/settings", { method: "PUT", body: { hours: +hours, keep: +keep || 14, telegram: tg, ...(pass ? { passphrase: pass } : {}), ...extra } })
+    return api<BackupInfo>("backups/settings", { method: "PUT", body: { hours: +hours, keep: +keep, telegram: tg, ...(pass ? { passphrase: pass } : {}), ...extra } })
       .then((r) => { onSaved(r); setPass(""); toast(t("saved")); })
       .catch((e) => toast(e.message, "error")).finally(() => setBusy(false));
   };
