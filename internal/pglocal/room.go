@@ -115,8 +115,8 @@ func (c Cluster) gap(at int64, b PITRBackup, line uint64, size int64, info PITRI
 	if from, _ := hole(b.first, at, c.segments(b, b.line, line, info, wal), size); from > 0 {
 		next := "after the next backup"
 		for _, n := range info.Backups {
-			if !n.Error && n.Stop > at {
-				next = "from " + when(n.Stop) + " on"
+			if !n.Error && n.Stop >= at {
+				next = "from " + when(n.Stop+1) + " on"
 				break
 			}
 		}

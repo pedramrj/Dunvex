@@ -1,12 +1,14 @@
 package pglocal
 
 import (
+	"bytes"
 	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"syscall"
@@ -308,45 +310,62 @@ func TestSomebodyElsesArchiveStays(t *testing.T) {
 	}
 }
 
+// A restore by hand leaves pgBackRest's restore_command in PostgreSQL's settings: that is no archive.
+func TestARestoreByHandIsNoArchive(t *testing.T) {
+	s := newArchiveServer(t)
+	s.put("data/postgresql.auto.conf", "restore_command = 'pgbackrest --config="+ConfPath(s.c)+" --stanza=dunvex archive-get %f \"%p\"'\n")
+	if s.c.PITRSetUp() {
+		t.Error("it passes for an archive that is set up")
+	}
+}
+
 // An owner may have an archive of their own since then, also with a pgBackRest of their own, whose
-// config is in the same place. To turn ours off leaves that alone.
+// config is in the same place. To turn ours off leaves that alone, and so does the panel's watch.
 func TestSomebodyElsesArchiveIsNotTurnedOff(t *testing.T) {
 	const theirs = "[global]\nrepo1-path=/backup\nrepo1-cipher-pass=KEY\n\n[main]\npg1-path=/data\n"
-	for name, conf := range map[string]string{"beside the config of Dunvex": "", "with a pgBackRest of their own": theirs} {
+	for name, c := range map[string]struct{ conf, command string }{
+		"beside the config of Dunvex":                {"", "wal-g wal-push %p"},
+		"with a pgBackRest of their own":             {theirs, "wal-g wal-push %p"},
+		"with a pgBackRest that is told that config": {theirs, "pgbackrest --config=CONF --stanza=main archive-push %p"},
+	} {
 		t.Run(name, func(t *testing.T) {
-			s := newArchiveServer(t)
+			s, conf := newArchiveServer(t), c.conf
 			s.on()
 			if conf != "" {
 				os.WriteFile(ConfPath(s.c), []byte(conf), 0o640)
 			}
+			command := strings.Replace(c.command, "CONF", ConfPath(s.c), 1)
 			for _, d := range []string{"auto", "now"} {
-				s.put(d+"/archive_command", "wal-g wal-push %p")
+				s.put(d+"/archive_command", command)
 			}
 			s.c.PSQL("postgres", "SELECT 1;\n")
+			s.did()
 			stays := func(what string) {
 				t.Helper()
-				if cmd, on := s.read("now/archive_command"), s.read("auto/archive_mode"); cmd != "wal-g wal-push %p" || on != "on" {
+				if cmd, on := s.read("now/archive_command"), s.read("auto/archive_mode"); cmd != command || on != "on" {
 					t.Errorf("%s: PostgreSQL archives with %q, and from its next start on: %s", what, cmd, on)
 				}
 				if b, _ := os.ReadFile(ConfPath(s.c)); conf != "" && string(b) != conf {
 					t.Errorf("%s: their config says\n%s", what, b)
 				}
 			}
-			if a := s.c.Archive(time.Now()); conf == "" && a.State != "others" || conf != "" && a.State != "" {
-				t.Errorf("the archive: %+v", a)
+			s.waits(2, huge, time.Hour) // it does not get through, and the disk is filling: that is theirs to see to
+			s.put("now/archived", "0")
+			if a := new(Watch).Look(s.c, time.Now()); conf == "" && a.State != "others" || conf != "" && a.State != "" || s.waiting() != 2 || s.did() != "" {
+				t.Errorf("the archive: %+v, %d wait", a, s.waiting())
 			}
+			stays("looked at")
 			if err := s.c.EnablePITR(io.Discard); err == nil {
 				t.Error("turned on: nobody says why not")
 			}
 			stays("turned on")
-			if conf == "" {
-				if _, err := s.c.DisablePITR(); err == nil || !strings.Contains(err.Error(), "in a way of its own") {
-					t.Errorf("turned off: %v", err)
-				}
-				stays("turned off")
-			} else if s.c.PITRSetUp() || s.c.PITREnabled() {
+			if conf != "" && (s.c.PITRSetUp() || s.c.PITREnabled()) {
 				t.Error("their pgBackRest passes for that of Dunvex")
 			}
+			if _, err := s.c.DisablePITR(); err == nil || !strings.Contains(err.Error(), "in a way of its own") {
+				t.Errorf("turned off: %v", err)
+			}
+			stays("turned off")
 			if err := s.c.DropPITR(); err != nil || exists(s.path("repo/archive/dunvex")) || conf == "" && exists(ConfPath(s.c)) {
 				t.Errorf("dropped: %v, and the archive of Dunvex is there: %v", err, exists(s.path("repo/archive/dunvex")))
 			}
@@ -428,6 +447,45 @@ func TestTheArchiveOfTheDatabaseBefore(t *testing.T) {
 		}
 		if !s.c.kept() {
 			t.Errorf("%s: this database has no backup", what)
+		}
+	}
+}
+
+// The archive is in a bucket, or on another server: the database that it belongs to may be one that is still
+// at work, where somebody took its config along to a new server. Taken over, that one could not archive any
+// more, and its backups would go. So its owner has to say it.
+func TestTheArchiveOfAnotherServer(t *testing.T) {
+	for what, option := range map[string]string{"a bucket": "repo1-type=s3", "another server": "repo1-host=10.0.0.9", "another folder": "repo1-path=/mnt/nas", "a second one": "repo2-path=/mnt/nas"} {
+		s := newArchiveServer(t)
+		theirs := func() {
+			if err := s.c.WritePITRConf(); err != nil {
+				t.Fatal(err)
+			}
+			b, _ := os.ReadFile(ConfPath(s.c))
+			b = regexp.MustCompile("(?m)^repo1-path=.*$").ReplaceAll(b, []byte("$0\n"+option))
+			if strings.HasPrefix(option, "repo1-path") {
+				b = bytes.Replace(b, []byte("repo1-path="+s.path("repo")+"\n"), nil, 1)
+			}
+			os.WriteFile(ConfPath(s.c), b, 0o644)
+			s.other()
+		}
+		theirs()
+		err := s.c.EnablePITR(io.Discard)
+		if err == nil || !strings.Contains(err.Error(), "stanza-upgrade") || !strings.Contains(err.Error(), "repo1-path") || !strings.Contains(err.Error(), ConfPath(s.c)) {
+			t.Errorf("%s: %v", what, err)
+		}
+		if did := s.did(); did != "stanza-create" || s.c.archives() {
+			t.Errorf("%s: it did %s, and PostgreSQL archives: %v", what, did, s.c.archives())
+		}
+		os.Remove(s.path("repo/other"))
+		s.put("backups", "")
+		os.Remove(ConfPath(s.c))
+		s.on()
+		theirs()
+		s.waits(3, 1, time.Hour)
+		s.put("now/archived", "0")
+		if a := new(Watch).Look(s.c, time.Now()); a.State != "fails" || !strings.Contains(a.Why, "stanza-upgrade") || s.did() != "stanza-create" || s.waiting() != 3 {
+			t.Errorf("%s, by itself: %+v, %d wait", what, a, s.waiting())
 		}
 	}
 }
@@ -528,7 +586,7 @@ func TestBackupsOfTheDatabaseBefore(t *testing.T) {
 	}
 	s.put("bin/pgbackrest", "#!/bin/sh\necho '"+`[{"archive":[{"database":{"id":1},"id":"16-1"},{"database":{"id":2},"id":"17-2"}],"backup":[`+b(1, 100)+","+b(2, 200)+`],"db":[{"id":1},{"id":2}],"status":{"code":0,"message":"ok"}}]`+"'\n")
 	info, err := s.c.PITRInfo()
-	if err != nil || len(info.Backups) != 1 || info.Backups[0].Label != "200" || info.From != 200 || info.wal != "archive/dunvex/17-2" {
+	if err != nil || len(info.Backups) != 1 || info.Backups[0].Label != "200" || info.From != 201 || info.wal != "archive/dunvex/17-2" {
 		t.Errorf("%+v %v", info, err)
 	}
 }
@@ -659,14 +717,31 @@ func TestTheWatchOpensTheRepository(t *testing.T) {
 	}
 }
 
+// The config is gone, and nobody can tell whether for good: the backups are there still. So the WAL that
+// waits stays as long as there is room, and with the config back nothing is missing.
+func TestAnArchiveWhoseConfigIsAway(t *testing.T) {
+	s, w, now := newArchiveServer(t), new(Watch), time.Now()
+	s.on()
+	s.put("now/archived", "0")
+	os.Rename(ConfPath(s.c), ConfPath(s.c)+".away")
+	s.waits(3, 1, time.Hour)
+	if a := w.Look(s.c, now); a.State != "fails" || !strings.Contains(a.Why, "pgbackrest.conf is gone") || s.waiting() != 3 {
+		t.Errorf("%+v, %d wait", a, s.waiting())
+	}
+	os.Rename(ConfPath(s.c)+".away", ConfPath(s.c))
+	if a := w.Look(s.c, now.Add(time.Hour)); a.State != "on" || a.Begun || s.waiting() != 0 || strings.Contains(s.did(), "backup") {
+		t.Errorf("it is back: %+v, %d wait", a, s.waiting())
+	}
+}
+
 // The owner took pgBackRest and its config away to be rid of it: PostgreSQL would keep all of
-// its WAL for that from then on.
+// its WAL for that from then on, until the disk is full.
 func TestAnArchiveWithoutItsConfig(t *testing.T) {
 	s, w, now := newArchiveServer(t), new(Watch), time.Now()
 	s.on()
 	s.put("now/archived", "0")
 	os.Remove(ConfPath(s.c))
-	s.waits(3, 1, time.Hour)
+	s.waits(3, huge, time.Hour)
 	if !s.c.PITRSetUp() {
 		t.Error("nobody sees that PostgreSQL still archives")
 	}
@@ -724,6 +799,72 @@ func TestTheConfigOfTheOwnerStays(t *testing.T) {
 	os.WriteFile(ConfPath(s.c), []byte(strings.Replace(s.c.conf(), "5433", "5432", 1)), 0o640)
 	if s.c.WritePITRConf(); mode(t, ConfPath(s.c)) != 0o644 {
 		t.Error("one that is as Dunvex wrote it stays closed")
+	}
+}
+
+// The key in it may be nowhere else. A disk that is full takes the old text and does not give the new one:
+// so it is not written where nothing changes, and else beside it first.
+func TestTheConfigOfTheOwnerIsNeverCutShort(t *testing.T) {
+	s := newArchiveServer(t)
+	s.on()
+	b, _ := os.ReadFile(ConfPath(s.c))
+	mine := strings.Replace(string(b), "repo1-retention-full=2", "repo1-retention-full=9\nrepo1-cipher-pass=KEY", 1)
+	os.WriteFile(ConfPath(s.c), []byte(mine), 0o640)
+	was, _ := os.Stat(ConfPath(s.c))
+	if err := os.MkdirAll(ConfPath(s.c)+".part/x", 0o755); err != nil { // nothing can be written beside it
+		t.Fatal(err)
+	}
+	if err := s.c.WritePITRConf(); err != nil {
+		t.Errorf("nothing changes: %v", err)
+	}
+	if is, _ := os.Stat(ConfPath(s.c)); !os.SameFile(was, is) || !is.ModTime().Equal(was.ModTime()) {
+		t.Error("it was written over, and nothing had changed")
+	}
+	s.c.Port = 5433
+	if err := s.c.WritePITRConf(); err == nil {
+		t.Error("it was written in place")
+	}
+	if b, _ := os.ReadFile(ConfPath(s.c)); string(b) != mine {
+		t.Errorf("it says\n%s", b)
+	}
+	// one that cannot be read may be such a one as well: it is not taken for that of Dunvex
+	os.Remove(ConfPath(s.c))
+	os.Mkdir(ConfPath(s.c), 0o755)
+	if _, err := s.c.putAway(); err == nil || !exists(ConfPath(s.c)) {
+		t.Errorf("one that cannot be read: %v, and it is there: %v", err, exists(ConfPath(s.c)))
+	}
+}
+
+// A page of the database is damaged, and pgBackRest finds that in each backup from then on. Taken again every
+// hour, two of them would have the good ones go: they count for the schedule like any other.
+func TestADamagedDatabaseIsNotBackedUpEveryHour(t *testing.T) {
+	s, now := newArchiveServer(t), time.Now()
+	s.on()
+	day := func(n int) int64 { return now.Unix() - int64(n)*86400 }
+	for _, c := range []struct {
+		what      string
+		full, bad int64
+		kind      string
+	}{
+		{"the good one is a week old", day(7), 0, "full"},
+		{"the damaged one is an hour old", day(7), now.Unix() - 3600, ""},
+		{"the damaged one is a day old", day(8), day(1), "diff"},
+		{"the damaged one is a week old", day(14), day(7), "full"},
+	} {
+		b := func(at int64, bad bool) string {
+			return fmt.Sprintf(`{"database":{"id":1},"label":"%d","type":"full","error":%v,"archive":{"start":"000000010000000000000001"},"timestamp":{"start":%d,"stop":%d}}`, at, bad, at, at)
+		}
+		list := b(c.full, false)
+		if c.bad > 0 {
+			list += "," + b(c.bad, true)
+		}
+		s.put("info", `[{"archive":[{"database":{"id":1},"id":"17-1"}],"backup":[`+list+`],"status":{"code":0,"message":"ok"}}]`)
+		s.put("bin/pgbackrest", "#!/bin/sh\nfor a; do case $a in info) cat "+s.path("info")+" ;; --type=*) type=${a#*=} ;; backup) echo backup $type >>"+s.path("did")+" ;; esac; done\n")
+		s.did()
+		kind, err := s.c.BackupTick(now)
+		if did := s.did(); err != nil || kind != c.kind || (did == "") != (kind == "") {
+			t.Errorf("%s: %q, want %q; it did %q (%v)", c.what, kind, c.kind, did, err)
+		}
 	}
 }
 

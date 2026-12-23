@@ -30,6 +30,9 @@ func TestPick(t *testing.T) {
 		line  uint64
 	}{
 		{"before the first backup", 50, began, "", 0},
+		{"in the second in which it ended", 100, began, "", 1}, // its end may be later in that second
+		{"right after it", 101, began, "full", 1},
+		{"in the second in which the daily one ended", 200, began, "full", 1},
 		{"before the moment the first restore went to", 150, began, "full", 1},
 		{"undone by the first restore", 250, began, "daily", 1},
 		{"in the first restore", 305, began, "daily", 1},
