@@ -874,13 +874,13 @@ export function Sheet({ open, onClose, title, sub, children, footer, wide }: { o
   useEscape(open, onClose);
   useEffect(() => {
     if (!open) return;
-    ref.current?.focus();
+    ref.current?.focus(); // only as it opens: whoever types in here must keep the keyboard while the page behind is drawn anew
     const prev = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     return () => {
       document.body.style.overflow = prev;
     };
-  }, [open, onClose]);
+  }, [open]);
   if (!open) return null;
   const startResize = (e: React.PointerEvent) => {
     if (!wide) return;
