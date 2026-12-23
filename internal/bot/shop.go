@@ -192,6 +192,16 @@ func (b *Bot) forget(chat int64) {
 	b.mu.Unlock()
 }
 
+// giveUp drops what an admin was asked for, a new user say, when they go on to
+// something else. A receipt can still come.
+func (b *Bot) giveUp(chat int64) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if !strings.HasPrefix(b.waiting[chat], "rc:") {
+		delete(b.waiting, chat)
+	}
+}
+
 // onReceipt takes a receipt for the order the chat is paying: a photo (its
 // file id) or a text (tracking number). It reports whether it did.
 func (b *Bot) onReceipt(chat int64, photo, text string) bool {

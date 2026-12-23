@@ -416,6 +416,16 @@ func (b *Bot) handle(u update) {
 
 func (b *Bot) onText(chat int64, text string) {
 	admin := b.isAdmin(chat)
+	want := ""
+	if admin { // the text answers what the bot asked for, once; a command gives that up
+		b.mu.Lock()
+		want = b.waiting[chat]
+		delete(b.waiting, chat)
+		b.mu.Unlock()
+		if strings.HasPrefix(text, "/") {
+			want = ""
+		}
+	}
 	if strings.HasPrefix(text, "/start") {
 		b.setWriting(chat, false)
 		arg := strings.TrimSpace(strings.TrimPrefix(text, "/start"))
@@ -452,10 +462,6 @@ func (b *Bot) onText(chat int64, text string) {
 		}
 		return
 	}
-	b.mu.Lock()
-	want := b.waiting[chat]
-	delete(b.waiting, chat)
-	b.mu.Unlock()
 	switch {
 	case text == "/status":
 		b.send(chat, b.statusText(), b.backMenu())
@@ -539,6 +545,7 @@ func (b *Bot) mainMenu() keyboard {
 func (b *Bot) backMenu() keyboard { return keyboard{{{Text: b.t("b_back"), Data: "m"}}} }
 
 func (b *Bot) onButton(chat, msg int64, data string) {
+	b.giveUp(chat)
 	if b.onSupportButton(chat, msg, data) {
 		return
 	}
@@ -727,11 +734,12 @@ type newUserPlan struct {
 	days, devices int
 }
 
-// newUserLine reads "name [GB] [days] [devices]", in the digits of any keyboard.
-// It is false when a word is no number: that is not "no limit".
+// newUserLine reads "name GB days [devices]", in the digits of any keyboard. It
+// is false when a word is no number, or the data or the time is left out: that
+// is not "no limit".
 func newUserLine(text string) (p newUserPlan, ok bool) {
 	f := strings.Fields(text)
-	if len(f) == 0 {
+	if len(f) < 3 {
 		return p, false
 	}
 	n := [3]float64{}

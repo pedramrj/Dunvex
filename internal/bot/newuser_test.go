@@ -13,13 +13,13 @@ import (
 	"github.com/pedramrj/dunvex/internal/sysinfo"
 )
 
-// "name GB days devices": what is left out is no limit, and so is a 0. A word
-// that is no number is neither.
+// "name GB days devices": 0 is no limit. A word that is no number is none, and
+// neither is data or a time that is left out: "thanks" is no user without limits.
 func TestNewUserLine(t *testing.T) {
 	for text, want := range map[string]newUserPlan{
-		"ali":           {name: "ali"},
-		"ali 5":         {name: "ali", gb: 5},
+		"ali 5 30":      {name: "ali", gb: 5, days: 30},
 		"ali 5 30 2":    {"ali", 5, 30, 2},
+		"ali 0 0":       {name: "ali"},
 		"ali 0 0 0":     {name: "ali"},
 		"ali ۵۰ ۳۰ ۲":   {"ali", 50, 30, 2},
 		"ali ٥٠ ٣٠ ٢":   {"ali", 50, 30, 2},
@@ -30,7 +30,7 @@ func TestNewUserLine(t *testing.T) {
 			t.Errorf("%q: %+v %v, want %+v", text, got, ok, want)
 		}
 	}
-	for _, text := range []string{"", " ", "ali 50GB 30 2", "ali 50 GB 30", "ali x", "ali 5 1.5", "ali 5 30 1.5", "ali nan 30", "ali -5", "ali 5 -30", "ali 5 3651", "ali 5 30 101", "ali 99999999"} {
+	for _, text := range []string{"", " ", "ali", "ali 5", "ali 50GB 30 2", "ali 50 GB 30", "ali x", "ali 5 1.5", "ali 5 30 1.5", "ali nan 30", "ali -5", "ali 5 -30", "ali 5 3651", "ali 5 30 101", "ali 99999999"} {
 		if got, ok := newUserLine(text); ok {
 			t.Errorf("%q is read as %+v", text, got)
 		}
@@ -80,6 +80,54 @@ func TestNewUserInAnyDigits(t *testing.T) {
 	fake.waitFor(t, "mina's QR code", func(m map[string]any) bool { return m["_method"] == "sendPhoto" && strings.Contains(text(m), "mina") })
 	if mina, err := st.UserByName("mina"); err != nil || mina.DataLimit != 50<<30 || mina.ExpireAt == 0 {
 		t.Errorf("mina: %+v %v", mina, err)
+	}
+}
+
+// What the bot asked for is given up when the admin goes on to something else: a
+// command is a command, and what is written after another button is no new user.
+func TestNewUserIsGivenUp(t *testing.T) {
+	b, fake, st := adminBot(t, "42")
+	if err := st.CreateUser(b.d.NewUser("ali")); err != nil {
+		t.Fatal(err)
+	}
+	said := func(do func()) string { // the bot's last words after it
+		fake.mu.Lock()
+		before := len(fake.sent)
+		fake.mu.Unlock()
+		do()
+		fake.mu.Lock()
+		defer fake.mu.Unlock()
+		if len(fake.sent) == before {
+			return ""
+		}
+		return text(fake.sent[len(fake.sent)-1])
+	}
+	write := func(line string) func() { return func() { b.onText(42, line) } }
+	button := func(data string) func() { return func() { b.onButton(42, 11, data) } }
+	for name, c := range map[string]struct {
+		do   func()
+		says string
+	}{
+		"a command":      {write("/broadcast"), b.t("bc_pick")},
+		"a search":       {write("/find ali"), b.t("results")},
+		"the start":      {write("/start"), b.t("hello")},
+		"another button": {button("ul:0"), b.t("users")},
+		"the support":    {button("hpl"), ""}, // it says how many wait
+	} {
+		for how, ask := range map[string]func(){"the button": button("new"), "a refused line": write("/new mina 50GB 30")} {
+			if got := said(ask); got != b.t("ask_new") {
+				t.Fatalf("%s: the bot says %q", how, got)
+			}
+			if got := said(c.do); c.says != "" && got != c.says {
+				t.Errorf("%s after %s: the bot says %q, want %q", name, how, got, c.says)
+			}
+			if got := said(write("sara 0 0")); got != b.t("hello") {
+				t.Errorf("a line after %s and %s: the bot says %q", how, name, got)
+			}
+		}
+	}
+	if users, _ := st.Users(); len(users) != 1 {
+		t.Errorf("%d users, want ali alone", len(users))
 	}
 }
 
