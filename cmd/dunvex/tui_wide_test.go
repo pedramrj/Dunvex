@@ -83,7 +83,7 @@ func content(t *testing.T, m *model) []string {
 	t.Helper()
 	out := []string{}
 	for _, l := range screenOf(t, m)[headRows+1 : m.h-2] {
-		_, l, ok := strings.Cut(l, "││")
+		_, l, ok := strings.Cut(strings.ReplaceAll(l, "┃", "│"), "││") // the edge of a page that goes on is heavier
 		if !ok {
 			t.Fatalf("no page beside the menu at %d columns", m.w)
 		}
@@ -545,6 +545,8 @@ func TestWidePagesKeepTheirWordsWhole(t *testing.T) {
 						}
 						rows = append(rows, ansi.Strip(l.text))
 					}
+				} else if h < 160 && m.modal == nil && !m.palette {
+					rows = append(rows, wholePage(t, m)...)
 				}
 				for _, row := range rows {
 					switch {
