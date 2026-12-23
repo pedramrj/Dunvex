@@ -1,11 +1,14 @@
 package store
 
-import "testing"
+import (
+	"encoding/base64"
+	"testing"
+)
 
-// A Velox/Nox userKey set on a user must survive a save-and-reload, both when
-// the user is first created and when the key is later rotated. The store keeps
-// it verbatim (std base64 of 32 bytes); it is the per-user secret the phone
-// app presents at the start of every stream.
+// A Velox/Nox userKey set on a user must survive a save-and-reload, and change
+// with the user's other keys and at no other time. The store keeps it verbatim
+// (std base64 of 32 bytes); it is the per-user secret the phone app presents at
+// the start of every stream.
 func TestUserKeyRoundTrip(t *testing.T) {
 	st := openTest(t)
 
@@ -24,10 +27,15 @@ func TestUserKeyRoundTrip(t *testing.T) {
 		t.Fatalf("UserKey after create: got %q, want %q", got.UserKey, key)
 	}
 
-	// Rotating the key and saving must persist the new value.
-	const rotated = "Hx4dHBsaGRgXFhUUExIREA8ODQwLCgkIBwYFBAMCAQA="
-	got.UserKey = rotated
-	if err := st.UpdateUser(got); err != nil {
+	if err := st.NewKeys(got); err != nil {
+		t.Fatalf("NewKeys: %v", err)
+	}
+	rotated := got.UserKey
+	if raw, err := base64.StdEncoding.DecodeString(rotated); err != nil || len(raw) != 32 || rotated == key {
+		t.Fatalf("UserKey after new keys: %q", rotated)
+	}
+	u.Note = "saved by somebody who read it earlier"
+	if err := st.UpdateUser(u); err != nil {
 		t.Fatalf("UpdateUser: %v", err)
 	}
 	again, err := st.UserByID(u.ID)

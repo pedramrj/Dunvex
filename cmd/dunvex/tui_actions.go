@@ -18,7 +18,6 @@ import (
 	"github.com/pedramrj/dunvex/internal/domains"
 	"github.com/pedramrj/dunvex/internal/protocol"
 	"github.com/pedramrj/dunvex/internal/store"
-	"github.com/pedramrj/dunvex/internal/util"
 )
 
 // The menu changes users straight in the database; the running service picks
@@ -144,10 +143,9 @@ func (m *model) newUser() tea.Cmd {
 			}
 			st := m.st
 			return m.busy("Adding "+name, func() (string, error) {
-				priv, pub := util.WireGuardKeys()
-				u := &store.User{Name: name, UUID: util.UUID(), Password: util.RandomString(20), SubToken: util.RandomString(22),
-					Enabled: true, ResetPeriod: "none", WGPrivate: priv, WGPublic: pub, WGIndex: st.NextWGIndex(),
+				u := &store.User{Name: name, Enabled: true, ResetPeriod: "none", WGIndex: st.NextWGIndex(),
 					DataLimit: int64(gb * (1 << 30)), InboundIDs: []int64{}}
+				u.GiveKeys()
 				if days > 0 {
 					u.ExpireAt = time.Now().Unix() + int64(days)*86400
 				}

@@ -1,0 +1,45 @@
+package store
+
+import (
+	"time"
+
+	"github.com/pedramrj/dunvex/internal/util"
+)
+
+// GiveKeys puts new credentials into u: everything their links and configs are
+// made of, whatever the protocol.
+func (u *User) GiveKeys() {
+	u.UUID, u.Password, u.SubToken = util.UUID(), util.RandomString(20), util.RandomString(22)
+	u.WGPrivate, u.WGPublic = util.WireGuardKeys()
+	if u.UserKey != "" {
+		u.UserKey = util.SSKey(32)
+	}
+}
+
+// NewKeys gives a user new credentials and ends the links another panel once
+// gave them: nothing they had before lets anybody in. Credentials are saved
+// here and nowhere else, so whoever read the user earlier and saves them later
+// (UpdateUser) does not bring the old ones back.
+func (s *Store) NewKeys(u *User) error {
+	n := *u
+	n.GiveKeys()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	tx, err := s.DB.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(`UPDATE users SET uuid=?, password=?, sub_token=?, wg_private=?, wg_public=?, user_key=? WHERE id=?`,
+		n.UUID, n.Password, n.SubToken, n.WGPrivate, n.WGPublic, n.UserKey, n.ID); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`UPDATE sub_aliases SET since=? WHERE user_id=?`, time.Now().UnixMilli(), n.ID); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	*u = n
+	return nil
+}

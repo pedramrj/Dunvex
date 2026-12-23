@@ -162,7 +162,7 @@ func TestPeopleOfAnOldImportAreKnownAgain(t *testing.T) {
 		"the links closed, subscriptions off now":           {xui(panelA, 0), xui(panelA+subsOff, 0), true, false, nil},
 		"another port now":                                  {xui(panelA, 0), xui(panelA+otherPort, 0), false, false, keys},
 		"another port now, and new secrets there":           {xui(panelA, 0), xui(panelA+otherPort, 10), false, false, keys},
-		"another port now, and new keys here":               {xui(panelA, 0), xui(panelA+otherPort, 0), false, true, keys},
+		"another port now, and new keys here":               {xui(panelA, 0), xui(panelA+otherPort, 0), false, true, nil},
 		"subscriptions off then, on now":                    {xui(panelA+subsOff, 0), xui(panelA, 0), false, false, keys},
 		"subscriptions on then, off now":                    {xui(panelA, 0), xui(panelA+subsOff, 0), false, false, keys},
 		"subscriptions on then, off now, new secrets there": {xui(panelA, 0), xui(panelA+subsOff, 10), false, false, keys},
@@ -179,9 +179,8 @@ func TestPeopleOfAnOldImportAreKnownAgain(t *testing.T) {
 			}
 			if c.newKeys {
 				all, _ := st.Users()
-				for i, u := range all {
-					u.UUID = uuidOf(90 + i)
-					if err := st.UpdateUser(u); err != nil {
+				for _, u := range all {
+					if err := st.NewKeys(u); err != nil {
 						t.Fatal(err)
 					}
 				}

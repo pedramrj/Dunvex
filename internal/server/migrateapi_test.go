@@ -96,11 +96,12 @@ func figures(m map[string]any, keys ...string) string {
 	return strings.Join(out, " ")
 }
 
-// opens is the name of the user an old link opens ("" = nobody).
+// opens is the name of the user an old link opens ("" = nobody). None of these
+// links says when it was made, so one that ended at any time opens nobody.
 func opens(t *testing.T, srv *Server, key string) string {
 	t.Helper()
 	for _, src := range srv.oldSources() {
-		if u, _, err := srv.St.UserByAlias(src.ID, key); err == nil {
+		if u, ended, err := srv.St.UserByAlias(src.ID, key); err == nil && ended == 0 {
 			return u.Name
 		}
 	}
@@ -154,9 +155,9 @@ func TestTwoPanelsWithTheSameLinkIDs(t *testing.T) {
 		done, left string
 		opens      map[string]string
 	}{
-		"link":   {"created=2 linked=1 skipped=0", "left.taken=1", map[string]string{"1": "ali", "2": "mina", "3": "omid", random: "kian"}},
-		"rename": {"created=3 linked=0 skipped=0", "left.taken=2", map[string]string{"1": "ali", "2": "mina", "3": "omid", random: "kian"}},
-		"skip":   {"created=2 linked=0 skipped=1", "left.taken=1", map[string]string{"1": "ali", "2": "mina", "3": "omid", random: "kian"}},
+		"link":   {"created=2 linked=1 skipped=0", "left.taken=1", map[string]string{"1": "ali", "2": "mina", "3": "omid", random: ""}},
+		"rename": {"created=3 linked=0 skipped=0", "left.taken=2", map[string]string{"1": "ali", "2": "mina", "3": "omid", random: ""}},
+		"skip":   {"created=2 linked=0 skipped=1", "left.taken=1", map[string]string{"1": "ali", "2": "mina", "3": "omid", random: ""}},
 	} {
 		srv, st, owner, _ := safetyServer(t)
 		srv.dom.noKick = true
@@ -166,10 +167,17 @@ func TestTwoPanelsWithTheSameLinkIDs(t *testing.T) {
 			t.Fatalf("the first panel: %d %v", code, res)
 		}
 
+		if got := opens(t, srv, random); got != "kian" {
+			t.Errorf("kian's link opens %q", got)
+		}
+
 		// its own backup once more: everyone is known, also who has another
-		// name and other keys here now
+		// name and new keys here now, which ended their old link
 		kian, _ := st.UserByName("kian")
-		kian.Name, kian.UUID = "kian-tehran", uuidOf(99)
+		if err := st.NewKeys(kian); err != nil {
+			t.Fatal(err)
+		}
+		kian.Name = "kian-tehran"
 		if err := st.UpdateUser(kian); err != nil {
 			t.Fatal(err)
 		}

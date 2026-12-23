@@ -118,8 +118,8 @@ func (s *Server) serveOldLink(w http.ResponseWriter, r *http.Request, port int) 
 			if err != nil {
 				continue
 			}
-			if since > 0 && issued > 0 && issued < since {
-				continue // a link the old panel had revoked
+			if issued < since {
+				continue // the old panel had revoked it, or the user has new keys since
 			}
 			s.serveSubUser(w, r, u, format)
 			return true

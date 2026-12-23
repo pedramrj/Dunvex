@@ -38,7 +38,8 @@ type Imported struct {
 	Alias string
 	Marks []string
 	// Since: links made before this time (unix milliseconds) no longer open
-	// the user, as Marzban refused them after "revoke subscription".
+	// the user, as Marzban refused them after "revoke subscription". A link
+	// that does not say when it was made is older than any such time.
 	Since int64
 	// Existing: the user is already in Dunvex (same name): only the old link
 	// is attached to it.
@@ -91,7 +92,12 @@ func (s *Store) ImportUsers(source string, items []Imported, settings map[string
 			return err
 		}
 		if it.Alias != "" {
-			err := keep(source, it.Alias, it.Since)
+			// a link that new keys ended stays ended when its panel's backup comes again
+			var since int64
+			err := tx.QueryRow(`SELECT GREATEST(?, MAX(since)) FROM sub_aliases WHERE alias=? AND user_id=?`, it.Since, it.Alias, u.ID).Scan(&since)
+			if err == nil {
+				err = keep(source, it.Alias, since)
+			}
 			if err == nil && it.Joined && links[it.Alias] == 0 {
 				err = keep(Lent+source, it.Alias, 0)
 			} else if err == nil && !it.Joined && lent[it.Alias] != 0 {

@@ -38,10 +38,11 @@ func (p *somebody) proofs() (secret, key string) {
 
 // address is where old links come in: whose user they open, those of them that
 // opened nobody before the owner's answer, and whose they were when they were
-// closed last.
+// closed last. Of both it says which ones new keys of the user have ended.
 type address struct {
-	links, before map[string]int64
-	lent          map[string]bool
+	links, before      map[string]int64
+	lent               map[string]bool
+	ended, endedBefore map[string]bool
 }
 
 // whose is who has a link id there. One typed in by hand goes back to who had
@@ -95,7 +96,8 @@ func TestManyImports(t *testing.T) {
 	seen := map[string]int{}
 	importsAtRandom(t, srv, st, owner, 341, 30, seen) // all of the below comes up in it
 	for _, what := range []string{"somebody new", "somebody known again", "a question", "the question again", "an answer that holds", "an answer that stands",
-		"an answer taken back", "an answer for one of them", "a link that is another's", "a link that goes back"} {
+		"an answer taken back", "an answer for one of them", "a link that is another's", "a link that goes back",
+		"a link that ended", "a link that ended, given again"} {
 		if seen[what] == 0 {
 			t.Errorf("%s: never in %v, so nothing is known of it", what, seen)
 		}
@@ -111,7 +113,7 @@ func importsAtRandom(t *testing.T, srv *Server, st *store.Store, owner *client, 
 	paths := []string{"/sub/", "/shop/"}
 	at := map[string]*address{}
 	for _, path := range paths {
-		at[path] = &address{map[string]int64{}, map[string]int64{}, map[string]bool{}}
+		at[path] = &address{map[string]int64{}, map[string]int64{}, map[string]bool{}, map[string]bool{}, map[string]bool{}}
 	}
 	// holds says whether the owner's answer about p does: while their old link
 	// opens the user where he gave it, or anywhere when 3X-UI made the link id
@@ -152,6 +154,12 @@ func importsAtRandom(t *testing.T, srv *Server, st *store.Store, owner *client, 
 			for key, to := range a.links {
 				if to == id {
 					delete(a.lent, key)
+					delete(a.ended, key)
+				}
+			}
+			for key, to := range a.before {
+				if to == id {
+					delete(a.endedBefore, key)
 				}
 			}
 			maps.DeleteFunc(a.links, func(_ string, to int64) bool { return to == id })
@@ -239,9 +247,15 @@ func importsAtRandom(t *testing.T, srv *Server, st *store.Store, owner *client, 
 				must(st.UpdateUser(u))
 			}
 		case 2:
-			n++
-			u.UUID = uuidOf(n)
-			must(st.UpdateUser(u))
+			must(st.NewKeys(u))
+			for _, a := range at {
+				for key, to := range a.links {
+					a.ended[key] = a.ended[key] || to == u.ID
+				}
+				for key, to := range a.before {
+					a.endedBefore[key] = a.endedBefore[key] || to == u.ID
+				}
+			}
 			tell("  %s has new keys", u.Name)
 		case 3:
 			path := paths[rnd.IntN(len(paths))]
@@ -256,11 +270,12 @@ func importsAtRandom(t *testing.T, srv *Server, st *store.Store, owner *client, 
 			}
 			for key, to := range at[path].links {
 				if !at[path].lent[key] {
-					at[path].before[key] = to
+					at[path].before[key], at[path].endedBefore[key] = to, at[path].ended[key]
 				}
 			}
 			clear(at[path].links)
 			clear(at[path].lent)
+			clear(at[path].ended)
 			for _, o := range panels {
 				for _, p := range o.people {
 					delete(p.said, path)
@@ -490,6 +505,14 @@ func importsAtRandom(t *testing.T, srv *Server, st *store.Store, owner *client, 
 					a.lent[p.key] = true
 				}
 				a.links[p.key] = p.home
+				for _, b := range at { // wherever it was theirs when they got new keys
+					if b.links[p.key] == p.home && b.ended[p.key] || b.before[p.key] == p.home && b.endedBefore[p.key] {
+						if !a.ended[p.key] {
+							seen["a link that ended, given again"]++
+						}
+						a.ended[p.key] = true
+					}
+				}
 			}
 		}
 		for path, a := range at {
@@ -499,6 +522,16 @@ func importsAtRandom(t *testing.T, srv *Server, st *store.Store, owner *client, 
 					rows, err := st.SourceAliases(src.ID)
 					must(err)
 					got = rows
+					for key := range rows {
+						_, ended, err := st.UserByAlias(src.ID, key)
+						must(err)
+						if ended > 0 != a.ended[key] {
+							fatal("new keys ended the link %q under %s: %v, want %v", key, path, ended > 0, a.ended[key])
+						}
+						if ended > 0 {
+							seen["a link that ended"]++
+						}
+					}
 				}
 			}
 			if fmt.Sprint(got) != fmt.Sprint(a.links) {
@@ -647,9 +680,7 @@ func importsAfterV145(t *testing.T, srv *Server, st *store.Store, owner *client,
 				must(st.UpdateUser(u))
 				tell("  the note of %s: %s", u.Name, u.Note)
 			case 1:
-				n++
-				u.UUID = uuidOf(n)
-				must(st.UpdateUser(u))
+				must(st.NewKeys(u))
 				tell("  %s has new keys", u.Name)
 			case 2, 3:
 				owner.closeLinks()
