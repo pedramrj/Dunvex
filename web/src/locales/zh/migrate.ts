@@ -86,7 +86,7 @@ export default {
   mgCertHas: "证书已覆盖",
   mgCertNeeds: "没有证书",
   mgExamples: "你提供的链接",
-  mgOpens: "打开“{user}”",
+  mgLinkOf: "是“{user}”的链接",
   mgEx_notLink: "不是 {panel} 订阅链接",
   mgEx_noUser: "它的用户不在此备份中",
   mgEx_noSecret: "备份中没有 Marzban 的签名密钥；未检查",

@@ -35,7 +35,7 @@ export default {
   pitrArchiveFailing: "Arşivleme başarısız oluyor",
   pitrArchivePaused: "Arşivleme duraklatıldı",
   pitrFailsHelp: "Arşiv yeniden çalışana kadar değişiklikler sunucunun diskinde bekler; şimdiye dek hiçbir şey kaybolmadı. Panel her saat yeniden dener. O zamana kadar buradan geri yükleme de yedekleme de yapılamaz.",
-  pitrPausedHelp: "Arşiv çalışmıyordu ve bekleyen değişiklikler sunucunun diskini dolduracaktı; bu yüzden şimdilik hiçbir şey arşivlenmiyor. Panel her zamanki gibi çalışır ve her saat yeniden dener. Arşiv yeniden çalışınca yeni bir yedekle başlar; aradaki anlara dönülemez. Normal yedekler sürer.",
+  pitrPausedHelp: "Arşiv çalışmıyordu ve bekleyen değişiklikler sunucunun diskini dolduracaktı; bu yüzden şimdilik hiçbir şey arşivlenmiyor. Panel her zamanki gibi çalışır ve her saat yeniden dener. O zamana kadar buradan geri yükleme de yedekleme de yapılamaz. Arşiv yeniden çalışınca yeni bir yedekle başlar; aradaki anlara dönülemez. Normal yedekler sürer.",
   pitrMoment: "Dönülecek an (tarayıcınızın saatiyle)",
   pitrRestore: "Bu ana geri yükle",
   pitrRestoreTitle: "Veritabanı geri alınsın mı?",

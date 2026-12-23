@@ -361,10 +361,10 @@ function PreviewView({ p, answers, setAnswers, certs, setCerts, busy, locked, on
           <ul className="flex flex-col gap-1.5">
             {p.examples.map((e, i) => (
               <li key={i} className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12.5px]">
-                {e.user ? <CircleCheck className="size-4 text-online shrink-0" /> : <CircleX className="size-4 text-bad shrink-0" />}
+                {e.error ? <CircleX className="size-4 text-bad shrink-0" /> : <CircleCheck className="size-4 text-online shrink-0" />}
                 <bdi dir="ltr" className="mono sensitive text-[11.5px] text-ink3 truncate max-w-full sm:max-w-[46ch]">{e.link}</bdi>
-                <span className={e.user ? "text-ink" : "text-bad"}>
-                  {e.user ? t("mgOpens").replace("{user}", e.user) : word("mgEx_" + e.error, e.error ?? "").replace("{panel}", name)}
+                <span className={e.error ? "text-bad" : "text-ink"}>
+                  {e.error ? word("mgEx_" + e.error, e.error).replace("{panel}", name) : t("mgLinkOf").replace("{user}", e.user ?? "")}
                 </span>
               </li>
             ))}

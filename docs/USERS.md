@@ -44,6 +44,9 @@ link, the new one too. If somebody else had the old link, send the new one anoth
 Up to v1.46.0, **New keys** left the WireGuard key and the links of the old panel as they were: press it again for
 everybody it was meant for.
 
+It ends the old links that this server knows of. One that v1.45 closed is forgotten here, and so is one whose backup has
+not been given yet: the backup brings it back, and it opens the user. Give the backup first, then press **New keys**.
+
 ## Filters
 
 Under the status tabs on the **Users** page:
