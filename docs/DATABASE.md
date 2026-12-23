@@ -281,6 +281,8 @@ A restore is **all or nothing**, and one that has begun goes to its end:
   place: the panel is back, but without its latest analytics. `dunvex db pitr restore --to …` can be run meanwhile, also
   with another moment. Only where none of the backups can be read any more, or no copy could be made, does PostgreSQL stay
   down: the service's log (`journalctl -u dunvex`) says why, and names the copy.
+- If the archive brings the database back, but not its last changes (a bucket that did not answer at that moment, for
+  example), the copy of step 1 takes its place at once: nothing that was changed right before the restore is lost.
 - One that is cut off all the same (the command killed, the service stopped, the server without power) leaves a database
   that is neither what it was nor what it was at that moment, and that PostgreSQL mostly cannot start with. The service
   goes on with it by itself at its next start (`systemctl start dunvex`): three times at most, then it puts the database
@@ -422,7 +424,8 @@ at the same time (shared sessions and limits).
   یا پنل نتواند با پایگاه دادهٔ آن لحظه کار کند (مثلاً لحظه‌ای پیش از راه‌اندازی پنل)، پایگاه داده به وضع قبلش
   برمی‌گردد و پنل دلیلش را می‌گوید؛ و اگر وسط کار بریده شود (مثلاً سرور خاموش شود)، سرویس در شروع بعدی خودش آن را
   تمام می‌کند (`systemctl start dunvex`). اگر برگشتن به وضع قبل هم نشود، سرویس دوباره و دوباره امتحان می‌کند و بعد از
-  چند بار، همان نسخهٔ پیش از بازگردانی را جایش می‌گذارد؛ فقط تازه‌ترین تحلیل ترافیک در آن نیست. PostgreSQL تنها وقتی
+  چند بار، همان نسخهٔ پیش از بازگردانی را جایش می‌گذارد؛ فقط تازه‌ترین تحلیل ترافیک در آن نیست. اگر بایگانی فقط آخرین
+  تغییرهای پیش از بازگردانی را ندهد هم همان نسخه بی‌درنگ جایش می‌نشیند تا چیزی گم نشود. PostgreSQL تنها وقتی
   خاموش می‌ماند که هیچ‌کدام از پشتیبان‌های بایگانی خوانده نشود یا نسخه‌ای از پیش نباشد: گزارش سرویس
   (`journalctl -u dunvex`) دلیل و نام آن نسخه را می‌گوید.
 - پنلی که نسخهٔ 1.46.0 یا قدیمی‌تر بعد از چنین بازگردانی‌ای خوابانده است (بالا نمی‌آید، یا مالک تازه می‌خواهد) خودش

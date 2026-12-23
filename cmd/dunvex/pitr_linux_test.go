@@ -78,6 +78,7 @@ case "$q" in
 	cat $S/left >$S/data/postgresql.auto.conf ;;
 *max_wal_size*) [ ! -e $S/max_wal_size ] || cat $S/max_wal_size ;;
 *pg_current_wal_lsn*) [ ! -e $S/lsn ] || cat $S/lsn ;;
+*pg_last_xact_replay_timestamp*) [ ! -e $S/goes-on ] || echo t ;;
 esac`,
 	"pgbackrest": `type= target= set= line= option= cmd= path= more=
 for a; do case "$a" in
@@ -1090,18 +1091,30 @@ func TestAMomentWhileTheDatabaseWasDown(t *testing.T) {
 		{"it was down, and the restore is cut off", 1010, "start", "rm -f $S/online; kill -KILL $PPID", "time daily current\ntime daily current\ndefault daily current", ""},
 		{"it was down, but pgBackRest fails", 1010, "restore", "exit 41", "time daily current\ndefault after current", "41"},
 		{"it was not", 1100, "", "", "time daily current\ndefault after current", "replay"},
+		{"it was not, but nearly", 1010, "goes-on", "", "time daily current\ndefault daily current\ndefault after current", "PostgreSQL did not stop at that moment"},
+		{"it was not, but nearly, and the restore is cut off", 1010, "goes-on", "kill -KILL $PPID; kill -KILL $$", "time daily current\ndefault daily current\ndefault after current", "PostgreSQL did not stop at that moment"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			m := newMomentServer(t)
 			m.undid(kept{"daily", 2000, 1, 8}, kept{"after", 990, 2, 8})
 			m.to = time.Now().Unix() - int64(c.ago)
-			if c.at != "" {
+			switch c.at {
+			case "":
+			case "goes-on": // PostgreSQL finds changes from after the moment: something else had ended its replay
+				m.put("goes-on", "")
+			default:
 				m.put("at-"+c.at, c.do+"\n")
 			}
 			if c.at == "start" {
 				m.run("command")
 			}
 			m.put("always-start", "grep -q default $S/way || rm -f $S/online\n")
+			if c.at == "goes-on" && c.do != "" {
+				m.put("always-ended", "if grep -q default $S/way; then rm $S/always-ended; "+c.do+"; fi\n")
+				if out, err := m.run("command"); err == nil || !strings.Contains(err.Error(), "killed") {
+					t.Fatalf("it was not cut off: %v\n%s", err, out)
+				}
+			}
 			if out, err := m.run("command"); (err != nil) != (c.failed != "") {
 				t.Errorf("%v\n%s", err, out)
 			}
@@ -1125,8 +1138,8 @@ func TestAFailedMomentRestoreAfterAnotherOne(t *testing.T) {
 	}{
 		{"the repository can be listed", false, "", "time full 2\ndefault full 2"},
 		{"the clock was ahead", true, "", "time daily current\ndefault full 2"},
-		// then only the backups say where the timelines are, and pgBackRest goes back by itself
-		{"the repository cannot be listed", false, "echo 'ERROR: [031]: invalid command' >&2; exit 31\n", "time daily current\ndefault"},
+		// then only the backups say where the timelines are, and pgBackRest finds the one to go back with
+		{"the repository cannot be listed", false, "echo 'ERROR: [031]: invalid command' >&2; exit 31\n", "time daily current\ndefault  2"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			m := newMomentServer(t)
