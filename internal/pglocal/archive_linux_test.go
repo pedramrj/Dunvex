@@ -83,7 +83,9 @@ backup) on; [ -s $S/backups ] || type=full; echo $type >>$S/backups; date +%s >>
 info) printf '[{"archive":[{"database":{"id":1},"id":"17-1"}],"backup":['
 	[ ! -s $S/backups ] || while read -r k && read -r at; do printf '%s{"database":{"id":1},"label":"%s","type":"%s","archive":{"start":"000000010000000000000001"},"timestamp":{"start":%s,"stop":%s}}' "$c" $at $k $at $at; c=,; done <$S/backups
 	echo '],"status":{"code":0,"message":"ok"}}]' ;;
-repo-ls) echo '{}' ;;
+repo-ls) printf '{".":{"type":"path"}'
+	for f in $S/repo/$path/*; do if [ -d "$f" ]; then printf ',"%s":{"type":"path"}' ${f##*/}; elif [ -e "$f" ]; then printf ',"%s":{"type":"file","time":%s}' ${f##*/} $(stat -c %Y "$f"); fi; done
+	echo '}' ;;
 esac`,
 }
 
@@ -539,5 +541,43 @@ func TestTheWatchWithoutAnAnswer(t *testing.T) {
 	s.put("down", "")
 	if a := w.Look(s.c, now.Add(2*time.Hour)); a != was || a.State != "fails" {
 		t.Errorf("%+v, and before %+v", a, was)
+	}
+}
+
+// No restore gets over a part of the WAL that the archive does not have: that is said before
+// PostgreSQL is stopped for it. And while no backup was taken since, one that fails could not
+// be undone.
+func TestNoRestoreOverAHole(t *testing.T) {
+	s, now := newArchiveServer(t), time.Now().Unix()
+	s.on()
+	seg := func(n int, ago int64) {
+		dir := s.path("repo/archive/dunvex/17-1/0000000100000000")
+		os.MkdirAll(dir, 0o755)
+		f, at := filepath.Join(dir, fmt.Sprintf("0000000100000000000000%02X-0a.zst", n)), time.Unix(now-ago, 0)
+		os.WriteFile(f, []byte("wal"), 0o644)
+		os.Chtimes(f, at, at)
+	}
+	backup := func(first int, ago int64) string {
+		return fmt.Sprintf(`{"label":"%d","type":"full","archive":{"start":"0000000100000000000000%02X"},"timestamp":{"start":%d,"stop":%d}}`, ago, first, now-ago, now-ago)
+	}
+	has := func(backups ...string) {
+		s.put("info", `[{"archive":[{"id":"17-1"}],"backup":[`+strings.Join(backups, ",")+`],"status":{"code":0,"message":"ok"}}]`)
+	}
+	tool, _ := os.ReadFile(s.path("bin/pgbackrest"))
+	s.put("bin/pgbackrest", strings.Replace(string(tool), "\ninfo) ", "\ninfo) cat $S/info; exit ;;\nold-info) ", 1))
+	s.waits(1, 1, 0) // PostgreSQL has a segment there, which says how large they are
+	os.RemoveAll(s.path("repo/archive"))
+	for n, ago := range map[int]int64{1: 9000, 2: 8000, 3: 7000, 9: 1000, 10: 500} {
+		seg(n, ago)
+	}
+	has(backup(1, 9000), backup(9, 1000))
+	for ago, ok := range map[int64]bool{8500: true, 7500: true, 6000: false, 2000: false, 800: true} {
+		if err := s.c.Room(now - ago); (err == nil) != ok || err != nil && !strings.Contains(err.Error(), "the archive has no WAL from ") {
+			t.Errorf("%d seconds ago: %v, want %v", ago, err, ok)
+		}
+	}
+	has(backup(1, 9000))
+	if err := s.c.Room(now - 8500); err == nil || !strings.Contains(err.Error(), "take a new backup first") {
+		t.Errorf("with no backup since: %v", err)
 	}
 }

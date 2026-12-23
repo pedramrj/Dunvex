@@ -93,6 +93,36 @@ func TestReplayed(t *testing.T) {
 	}
 }
 
+// Where PostgreSQL let go of the WAL for a while, the segments are counted on, and those of that
+// time are missing: a replay ends before them.
+func TestAHoleInTheWAL(t *testing.T) {
+	segs := map[string]int64{ // 0000000200000001-00 and -01 are missing
+		"0000000200000000000000FD-1f.zst": 100, "0000000200000000000000FE-1f.zst": 200, "0000000200000000000000FF-1f.zst": 300,
+		"0000000200000000000000FF.00000028.backup": 301, "000000020000000100000002-1f.zst": 5000, "000000020000000100000003-1f.zst": 5300,
+	}
+	for _, c := range []struct {
+		name     string
+		first    string // of the backup
+		at       int64
+		from, to int64
+	}{
+		{"before it", "0000000200000000000000FD", 250, 0, 0},
+		{"in the last segment before it", "0000000200000000000000FD", 300, 0, 0},
+		{"in it", "0000000200000000000000FD", 1000, 300, 5000},
+		{"after it, from a backup before it", "0000000200000000000000FE", 5200, 300, 5000},
+		{"after it, from a backup after it", "000000020000000100000002", 5200, 0, 0},
+		{"at the end", "000000020000000100000002", 1 << 40, 0, 0},
+		{"from a backup of an older timeline", "0000000100000000000000F0", 1000, 300, 5000},
+	} {
+		if from, to := hole(c.first, c.at, segs, 16<<20); from != c.from || to != c.to {
+			t.Errorf("%s: from %d to %d, want %d to %d", c.name, from, to, c.from, c.to)
+		}
+	}
+	if from, to := hole("00000002000000000000003E", 900, map[string]int64{"00000002000000000000003E-1f.zst": 300, "00000002000000000000003F-1f.zst": 400, "000000020000000100000000-1f.zst": 700}, 64<<20); from != 0 || to != 0 {
+		t.Errorf("larger segments: from %d to %d", from, to)
+	}
+}
+
 func TestPlacesInTheWAL(t *testing.T) {
 	if n := timeline("0000002B.history"); n != 43 {
 		t.Errorf("timeline %d", n)
