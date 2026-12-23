@@ -81,6 +81,8 @@ A restore is **all or nothing**:
   without that copy.
 - The page shows how the last restore went, and the events keep it. The accounts come from the backup too: when it does
   not know your sign-in, the sign-in page says that the backup is restored and asks for the username and password from it.
+- The users' keys and links come from the backup as well. Who got **New keys** after it was made has the old ones again:
+  press it for them once more.
 
 The same holds for `dunvex db restore <file>`: it refuses such a file before it stops the service, and once the service
 is stopped it finishes even if the SSH connection is lost. If the server goes down or the command is killed in the
@@ -102,7 +104,7 @@ in, or none.
   first connection), the reset period, whether they are on, their note, and their subscription links. 3X-UI's device
   limit comes too, and from Hiddify the date the current period began.
 - **The old links keep working** once their domain and port reach this server. They open the same user here, whatever the
-  user is called.
+  user is called, until that user gets **New keys**. Then they have ended, also when the same backup is given again.
 - **Names**: Dunvex names are Latin letters, digits, `_`, `-` and `.`. A Persian or Arabic name is written in Latin
   letters (بهرام کاوه becomes `Bahram_Kaveh`) and the old name goes to the user's note. Two users never share a name.
 - **Who is who**: a user is joined to one who is already here only by their old link, their UUID, what an earlier import
@@ -142,8 +144,12 @@ differential one daily; **Back up now** takes one). Pick a moment and **Restore 
 copy of the database as it is (`before-restore-pitr-…` in the list above: restoring it undoes this), restarts, and
 restores before it serves again. The page waits for it and says how it went. A restore that the server's disk has no room
 for does not begin (the page says how much it needs), one that fails is undone, and one that is cut off is finished at the
-panel's next start. A database that is damaged cannot be copied: it goes back without that
+panel's next start. One that brings back a database the panel cannot use is undone too: at a moment from before the
+panel was set up, for example, it would be empty. A database that is damaged cannot be copied: it goes back without that
 copy, and the page says so. These backups stay on the server: the ones above, sent off it, are what a lost server needs.
+
+When archiving stops, the page and the alerts say so and why, and there is no restore to a moment until it works again.
+The panel tries that by itself every hour, and never lets the disk fill up for it.
 See [DATABASE.md](DATABASE.md).
 
 A pg_dump backup holds the panel's own tables; the analytics series are left out (point-in-time recovery keeps them).
@@ -154,7 +160,7 @@ All owner only.
 
 | Method | Path | |
 | --- | --- | --- |
-| GET | `/backups` | Settings (secrets left out), the backups on the server, recent runs, the next one (0 until the panel has an owner), and `lastRestore`: `at`, `from`, `rows`, or the `error` that stopped it (nothing was changed, unless it is `broken` too: then the database from before did not go back either, or files of the backup are still here). `lastMoment` is the last restore to a moment (`at`, `target`, `error`, and a `note` when there is no copy of the database from before it), and `restoring` says whether a restore of either kind is being prepared or waits for the restart: ask for it when the answer to one got lost |
+| GET | `/backups` | Settings (secrets left out), the backups on the server, recent runs, the next one (0 until the panel has an owner), and `lastRestore`: `at`, `from`, `rows`, or the `error` that stopped it (nothing was changed, unless it is `broken` too: then the database from before did not go back either, or files of the backup are still here). `lastMoment` is the last restore to a moment (`at`, `target`, `error`: then the database is back to what it was before, and a `note` when there is no copy of the database from before it), and `restoring` says whether a restore of either kind is being prepared or waits for the restart: ask for it when the answer to one got lost |
 | PUT | `/backups/settings` | `hours`, `keep`, `telegram`, `passphrase` / `clearPassphrase`, `s3` (`endpoint`, `region`, `bucket`, `prefix`, `access`, `secret`) / `clearS3` |
 | POST | `/backups` | Make one now; `{"offsite": true}` sends it too |
 | POST | `/backups/check-bucket` | Write a test file to a bucket (the saved secret when none is given) |
@@ -164,6 +170,6 @@ All owner only.
 | GET | `/restore` | Whether a restore may begin: 200, or 403 with `code` `step_up` when the password has to be confirmed first (`POST /account/step-up`, `{"password": …, "code": …}`). Ask before you send a large file: over plain HTTP a refusal in the middle of it gets lost |
 | POST | `/restore` | Restore an uploaded file (form fields `file`, `passphrase`). A file that cannot be restored is a 400, and nothing changes: `needPassphrase` when it does not open, `panel`, `title` and `users` when it is another panel's (give it to `/migrate/read`) |
 | GET | `/backup` | A fresh plain `.db`, as before |
-| GET | `/backups/pitr` | Point-in-time recovery: `enabled` (or `reason`), the window `from`–`to`, `archived` / `failed` (when WAL was last archived, the last failure), `backups`, a `pending` restore, the `last` one |
-| POST | `/backups/pitr/restore` | `{"to": <Unix seconds>}`: restore to that moment at the restart that follows (409: WAL archiving fails now, or the disk has no room for it) |
+| GET | `/backups/pitr` | Point-in-time recovery: `enabled` (or `reason`), `state` of the archiving (`on`, `fails`, `paused` or `off`, with `why`), the window `from`–`to`, `archived` / `failed` (when WAL was last archived, the last failure), `backups`, a `pending` restore, the `last` one |
+| POST | `/backups/pitr/restore` | `{"to": <Unix seconds>}`: restore to that moment at the restart that follows (409: WAL archiving fails or is paused, the archive lacks the changes from then, or the disk has no room for it) |
 | POST | `/backups/pitr/backup` | `{"type": "full" \| "diff" \| "incr"}`: a backup now (in the background) |
