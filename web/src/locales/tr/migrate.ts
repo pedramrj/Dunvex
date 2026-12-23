@@ -86,7 +86,7 @@ export default {
   mgCertHas: "Sertifika kapsıyor",
   mgCertNeeds: "Sertifika yok",
   mgExamples: "Verdiğiniz bağlantılar",
-  mgOpens: "“{user}” kullanıcısını açar",
+  mgLinkOf: "“{user}” kullanıcısının bağlantısı",
   mgEx_notLink: "Bir {panel} abonelik bağlantısı değil",
   mgEx_noUser: "Kullanıcısı bu yedekte yok",
   mgEx_noSecret: "Marzban'ın imza anahtarı yedekte yok; kontrol edilmedi",

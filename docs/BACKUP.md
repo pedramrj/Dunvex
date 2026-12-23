@@ -105,6 +105,7 @@ in, or none.
   limit comes too, and from Hiddify the date the current period began.
 - **The old links keep working** once their domain and port reach this server. They open the same user here, whatever the
   user is called, until that user gets **New keys**. Then they have ended, also when the same backup is given again.
+  (Links that v1.45 closed are the exception: it did not keep whose they were. Give the backup first, then **New keys**.)
 - **Names**: Dunvex names are Latin letters, digits, `_`, `-` and `.`. A Persian or Arabic name is written in Latin
   letters (بهرام کاوه becomes `Bahram_Kaveh`) and the old name goes to the user's note. Two users never share a name.
 - **Who is who**: a user is joined to one who is already here only by their old link, their UUID, what an earlier import

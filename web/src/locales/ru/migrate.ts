@@ -86,7 +86,7 @@ export default {
   mgCertHas: "Покрыт сертификатом",
   mgCertNeeds: "Нет сертификата",
   mgExamples: "Ссылки, которые вы дали",
-  mgOpens: "Открывает «{user}»",
+  mgLinkOf: "Ссылка пользователя «{user}»",
   mgEx_notLink: "Не ссылка подписки {panel}",
   mgEx_noUser: "Её пользователя нет в этой копии",
   mgEx_noSecret: "Ключа подписи Marzban нет в копии; не проверено",

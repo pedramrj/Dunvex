@@ -255,6 +255,8 @@ A restore, from the panel or the command line:
 After a restore, every moment of the window stays within reach, also one that the restore undid: a later restore puts the
 database back to what it was then. So a moment that turns out to be the wrong one is no loss: choose another.
 
+It is the whole PostgreSQL that goes back: if another program keeps a database in the same one, that goes back too.
+
 **A damaged database** (its files cannot be read, or PostgreSQL does not start) is what the archive is for: choose a moment
 from before the damage. No copy of such a database can be made first, so the restore goes on without one and says so, on
 the server and on the page. When PostgreSQL does not start, or lets nobody in, what it had not archived yet is lost too (the
@@ -294,7 +296,8 @@ dunvex db pitr restore --to "2026-12-02 14:29"
 ```
 
 Do it soon: the archive reaches back one to two weeks, and only the newest three copies from before a restore are kept.
-Put that `.dump` file somewhere else first.
+Put that `.dump` file somewhere else first. If the server runs its old version again afterwards, update it once more: an
+update that did not come up in three starts is taken back.
 
 ### When archiving stops
 
@@ -303,7 +306,9 @@ a PostgreSQL without room on its disk goes down. The panel looks after that ever
 
 - **Archiving fails** (nothing has got through for 15 minutes): the panel repairs what it can, such as the rights of
   pgBackRest's files or an archive of a database from before, and tries again every hour. PostgreSQL keeps the WAL
-  meanwhile: when the cause is gone, nothing is missing.
+  meanwhile: when the cause is gone, nothing is missing. (If you moved the archive to a bucket or another server, and what
+  is there belongs to another database, it is left alone, since another server may still use it. The reason then names the
+  command that takes it over.)
 - **Archiving is paused**: before that WAL fills the disk (it has taken a fifth of the room there was), PostgreSQL lets go
   of it, and at once where there is no backup yet that it belongs to. The database loses nothing by that, but a restore to
   a moment cannot reach the changes from then on. The panel tries again every hour, and archiving begins again with a new
@@ -409,7 +414,8 @@ at the same time (shared sessions and limits).
 - رویدادهای زنده با LISTEN/NOTIFY پستگرس بین پروسه‌های پنل جابه‌جا می‌شوند.
 - بازگردانی به هر لحظه (pgBackRest): هر تغییر حداکثر ۵ دقیقه بعد بایگانی می‌شود، هر هفته پشتیبان کامل و هر روز
   پشتیبان تفاضلی گرفته می‌شود، و پایگاه داده را می‌توان از پنل (تنظیمات › پشتیبان) یا با
-  `dunvex db pitr restore --to "<زمان>"` به هر ثانیه‌ای در یک تا دو هفتهٔ اخیر برگرداند. پیش از آن یک نسخه از وضع
+  `dunvex db pitr restore --to "<زمان>"` به هر ثانیه‌ای در یک تا دو هفتهٔ اخیر برگرداند. کل PostgreSQL برمی‌گردد: اگر
+  برنامهٔ دیگری هم در همان PostgreSQL پایگاه داده دارد، آن هم برمی‌گردد. پیش از آن یک نسخه از وضع
   کنونی نگه داشته می‌شود؛ بعد از آن نه قطع شدن SSH کار را متوقف می‌کند و نه Ctrl+C. اگر دیسک برای آن جا
   نداشته باشد، شروع نمی‌شود و می‌گوید چقدر جا لازم است و چقدر خالی است: جا باز کنید، یا لحظه‌ای را انتخاب کنید که کمی
   بعد از یکی از پشتیبان‌ها باشد (برای لحظه‌ای ۲۴ ساعت بعد از پشتیبان، حدود ۴٫۷ گیگابایت). اگر بازگردانی ناموفق بماند،
@@ -422,14 +428,16 @@ at the same time (shared sessions and limits).
 - پنلی که نسخهٔ 1.46.0 یا قدیمی‌تر بعد از چنین بازگردانی‌ای خوابانده است (بالا نمی‌آید، یا مالک تازه می‌خواهد) خودش
   برنمی‌گردد. آن را به‌روز کنید و بعد روی سرور، با زمانِ یک دقیقه پیش از آن بازگردانی، این را اجرا کنید:
   `dunvex db pitr restore --to "<زمان>"`. زمانش در نام نسخهٔ `before-restore-pitr-<زمان>.dump` هست. زود انجامش بدهید:
-  بایگانی یک تا دو هفته عقب می‌رود و از این نسخه‌ها فقط سه تای آخر می‌ماند؛ اول همان فایل را جای دیگری کپی کنید.
+  بایگانی یک تا دو هفته عقب می‌رود و از این نسخه‌ها فقط سه تای آخر می‌ماند؛ اول همان فایل را جای دیگری کپی کنید. اگر بعدش
+  سرور دوباره روی نسخهٔ قدیمی بود، یک بار دیگر به‌روزش کنید: به‌روزرسانی‌ای که با سه بار شروع بالا نیاید پس گرفته می‌شود.
 - وقتی بایگانی کار نمی‌کند، PostgreSQL تغییرها را برای آن نگه می‌دارد و دیسک کم‌کم پر می‌شود. پنل هر ۵ دقیقه نگاه
   می‌کند: آنچه بتواند خودش درست می‌کند، هر ساعت دوباره امتحان می‌کند، و پیش از پر شدن دیسک بایگانی را نگه می‌دارد تا
   PostgreSQL آن فایل‌ها را پاک کند. از پایگاه داده چیزی کم نمی‌شود، ولی بازگردانی به لحظه‌های بعد از آن ممکن نیست تا
   بایگانی با یک پشتیبان تازه دوباره شروع شود. هشدارها، وبهوک‌ها و ربات، ایستادن و دوباره راه افتادنش را خبر می‌دهند.
   `dunvex db pitr enable` همان لحظه امتحان می‌کند و می‌گوید مشکل چیست، و `dunvex db pitr disable` بایگانی را خاموش
   می‌کند؛ پشتیبان‌هایش می‌مانند، و تنظیم pgBackRest هم اگر خودتان عوضش کرده باشید (با پسوند `.off`). بایگانی‌ای که کس
-  دیگری برای این PostgreSQL چیده باشد دست نمی‌خورد.
+  دیگری برای این PostgreSQL چیده باشد دست نمی‌خورد. اگر بایگانی را به یک باکت یا سرور دیگر برده باشید و آنچه آنجاست مال
+  پایگاه دادهٔ دیگری باشد هم دست نمی‌خورد، چون شاید سرور دیگری هنوز از آن استفاده کند؛ پیام خطا دستور لازم را می‌گوید.
 - اگر دیسک از قبل پر شده و PostgreSQL خوابیده است، کمی جا باز کنید (مثلاً `journalctl --vacuum-size=50M` و
   `apt-get clean`، یا انتقال پشتیبان‌های قدیمی)، بعد `systemctl restart postgresql` و `systemctl restart dunvex`. بقیه‌اش
   را پنل در چند دقیقه انجام می‌دهد. هیچ فایلی را در `pg_wal` پاک نکنید: بدون آن‌ها PostgreSQL بالا نمی‌آید.

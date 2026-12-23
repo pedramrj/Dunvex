@@ -86,7 +86,7 @@ export default {
   mgCertHas: "تغطيه الشهادة",
   mgCertNeeds: "لا شهادة",
   mgExamples: "الروابط التي قدّمتها",
-  mgOpens: "يفتح «{user}»",
+  mgLinkOf: "رابط «{user}»",
   mgEx_notLink: "ليس رابط اشتراك {panel}",
   mgEx_noUser: "مستخدمه ليس في هذه النسخة الاحتياطية",
   mgEx_noSecret: "مفتاح التوقيع الخاص بـ Marzban ليس في النسخة الاحتياطية؛ لم يُفحص",

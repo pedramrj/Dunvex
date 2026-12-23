@@ -638,7 +638,7 @@ const relayForm = (x?: NodeView): RelayForm => ({
   country: x?.country ?? "", // "": from its address
 });
 
-/** The first of its fields without a number. A shift of 0 moves every port of the relay, and a cap of 0 is none. The budget and the emergency port may stay empty. */
+/** The first of its fields without a number. An empty shift taken for 0 would move every port of a relay that has one, and a cap of 0 is none. The budget and the emergency port may stay empty. */
 const relayGap = (f: RelayForm): Key | undefined => {
   const { carriers = [], shutdown: sd = {} }: Partial<BridgeSettings> = f.mode === "bridge" ? f.bridge : {};
   return firstGap({
