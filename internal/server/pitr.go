@@ -8,13 +8,17 @@ package server
 // kept first, and the outcome is in the setting pitr_last.
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/pedramrj/dunvex/internal/pglocal"
+	"github.com/pedramrj/dunvex/internal/util"
 )
 
 const keyPITRLast = "pitr_last"
@@ -39,8 +43,10 @@ type pitrView struct {
 	Enabled  bool                 `json:"enabled"`
 	Reason   string               `json:"reason,omitempty"`
 	Cluster  string               `json:"cluster,omitempty"`
-	From     int64                `json:"from"` // the earliest moment a restore can reach
-	To       int64                `json:"to"`   // now
+	State    string               `json:"state,omitempty"` // of the archive: on, fails or paused (pglocal.Archive)
+	Why      string               `json:"why,omitempty"`   // it does not work
+	From     int64                `json:"from"`            // the earliest moment a restore can reach
+	To       int64                `json:"to"`              // and the latest: now, or where a paused archive ends
 	Status   string               `json:"status,omitempty"`
 	Archived int64                `json:"archived"` // WAL last archived
 	Failed   int64                `json:"failed"`   // the last archiving failure
@@ -70,6 +76,13 @@ func (s *Server) getPITR(w http.ResponseWriter, r *http.Request) {
 	v.Enabled, v.Cluster, v.From, v.To, v.Status, v.Backups = true, c.String(), info.From, time.Now().Unix(), info.Status, info.Backups
 	if ok, failed := c.LastArchived(); !ok.IsZero() || !failed.IsZero() {
 		v.Archived, v.Failed = unixOr0(ok), unixOr0(failed)
+	}
+	a := s.archive.last()
+	if v.State, v.Why = a.State, a.Why; c.Paused() {
+		v.State = "paused"
+		if end := c.ArchiveEnd(info); end > 0 {
+			v.To = end
+		}
 	}
 	writeJSON(w, 200, v)
 }
@@ -114,8 +127,9 @@ func (s *Server) restorePITR(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, fmt.Sprintf("choose a moment from %s to now", time.Unix(info.From, 0).UTC().Format("2006-01-02 15:04:05 UTC")))
 		return
 	}
-	if ok, failed := c.LastArchived(); failed.After(ok) {
-		fail(w, 409, "WAL archiving fails now, so a restore could lose the changes since: see /var/log/pgbackrest on the server")
+	ok, failed := c.LastArchived()
+	if why := s.archiveStopped(c); why != "" || failed.After(ok) {
+		fail(w, 409, "WAL archiving fails now, so a restore could lose the changes since: "+cmp.Or(why, "PostgreSQL's log says why"))
 		return
 	}
 	if err := c.Room(in.To); err != nil {
@@ -152,6 +166,10 @@ func (s *Server) backupPITR(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "point-in-time recovery: "+reason)
 		return
 	}
+	if why := s.archiveStopped(c); why != "" {
+		fail(w, 409, "WAL archiving fails now, and a backup needs it: "+why)
+		return
+	}
 	if s.Jobs != nil {
 		if err := s.Jobs.Enqueue(r.Context(), "pitr.backup", pitrBackupJob{Type: in.Type}); err != nil {
 			fail(w, 500, err.Error())
@@ -168,15 +186,82 @@ type pitrBackupJob struct {
 	Type string `json:"type"`
 }
 
-// PITRTick takes the scheduled pgBackRest backup when one is due.
-func (s *Server) PITRTick(context.Context) error {
+// PITRTick takes the scheduled pgBackRest backup when one is due, where the archive works: a
+// backup needs the WAL that is written meanwhile.
+func (s *Server) PITRTick(ctx context.Context) error {
+	s.PITRWatch(ctx)
 	c, reason := s.pitrCluster()
-	if reason != "" {
+	if reason != "" || s.archive.last().State != "on" {
 		return nil
 	}
-	kind, err := c.BackupTick(time.Now())
+	_, err := c.BackupTick(time.Now())
+	what := ""
 	if err != nil {
-		s.St.Log("settings", "the scheduled %s point-in-time backup failed: %v", kind, err)
+		what = err.Error()
+	}
+	if was := s.archive.failed.Swap(&what); what != "" && (was == nil || *was != what) { // it is tried every hour
+		s.St.Log("backup", "the scheduled point-in-time backup failed: %s", what)
 	}
 	return err
+}
+
+// walArchive is what the panel knows of the archive of the WAL.
+type walArchive struct {
+	busy   sync.Mutex // a look is at work
+	watch  pglocal.Watch
+	now    atomic.Pointer[pglocal.Archive]
+	failed atomic.Pointer[string] // why the last scheduled backup failed ("": it did not)
+}
+
+func (a *walArchive) last() pglocal.Archive {
+	if now := a.now.Load(); now != nil {
+		return *now
+	}
+	return pglocal.Archive{}
+}
+
+// archiveStopped is why nothing gets into the archive now ("": it does).
+func (s *Server) archiveStopped(c pglocal.Cluster) string {
+	a := s.archive.last()
+	if a.State == "fails" || c.Paused() {
+		return cmp.Or(a.Why, "it is paused")
+	}
+	return ""
+}
+
+// PITRWatch looks after the archive of the WAL, and tells the owner when it stops and when it
+// goes on. Nobody else would: PostgreSQL keeps the WAL without a word until the disk is full.
+func (s *Server) PITRWatch(context.Context) error {
+	if !pglocal.Root() || !s.archive.busy.TryLock() {
+		return nil
+	}
+	defer s.archive.busy.Unlock()
+	c, ok := pglocal.ForDSN(s.St.DSN())
+	if !ok {
+		return nil
+	}
+	was, now := s.archive.last(), s.archive.watch.Look(c, time.Now())
+	s.archive.now.Store(&now)
+	if news := archiveNews(was, now); news != "" {
+		s.St.Log("backup", "%s", news)
+	}
+	return nil
+}
+
+// archiveNews is what the owner is told when the archive goes from one state to the next
+// ("": nothing).
+func archiveNews(was, now pglocal.Archive) string {
+	switch {
+	case now.Begun:
+		return "WAL archiving works now, from a new backup on: a restore to a moment does not reach the changes right before it"
+	case now.State == was.State:
+	case now.State == "fails":
+		return fmt.Sprintf("WAL archiving does not work: %s. PostgreSQL keeps the WAL for it (%s now, %s free), and the panel tries again every hour",
+			now.Why, util.HumanBytes(now.Waits), util.HumanBytes(now.Free))
+	case now.State == "paused":
+		return fmt.Sprintf("WAL archiving is paused, before the WAL fills the disk: %s. A restore to a moment does not reach the changes from now on; the panel tries again every hour", now.Why)
+	case now.State == "on" && was.State != "":
+		return "WAL archiving works again: nothing is missing"
+	}
+	return ""
 }

@@ -463,6 +463,14 @@ func (c Cluster) lastWAL(line uint64, info PITRInfo, wal map[string]int64) (at i
 	return at, err
 }
 
+// ArchiveEnd is when the last of the WAL was archived: no restore gets further than that
+// (0: nobody can tell).
+func (c Cluster) ArchiveEnd(info PITRInfo) int64 {
+	wal, _ := c.files(info.wal)
+	end, _ := c.lastWAL(info.newest(wal), info, wal)
+	return end
+}
+
 // pick finds the backup that a restore to a moment starts from (nil: there is
 // none) and the timeline the database was on then. began says when the timelines
 // after the first one began; history is the file that PostgreSQL wrote for one.

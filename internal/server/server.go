@@ -102,6 +102,7 @@ type Server struct {
 	Backups    *backup.Service // automatic backups (made on first use when nil; see backups.go)
 	backupOnce sync.Once
 	restoring  atomic.Int32 // restores being prepared (see restoreUnderWay)
+	archive    walArchive   // how the archiving of the WAL goes (see pitr.go)
 
 	dom domainRuntime // the Domains page: certificate job, HTTP validation, checks (see domains.go)
 
