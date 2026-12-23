@@ -51,11 +51,12 @@ func (m *model) picture() string {
 	bodyH := m.h - headRows - 1
 	nw, rw := navWidth(m.w), rightWidth(m.w)
 	w, h := m.inner()
-	nav := pane("menu", nw, bodyH, m.navFocus, m.viewNav(nw-4))
-	center := pane("dunvex › "+sections[m.sec].name, w+4, bodyH, !m.navFocus, m.viewSection(w, h))
+	nav := pane("menu", nw, bodyH, m.navFocus, m.viewNav(nw-4, h))
+	rows, part := m.sheet()
+	center := part.marks(pane("dunvex › "+sections[m.sec].name, w+4, bodyH, !m.navFocus, strings.Join(rows, "\n")))
 	cols := []string{nav, center}
 	if rw > 0 {
-		cols = append(cols, pane("this server", rw, bodyH, false, m.viewServer(rw-4)))
+		cols = append(cols, pane("this server", rw, bodyH, false, m.viewServer(rw-4, h)))
 	}
 	screen := header(m.w, m.name(false), Version, m.headerState()) + "\n" + lipgloss.JoinHorizontal(lipgloss.Top, cols...) + "\n" + m.statusBar()
 
@@ -122,7 +123,7 @@ func (m *model) protocolsOn() int {
 	return on
 }
 
-func (m *model) viewNav(w int) string {
+func (m *model) viewNav(w, h int) string {
 	counts := m.navCounts()
 	lines := []string{""}
 	for i, s := range sections {
@@ -152,14 +153,20 @@ func (m *model) viewNav(w int) string {
 			lines = append(lines, " "+stFaint.Render(key)+"  "+stMuted.Render(s.name)+strings.Repeat(" ", gap)+stDim.Render(c)+" ")
 		}
 	}
-	lines = append(lines, "", " "+ss("keys"), "",
-		" "+keycap("1-0")+stDim.Render(" sections"),
-		" "+keycap("↑↓")+stDim.Render(" move"),
-		" "+keycap("enter")+stDim.Render(" open"),
-		" "+keycap("tab")+stDim.Render(" switch pane"),
-		" "+keycap("^p")+stDim.Render(" commands"),
-		" "+keycap("?")+stDim.Render(" keys"+strings.Repeat(" ", min(2, w-17)))+keycap("q")+stDim.Render(" quit"))
-	return strings.Join(lines, "\n")
+	keys := []string{
+		" " + keycap("1-0") + stDim.Render(" sections"),
+		" " + keycap("↑↓") + stDim.Render(" move"),
+		" " + keycap("enter") + stDim.Render(" open"),
+		" " + keycap("tab") + stDim.Render(" switch pane"),
+		" " + keycap("^p") + stDim.Render(" commands"),
+		" " + keycap("?") + stDim.Render(" keys"+strings.Repeat(" ", min(2, w-17))) + keycap("q") + stDim.Render(" quit")}
+	lines = append(lines, "")
+	if room := h - len(lines); room >= len(keys)+2 {
+		lines = append(lines, " "+ss("keys"), "")
+	} else { // a low window has them without their label, or only the last ones
+		keys = keys[max(0, len(keys)-max(0, room)):]
+	}
+	return strings.Join(append(lines, keys...), "\n")
 }
 
 // sectionKey is the number key of section i (the tenth is 0).
@@ -710,14 +717,11 @@ func (m *model) viewUsers(w, h int) string {
 		lines = append(lines, "", stDim.Render(none))
 		return strings.Join(lines, "\n")
 	}
-	room := max(3, h-4)
+	room := userRoom(h)
 	if m.userSel >= len(list) {
 		m.userSel = len(list) - 1
 	}
-	off := 0
-	if m.userSel >= room {
-		off = m.userSel - room + 1
-	}
+	off := inView(m.top, m.userSel, m.userSel+1, room, len(list))
 	now := time.Now().Unix()
 	for i := off; i < len(list) && i < off+room; i++ {
 		u := list[i]
@@ -1328,11 +1332,12 @@ func roomiest(h int, drawings ...func() []string) (rows []string) {
 	return rows
 }
 
-// under adds what else a page says below its list, each part only where all of
-// it has room.
+// under adds what else a page says below its list: each part only where all of
+// it has room, or, where the list goes on below its pane, all of them at its end.
 func under(h int, lines []string, parts ...[]string) []string {
+	long := len(lines) > h
 	for _, p := range parts {
-		if len(lines)+1+len(p) <= h {
+		if long || len(lines)+1+len(p) <= h {
 			lines = append(append(lines, ""), p...)
 		}
 	}
@@ -1496,11 +1501,8 @@ func (m *model) viewLogin(w, h int) string {
 
 // ---------------------------------------------------------------- server card
 
-func (m *model) viewServer(w int) string {
-	lines := []string{""}
-	for _, e := range emblemSmall {
-		lines = append(lines, strings.Repeat(" ", max(0, (w-21)/2))+e)
-	}
+func (m *model) viewServer(w, h int) string {
+	lines := []string{}
 	s := m.snap
 	row := func(k, v string) string { return padTo(ss(k), 17) + v }
 	svc := pill(orDash(s.service), colBad)
@@ -1530,6 +1532,15 @@ func (m *model) viewServer(w int) string {
 		ss(fmt.Sprintf("cpu · last %ds", min(len(m.cpuH), w))),
 		spark(m.cpuH, w, colLeaf),
 	)
+	if len(lines) > h { // it does not scroll, so the facts come before the empty rows and the emblem
+		lines = dense(lines)
+	} else if len(emblemSmall)+1+len(lines) <= h {
+		emblem := []string{""}
+		for _, e := range emblemSmall {
+			emblem = append(emblem, strings.Repeat(" ", max(0, (w-21)/2))+e)
+		}
+		lines = append(emblem, lines...)
+	}
 	return strings.Join(lines, "\n")
 }
 
@@ -1605,8 +1616,7 @@ func (m *model) viewPalette() string {
 	list := m.filteredCommands()
 	title := ss("commands") + " " + stripes(inner-lipgloss.Width(ss("commands"))-1, 0, 0)
 	lines := []string{title, "", m.pfilter.View(), ""}
-	room := max(1, min(12, m.h-10)) // beside its own eight rows
-	off := 0
+	room, off := m.commandRoom(), 0
 	if m.psel >= room {
 		off = m.psel - room + 1
 	}
@@ -1626,21 +1636,28 @@ func (m *model) viewPalette() string {
 		lines = append(lines, stDim.Render("nothing matches"))
 	}
 	lines = append(lines, "", keyHint("↑↓", "choose", "enter", "run", "esc", "close"))
-	return lipgloss.NewStyle().Border(lipgloss.NormalBorder()).BorderForeground(colLeaf).Padding(0, 1).Width(w).Render(strings.Join(lines, "\n"))
+	return span{off, room, len(list)}.mark(lipgloss.NewStyle().Border(lipgloss.NormalBorder()).BorderForeground(colLeaf).Padding(0, 1).Width(w).Render(strings.Join(lines, "\n")))
 }
 
 func (m *model) viewModal() string {
-	md := m.modal
-	w := min(66, m.w-6)
 	accent := colLeaf
-	if md.danger {
+	if m.modal.danger {
 		accent = colBad
 	}
+	rows, pad, part := m.inBox(m.boxLines())
+	return part.marks(lipgloss.NewStyle().Border(lipgloss.NormalBorder()).BorderForeground(accent).Padding(pad, 2).Render(strings.Join(rows, "\n")))
+}
+
+// boxLines are the lines of the box on the screen, from its title to its keys,
+// and how many columns they have.
+func (m *model) boxLines() (w int, lines []string) {
+	md := m.modal
+	w = min(66, m.w-6)
 	title := lipgloss.NewStyle().Foreground(colText).Bold(true).Render(md.title)
 	if md.danger {
 		title = stBad.Bold(true).Render(md.title)
 	}
-	lines := []string{title, ""}
+	lines = []string{title, ""}
 	switch md.kind {
 	case "help":
 		keys := func(name string, pairs ...string) {
@@ -1657,12 +1674,12 @@ func (m *model) viewModal() string {
 		keys("anywhere",
 			"1 … 9  0", "Dashboard, Users, Analytics, Protocols, Servers, Logs, Backups, Service, Network, Login",
 			"↑ ↓  enter", "move in the list and open",
+			"pgup  pgdn", "scroll a long page · home and end",
 			"tab", "switch between the menu and the content",
 			"ctrl+p  :", "commands (type to search)",
 			"ctrl+r", "restart the service",
 			"ctrl+b", "back up the database",
-			"?", "this help",
-			"q", "quit to the shell")
+			"?  q", "this help · quit to the shell")
 		keys("users (2)",
 			"enter", "actions: link and QR, renew, add data, reset, turn on or off, delete",
 			"n", "new user",
@@ -1735,7 +1752,7 @@ func (m *model) viewModal() string {
 		}
 		lines = append(lines, keyHint("tab", "next field", "enter", "save", "esc", "cancel"))
 	}
-	return lipgloss.NewStyle().Border(lipgloss.NormalBorder()).BorderForeground(accent).Padding(1, 2).Width(w).Render(strings.Join(lines, "\n"))
+	return w - 4, lines
 }
 
 // coreWord is a core's state in a lamp and a word.
