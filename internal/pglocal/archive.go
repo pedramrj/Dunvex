@@ -3,7 +3,7 @@ package pglocal
 // The archive of the WAL, and the disk. PostgreSQL keeps each segment of its WAL until
 // archive_command has taken it, and it tries for ever: an archive that does not work fills
 // the disk, and then PostgreSQL goes down and does not start any more. So archiving is on
-// only where it works.
+// only where it works (start), and the panel looks after it (Watch).
 
 import (
 	"errors"
@@ -12,8 +12,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
+
+	"github.com/pedramrj/dunvex/internal/util"
 )
 
 // paused is what PostgreSQL runs while the archive does not work: it keeps no WAL for it.
@@ -27,6 +31,9 @@ var pace = time.Second
 func (c Cluster) archives() bool {
 	return strings.Contains(c.Setting("archive_command"), "--config="+ConfPath(c)+" ")
 }
+
+// Paused says whether PostgreSQL keeps no WAL for the archive, since that did not work.
+func (c Cluster) Paused() bool { return c.Setting("archive_command") == paused }
 
 // anothers says whether PostgreSQL archives its WAL in a way that somebody else has set up.
 func (c Cluster) anothers() bool {
@@ -171,3 +178,152 @@ func (c Cluster) off() error {
 	}
 	return nil
 }
+
+// push gives the archive the segment that has waited longest, as PostgreSQL does, and has
+// PostgreSQL go on. What it says is why the archive does not work: PostgreSQL has that in its
+// log only.
+func (c Cluster) push() error {
+	dir := filepath.Join(c.Data, "pg_wal")
+	ready, _ := filepath.Glob(filepath.Join(dir, "archive_status", strings.Repeat("?", 24)+".ready"))
+	if len(ready) == 0 {
+		return nil
+	}
+	oldest := slices.Min(ready)
+	if _, err := c.pgbackrest("archive-push", filepath.Join(dir, strings.TrimSuffix(filepath.Base(oldest), ".ready"))); err != nil {
+		return err
+	}
+	c.PSQL("postgres", "SELECT pg_reload_conf();\n") // that wakes it up: after a failure it waits for a minute
+	for range 90 {
+		if !exists(oldest) {
+			return nil
+		}
+		time.Sleep(pace)
+	}
+	return errors.New("PostgreSQL does not go on with it: its log says why")
+}
+
+// Archive is how the archiving of the WAL goes.
+type Archive struct {
+	State string    // "on", "fails" (PostgreSQL keeps the WAL), "paused" (it does not), or "": there is none
+	Since time.Time // when it stopped working
+	Why   string    // and what pgBackRest says about it
+	Waits int64     // how much WAL PostgreSQL keeps for it
+	Free  int64     // the room on that disk
+	Begun bool      // it has just begun, with a new backup: a restore does not reach the changes right before that
+}
+
+// Watch looks after the archive. This is what it knows from one look to the next.
+type Watch struct {
+	last  Archive
+	tried time.Time // to make it work again
+}
+
+const (
+	late  = 3 * ArchiveTimeout // WAL that waits for longer does not get into the archive
+	again = time.Hour          // between two tries
+	spare = 1 << 30            // for a new backup, beside the size of the databases: five hours of WAL
+)
+
+// Look says how the archiving goes, and has it go on where it can. As long as there is room,
+// the WAL that waits stays: when the cause is gone, nothing is missing. Before the disk is
+// full PostgreSQL lets go of it: the database loses nothing then, but a restore to a moment
+// does not reach the changes since, until the archive begins again with a new backup.
+func (w *Watch) Look(c Cluster, now time.Time) Archive {
+	if a, ok := w.look(c, now); ok { // else PostgreSQL does not answer, which says nothing about its archive
+		w.last = a
+	}
+	return w.last
+}
+
+func (w *Watch) look(c Cluster, now time.Time) (a Archive, ok bool) {
+	if !exists(ConfPath(c)) {
+		return a, true
+	}
+	says, err := c.Query("postgres", "SELECT pg_is_in_recovery(), extract(epoch FROM pg_postmaster_start_time())::bigint, "+
+		"coalesce(extract(epoch FROM last_archived_time)::bigint, 0), current_setting('archive_command') FROM pg_stat_archiver")
+	f := strings.SplitN(says, "|", 4)
+	if err != nil || len(f) < 4 {
+		return a, false
+	}
+	free, known := freeRoom(filepath.Join(c.Data, "pg_wal"))
+	if f[0] != "t" && f[3] == paused {
+		return w.resume(c, now, free, known), true
+	}
+	if f[0] == "t" || !strings.Contains(f[3], "--config="+ConfPath(c)+" ") {
+		return a, true
+	}
+	long := func(epoch string) bool {
+		n, _ := strconv.ParseInt(epoch, 10, 64)
+		return now.Sub(time.Unix(n, 0)) > late
+	}
+	n, size, since := c.waits()
+	stopped := n > 0 && now.Sub(since) > late && long(f[1]) && long(f[2])
+	// the WAL has taken a fifth of the room there was, or a third where it is still being archived
+	full := known && (size > free/2 || stopped && size > free/4)
+	a = Archive{State: "on", Waits: size, Free: free}
+	if !stopped && !full {
+		return a, true
+	}
+	a.State, a.Since, a.Why = "fails", since, w.last.Why
+	if w.last.State == "fails" && !full && now.Sub(w.tried) < again {
+		return a, true
+	}
+	w.tried = now
+	if err = c.readable(); err == nil && !c.kept() {
+		err = c.start(io.Discard) // no backup needs what waits: it begins from here
+		a.Begun = err == nil
+	} else {
+		if err == nil {
+			err = c.stanza()
+		}
+		if err == nil || atWork(err) {
+			err = c.push()
+		}
+		if err == nil && full && !c.drained() {
+			err = errors.New("the WAL comes faster than the archive takes it")
+		}
+		if err != nil && full {
+			err = errors.Join(err, c.letGo())
+		}
+	}
+	_, a.Waits, _ = c.waits()
+	if err == nil {
+		a.State, a.Since, a.Why = "on", time.Time{}, ""
+		return a, true
+	}
+	a.Why = err.Error()
+	if c.Paused() {
+		a.State = "paused"
+	}
+	return a, true
+}
+
+// resume tries once an hour whether the archive works again.
+func (w *Watch) resume(c Cluster, now time.Time, free int64, known bool) Archive {
+	a := w.last
+	a.State, a.Waits, a.Free, a.Begun = "paused", 0, free, false
+	if a.Since.IsZero() {
+		a.Since = now
+	}
+	if now.Sub(w.tried) < again {
+		return a
+	}
+	w.tried = now
+	size, _ := c.Query("postgres", "SELECT sum(pg_database_size(oid))::bigint FROM pg_database")
+	if n, _ := strconv.ParseInt(size, 10, 64); known && free < n+spare {
+		a.Why = fmt.Sprintf("the disk has no room for a new backup: %s is free, and it takes %s", util.HumanBytes(free), util.HumanBytes(n+spare))
+		return a
+	}
+	switch err := c.start(io.Discard); {
+	case err == nil:
+		return Archive{State: "on", Free: free, Begun: true}
+	case atWork(err):
+		w.tried = time.Time{} // it is worth another try soon
+	default:
+		a.Why = err.Error()
+	}
+	return a
+}
+
+// atWork says whether pgBackRest did not begin since another one is at work.
+func atWork(err error) bool { return err != nil && strings.Contains(err.Error(), "[050]") }

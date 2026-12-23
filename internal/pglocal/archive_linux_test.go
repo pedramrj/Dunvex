@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -33,7 +34,7 @@ archiver() {
 		[ -e "$r" ] || return 0
 		w=${r##*/}
 		sh -c "$(sed "s#%p#$S/data/pg_wal/${w%.ready}#" $S/now/archive_command)" >/dev/null 2>&1 || return 0
-		mv $r ${r%.ready}.done
+		mv $r ${r%.ready}.done; date +%s >$S/now/archived
 	done
 }
 settings() { # what is not in the file has its default
@@ -51,11 +52,13 @@ var archiveTools = map[string]string{
 	"pg_lsclusters": `echo "17 main 5432 online postgres $S/data $S/log"`,
 	"pg_ctlcluster": `did pg "$3"; [ "$3" != restart ] || settings restart`,
 	"runuser":       `shift 3; [ "$1 $2" != "test -r" ] || { reads "${3%/*}" && reads "$3"; exit; }; exec "$@"`,
-	"psql": `cat >$S/sql
+	"psql": `cat >$S/sql; [ ! -e $S/down ] || { echo 'connection refused' >&2; exit 2; }
 while IFS= read -r l || [ -n "$l" ]; do case "$l" in
 'ALTER SYSTEM SET '*) l=${l#ALTER SYSTEM SET }; v=${l#* = ?}; echo "${v%??}" >$S/auto/${l%% *} ;;
 'ALTER SYSTEM RESET '*) l=${l#ALTER SYSTEM RESET }; rm -f $S/auto/${l%?} ;;
 'SELECT pg_reload_conf();') settings ;;
+*pg_postmaster_start_time*) echo "$(cat $S/now/recovery)|$(cat $S/now/started)|$(cat $S/now/archived)|$(cat $S/now/archive_command)" ;;
+*pg_database_size*) cat $S/now/size ;;
 'SHOW archive_command') [ "$(cat $S/now/archive_mode)" = on ] && cat $S/now/archive_command || echo '(disabled)' ;;
 'SHOW '*) cat "$S/now/${l#SHOW }" 2>/dev/null || { echo 'unrecognized configuration parameter' >&2; exit 3; } ;;
 CHECKPOINT*) for r in $S/data/pg_wal/archive_status/*.done; do w=${r##*/}; rm -f $r $S/data/pg_wal/${w%.done}; done ;;
@@ -94,13 +97,14 @@ func newArchiveServer(t *testing.T) *archiveServer {
 	for name, body := range archiveTools {
 		os.WriteFile(s.path("bin/"+name), []byte("#!/bin/sh\nS="+s.dir+"\n"+archiveHead+body+"\n"), 0o755)
 	}
-	for f, v := range map[string]string{"did": "", "sqls": "", "backups": "", "now/archive_mode": "off", "now/archive_command": "", "now/wal_level": "replica", "now/max_wal_senders": "10"} {
+	for f, v := range map[string]string{"did": "", "sqls": "", "backups": "", "now/archive_mode": "off", "now/archive_command": "", "now/wal_level": "replica", "now/max_wal_senders": "10",
+		"now/recovery": "f", "now/started": "1000", "now/archived": "0", "now/size": "1000"} {
 		s.put(f, v)
 	}
 	t.Setenv("PATH", s.path("bin")+":"+os.Getenv("PATH"))
-	conf, repo, logs := ConfDir, RepoDir, LogDir
-	ConfDir, RepoDir, LogDir = s.path("conf"), s.path("repo"), s.path("log")
-	t.Cleanup(func() { ConfDir, RepoDir, LogDir = conf, repo, logs })
+	conf, repo, logs, was := ConfDir, RepoDir, LogDir, pace
+	ConfDir, RepoDir, LogDir, pace = s.path("conf"), s.path("repo"), s.path("log"), time.Millisecond
+	t.Cleanup(func() { ConfDir, RepoDir, LogDir, pace = conf, repo, logs, was })
 	return s
 }
 
@@ -324,5 +328,216 @@ func TestTheArchiveOutlivesARestart(t *testing.T) {
 	s.c.Ctl("restart")
 	if on := s.read("now/archive_mode"); on != "on" {
 		t.Errorf("after a restart archive_mode is %q", on)
+	}
+}
+
+const huge = 1 << 42 // more than any disk here has room for
+
+// An archive that stops working is seen, and by itself it goes on when the cause is gone.
+// Nobody is bothered by one that is only behind.
+func TestTheWatchSeesAnArchiveThatStopped(t *testing.T) {
+	now := time.Now()
+	for _, c := range []struct {
+		what  string
+		prep  func(s *archiveServer)
+		state string
+	}{
+		{"nothing waits", func(s *archiveServer) {}, "on"},
+		{"it waits for ten minutes", func(s *archiveServer) { s.waits(2, 1, 10*time.Minute) }, "on"},
+		{"it is behind", func(s *archiveServer) {
+			s.waits(2, 1, time.Hour)
+			s.put("now/archived", strconv.FormatInt(now.Unix()-60, 10))
+		}, "on"},
+		{"the server was off", func(s *archiveServer) {
+			s.waits(2, 1, 48*time.Hour)
+			s.put("now/started", strconv.FormatInt(now.Unix()-60, 10))
+		}, "on"},
+		{"it waits for an hour", func(s *archiveServer) { s.waits(2, 1, time.Hour) }, "fails"},
+		{"PostgreSQL follows another server", func(s *archiveServer) { s.waits(2, 1, time.Hour); s.put("now/recovery", "t") }, ""},
+		{"it is somebody else's", func(s *archiveServer) { s.waits(2, 1, time.Hour); s.put("now/archive_command", "cp %p /mnt/%f") }, ""},
+		{"archiving is off", func(s *archiveServer) { s.waits(2, 1, time.Hour); s.put("now/archive_command", "") }, ""},
+		{"there is no config", func(s *archiveServer) { s.waits(2, 1, time.Hour); os.Remove(ConfPath(s.c)) }, ""},
+	} {
+		t.Run(c.what, func(t *testing.T) {
+			s := newArchiveServer(t)
+			s.on()
+			s.put("now/archived", "0")
+			c.prep(s)
+			s.put("wrong-archive-push", "ERROR: [039]: something is wrong\n")
+			n := s.waiting()
+			a := new(Watch).Look(s.c, now)
+			if a.State != c.state || (a.State == "fails") != strings.Contains(a.Why, "something is wrong") || (a.State == "fails") != !a.Since.IsZero() {
+				t.Errorf("it says %+v, want %q", a, c.state)
+			}
+			if s.waiting() != n {
+				t.Errorf("%d segments waited, and now %d", n, s.waiting())
+			}
+			if c.state != "fails" && s.did() != "" {
+				t.Error("something was done")
+			}
+		})
+	}
+}
+
+// What waits stays within reach as long as there is room: with the cause gone, nothing is
+// missing. That is tried once an hour.
+func TestAnArchiveThatWorksAgainHasItAll(t *testing.T) {
+	s, w, now := newArchiveServer(t), new(Watch), time.Now()
+	s.on()
+	s.put("now/archived", "0")
+	s.waits(3, 1, time.Hour)
+	s.put("wrong-archive-push", "ERROR: [039]: something is wrong\n")
+	if a := w.Look(s.c, now); a.State != "fails" || s.waiting() != 3 {
+		t.Fatalf("%+v, %d wait", a, s.waiting())
+	}
+	s.did()
+	os.Remove(s.path("wrong-archive-push"))
+	if a := w.Look(s.c, now.Add(59*time.Minute)); a.State != "fails" || a.Why == "" || s.did() != "" {
+		t.Errorf("before the hour is over: %+v", a)
+	}
+	if a := w.Look(s.c, now.Add(time.Hour)); a.State != "on" || a.Begun || s.waiting() != 0 {
+		t.Errorf("after an hour: %+v, %d wait", a, s.waiting())
+	}
+	for i := 1; i <= 3; i++ {
+		if n := fmt.Sprintf("repo/archive/dunvex/17-1/0000000100000000/0000000100000000000000%02X-0a.zst", i); s.read(n) == "" && !exists(s.path(n)) {
+			t.Errorf("the archive has no %s", n)
+		}
+	}
+	if did := s.did(); strings.Contains(did, "backup") || strings.Contains(did, "restart") {
+		t.Errorf("it did %s", did)
+	}
+}
+
+// The config may hold the key of a bucket by now: PostgreSQL's user gets to read it, others not.
+func TestTheWatchOpensTheConfig(t *testing.T) {
+	s := newArchiveServer(t)
+	s.on()
+	s.put("now/archived", "0")
+	os.Chmod(ConfPath(s.c), 0o600)
+	os.Chmod(ConfDir, 0o700)
+	s.waits(3, 1, time.Hour)
+	if a := new(Watch).Look(s.c, time.Now()); a.State != "on" || a.Begun || s.waiting() != 0 {
+		t.Errorf("%+v, %d wait", a, s.waiting())
+	}
+	if m := mode(t, ConfPath(s.c)); m != 0o640 {
+		t.Errorf("the config is %o", m)
+	}
+}
+
+// Where v1.46 was installed by a shell that keeps new files to their owner: the archive never
+// began, and all WAL since then lies there. No backup needs it.
+func TestAnArchiveThatNeverBeganBegins(t *testing.T) {
+	s := newArchiveServer(t)
+	s.on()
+	os.RemoveAll(s.path("repo/archive"))
+	s.put("backups", "")
+	s.put("now/archived", "0")
+	os.Chmod(ConfPath(s.c), 0o600)
+	os.Chmod(ConfDir, 0o700)
+	s.waits(200, 1, 48*time.Hour)
+	if a := new(Watch).Look(s.c, time.Now()); a.State != "on" || !a.Begun {
+		t.Errorf("%+v", a)
+	}
+	if did := s.did(); did != "stanza-create, check, backup diff" { // and no restart of PostgreSQL
+		t.Errorf("it did %s", did)
+	}
+	if cmd := s.read("auto/archive_command"); cmd != s.c.archiveCommand() || s.waiting() != 0 || !strings.HasPrefix(s.read("backups"), "full") {
+		t.Errorf("%q, %d wait, backups %q", cmd, s.waiting(), s.read("backups"))
+	}
+	if l, _ := filepath.Glob(s.path("repo/archive/dunvex/17-1/*/*")); len(l) != 1 {
+		t.Errorf("%d segments are in the archive", len(l))
+	}
+	if l, _ := filepath.Glob(s.path("data/pg_wal/0*")); len(l) > 1 {
+		t.Errorf("%d segments still lie there", len(l))
+	}
+}
+
+// Before the disk is full, PostgreSQL lets go of the WAL. The archive begins again by itself.
+func TestTheWALDoesNotFillTheDisk(t *testing.T) {
+	s, w, now := newArchiveServer(t), new(Watch), time.Now()
+	s.on()
+	s.put("now/archived", "0")
+	s.waits(3, huge, time.Hour)
+	s.put("wrong-archive-push", "ERROR: [039]: something is wrong\n")
+	s.put("wrong-check", "ERROR: [082]: still wrong\n")
+	a := w.Look(s.c, now)
+	if a.State != "paused" || !strings.Contains(a.Why, "something is wrong") || s.waiting() != 0 || !s.c.Paused() {
+		t.Fatalf("%+v, %d wait, paused: %v", a, s.waiting(), s.c.Paused())
+	}
+	if l, _ := filepath.Glob(s.path("data/pg_wal/0*")); len(l) != 0 {
+		t.Errorf("%d segments still lie there", len(l))
+	}
+	if s.read("auto/archive_mode") != "on" || !s.c.PITREnabled() {
+		t.Error("it is switched off for good")
+	}
+	s.did()
+	if a := w.Look(s.c, now.Add(30*time.Minute)); a.State != "paused" || a.Why == "" || s.did() != "" {
+		t.Errorf("before the hour is over: %+v", a)
+	}
+	if a := w.Look(s.c, now.Add(time.Hour)); a.State != "paused" || !strings.Contains(a.Why, "still wrong") || !s.c.Paused() || s.did() != "stanza-create, check" {
+		t.Errorf("after an hour, with the cause still there: %+v", a)
+	}
+	os.Remove(s.path("wrong-archive-push"))
+	os.Remove(s.path("wrong-check"))
+	s.put("now/size", strconv.Itoa(huge))
+	if a := w.Look(s.c, now.Add(2*time.Hour)); a.State != "paused" || !strings.Contains(a.Why, "free") || s.did() != "" {
+		t.Errorf("without room for a backup: %+v", a)
+	}
+	s.put("now/size", "1000")
+	if a := new(Watch).Look(s.c, now.Add(2*time.Hour)); a.State != "on" || !a.Begun || s.c.Paused() { // another start of the panel
+		t.Errorf("with the cause gone: %+v", a)
+	}
+	if did := s.did(); did != "stanza-create, check, backup diff" {
+		t.Errorf("it did %s", did)
+	}
+}
+
+// Also where PostgreSQL still gives it some, but not all that comes.
+func TestAnArchiveThatIsTooSlow(t *testing.T) {
+	s, now := newArchiveServer(t), time.Now()
+	s.on()
+	s.put("now/archived", strconv.FormatInt(now.Unix(), 10))
+	s.waits(3, huge, time.Minute)
+	if a := new(Watch).Look(s.c, now); a.State != "on" || s.waiting() != 0 || s.c.Paused() {
+		t.Errorf("it catches up: %+v, %d wait", a, s.waiting())
+	}
+	s.waits(3, huge, time.Minute)
+	for _, f := range []string{"now/archive_command", "auto/archive_command"} { // PostgreSQL does not get on with it
+		s.put(f, "false "+s.c.archiveCommand())
+	}
+	if a := new(Watch).Look(s.c, now); a.State != "paused" || s.waiting() != 0 {
+		t.Errorf("it does not: %+v, %d wait", a, s.waiting())
+	}
+}
+
+// Another pgBackRest at work is no reason to give up.
+func TestTheWatchComesBackWhenABackupIsAtWork(t *testing.T) {
+	s, w, now := newArchiveServer(t), new(Watch), time.Now()
+	s.on()
+	if err := s.c.letGo(); err != nil {
+		t.Fatal(err)
+	}
+	s.did()
+	s.put("wrong-stanza-create", "ERROR: [050]: unable to acquire lock on file\n")
+	if a := w.Look(s.c, now); a.State != "paused" {
+		t.Errorf("%+v", a)
+	}
+	os.Remove(s.path("wrong-stanza-create"))
+	if a := w.Look(s.c, now.Add(ArchiveTimeout)); a.State != "on" {
+		t.Errorf("five minutes later: %+v", a)
+	}
+}
+
+// PostgreSQL is down for a moment: that says nothing about the archive.
+func TestTheWatchWithoutAnAnswer(t *testing.T) {
+	s, w, now := newArchiveServer(t), new(Watch), time.Now()
+	s.on()
+	s.put("now/archived", "0")
+	s.waits(3, 1, time.Hour)
+	s.put("wrong-archive-push", "ERROR: [039]: something is wrong\n")
+	was := w.Look(s.c, now)
+	s.put("down", "")
+	if a := w.Look(s.c, now.Add(2*time.Hour)); a != was || a.State != "fails" {
+		t.Errorf("%+v, and before %+v", a, was)
 	}
 }
