@@ -49,6 +49,9 @@ func ConfPath(c Cluster) string {
 // RepoDir is where pgBackRest keeps what it has.
 var RepoDir = "/var/lib/pgbackrest"
 
+// LogDir is where pgBackRest writes what it did.
+var LogDir = "/var/log/pgbackrest"
+
 // RepoPath is where the cluster's backups and archived WAL are kept.
 func RepoPath(c Cluster) string { return RepoDir + c.suffix() }
 
@@ -80,14 +83,14 @@ compress-level=3
 process-max=2
 log-level-console=warn
 log-level-file=info
-log-path=/var/log/pgbackrest%s
+log-path=%s
 lock-path=/tmp/pgbackrest%s
 
 [%s]
 pg1-path=%s
 pg1-port=%d
 pg1-socket-path=/var/run/postgresql
-`, c, RepoPath(c), c.suffix(), c.suffix(), Stanza, c.Data, c.Port)
+`, c, RepoPath(c), LogDir+c.suffix(), c.suffix(), Stanza, c.Data, c.Port)
 }
 
 // pgbackrest runs a pgBackRest command for the cluster as postgres.
@@ -156,13 +159,13 @@ func AddPgBackRest() error {
 
 // WritePITRConf writes pgBackRest's config and makes its folders.
 func (c Cluster) WritePITRConf() error {
-	if err := os.MkdirAll(ConfDir, 0o755); err != nil {
+	if err := openDir(ConfDir); err != nil {
 		return err
 	}
-	if err := os.WriteFile(ConfPath(c), []byte(c.conf()), 0o644); err != nil {
+	if err := writeOpen(ConfPath(c), []byte(c.conf())); err != nil {
 		return err
 	}
-	for _, d := range []string{RepoPath(c), "/var/log/pgbackrest" + c.suffix()} {
+	for _, d := range []string{RepoPath(c), LogDir + c.suffix()} {
 		if err := os.MkdirAll(d, 0o750); err != nil {
 			return err
 		}
@@ -175,9 +178,8 @@ func (c Cluster) WritePITRConf() error {
 
 // archiving turns WAL archiving on; restart says when it needs a restart.
 func (c Cluster) archiving() (restart bool, err error) {
-	set := []string{"archive_command", c.archiveCommand(), "archive_timeout", strconv.Itoa(int(ArchiveTimeout.Seconds()))}
-	if c.Setting("archive_mode") != "on" {
-		set = append(set, "archive_mode", "on")
+	set := []string{"archive_command", c.archiveCommand(), "archive_timeout", strconv.Itoa(int(ArchiveTimeout.Seconds())), "archive_mode", "on"}
+	if on := c.Setting("archive_mode"); on != "on" && on != "always" {
 		restart = true
 	}
 	if c.Setting("wal_level") == "minimal" {
@@ -195,8 +197,9 @@ func (c Cluster) archiving() (restart bool, err error) {
 }
 
 // EnablePITR sets point-in-time recovery up for the cluster: pgBackRest and
-// its config, WAL archiving (PostgreSQL restarts when it was off), the
-// stanza, a check that WAL arrives, and the first full backup.
+// its config, the stanza, WAL archiving (PostgreSQL restarts when it was off), a
+// check that WAL arrives, and the first full backup. When that fails, all is as it
+// was before: WAL that waits for an archive that fails would fill the disk.
 func (c *Cluster) EnablePITR(out io.Writer) error {
 	show.Source("pitr.go", pitrSource, "EnablePITR")
 	if err := AddPgBackRest(); err != nil {
@@ -205,33 +208,23 @@ func (c *Cluster) EnablePITR(out io.Writer) error {
 	if err := c.Ensure(); err != nil {
 		return err
 	}
+	if c.anothers() {
+		return errors.New("this PostgreSQL archives its WAL already, in a way of its own (archive_command, archive_library): it keeps that")
+	}
+	was := exists(ConfPath(*c))
 	if err := c.WritePITRConf(); err != nil {
 		return err
 	}
-	restart, err := c.archiving()
-	if err != nil {
-		return fmt.Errorf("WAL archiving: %w", err)
-	}
-	if restart {
-		fmt.Fprintf(out, "  restarting PostgreSQL %s for WAL archiving ...\n", c)
-		if err := c.Ctl("restart"); err != nil {
-			return err
+	err := c.start(out)
+	if err != nil && !was {
+		if c.Setting("archive_mode") == "on" {
+			if e := c.off(); e != nil {
+				return errors.Join(err, e)
+			}
 		}
-		if err := c.WaitReady(false, time.Minute); err != nil {
-			return err
-		}
+		os.Remove(ConfPath(*c))
 	}
-	if out, err := c.pgbackrest("stanza-create"); err != nil && !strings.Contains(string(out), "already exists") {
-		return err
-	}
-	if _, err := c.pgbackrest("check"); err != nil {
-		return err
-	}
-	if info, err := c.PITRInfo(); err == nil && len(info.Backups) > 0 {
-		return nil
-	}
-	fmt.Fprintln(out, "  the first full backup ...")
-	return c.Backup("full")
+	return err
 }
 
 // Backup takes a backup: full, diff (what changed since the last full) or
@@ -279,8 +272,12 @@ func (c Cluster) PITRInfo() (PITRInfo, error) {
 		return PITRInfo{}, err
 	}
 	var raw []struct {
-		Archive []struct{ ID, Min, Max string } `json:"archive"`
-		Backup  []struct {
+		Archive []struct {
+			ID, Min, Max string
+			Database     struct{ ID int }
+		} `json:"archive"`
+		Backup []struct {
+			Database  struct{ ID int }
 			Label     string `json:"label"`
 			Type      string `json:"type"`
 			Error     bool   `json:"error"`
@@ -304,10 +301,14 @@ func (c Cluster) PITRInfo() (PITRInfo, error) {
 	}
 	r := raw[0]
 	info := PITRInfo{Status: r.Status.Message, Backups: []PITRBackup{}}
+	db := 0 // the last one: before it there may be those that were here earlier (see stanza)
 	for _, a := range r.Archive {
-		info.WALMin, info.WALMax, info.wal = a.Min, a.Max, "archive/"+Stanza+"/"+a.ID
+		info.WALMin, info.WALMax, info.wal, db = a.Min, a.Max, "archive/"+Stanza+"/"+a.ID, a.Database.ID
 	}
 	for _, b := range r.Backup {
+		if b.Database.ID != db {
+			continue
+		}
 		info.Backups = append(info.Backups, PITRBackup{Label: b.Label, Type: b.Type, Start: b.Timestamp.Start, Stop: b.Timestamp.Stop,
 			Size: b.Info.Size, Repo: b.Info.Repository.Delta, Error: b.Error, first: b.Archive.Start, line: timeline(b.Archive.Start), end: lsn(b.LSN.Stop)})
 		if !b.Error && (info.From == 0 || b.Timestamp.Stop < info.From) {
@@ -334,10 +335,8 @@ func (info PITRInfo) newest(wal map[string]int64) (line uint64) {
 // v1.45 set it up on nodes too, where nobody takes the backups that clear old WAL away:
 // it grew there until the disk was full.
 func (c Cluster) DisablePITR() error {
-	// PostgreSQL turns archive_mode off at its next start; until then a command that keeps nothing
-	if err := c.PSQL("postgres", alterSystem("archive_command", "/bin/true", "archive_mode", "off")+
-		"ALTER SYSTEM RESET archive_timeout;\nSELECT pg_reload_conf();\n"); err != nil {
-		return fmt.Errorf("WAL archiving: %w", err)
+	if err := c.off(); err != nil {
+		return err
 	}
 	for _, kind := range []string{"archive", "backup"} {
 		if err := os.RemoveAll(filepath.Join(RepoPath(c), kind, Stanza)); err != nil {
@@ -697,9 +696,8 @@ func (c *Cluster) restoreTo(home string, p *Pending, when string, out io.Writer)
 
 // waiting says whether WAL of the cluster waits for its archiving.
 func (c Cluster) waiting() bool {
-	dir := filepath.Join(c.Data, "pg_wal")
-	ready, _ := filepath.Glob(filepath.Join(dir, "archive_status", strings.Repeat("?", 24)+".ready"))
-	return slices.ContainsFunc(ready, func(f string) bool { return exists(filepath.Join(dir, strings.TrimSuffix(filepath.Base(f), ".ready"))) })
+	n, _, _ := c.waits()
+	return n > 0
 }
 
 // back is how the database gets back to what it was: to the end of the timeline

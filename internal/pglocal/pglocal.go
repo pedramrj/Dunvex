@@ -499,11 +499,11 @@ func installTimescale(pgVer, version string, out io.Writer) error {
 	list := "/etc/apt/sources.list.d/timescaledb.list"
 	line := fmt.Sprintf("deb [signed-by=%s] https://packagecloud.io/timescale/timescaledb/%s/ %s main\n", key, osID, codename)
 	if b, _ := os.ReadFile(list); string(b) != line {
-		os.MkdirAll(filepath.Dir(key), 0o755)
+		openDir(filepath.Dir(key))
 		if err := download("https://packagecloud.io/timescale/timescaledb/gpgkey", key); err != nil {
 			return fmt.Errorf("TimescaleDB's signing key: %w", err)
 		}
-		if err := os.WriteFile(list, []byte(line), 0o644); err != nil {
+		if err := writeOpen(list, []byte(line)); err != nil {
 			return err
 		}
 	}
@@ -569,7 +569,7 @@ func download(src, dst string) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(dst, b, 0o644)
+	return writeOpen(dst, b)
 }
 
 // ---------------------------------------------------------------- helpers
@@ -588,6 +588,22 @@ func exists(p string) bool {
 func atoi(s string) int {
 	n, _ := strconv.Atoi(s)
 	return n
+}
+
+// openDir makes a folder that all users may look into, and writeOpen writes a file that all
+// may read, whatever the shell that started this process takes away from a new one (umask).
+func openDir(dir string) error {
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	return os.Chmod(dir, 0o755)
+}
+
+func writeOpen(file string, b []byte) error {
+	if err := os.WriteFile(file, b, 0o644); err != nil {
+		return err
+	}
+	return os.Chmod(file, 0o644)
 }
 
 // chown makes a path the postgres user's.
