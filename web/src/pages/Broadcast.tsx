@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Bot, CalendarClock, CircleAlert, CircleCheck, CircleSlash, Megaphone, Package, Send, Smartphone, Square, Tags, TestTube2, UserRound, UserX, Users as UsersIcon } from "lucide-react";
 import { api, type AppNotice, type AudienceCount, type BroadcastAudience, type BroadcastChannel, type BroadcastInfo, type BroadcastRun, type NoticeLang } from "../lib/api";
+import { given } from "../lib/digits";
 import { ago, cx, dateTime } from "../lib/format";
 import { useI18n, type Key } from "../lib/i18n";
 import { Badge, Button, Chip, Empty, Input, Label, Meter, Panel, Segmented, Skeleton, Textarea, Toggle, useConfirm, useToast } from "../components/ui";
@@ -184,7 +185,7 @@ export function BroadcastPage({ arg }: { arg?: string }) {
                   <span className="inline-flex flex-wrap items-center gap-2">
                     {t("bcEndingHint")}
                     <span className="inline-flex items-center gap-1.5">{t("bcWithin")}
-                      <Input type="number" min={1} max={60} value={days} onChange={(e) => setDays(Math.max(1, Math.min(60, +e.target.value || 7)))} className="num !h-8 !w-16 text-center" />
+                      <Input type="number" min={1} max={60} value={days} onChange={(e) => setDays(Math.max(1, Math.min(60, given(e.target.value) || 7)))} className="num !h-8 !w-16 text-center" />
                       {t("days")}</span>
                   </span>
                 ) : aud === "selected" ? t("bcSelectedHint") : aud === "tag" ? t("bcTagHint") : aud === "plan" ? t("ntPlanHint") : t(audiences.find((a) => a.id === aud)!.hint)}

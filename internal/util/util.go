@@ -209,9 +209,10 @@ func HumanBytes(b int64) string {
 	return fmt.Sprintf("%.2f %ciB", float64(b)/float64(div), "KMGTPE"[exp])
 }
 
-// SanitizeName keeps a user name safe for core configs (used as the stats e-mail tag).
+// SanitizeName keeps a user name safe for core configs (used as the stats e-mail
+// tag). The digits of any keyboard stay, as 0 to 9.
 func SanitizeName(s string) string {
-	s = strings.TrimSpace(s)
+	s = LatinDigits(strings.TrimSpace(s))
 	var b strings.Builder
 	for _, r := range s {
 		switch {

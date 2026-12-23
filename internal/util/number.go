@@ -4,6 +4,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"unicode"
 )
 
 // LatinDigits writes the digits of any keyboard as 0 to 9: Persian, Arabic and
@@ -20,24 +21,42 @@ func LatinDigits(s string) string {
 }
 
 var (
-	decimalSigns  = strings.NewReplacer("٫", ".", "/", ".", "،", ",") // Windows in Persian writes 50/5
-	groupedNumber = regexp.MustCompile(`^[1-9]\d{0,2}([,٬]\d{3})+(\.\d*)?$`)
-	plainNumber   = regexp.MustCompile(`^(\d+\.?\d*|\.\d+)$`)
+	thousands = regexp.MustCompile(`^[1-9]\d{0,2}$`) // before three more digits
+	wholePart = regexp.MustCompile(`^(\d*|\d{1,3}((\.\d{3})+|(,\d{3})+|(٬\d{3})+|( \d{3})+))$`)
+	fraction  = regexp.MustCompile(`^\d*$`)
+	grouping  = strings.NewReplacer(".", "", ",", "", "٬", "", " ", "")
 )
 
 // ReadNumber reads a number, zero or more, that somebody typed on any keyboard:
-// 50, ۵۰, 50.5, 50,5 or 1,500. It is false for anything else, nothing at all
-// included: 0 is "no limit" in many places, so nobody may take it for one.
+// 50, ۵۰, 50.5, 50,5 or 1 500. It is false for anything else, nothing at all
+// included: 0 is "no limit" in many places, so nobody may take it for one. So
+// is 1,500, which is 1500 to some and one and a half to others. The panel's
+// pages read the same (web/src/lib/digits.ts); web/test/numbers.json holds both
+// to it.
 func ReadNumber(s string) (float64, bool) {
-	s = decimalSigns.Replace(LatinDigits(strings.TrimSpace(s)))
-	if groupedNumber.MatchString(s) {
-		s = strings.NewReplacer(",", "", "٬", "").Replace(s)
-	} else if strings.Count(s, ",") == 1 {
-		s = strings.Replace(s, ",", ".", 1)
+	s = strings.Map(func(r rune) rune {
+		switch {
+		case r >= '\u200b' && r <= '\u200f', r == '\u061c', r >= '\u202a' && r <= '\u202e', r >= '\u2066' && r <= '\u2069', r == '\ufeff':
+			return -1 // marks of direction that were copied along
+		case unicode.IsSpace(r):
+			return ' '
+		case r == '،':
+			return ','
+		case r == '/':
+			return '٫' // Windows in Persian writes 50/5
+		}
+		return r
+	}, LatinDigits(s))
+	whole, part, decimal := strings.Cut(strings.TrimPrefix(strings.TrimSpace(s), "+"), "٫")
+	if at := strings.LastIndexAny(whole, ".,"); !decimal && at >= 0 && strings.IndexByte(whole, whole[at]) == at { // one sign: 50,5
+		if whole[at] == ',' && len(whole) == at+4 && thousands.MatchString(whole[:at]) {
+			return 0, false
+		}
+		whole, part = whole[:at], whole[at+1:]
 	}
-	if !plainNumber.MatchString(s) {
+	if !wholePart.MatchString(whole) || !fraction.MatchString(part) || whole+part == "" {
 		return 0, false
 	}
-	v, err := strconv.ParseFloat(s, 64)
+	v, err := strconv.ParseFloat("0"+grouping.Replace(whole)+"."+part+"0", 64)
 	return v, err == nil
 }

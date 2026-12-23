@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { BellRing, ChevronDown, Info as InfoIcon, Smartphone, Timer } from "lucide-react";
 import { api, type AppNotice, type NoticeLang, type NoticePriority, type NoticeRule, type NoticeRuleName, type NotifySettings, type Texts } from "../lib/api";
+import { given } from "../lib/digits";
 import { cx } from "../lib/format";
 import { useI18n, type Key } from "../lib/i18n";
 import { Badge, Button, Input, Label, Panel, Segmented, Select, Skeleton, Textarea, Toggle, useConfirm, useToast } from "./ui";
@@ -91,7 +92,7 @@ export function NotifyTab() {
                   {name === "expiry" && (
                     <span className="inline-flex items-center gap-2 text-[13px] text-ink2">
                       <Input type="number" min={1} max={30} value={r.days || d.days || 3} aria-label={t("ntDaysBefore")}
-                        onChange={(e) => set(name, { days: Math.max(1, Math.min(30, +e.target.value || 3)) })} className="num !h-8 !w-16 text-center" />
+                        onChange={(e) => set(name, { days: Math.max(1, Math.min(30, given(e.target.value) || 3)) })} className="num !h-8 !w-16 text-center" />
                       {t("ntDaysBefore")}
                     </span>
                   )}
@@ -136,7 +137,7 @@ export function NotifyTab() {
       <Panel icon={<Timer className="size-4" />} title={t("ntEvery")}>
         <div className="flex flex-wrap items-center gap-2 text-[13px] text-ink2">
           <Input type="number" min={15} max={360} step={5} value={every} aria-label={t("ntEvery")}
-            onChange={(e) => setEvery(+e.target.value || 30)} onBlur={() => setEvery(Math.max(15, Math.min(360, every)))} className="num !h-9 !w-20 text-center" />
+            onChange={(e) => setEvery(given(e.target.value) || 30)} onBlur={() => setEvery(Math.max(15, Math.min(360, every)))} className="num !h-9 !w-20 text-center" />
           {t("ntMinutes")}
         </div>
         <p className="mt-2 text-[12px] text-ink3 leading-relaxed">{t("ntEveryHint")}</p>

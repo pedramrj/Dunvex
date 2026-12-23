@@ -4,6 +4,7 @@ import {
   ShieldBan, Siren, TriangleAlert, Unplug,
 } from "lucide-react";
 import { api, BASE } from "../lib/api";
+import { given } from "../lib/digits";
 import { ago, cx } from "../lib/format";
 import { useI18n, type Key } from "../lib/i18n";
 import { Badge, Button, Dialog, ErrorState, Input, Label, Panel, Segmented, Skeleton, Textarea, Toggle, useToast } from "../components/ui";
@@ -176,7 +177,7 @@ export function FilteringPage() {
                 </div>
                 <label><Label>{t("fltGuardMinutes")}</Label>
                   <Input type="number" min={1} max={1440} dir="ltr" value={guard.minutes} disabled={guard.strict}
-                    onChange={(e) => patch({ guard: { ...guard, minutes: Number(e.target.value) || 30 } })} /></label>
+                    onChange={(e) => patch({ guard: { ...guard, minutes: given(e.target.value) || 30 } })} /></label>
               </div>
               <Toggle checked={guard.strict} onChange={(v) => patch({ guard: { ...guard, strict: v } })} label={t("fltGuardStrict")} hint={t("fltGuardStrictHint")} />
               <div className="grid sm:grid-cols-2 gap-4">
@@ -210,7 +211,7 @@ export function FilteringPage() {
             <div className="flex flex-col gap-5">
               <Toggle checked={ended.on} onChange={(v) => patch({ ended: { ...ended, on: v } })} label={t("fltEndedOn")} hint={t("fltEndedHint")} />
               <label className="max-w-60"><Label>{t("fltEndedDays")}</Label>
-                <Input type="number" min={1} max={60} dir="ltr" value={ended.days} onChange={(e) => patch({ ended: { ...ended, days: Number(e.target.value) || 3 } })} /></label>
+                <Input type="number" min={1} max={60} dir="ltr" value={ended.days} onChange={(e) => patch({ ended: { ...ended, days: given(e.target.value) || 3 } })} /></label>
               <label><Label>{t("fltEndedAllow")}</Label>
                 <Textarea data-log dir="ltr" rows={2} className="mono text-[12.5px]" placeholder="t.me" value={text.allow} onChange={(e) => edit("allow", e.target.value)} /></label>
               <p className="text-[12.5px] text-ink3">{t("fltEndedShop")}</p>
