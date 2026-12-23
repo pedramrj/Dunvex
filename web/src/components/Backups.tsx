@@ -2,7 +2,7 @@ import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } fr
 import { CircleAlert, CircleCheck, Cloud, Download, HardDriveDownload, History, KeyRound, Loader2, Lock, RotateCcw, Send, ShieldCheck, Timer, Trash2, Upload } from "lucide-react";
 import { answerLost, api, BASE, type BackupFile, type BackupInfo, type BackupRun, type PITRInfo, type RestoreOutcome } from "../lib/api";
 import { useConnection } from "../lib/conn";
-import { fill, readable } from "../lib/errors";
+import { fill, readable, whole } from "../lib/errors";
 import { ago, bytes, cx, dateTime, until } from "../lib/format";
 import { useI18n, type Key } from "../lib/i18n";
 import { forgetRestore, noteRestore } from "../lib/restored";
@@ -462,7 +462,7 @@ function PointInTime({ info, restore, locked }: { info: BackupInfo; restore: Res
   useEffect(() => { load(); }, [load, l?.at]); // again when one has run
   if (!p) return null;
   const last = l?.target ? (l.error
-    ? <p data-log className="mt-3 text-[12.5px] text-bad [overflow-wrap:anywhere]">{fill(t("pitrLastFailed"), lang, { err: readable(l.error, lang).text }, { when: dateTime(l.target, lang) })}</p>
+    ? <p data-log className="mt-3 text-[12.5px] text-bad [overflow-wrap:anywhere]">{fill(t("pitrLastFailed"), lang, { err: whole(readable(l.error, lang), lang) }, { when: dateTime(l.target, lang) })}</p>
     : <><p className="mt-3 text-[12.5px] text-ink2">{t("pitrLastOK").replace("{when}", dateTime(l.target, lang)).replace("{ago}", ago(l.at, lang))}</p>
       {l.note && <ErrText raw={l.note} className="mt-1 text-[12.5px] text-warn" />}</>) : null;
   const stopped = p.state === "fails" || p.state === "paused";

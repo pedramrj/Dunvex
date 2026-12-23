@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -74,6 +75,8 @@ case "$q" in
 *pg_is_in_recovery*) [ -e $S/data/recovery.signal ] && echo t || echo f ;;
 *pg_control_checkpoint*) cat $S/data/global/pg_control ;;
 *'RESET recovery_target_time'*) : >$S/data/postgresql.auto.conf ;;
+*max_wal_size*) [ ! -e $S/max_wal_size ] || cat $S/max_wal_size ;;
+*pg_current_wal_lsn*) [ ! -e $S/lsn ] || cat $S/lsn ;;
 esac`,
 	"pgbackrest": `type= target= set= line= cmd= path=
 for a; do case "$a" in
@@ -218,6 +221,7 @@ func TestMomentRestoreProcess(t *testing.T) {
 		t.Skip("run by the tests below")
 	}
 	asRootWith(t, os.Getenv("DUNVEX_TEST_MOMENT_CONF"))
+	again, lookFor = 300*time.Millisecond, 0
 	if what != "service" {
 		if err := pitrRestore(home, what, true); err != nil {
 			t.Fatal(err)
@@ -243,7 +247,9 @@ func (m *momentServer) command(what string) *exec.Cmd {
 	if what == "command" {
 		what = strconv.FormatInt(m.to, 10)
 	}
-	cmd := exec.Command(os.Args[0], "-test.run=^TestMomentRestoreProcess$")
+	ctx, stop := context.WithTimeout(context.Background(), 3*time.Minute) // one that tries for ever ends too
+	m.t.Cleanup(stop)
+	cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestMomentRestoreProcess$")
 	cmd.Env = append(os.Environ(), "DUNVEX_TEST_POSTGRES="+pgtest.Server(), "DUNVEX_TEST_MOMENT="+what, "DUNVEX_TEST_MOMENT_HOME="+m.home, "DUNVEX_TEST_MOMENT_CONF="+m.dir)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.WaitDelay = 5 * time.Second

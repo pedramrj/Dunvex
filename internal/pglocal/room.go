@@ -24,24 +24,37 @@ func (c Cluster) Room(at int64) error {
 		return nil
 	}
 	wal, _ := c.files(info.wal)
-	set, follow, _ := c.way(at, 0, info, wal)
+	set, follow, _, _ := c.way(at, 0, info, wal)
 	return c.room(at, set, follow, info, wal)
 }
 
 // room is Room for the way that a restore takes there (see way).
 func (c Cluster) room(at int64, set, follow string, info PITRInfo, wal map[string]int64) error {
-	dir := filepath.Join(c.Data, "pg_wal")
+	size, _ := c.segment()
+	if i := slices.IndexFunc(info.Backups, func(b PITRBackup) bool { return b.Label == set }); size > 0 && i >= 0 && len(info.Backups[i].first) == 24 {
+		if err := c.gap(at, info.Backups[i], follows(info.Backups[i], follow), size, info, wal); err != nil {
+			return err
+		}
+	}
+	need, free := c.needs(at, set, follow, info, wal)
+	if free >= need {
+		return nil
+	}
+	return fmt.Errorf("no restore: the replay of the WAL up to that moment needs about %s more on the disk of %s, and %s is free: PostgreSQL would stop half way. "+
+		"Make room there, or choose a moment sooner after a backup (dunvex db pitr lists them)", util.HumanBytes(need), filepath.Join(c.Data, "pg_wal"), util.HumanBytes(free))
+}
+
+// needs is how much room on the disk the replay of the WAL up to a moment takes, and how much is
+// free (0 and 0: nobody can tell).
+func (c Cluster) needs(at int64, set, follow string, info PITRInfo, wal map[string]int64) (need, free int64) {
 	size, here := c.segment() // pgBackRest clears away what lies there
-	free, ok := freeRoom(dir)
+	free, ok := freeRoom(filepath.Join(c.Data, "pg_wal"))
 	i := slices.IndexFunc(info.Backups, func(b PITRBackup) bool { return b.Label == set })
 	if !ok || size == 0 || i < 0 || len(info.Backups[i].first) != 24 {
-		return nil
+		return 0, 0
 	}
 	b := info.Backups[i]
 	line := follows(b, follow)
-	if err := c.gap(at, b, line, size, info, wal); err != nil {
-		return err
-	}
 	segs := c.segments(b, line, line, info, wal)
 	// What it no longer needs it clears away late: seen with up to 4 times max_wal_size there.
 	most := int64(2048) // MB, as Tuning sets it
@@ -49,12 +62,8 @@ func (c Cluster) room(at int64, set, follow string, info PITRInfo, wal map[strin
 	if n, err := strconv.ParseInt(set, 10, 64); err == nil {
 		most = n
 	}
-	need := (min(replayed(b.first, at, segs, size), 4*most<<20/size) + 10) * size // and some to spare
-	if need = max(need-here, 4*size); free >= need {
-		return nil
-	}
-	return fmt.Errorf("no restore: the replay of the WAL up to that moment needs about %s more on the disk of %s, and %s is free: PostgreSQL would stop half way. "+
-		"Make room there, or choose a moment sooner after a backup (dunvex db pitr lists them)", util.HumanBytes(need), dir, util.HumanBytes(free))
+	need = (min(replayed(b.first, at, segs, size), 4*most<<20/size) + 10) * size // and some to spare
+	return max(need-here, 4*size), free
 }
 
 // LeastRoom is what PostgreSQL needs on its disk to start: two segments of the WAL.
@@ -122,7 +131,7 @@ func (c Cluster) gap(at int64, b PITRBackup, line uint64, size int64, info PITRI
 // missing is since when the archive lacks a part of the WAL that came after the newest backup
 // (0: it has all of it, or nobody can tell).
 func (c Cluster) missing(info PITRInfo, wal map[string]int64, size int64) int64 {
-	set, follow, _ := c.way(math.MaxInt64, 0, info, wal)
+	set, follow, _, _ := c.way(math.MaxInt64, 0, info, wal)
 	i := slices.IndexFunc(info.Backups, func(n PITRBackup) bool { return n.Label == set })
 	if size == 0 || i < 0 || len(info.Backups[i].first) != 24 {
 		return 0

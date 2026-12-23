@@ -154,6 +154,21 @@ func Unusable(err error) error {
 	return nil
 }
 
+// Passing says whether what is wrong with a database holds for now only, and says nothing about the
+// database itself: it does not answer, or PostgreSQL just starts or stops, has no room on its disk, too
+// many connections, or somebody's lock in the way.
+func Passing(err error) bool {
+	var pe *pgconn.PgError
+	if !errors.As(err, &pe) {
+		return true
+	}
+	switch pe.Code {
+	case "57014", "57P01", "57P02", "57P03", "55P03":
+		return true
+	}
+	return strings.HasPrefix(pe.Code, "53") || strings.HasPrefix(pe.Code, "08") || strings.HasPrefix(pe.Code, "40")
+}
+
 // Release is the running Dunvex ("v1.46.0"), set by main. The service also notes
 // it in its database (KeyRelease): so every backup says which release made it.
 var Release string
@@ -453,6 +468,9 @@ func hasOwner(ctx context.Context, q interface {
 	}
 	return nil
 }
+
+// HasOwner says whether the panel has an owner (ErrNoOwner: nobody has set it up).
+func (s *Store) HasOwner() error { return hasOwner(context.Background(), s.DB) }
 
 // RestoreFile replaces the database with a backup: a pg_dump file (from
 // Backup), or a SQLite file from before PostgreSQL. It either gives the whole

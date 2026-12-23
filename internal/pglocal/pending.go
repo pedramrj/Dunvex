@@ -19,7 +19,12 @@ type Pending struct {
 	Safety string `json:"safety,omitempty"` // the pg_dump copy of the database from before it
 	NoCopy string `json:"noCopy,omitempty"` // why there is none: the database was damaged
 	Line   uint64 `json:"line,omitempty"`   // the timeline the database was on when pgBackRest began (0: it has not)
-	Failed string `json:"failed,omitempty"` // why the last try failed, where it could not be undone either
+	Failed string `json:"failed,omitempty"` // why it failed, where it is not undone yet either
+
+	// The way back to what the database was before it: what pgBackRest is asked for, and where in
+	// the WAL the last change before it is. (v1.46.0 noted neither.)
+	Back []string `json:"back,omitempty"`
+	End  string   `json:"end,omitempty"`
 }
 
 // MaxTries is how often a restore that is cut off is begun.
