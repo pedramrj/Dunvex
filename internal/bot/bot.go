@@ -736,8 +736,9 @@ type newUserPlan struct {
 
 // newUserLine reads "name GB days [devices]", in the digits of any keyboard. It
 // is false when a word is no number, or the data or the time is left out: that
-// is not "no limit". Nor is it when there is a word too many: of "ali 1 000 30"
-// nobody can tell which number is which.
+// is not "no limit". Nor is it when there is a word too many ("ali 1 000 30 2"),
+// or the days or the devices are written as 000: in "ali 1 000 30" that is the
+// rest of a thousand. (Of "ali 1 500 30" nobody can tell: 1 GB, 500 days, 30 devices.)
 func newUserLine(text string) (p newUserPlan, ok bool) {
 	f := strings.Fields(text)
 	if len(f) < 3 || len(f) > 4 {
@@ -745,7 +746,8 @@ func newUserLine(text string) (p newUserPlan, ok bool) {
 	}
 	n := [3]float64{}
 	for i := range min(len(f)-1, len(n)) {
-		if n[i], ok = util.ReadNumber(f[i+1]); !ok || i > 0 && n[i] != math.Trunc(n[i]) {
+		word := util.LatinDigits(f[i+1])
+		if n[i], ok = util.ReadNumber(word); !ok || i > 0 && (n[i] != math.Trunc(n[i]) || len(word) > 1 && word[0] == '0') {
 			return p, false
 		}
 	}
