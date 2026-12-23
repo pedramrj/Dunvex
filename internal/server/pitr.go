@@ -77,12 +77,12 @@ func (s *Server) getPITR(w http.ResponseWriter, r *http.Request) {
 	if ok, failed := c.LastArchived(); !ok.IsZero() || !failed.IsZero() {
 		v.Archived, v.Failed = unixOr0(ok), unixOr0(failed)
 	}
-	a := s.archive.last()
-	if v.State, v.Why = a.State, a.Why; c.Paused() {
-		v.State = "paused"
-		if end := c.ArchiveEnd(info); end > 0 {
-			v.To = end
-		}
+	a := c.Archive(time.Now())
+	if v.State = a.State; a.State == "fails" || a.State == "paused" {
+		v.Why = s.archive.last().Why
+	}
+	if end := c.ArchiveEnd(info); a.State == "paused" && end > 0 {
+		v.To = end
 	}
 	writeJSON(w, 200, v)
 }
@@ -222,9 +222,11 @@ func (a *walArchive) last() pglocal.Archive {
 
 // archiveStopped is why nothing gets into the archive now ("": it does).
 func (s *Server) archiveStopped(c pglocal.Cluster) string {
-	a := s.archive.last()
-	if a.State == "fails" || c.Paused() {
-		return cmp.Or(a.Why, "it is paused")
+	switch c.Archive(time.Now()).State {
+	case "fails":
+		return cmp.Or(s.archive.last().Why, "PostgreSQL's log says why")
+	case "paused":
+		return cmp.Or(s.archive.last().Why, "it is paused, before the WAL fills the disk")
 	}
 	return ""
 }

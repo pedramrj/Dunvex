@@ -235,41 +235,62 @@ func (w *Watch) Look(c Cluster, now time.Time) Archive {
 	return w.last
 }
 
-func (w *Watch) look(c Cluster, now time.Time) (a Archive, ok bool) {
+// Archive says how the archiving goes, and does nothing about it.
+func (c Cluster) Archive(now time.Time) Archive {
+	a, _, _ := c.archive(now)
+	return a
+}
+
+// archive is Archive, and whether the WAL that waits is about to fill the disk (ok: PostgreSQL
+// answers).
+func (c Cluster) archive(now time.Time) (a Archive, full, ok bool) {
 	if !exists(ConfPath(c)) {
-		return a, true
+		return a, false, true
 	}
 	says, err := c.Query("postgres", "SELECT pg_is_in_recovery(), extract(epoch FROM pg_postmaster_start_time())::bigint, "+
 		"coalesce(extract(epoch FROM last_archived_time)::bigint, 0), current_setting('archive_command') FROM pg_stat_archiver")
 	f := strings.SplitN(says, "|", 4)
 	if err != nil || len(f) < 4 {
-		return a, false
+		return a, false, false
 	}
 	free, known := freeRoom(filepath.Join(c.Data, "pg_wal"))
-	if f[0] != "t" && f[3] == paused {
-		return w.resume(c, now, free, known), true
-	}
-	if f[0] == "t" || !strings.Contains(f[3], "--config="+ConfPath(c)+" ") {
-		return a, true
+	switch {
+	case f[0] == "t": // it follows another server, which has an archive of its own
+		return a, false, true
+	case f[3] == paused:
+		return Archive{State: "paused", Free: free}, false, true
+	case !strings.Contains(f[3], "--config="+ConfPath(c)+" "):
+		return a, false, true
 	}
 	long := func(epoch string) bool {
 		n, _ := strconv.ParseInt(epoch, 10, 64)
 		return now.Sub(time.Unix(n, 0)) > late
 	}
 	n, size, since := c.waits()
-	stopped := n > 0 && now.Sub(since) > late && long(f[1]) && long(f[2])
-	// the WAL has taken a fifth of the room there was, or a third where it is still being archived
-	full := known && (size > free/2 || stopped && size > free/4)
 	a = Archive{State: "on", Waits: size, Free: free}
-	if !stopped && !full {
-		return a, true
+	stopped := n > 0 && now.Sub(since) > late && long(f[1]) && long(f[2])
+	if stopped {
+		a.State, a.Since = "fails", since
 	}
-	a.State, a.Since, a.Why = "fails", since, w.last.Why
+	// the WAL has taken a fifth of the room there was, or a third where it is still being archived
+	return a, known && (size > free/2 || stopped && size > free/4), true
+}
+
+func (w *Watch) look(c Cluster, now time.Time) (a Archive, ok bool) {
+	a, full, ok := c.archive(now)
+	switch {
+	case !ok, a.State == "", a.State == "on" && !full:
+		return a, ok
+	case a.State == "paused":
+		return w.resume(c, now, a.Free), true
+	}
+	a.Why = w.last.Why
 	if w.last.State == "fails" && !full && now.Sub(w.tried) < again {
 		return a, true
 	}
 	w.tried = now
-	if err = c.readable(); err == nil && !c.kept() {
+	err := c.readable()
+	if err == nil && !c.kept() {
 		err = c.start(io.Discard) // no backup needs what waits: it begins from here
 		a.Begun = err == nil
 	} else {
@@ -291,7 +312,7 @@ func (w *Watch) look(c Cluster, now time.Time) (a Archive, ok bool) {
 		a.State, a.Since, a.Why = "on", time.Time{}, ""
 		return a, true
 	}
-	a.Why = err.Error()
+	a.State, a.Why = "fails", err.Error()
 	if c.Paused() {
 		a.State = "paused"
 	}
@@ -299,7 +320,7 @@ func (w *Watch) look(c Cluster, now time.Time) (a Archive, ok bool) {
 }
 
 // resume tries once an hour whether the archive works again.
-func (w *Watch) resume(c Cluster, now time.Time, free int64, known bool) Archive {
+func (w *Watch) resume(c Cluster, now time.Time, free int64) Archive {
 	a := w.last
 	a.State, a.Waits, a.Free, a.Begun = "paused", 0, free, false
 	if a.Since.IsZero() {
@@ -310,7 +331,7 @@ func (w *Watch) resume(c Cluster, now time.Time, free int64, known bool) Archive
 	}
 	w.tried = now
 	size, _ := c.Query("postgres", "SELECT sum(pg_database_size(oid))::bigint FROM pg_database")
-	if n, _ := strconv.ParseInt(size, 10, 64); known && free < n+spare {
+	if n, _ := strconv.ParseInt(size, 10, 64); free < n+spare {
 		a.Why = fmt.Sprintf("the disk has no room for a new backup: %s is free, and it takes %s", util.HumanBytes(free), util.HumanBytes(n+spare))
 		return a
 	}
