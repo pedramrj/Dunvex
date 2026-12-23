@@ -46,6 +46,12 @@ func (f *fakeTelegram) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		for k, v := range r.MultipartForm.Value {
 			fields[k] = v[0]
 		}
+		for k, v := range r.MultipartForm.File {
+			if f, err := v[0].Open(); err == nil {
+				b, _ := io.ReadAll(f)
+				fields["_"+k] = string(b)
+			}
+		}
 	} else {
 		b, _ := io.ReadAll(r.Body)
 		json.Unmarshal(b, &fields)

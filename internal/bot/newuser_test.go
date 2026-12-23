@@ -4,6 +4,7 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/pedramrj/dunvex/internal/engine"
@@ -30,7 +31,7 @@ func TestNewUserLine(t *testing.T) {
 			t.Errorf("%q: %+v %v, want %+v", text, got, ok, want)
 		}
 	}
-	for _, text := range []string{"", " ", "ali", "ali 5", "ali 50GB 30 2", "ali 50 GB 30", "ali x", "ali 5 1.5", "ali 5 30 1.5", "ali nan 30", "ali -5", "ali 5 -30", "ali 5 3651", "ali 5 30 101", "ali 99999999"} {
+	for _, text := range []string{"", " ", "ali", "ali 5", "ali 50GB 30 2", "ali 50 GB 30", "ali x", "ali 5 1.5", "ali 5 30 1.5", "ali nan 30", "ali -5", "ali 5 -30", "ali 5 3651", "ali 5 30 101", "ali 99999999", "ali 1 000 30 2", "ali 5 30 2 thanks"} {
 		if got, ok := newUserLine(text); ok {
 			t.Errorf("%q is read as %+v", text, got)
 		}
@@ -80,6 +81,12 @@ func TestNewUserInAnyDigits(t *testing.T) {
 	fake.waitFor(t, "mina's QR code", func(m map[string]any) bool { return m["_method"] == "sendPhoto" && strings.Contains(text(m), "mina") })
 	if mina, err := st.UserByName("mina"); err != nil || mina.DataLimit != 50<<30 || mina.ExpireAt == 0 {
 		t.Errorf("mina: %+v %v", mina, err)
+	}
+
+	fake.push(msg(42, "/new tiny 0.0000000001 30")) // less than a byte is not no limit
+	fake.waitFor(t, "tiny's QR code", func(m map[string]any) bool { return m["_method"] == "sendPhoto" && strings.Contains(text(m), "tiny") })
+	if tiny, err := st.UserByName("tiny"); err != nil || tiny.DataLimit != 1 {
+		t.Errorf("tiny: %+v %v", tiny, err)
 	}
 }
 
@@ -134,10 +141,36 @@ func TestNewUserIsGivenUp(t *testing.T) {
 // The admins' IDs as they are typed: an admin the bot does not know gets no
 // answer, and nobody says why.
 func TestAdminsInAnyDigits(t *testing.T) {
-	b, _, _ := adminBot(t, "۴۲، 43؛٤٤\n45,46 47")
+	b, _, _ := adminBot(t, "\u200f۴۲\u200f، 43؛\u2068٤٤\u2069\n\u200e45,46 47\ufeff") // copied from a chat, with its marks of direction
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if got := b.adminList(); len(got) != 6 || got[0] != 42 || got[5] != 47 {
 		t.Errorf("the admins are %v", got)
+	}
+}
+
+// Two admins ask for a backup at the same moment: each gets a whole one.
+func TestTwoBackupsAtOnce(t *testing.T) {
+	b, fake, st := adminBot(t, "42")
+	if err := st.CheckTools(); err != nil {
+		t.Skip("no pg_dump / pg_restore here (embedded PostgreSQL has none): ", err)
+	}
+	var both sync.WaitGroup
+	for range 2 {
+		both.Go(func() { b.sendBackup(42) })
+	}
+	both.Wait()
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
+	files := 0
+	for _, m := range fake.sent {
+		if m["_method"] == "sendDocument" && len(m["_document"].(string)) > 0 {
+			files++
+		} else {
+			t.Errorf("the bot says: %s", text(m))
+		}
+	}
+	if files != 2 {
+		t.Errorf("%d backups came, want two", files)
 	}
 }
