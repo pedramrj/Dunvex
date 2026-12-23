@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, ChevronDown, CircleCheck, CircleSlash, CircleX, Globe2, Link2, Plus, Radar, RefreshCw, Server, Sparkles, Trash2 } from "lucide-react";
 import { api, type Field, type Group, type HealthResult, type Inbound, type NodeView, type Preset } from "../lib/api";
+import { given } from "../lib/digits";
 import { ago, bytes, cx, groupColor, groups } from "../lib/format";
 import { msColor, useHealth, worstByInbound } from "../lib/health";
 import { iranByInbound, useIran } from "../lib/iran";
@@ -635,7 +636,7 @@ function Params({ fields, values, onChange, group }: { fields: Field[]; values: 
       <label key={f.key}>
         <Label hint={f.required ? <span className={cx(!String(v ?? "").trim() && "text-warn")}>{t("asRequired")}</span> : undefined}>{label}</Label>
         <div className="flex gap-2">
-          <Input value={v ?? ""} type={f.type === "number" ? "number" : "text"} onChange={(e) => set(f.key, f.type === "number" ? +e.target.value : e.target.value)} dir="ltr"
+          <Input value={v ?? ""} type={f.type === "number" ? "number" : "text"} onChange={(e) => set(f.key, f.type === "number" ? given(e.target.value) ?? 0 : e.target.value)} dir="ltr"
             placeholder={f.type === "secret" || f.key === "publicKey" ? "auto" : f.placeholder ?? ""} aria-required={f.required || undefined} className={f.type === "secret" ? "mono text-[12px] sensitive" : ["path", "serviceName", "shortId"].includes(f.key) ? "sensitive" : ""} />
           {f.key === "sni" && group === "reality" && <SniTest onPick={(d) => onChange({ ...values, sni: d, target: d + ":443" })} />}
         </div>

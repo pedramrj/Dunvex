@@ -4,13 +4,13 @@ import {
   Languages, Search, UserCog, Users as UsersIcon, Waves, Webhook,
 } from "lucide-react";
 import { api, VERSION, type Admin, type CoreStatus, type Role } from "../lib/api";
-import { digits, gigabytesText } from "../lib/digits";
-import { GB, bytes, cx, date, duration } from "../lib/format";
+import { digits, firstGap, gigabytesText, given, limitBytes } from "../lib/digits";
+import { bytes, cx, date, duration } from "../lib/format";
 import { useI18n, type Calendar, type Key, type Lang } from "../lib/i18n";
 import { langInfo } from "../lib/langs";
 import { LangSelect, ZoneSelect } from "../components/LangPicker";
 import {
-  Avatar, Badge, Button, ConfirmButton, Dot, Empty, IconButton, Input, Label, Panel, Segmented, Select, Sheet, Skeleton, Tabs, Toggle, useToast,
+  Avatar, Badge, Button, ConfirmButton, Dot, Empty, FillFirst, IconButton, Input, Label, Needed, Panel, Segmented, Select, Sheet, Skeleton, Tabs, Toggle, useToast,
 } from "../components/ui";
 import { PageHead, can, navigate, roleColor, roleKey, useSession } from "../App";
 import { allWidgets, usePrefs, type Widget } from "../lib/prefs";
@@ -381,12 +381,13 @@ function AdminSheet({ admin, onClose, onDone }: { admin?: Admin; onClose: () => 
     freeChanges: admin?.freeChanges ?? false,
   });
   const [busy, setBusy] = useState(false);
-  const gap: Key | undefined = f.role !== "reseller" ? undefined : f.maxUsers === null || !Number.isInteger(f.maxUsers) ? "maxUsers" : f.maxGB === null ? "maxData" : undefined;
+  const maxData = limitBytes(f.maxGB);
+  const gap: Key | undefined = f.role !== "reseller" ? undefined : firstGap({ maxUsers: f.maxUsers, maxData });
   const submit = () => {
     if (gap) return;
     setBusy(true);
     // a limit nobody touched stays as it is, to the byte
-    const limits = { ...(f.maxUsers !== null && { maxUsers: f.maxUsers }), ...(f.maxGB !== null && (!admin || f.maxGB !== gb0) && { maxData: Math.round(f.maxGB * GB) }) };
+    const limits = { ...(f.maxUsers !== null && { maxUsers: f.maxUsers }), ...(maxData !== null && (!admin || f.maxGB !== gb0) && { maxData }) };
     const body: Record<string, unknown> = { username: f.username, role: f.role, ...limits, enabled: f.enabled, resetTotp: f.resetTotp, freeChanges: f.freeChanges };
     if (f.password) body.password = f.password;
     (admin ? api(`admins/${admin.id}`, { method: "PUT", body }) : api("admins", { body }))
@@ -405,7 +406,7 @@ function AdminSheet({ admin, onClose, onDone }: { admin?: Admin; onClose: () => 
     <Sheet open onClose={onClose} title={admin ? t("edit") : t("newAdmin")} sub={admin ? <span dir="ltr">{admin.username}</span> : undefined}
       footer={<>
         {admin && admin.id !== me.admin.id && <ConfirmButton icon={<Trash2 className="size-4" />} onConfirm={() => api(`admins/${admin.id}`, { method: "DELETE" }).then(onDone).catch((e) => toast(e.message, "error"))}>{t("delete")}</ConfirmButton>}
-        <span role="status" className="me-auto min-w-0 truncate text-[12.5px] text-ink3">{gap && t("asFillFirst").replace("{field}", t(gap))}</span>
+        <FillFirst gap={gap} className="me-auto" />
         <Button variant="quiet" onClick={onClose}>{t("cancel")}</Button>
         <Button variant="primary" loading={busy} disabled={!!gap} onClick={submit}>{admin ? t("save") : t("create")}</Button>
       </>}>
@@ -430,9 +431,9 @@ function AdminSheet({ admin, onClose, onDone }: { admin?: Admin; onClose: () => 
           </div>
         </div>
         {f.role === "reseller" && (
-          <div className="grid grid-cols-2 gap-3">
-            <label><Label hint={f.maxUsers === null ? <span className="text-warn">{t("asRequired")}</span> : t("zeroUnlimited")}>{t("maxUsers")}</Label><Input type="number" min={0} inputMode="numeric" className="num" value={f.maxUsers ?? ""} onChange={(e) => setF({ ...f, maxUsers: e.target.value === "" ? null : Math.max(0, +e.target.value) })} /></label>
-            <label><Label hint={f.maxGB === null ? <span className="text-warn">{t("asRequired")}</span> : f.maxGB ? `${n(f.maxGB)} ${t("gb")}` : t("unlimited")}>{t("maxData")}</Label><Input type="number" min={0} className="num" value={f.maxGB ?? ""} onChange={(e) => setF({ ...f, maxGB: e.target.value === "" ? null : Math.max(0, +e.target.value) })} /></label>
+          <div className="grid grid-cols-2 items-end gap-3">
+            <label><Label hint={f.maxUsers === null ? <Needed /> : t("zeroUnlimited")}>{t("maxUsers")}</Label><Input type="number" min={0} inputMode="numeric" className="num" value={f.maxUsers ?? ""} onChange={(e) => setF({ ...f, maxUsers: given(e.target.value) })} /></label>
+            <label><Label hint={f.maxGB === null ? <Needed /> : f.maxGB ? `${n(f.maxGB)} ${t("gb")}` : t("unlimited")}>{t("maxData")}</Label><Input type="number" min={0} className="num" value={f.maxGB ?? ""} onChange={(e) => setF({ ...f, maxGB: given(e.target.value) })} /></label>
           </div>
         )}
         {f.role === "reseller" && <Toggle checked={f.freeChanges} onChange={(v) => setF({ ...f, freeChanges: v })} label={t("freeChanges")} hint={t("freeChangesHint")} />}

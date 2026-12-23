@@ -1,7 +1,10 @@
 // Numbers typed on a Persian or an Arabic keyboard: npm test
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
-import { digits, gigabytes, latinDigits, plainNumber, readAmount, readNumber } from "../src/lib/digits.ts";
+import { digits, fieldNumber, firstGap, gigabytes, given, latinDigits, limitBytes, planLimits, readAmount, readNumber, readPaid } from "../src/lib/digits.ts";
+
+const numbers = JSON.parse(readFileSync(new URL("numbers.json", import.meta.url), "utf8"));
 
 test("digits of any keyboard", () => {
   assert.equal(latinDigits("۰۱۲۳۴۵۶۷۸۹ ٠١٢٣٤٥٦٧٨٩ 0123456789"), "0123456789 0123456789 0123456789");
@@ -18,22 +21,38 @@ test("a code: its digits alone, no more than it has", () => {
 });
 
 test("a number from any keyboard", () => {
-  const is = {
-    "50": 50, "۵۰": 50, "٥٠": 50, "၅၀": 50, "５０": 50, "0": 0, "۰": 0, "007": 7,
-    "50.5": 50.5, "50,5": 50.5, "۵۰٫۵": 50.5, "۵۰/۵": 50.5, "۵۰،۵": 50.5, "٫۵": 0.5, "5.": 5, "0,125": 0.125,
-    "1,500": 1500, "۱٬۵۰۰": 1500, "1 500": 1500, "1,500,000": 1500000, "1.500.000": 1500000, "1,500.5": 1500.5, "1.500,5": 1500.5,
-    "1.500": 1.5, "-5": -5, "−۵": -5, "+5": 5, "-0": 0, " ۵۰ ": 50, "\u200e۵۰\u200f": 50,
-  };
-  for (const [text, v] of Object.entries(is)) assert.equal(readNumber(text), v, text);
+  for (const [text, v] of [...Object.entries(numbers.read), ["-5", -5], ["−۵", -5], ["-0", 0]]) assert.equal(readNumber(text), v, text);
 });
 
 test("what is no number is none, and nothing is dropped to make it one", () => {
-  for (const text of ["", " ", "abc", "50 GB", "۵۰ گیگ", "50GB", "5 0", "1.2.3", "1,5,0", "15,000,0", "1e3", "--5", "5-", ".", "٫", "/", "5//5", "-", "NaN", "Infinity", "0x10", "9".repeat(400)]) {
+  for (const text of [...numbers.none, "9".repeat(400)]) {
     assert.equal(readNumber(text), null, text);
-    assert.equal(plainNumber(text), "", text);
+    assert.equal(fieldNumber(text), "", text);
   }
-  assert.equal(plainNumber("۵۰٫۵"), "50.5");
-  assert.equal(plainNumber("۰"), "0");
+  assert.equal(fieldNumber("۵۰٫۵"), "50.5");
+  assert.equal(fieldNumber("۰"), "0");
+});
+
+test("a field that starts at 0 takes nothing below it: -5 is no limit of 0", () => {
+  assert.equal(fieldNumber("-5", 0), "");
+  assert.equal(fieldNumber("-5", 1), "");
+  assert.equal(fieldNumber("0", 0), "0");
+  assert.equal(fieldNumber("-5", -60000), "-5"); // a relay's shift goes both ways
+  assert.equal(fieldNumber("-5"), "-5");
+});
+
+test("a field that counts whole things takes no part of one", () => {
+  assert.equal(fieldNumber("1.5", 0, true), "");
+  assert.equal(fieldNumber("۳۰", 0, true), "30");
+  assert.equal(fieldNumber("30.0", 0, true), "30");
+});
+
+test("what a field hands on: a number, or null, which nobody takes for 0", () => {
+  assert.equal(given(""), null);
+  assert.equal(given("0"), 0);
+  assert.equal(given("50.5"), 50.5);
+  assert.equal(firstGap({ dataLimit: 0, duration: 30, deviceLimit: 0 }), undefined);
+  assert.equal(firstGap({ dataLimit: 0, duration: null, deviceLimit: null }), "duration");
 });
 
 test("a plan's data: what is typed is what is sold, and nothing typed is not no limit", () => {
@@ -41,7 +60,31 @@ test("a plan's data: what is typed is what is sold, and nothing typed is not no 
   assert.equal(gigabytes("٥٠"), 50 * 2 ** 30);
   assert.equal(gigabytes("0,5"), 2 ** 29);
   assert.equal(gigabytes("0"), 0); // no limit, on purpose
-  for (const text of ["", " ", "abc", "50 GB", "-5"]) assert.equal(gigabytes(text), null, text);
+  for (const text of ["", " ", "abc", "50 GB", "-5", "99999999999"]) assert.equal(gigabytes(text), null, text); // the last is more than the server can count
+});
+
+test("a plan's form: nothing, or no number, keeps it from being saved", () => {
+  const gap = (typed, was = { dataLimit: 0 }) => {
+    const l = planLimits({ gb: "50", days: "30", devices: "0", ...typed }, was);
+    return firstGap({ dataLimit: l.dataLimit, duration: l.days, deviceLimit: l.ipLimit });
+  };
+  assert.deepEqual(planLimits({ gb: "۵۰", days: "۳۰", devices: "۲" }, { dataLimit: 0 }), { dataLimit: 50 * 2 ** 30, days: 30, ipLimit: 2 });
+  assert.equal(gap({}), undefined);
+  assert.equal(gap({ gb: "0" }), undefined); // unlimited, as typed
+  for (const gb of ["", "-5", "50 GB", "1,500"]) assert.equal(gap({ gb }), "dataLimit", gb);
+  for (const days of ["", "-1", "1.5", "x"]) assert.equal(gap({ days }), "duration", days);
+  for (const devices of ["", "-1", "1.5"]) assert.equal(gap({ devices }), "deviceLimit", devices);
+  // 500 MB is shown as 0.4883 GB: who does not touch it keeps the 500 MB
+  const small = { dataLimit: 500 * 2 ** 20 };
+  assert.equal(planLimits({ gb: "0.4883", days: "1", devices: "1" }, small).dataLimit, small.dataLimit);
+  assert.equal(planLimits({ gb: "0.4884", days: "1", devices: "1" }, small).dataLimit, Math.round(0.4884 * 2 ** 30));
+});
+
+test("a limit in bytes, from a form that keeps its number", () => {
+  assert.equal(limitBytes(0.5), 2 ** 29);
+  assert.equal(limitBytes(0), 0);
+  assert.equal(limitBytes(1e-12), 1); // next to nothing, and not "no limit"
+  for (const gb of [null, -5, 1e11, Infinity, NaN]) assert.equal(limitBytes(gb), null, String(gb));
 });
 
 test("an amount of money, in the currency's smallest unit", () => {
@@ -51,4 +94,10 @@ test("an amount of money, in the currency's smallest unit", () => {
   const usd = { "5": 500, "5.5": 550, "5,50": 550, "۵٫۵": 550, "1,500": 150000, "1.500,50": 150050, "1,500.50": 150050, ".5": 50, "0.29": 29 };
   for (const [text, v] of Object.entries(usd)) assert.equal(readAmount(text, 2), v, text);
   for (const text of ["5.505", "1.500", "1,5,0"]) assert.equal(readAmount(text, 2), null, text);
+});
+
+test("a sale by hand: an empty field is the plan's price, a typed 0 is not", () => {
+  assert.equal(readPaid("", 0), 0);
+  assert.equal(readPaid("۱۵۰٬۰۰۰", 0), 150000);
+  for (const text of ["0", "۰", "0.00", "-5", "abc"]) assert.equal(readPaid(text, 2), null, text);
 });

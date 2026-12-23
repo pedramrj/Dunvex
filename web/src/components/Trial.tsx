@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
 import { Gift, ShoppingBag, Timer, UserCheck } from "lucide-react";
 import { api, type Inbound, type TrialInfo, type TrialSettings } from "../lib/api";
+import { firstGap, given, type Typed } from "../lib/digits";
 import { ago, cx } from "../lib/format";
 import { useI18n } from "../lib/i18n";
-import { Badge, Button, Checkbox, Input, Label, Panel, Select, Skeleton, StatusBadge, Toggle, useToast } from "./ui";
+import { Badge, Button, Checkbox, FillFirst, Input, Label, Needed, Panel, Select, Skeleton, StatusBadge, Toggle, useToast } from "./ui";
 import { navigate } from "../App";
 import { shortName } from "./NetworkMap";
 
@@ -12,7 +13,7 @@ export function TrialPanel() {
   const { t, n, pc, lang } = useI18n();
   const toast = useToast();
   const [info, setInfo] = useState<TrialInfo | null>(null);
-  const [f, setF] = useState<TrialSettings | null>(null);
+  const [f, setF] = useState<Typed<TrialSettings> | null>(null); // anyone gets a trial: a field without a number must not be "no limit"
   const [inbounds, setInbounds] = useState<Inbound[]>([]);
   const [dataUnit, setDataUnit] = useState<"MB" | "GB">("GB");
   const [timeUnit, setTimeUnit] = useState<"h" | "d">("h");
@@ -29,13 +30,13 @@ export function TrialPanel() {
   }, []);
   if (!info || !f) return <Skeleton className="h-64" />;
 
-  const dataVal = dataUnit === "GB" ? f.dataMB / 1024 : f.dataMB;
-  const timeVal = timeUnit === "d" ? f.hours / 24 : f.hours;
-  const setData = (v: number, unit = dataUnit) => setF({ ...f, dataMB: Math.max(0, Math.round(unit === "GB" ? v * 1024 : v)) });
-  const setTime = (v: number, unit = timeUnit) => setF({ ...f, hours: Math.max(1, Math.round(unit === "d" ? v * 24 : v)) });
+  const dataUnits = dataUnit === "GB" ? 1024 : 1, timeUnits = timeUnit === "d" ? 24 : 1;
+  const count = (v: number | null, units: number, least: number) => (v === null ? null : v > 0 ? Math.max(1, Math.round(v * units)) : least);
+  const gap = firstGap({ trData: f.dataMB, trTime: f.hours, trDevices: f.devices, trDaily: f.daily, trCleanup: f.cleanupDays });
   const all = f.inbounds.length === 0;
   const toggleInbound = (id: number, on: boolean) => setF({ ...f, inbounds: on ? [...f.inbounds, id] : f.inbounds.filter((x) => x !== id) });
   const save = () => {
+    if (gap) return;
     setBusy(true);
     api<TrialInfo>("trial", { method: "PUT", body: f }).then((r) => { load(r); toast(t("saved")); }).catch((e) => toast(e.message, "error")).finally(() => setBusy(false));
   };
@@ -58,22 +59,22 @@ export function TrialPanel() {
 
       <div className="mt-5 grid sm:grid-cols-3 gap-4">
         <label>
-          <Label hint={f.dataMB === 0 ? t("unlimited") : undefined}>{t("trData")}</Label>
+          <Label hint={f.dataMB === null ? <Needed /> : f.dataMB === 0 ? t("unlimited") : undefined}>{t("trData")}</Label>
           <div className="flex gap-2">
-            <Input type="number" min={0} step="any" className="num" value={dataVal} onChange={(e) => setData(+e.target.value)} />
+            <Input type="number" min={0} step="any" className="num" value={f.dataMB === null ? "" : f.dataMB / dataUnits} onChange={(e) => setF({ ...f, dataMB: count(given(e.target.value), dataUnits, 0) })} />
             <Select className="!w-24 shrink-0" value={dataUnit} onChange={(v) => { setDataUnit(v as "MB" | "GB"); }} options={[{ value: "MB", label: "MB" }, { value: "GB", label: "GB" }]} />
           </div>
         </label>
         <label>
-          <Label>{t("trTime")}</Label>
+          <Label hint={f.hours === null ? <Needed /> : undefined}>{t("trTime")}</Label>
           <div className="flex gap-2">
-            <Input type="number" min={1} step="any" className="num" value={timeVal} onChange={(e) => setTime(+e.target.value)} />
+            <Input type="number" min={1} step="any" className="num" value={f.hours === null ? "" : f.hours / timeUnits} onChange={(e) => setF({ ...f, hours: count(given(e.target.value), timeUnits, 1) })} />
             <Select className="!w-28 shrink-0" value={timeUnit} onChange={(v) => setTimeUnit(v as "h" | "d")} options={[{ value: "h", label: t("trHours") }, { value: "d", label: t("days") }]} />
           </div>
         </label>
-        <label><Label hint={f.devices === 0 ? t("unlimited") : undefined}>{t("trDevices")}</Label><Input type="number" min={0} className="num" value={f.devices} onChange={(e) => setF({ ...f, devices: Math.max(0, +e.target.value) })} /></label>
-        <label><Label hint={f.daily === 0 ? t("trNoCap") : undefined}>{t("trDaily")}</Label><Input type="number" min={0} className="num" value={f.daily} onChange={(e) => setF({ ...f, daily: Math.max(0, +e.target.value) })} /></label>
-        <label><Label hint={f.cleanupDays === 0 ? t("trKeepAll") : undefined}>{t("trCleanup")}</Label><Input type="number" min={0} className="num" value={f.cleanupDays} onChange={(e) => setF({ ...f, cleanupDays: Math.max(0, +e.target.value) })} /></label>
+        <label><Label hint={f.devices === null ? <Needed /> : f.devices === 0 ? t("unlimited") : undefined}>{t("trDevices")}</Label><Input type="number" min={0} inputMode="numeric" className="num" value={f.devices ?? ""} onChange={(e) => setF({ ...f, devices: given(e.target.value) })} /></label>
+        <label><Label hint={f.daily === null ? <Needed /> : f.daily === 0 ? t("trNoCap") : undefined}>{t("trDaily")}</Label><Input type="number" min={0} inputMode="numeric" className="num" value={f.daily ?? ""} onChange={(e) => setF({ ...f, daily: given(e.target.value) })} /></label>
+        <label><Label hint={f.cleanupDays === null ? <Needed /> : f.cleanupDays === 0 ? t("trKeepAll") : undefined}>{t("trCleanup")}</Label><Input type="number" min={0} inputMode="numeric" className="num" value={f.cleanupDays ?? ""} onChange={(e) => setF({ ...f, cleanupDays: given(e.target.value) })} /></label>
         <label><Label>{t("trChannel")}</Label><Input dir="ltr" placeholder="@mychannel" value={f.channel} onChange={(e) => setF({ ...f, channel: e.target.value })} /></label>
       </div>
       {f.channel && <p className="mt-2 text-[12px] text-ink3 leading-relaxed">{t("trChannelHint")}</p>}
@@ -95,7 +96,7 @@ export function TrialPanel() {
         )}
       </div>
 
-      <div className="mt-6 flex justify-end"><Button variant="primary" loading={busy} onClick={save}>{t("save")}</Button></div>
+      <div className="mt-6 flex items-center justify-end gap-3"><FillFirst gap={gap} /><Button variant="primary" loading={busy} disabled={!!gap} onClick={save}>{t("save")}</Button></div>
 
       {info.recent.length > 0 && (
         <div className="mt-6 pt-5 border-t border-hair">

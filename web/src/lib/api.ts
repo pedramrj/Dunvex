@@ -802,8 +802,8 @@ export interface BridgeCarrierPref {
   kind: string; // udp, icmp, faketcp, tls-cdn, dns
   on: boolean;
   priority?: number;
-  capMBps?: number;
-  port?: number;
+  capMBps?: number | null; // null: its field is empty, and not saved like that
+  port?: number | null;
   serverRequests?: boolean; // icmp
   when?: number; // the least network state it runs in: 0 always … 4 shutdown (NET_STATES)
 }

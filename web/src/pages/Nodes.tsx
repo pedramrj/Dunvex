@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
 import { ArrowRightLeft, CircleArrowUp, Cpu, Globe, HardDrive, LayoutGrid, Link2, List, MemoryStick, Network, Pencil, Plus, Power, RefreshCw, Server, Settings2, ShieldCheck, Trash2, TriangleAlert, Users as UsersIcon } from "lucide-react";
 import { api, type BridgeCarrierPref, type BridgeSettings, type CarrierStat, type ECHStatus, type Geo, type NodeView, type Overview, type RelayStat, type ServerVersion, type Versions } from "../lib/api";
+import { firstGap, given } from "../lib/digits";
 import { ago, bytes, cx, date, duration, speed, dtf } from "../lib/format";
-import { useI18n } from "../lib/i18n";
-import { Badge, Button, ConfirmButton, CopyField, Dialog, Dot, ErrorState, IconButton, Input, KV, Label, Panel, Segmented, Select, Skeleton, Textarea, Toggle, useToast } from "../components/ui";
+import { useI18n, type Key } from "../lib/i18n";
+import { Badge, Button, ConfirmButton, CopyField, Dialog, Dot, ErrorState, FillFirst, IconButton, Input, KV, Label, Needed, Panel, Segmented, Select, Skeleton, Textarea, Toggle, useToast } from "../components/ui";
 import { Spark } from "../components/charts";
 import { Logo } from "../components/Logo";
 import { Flag } from "../components/Flag";
@@ -597,7 +598,9 @@ function RelaySettings({ open, node: x, servers, onClose, onDone }: { open: bool
   const [busy, setBusy] = useState(false);
   // filled when it opens: the list refreshes every few seconds, and refilling on each refresh would undo what is being typed
   useEffect(() => { if (open) setF(relayForm(x)); }, [open, x.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const gap = relayGap(f);
   const save = () => {
+    if (gap) return;
     setBusy(true);
     api(`nodes/${x.id}`, { method: "PUT", body: relayBody(f) })
       .then(() => { toast(t("saved")); onDone(); })
@@ -606,7 +609,7 @@ function RelaySettings({ open, node: x, servers, onClose, onDone }: { open: bool
   };
   return (
     <Dialog open={open} onClose={onClose} title={<>{t("relaySettings")} · <bdi dir="ltr">{x.name}</bdi></>}
-      footer={<><Button variant="quiet" onClick={onClose}>{t("cancel")}</Button><Button variant="primary" loading={busy} onClick={save}>{t("save")}</Button></>}>
+      footer={<><FillFirst gap={gap} className="me-auto self-center" /><Button variant="quiet" onClick={onClose}>{t("cancel")}</Button><Button variant="primary" loading={busy} disabled={!!gap} onClick={save}>{t("save")}</Button></>}>
       <RelayFields servers={servers} f={f} set={setF} region={x.region} />
     </Dialog>
   );
@@ -635,9 +638,17 @@ const relayForm = (x?: NodeView): RelayForm => ({
   country: x?.country ?? "", // "": from its address
 });
 
+/** The first of its fields without a number. A shift of 0 moves every port of the relay, and a cap of 0 is none. */
+const relayGap = (f: RelayForm): Key | undefined => firstGap({
+  relayTunnelPort: f.mode === "reverse" ? given(f.port) : 0,
+  bridgePort: f.mode === "bridge" && f.bridge.carriers.some((c) => c.port === null) ? null : 0,
+  bridgeCap: f.mode === "bridge" && f.bridge.carriers.some((c) => c.capMBps === null) ? null : 0,
+  relayShift: given(f.shift),
+});
+
 const relayBody = (f: RelayForm) => ({
-  relayTarget: Number(f.target), relayShift: Number(f.shift) || 0, relayOnly: f.only, relayMode: f.mode, country: f.country,
-  ...(f.mode === "reverse" ? { relayPort: Number(f.port) || 0 } : {}),
+  relayTarget: Number(f.target), relayShift: given(f.shift) ?? 0, relayOnly: f.only, relayMode: f.mode, country: f.country,
+  ...(f.mode === "reverse" ? { relayPort: given(f.port) ?? 0 } : {}),
   ...(f.mode === "bridge" ? { bridge: f.bridge } : {}),
 });
 
@@ -661,7 +672,7 @@ function RelayFields({ servers, f, set, region }: { servers: NodeView[]; f: Rela
           <Input type="number" min={1} max={65535} dir="ltr" className="num max-w-40" value={f.port} onChange={(e) => up("port", e.target.value)} /></label>
       )}
       {f.mode === "bridge" && <BridgeFields bridge={f.bridge} set={(b) => up("bridge", b)} servers={servers} country={formCountry(f, region, regions)} />}
-      <label><Label hint={t("relayShiftHint")}>{t("relayShift")}</Label>
+      <label><Label hint={given(f.shift) === null ? <Needed /> : t("relayShiftHint")}>{t("relayShift")}</Label>
         <Input type="number" min={-60000} max={60000} dir="ltr" className="num max-w-40" value={f.shift} onChange={(e) => up("shift", e.target.value)} /></label>
       <Toggle checked={f.only} onChange={(v) => up("only", v)} label={t("relayOnlyLabel")} hint={t("relayOnlyHint")} />
     </div>
@@ -704,11 +715,11 @@ function BridgeFields({ bridge, set, servers, country }: { bridge: BridgeSetting
               <div className="min-w-32"><Toggle checked={c.on} onChange={(v) => upCarrier(i, { on: v })} label={label(c.kind)} /></div>
               {m.port && (
                 <label className="flex items-center gap-1.5 text-[12.5px] text-ink2">{t("bridgePort")}{m.abroad && <span className="text-ink3">({t("sdAbroad")})</span>}
-                  <Input type="number" min={1} max={65535} dir="ltr" className="num w-24 h-8" value={String(c.port ?? 0)} onChange={(e) => upCarrier(i, { port: Number(e.target.value) || 0 })} /></label>
+                  <Input type="number" min={1} max={65535} dir="ltr" className="num w-24 h-8" inputMode="numeric" value={c.port === null ? "" : String(c.port ?? 0)} onChange={(e) => upCarrier(i, { port: given(e.target.value) })} /></label>
               )}
               {m.cap && (
                 <label className="flex items-center gap-1.5 text-[12.5px] text-ink2">{t("bridgeCap")}
-                  <Input type="number" min={0} max={1000} dir="ltr" className="num w-20 h-8" value={String(c.capMBps ?? 0)} onChange={(e) => upCarrier(i, { capMBps: Number(e.target.value) || 0 })} /><span className="text-ink3">MB/s</span></label>
+                  <Input type="number" min={0} max={1000} dir="ltr" className="num w-20 h-8" inputMode="numeric" value={c.capMBps === null ? "" : String(c.capMBps ?? 0)} onChange={(e) => upCarrier(i, { capMBps: given(e.target.value) })} /><span className="text-ink3">MB/s</span></label>
               )}
               {m.icmp && <Toggle checked={!!c.serverRequests} onChange={(v) => upCarrier(i, { serverRequests: v })} label={t("bridgeIcmpServerReq")} hint={t("rgBridgeIcmpServerReqHint")} />}
               <CarrierWhen value={c.when ?? 0} onChange={(v) => upCarrier(i, { when: v })} />
@@ -817,6 +828,7 @@ function AddServerDialog({ open, servers, onClose, onDone }: { open: boolean; se
     }, 2000);
     return () => clearInterval(id);
   }, [open, join, state]); // eslint-disable-line react-hooks/exhaustive-deps
+  const gap = role === "relay" ? relayGap(rf) : undefined;
   const described = () => (role === "relay" ? { role, ...relayBody(rf) } : { domain: domain.trim() });
   const make = () => {
     setBusy(true);
@@ -839,13 +851,13 @@ function AddServerDialog({ open, servers, onClose, onDone }: { open: boolean; se
   };
   const until = join ? dtf(lang, { hour: "2-digit", minute: "2-digit", day: "numeric", month: "short" }).format(new Date(join.expires * 1000)) : "";
   const footer = mode === "token"
-    ? <><Button variant="quiet" onClick={close}>{t("cancel")}</Button>
-      <Button variant="primary" icon={<Plus className="size-4" />} loading={busy} disabled={!name.trim() || !token.trim().startsWith("dvxnode1.")} onClick={add}>{t("addServer")}</Button></>
+    ? <><FillFirst gap={gap} className="me-auto self-center" /><Button variant="quiet" onClick={close}>{t("cancel")}</Button>
+      <Button variant="primary" icon={<Plus className="size-4" />} loading={busy} disabled={!name.trim() || !token.trim().startsWith("dvxnode1.") || !!gap} onClick={add}>{t("addServer")}</Button></>
     : join
       ? <><Button variant="quiet" onClick={close}>{t("close")}</Button>
         {state === "expired" && <Button variant="primary" icon={<RefreshCw className="size-4" />} loading={busy} onClick={make}>{t("joinNew")}</Button>}</>
-      : <><Button variant="quiet" onClick={close}>{t("cancel")}</Button>
-        <Button variant="primary" icon={<Plus className="size-4" />} loading={busy} disabled={!name.trim()} onClick={make}>{t("joinMake")}</Button></>;
+      : <><FillFirst gap={gap} className="me-auto self-center" /><Button variant="quiet" onClick={close}>{t("cancel")}</Button>
+        <Button variant="primary" icon={<Plus className="size-4" />} loading={busy} disabled={!name.trim() || !!gap} onClick={make}>{t("joinMake")}</Button></>;
   return (
     <Dialog open={open} onClose={close} wide title={t("addServer")} footer={footer}>
       <div className="flex flex-col gap-4 mt-1">
