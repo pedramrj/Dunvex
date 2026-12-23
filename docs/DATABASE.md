@@ -61,11 +61,27 @@ installer, a node updated by its panel) keeps the old binary, and a new version 
 puts it back by itself ([UPDATES.md](UPDATES.md)). For the first update to this version, especially on a relay whose
 packages come from a mirror, **use the installer's update**, which checks before it switches.
 
-By hand: `dunvex db migrate-to-postgres` (or the SSH menu: Service › **[d] Database**). With an address it moves the
-data to that server instead. A database that already holds Dunvex data is not overwritten (`--force` replaces it).
+By hand: `dunvex db migrate-to-postgres` (or the SSH menu: Service › **[d] Database**). With an address it moves
+`data.db` to that server instead. A database that already holds Dunvex data is not overwritten (`--force` replaces it).
 
 Values PostgreSQL does not store are cleaned and counted: a NUL byte in text, or text that is not valid UTF-8. A number
 SQLite kept as text is read as a number; a value that is no number at all stops the import, and nothing changes.
+
+## Moving to another PostgreSQL server
+
+A panel that is on PostgreSQL already takes its data along as a backup:
+
+```bash
+systemctl stop dunvex
+dunvex db backup /root/move.dump
+DUNVEX_DB='postgres://user:password@host:5432/dunvex' dunvex db restore /root/move.dump
+dunvex db migrate-to-postgres 'postgres://user:password@host:5432/dunvex'
+systemctl start dunvex
+```
+
+The fourth line has the panel use the new database from then on. It refuses one that is still empty: the panel would
+start anew there, and its setup link would belong to whoever opens it first. The analytics series are not in a backup;
+they begin again on the new server.
 
 ## Backups and restore
 
@@ -212,7 +228,9 @@ one). By hand:
 
 ```bash
 dunvex db pitr                          # the window, WAL archiving, the backups
-dunvex db pitr enable                   # set it up: pgBackRest, archiving (a PostgreSQL restart), a full backup
+dunvex db pitr enable                   # set it up: pgBackRest, archiving (a PostgreSQL restart), a full backup;
+                                        # or have it go on where archiving has stopped
+dunvex db pitr disable                  # turn it off: its backups stay, and no more WAL goes there
 dunvex db pitr backup [full|diff|incr]  # a backup now
 dunvex db pitr restore --to "2026-12-02 14:30" [--yes]   # this server's time; or 2026-12-02T11:00:00Z, or Unix seconds
 ```
@@ -229,7 +247,9 @@ A restore, from the panel or the command line:
 2. archives the WAL up to now (`pgbackrest check`: a moment of the last few minutes may still be in WAL not archived);
 3. stops PostgreSQL, puts back the files of the last backup before the moment (only those that differ), starts it,
    replays the archived WAL up to the moment, and promotes it (a new timeline);
-4. writes the outcome to the panel's log, then takes a differential backup as the new starting point.
+4. has the panel look at what came back: the database opens, its tables can be brought to this version, and it has an
+   owner. A database that the panel cannot use goes back to what it was before (see below);
+5. writes the outcome to the panel's log, then takes a differential backup as the new starting point.
 
 After a restore, every moment of the window stays within reach, also one that the restore undid: a later restore puts the
 database back to what it was then. So a moment that turns out to be the wrong one is no loss: choose another.
@@ -248,16 +268,58 @@ A restore is **all or nothing**, and one that has begun goes to its end:
   for every 5 minutes, or more on a busy panel: about 4.7 GB for a moment 24 hours after its backup), and a full disk would
   stop it half way. The refusal says how much room is needed and how much is free: make room, or choose a moment soon after
   a backup.
-- One that fails (a damaged backup, for example) is undone: the database goes back to what it was before, and the panel
-  and the command say why.
+- One that fails (a damaged backup, for example), or that brings back a database the panel cannot use (a moment from
+  before the panel was set up, for example), is undone: the database goes back to what it was before, and the panel and
+  the command say why.
+- Going back needs room on the disk as well. Where there is too little, a small backup right before the restore makes
+  that way short; if even that does not help, the restore does not begin.
+- If going back fails too (another pgBackRest is at work, for example), nobody can open the database, and the service
+  tries again every minute. When that has failed a few times, the copy of step 1 takes its place: the panel is back, but
+  without the analytics from after that moment. `dunvex db pitr restore --to …` can be run meanwhile, also with another
+  moment.
 - One that is cut off all the same (the command killed, the service stopped, the server without power) leaves a database
   that is neither what it was nor what it was at that moment, and that PostgreSQL mostly cannot start with. The service
   goes on with it by itself at its next start (`systemctl start dunvex`): three times at most, then it puts the database
   back to what it was. `dunvex db pitr` says when one waits, and `dunvex db pitr restore` can be run again too, with the
   same moment or another one. `dunvex db restore <file>` is refused until then.
 
-When WAL archiving fails, the panel shows it and refuses a restore (the changes since the failure could not be
-reached). pgBackRest's own logs are in `/var/log/pgbackrest`.
+**A panel that v1.46.0 or older left down after such a restore** (it does not start, or asks for a new owner) does not go
+back by itself. Update it, then run this on the server, with the time a minute before that restore (the time is in the
+name of the copy, `before-restore-pitr-<time>.dump`):
+
+```bash
+dunvex db pitr restore --to "2026-12-02 14:29"
+```
+
+Do it soon: the archive reaches back one to two weeks, and only the newest three copies from before a restore are kept.
+Put that `.dump` file somewhere else first.
+
+### When archiving stops
+
+PostgreSQL keeps every WAL segment until the archive has taken it. So an archive that does not work fills the disk, and
+a PostgreSQL without room on its disk goes down. The panel looks after that every 5 minutes:
+
+- **Archiving fails** (nothing has got through for 15 minutes): the panel repairs what it can, such as the rights of
+  pgBackRest's files or an archive of a database from before, and tries again every hour. PostgreSQL keeps the WAL
+  meanwhile: when the cause is gone, nothing is missing.
+- **Archiving is paused**: before that WAL fills the disk (it has taken a fifth of the room there was), PostgreSQL lets go
+  of it. The database loses nothing by that, but a restore to a moment cannot reach the changes from then on. The panel
+  tries again every hour, and archiving begins again with a new backup.
+
+The alerts, the webhooks and the bot say when archiving stops and when it goes on. Settings › Backup and `dunvex db pitr`
+show the state and the reason, and there is no restore to a moment until it works. `dunvex db pitr enable` tries at once
+and says what is wrong. What pgBackRest says to PostgreSQL stands in PostgreSQL's own log (`pg_lsclusters` names the
+file); its other logs are in `/var/log/pgbackrest`. An `archive_command` that somebody else has set up stays as it is.
+
+**When the disk is full already**, PostgreSQL is down, and the panel with it. Make a little room, and start both again:
+
+```bash
+journalctl --vacuum-size=50M       # and: apt-get clean, or old backups moved off the server
+systemctl restart postgresql
+systemctl restart dunvex
+```
+
+The panel does the rest within a few minutes. Never delete files in `pg_wal`: without them PostgreSQL does not start.
 
 ## A standby server
 
@@ -266,12 +328,13 @@ with `sslmode=require` (setup stops, saying why, when the primary's `ssl` is off
 deliveries commit with `synchronous_commit = on` even though the database runs with it off for everything else.
 
 A second server can follow the panel's PostgreSQL by streaming replication and take its place when the first is
-lost. It needs the same PostgreSQL major version and TimescaleDB version (the helper installs them).
+lost. It needs the same PostgreSQL major version, 13 or newer, and the same TimescaleDB version (the helper installs
+them).
 
 1. **On the standby**: install Dunvex with the installer (it sets up its own PostgreSQL; it is replaced below).
 2. **On the primary** (the panel): `dunvex db standby-setup --standby <the standby's IP>`. It makes a replication user
-   with a new password, a replication slot (the WAL the standby still needs is kept, at most 8 GB, so a standby that
-   is gone cannot fill the disk), lets that address replicate in `pg_hba.conf`, and has PostgreSQL listen on the
+   with a new password, a replication slot (the WAL the standby still needs is kept: at most 8 GB, and no more than half
+   of the free room on the disk, so a standby that is gone cannot fill it), lets that address replicate in `pg_hba.conf`, and has PostgreSQL listen on the
    network (one restart). It prints a **join address**: keep it to yourself. Open the PostgreSQL port to the standby
    only.
 3. **On the standby**: `dunvex db standby '<join address>'`. It stops Dunvex there, sets the cluster's files aside
@@ -346,8 +409,25 @@ at the same time (shared sessions and limits).
   کنونی نگه داشته می‌شود؛ بعد از آن نه قطع شدن SSH کار را متوقف می‌کند و نه Ctrl+C. اگر دیسک برای آن جا
   نداشته باشد، شروع نمی‌شود و می‌گوید چقدر جا لازم است و چقدر خالی است: جا باز کنید، یا لحظه‌ای را انتخاب کنید که کمی
   بعد از یکی از پشتیبان‌ها باشد (برای لحظه‌ای ۲۴ ساعت بعد از پشتیبان، حدود ۴٫۷ گیگابایت). اگر بازگردانی ناموفق بماند،
-  پایگاه داده به وضع قبلش برمی‌گردد؛ و اگر وسط کار بریده شود (مثلاً سرور خاموش شود)، سرویس در شروع بعدی خودش آن را
-  تمام می‌کند (`systemctl start dunvex`).
+  یا پنل نتواند با پایگاه دادهٔ آن لحظه کار کند (مثلاً لحظه‌ای پیش از راه‌اندازی پنل)، پایگاه داده به وضع قبلش
+  برمی‌گردد و پنل دلیلش را می‌گوید؛ و اگر وسط کار بریده شود (مثلاً سرور خاموش شود)، سرویس در شروع بعدی خودش آن را
+  تمام می‌کند (`systemctl start dunvex`). اگر برگشتن به وضع قبل هم نشود، سرویس هر دقیقه دوباره امتحان می‌کند و بعد از
+  چند بار، همان نسخهٔ پیش از بازگردانی را جایش می‌گذارد.
+- پنلی که نسخهٔ 1.46.0 یا قدیمی‌تر بعد از چنین بازگردانی‌ای خوابانده است (بالا نمی‌آید، یا مالک تازه می‌خواهد) خودش
+  برنمی‌گردد. آن را به‌روز کنید و بعد روی سرور، با زمانِ یک دقیقه پیش از آن بازگردانی، این را اجرا کنید:
+  `dunvex db pitr restore --to "<زمان>"`. زمانش در نام نسخهٔ `before-restore-pitr-<زمان>.dump` هست. زود انجامش بدهید:
+  بایگانی یک تا دو هفته عقب می‌رود و از این نسخه‌ها فقط سه تای آخر می‌ماند؛ اول همان فایل را جای دیگری کپی کنید.
+- وقتی بایگانی کار نمی‌کند، PostgreSQL تغییرها را برای آن نگه می‌دارد و دیسک کم‌کم پر می‌شود. پنل هر ۵ دقیقه نگاه
+  می‌کند: آنچه بتواند خودش درست می‌کند، هر ساعت دوباره امتحان می‌کند، و پیش از پر شدن دیسک بایگانی را نگه می‌دارد تا
+  PostgreSQL آن فایل‌ها را پاک کند. از پایگاه داده چیزی کم نمی‌شود، ولی بازگردانی به لحظه‌های بعد از آن ممکن نیست تا
+  بایگانی با یک پشتیبان تازه دوباره شروع شود. هشدارها، وبهوک‌ها و ربات، ایستادن و دوباره راه افتادنش را خبر می‌دهند.
+  `dunvex db pitr enable` همان لحظه امتحان می‌کند و می‌گوید مشکل چیست، و `dunvex db pitr disable` بایگانی را خاموش
+  می‌کند.
+- اگر دیسک از قبل پر شده و PostgreSQL خوابیده است، کمی جا باز کنید (مثلاً `journalctl --vacuum-size=50M` و
+  `apt-get clean`، یا انتقال پشتیبان‌های قدیمی)، بعد `systemctl restart postgresql` و `systemctl restart dunvex`. بقیه‌اش
+  را پنل در چند دقیقه انجام می‌دهد. هیچ فایلی را در `pg_wal` پاک نکنید: بدون آن‌ها PostgreSQL بالا نمی‌آید.
+- برای بردن پنلی که روی PostgreSQL است به یک PostgreSQL دیگر، دستورهای بخش «Moving to another PostgreSQL server» را به
+  همان ترتیب اجرا کنید.
 - پایگاه دادهٔ آسیب‌دیده (فایل‌هایش خوانده نمی‌شود، یا PostgreSQL بالا نمی‌آید) را به لحظه‌ای پیش از آسیب برگردانید.
   از چنین پایگاه داده‌ای نمی‌شود اول نسخه‌ای گرفت؛ بازگردانی بدون آن انجام می‌شود و همین را می‌گوید. اگر PostgreSQL
   بالا نیاید، تغییرهایی که هنوز بایگانی نشده‌اند از دست می‌روند (اگر بایگانی درست کار می‌کرده، حداکثر ۵ دقیقهٔ آخر). اگر
