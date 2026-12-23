@@ -121,9 +121,10 @@ var addedColumns = []struct{ table, column, def string }{
 	{"users", "tg_chat", "BIGINT NOT NULL DEFAULT 0"},
 	{"users", "notified", "TEXT NOT NULL DEFAULT ''"},
 	{"users", "tags", "TEXT NOT NULL DEFAULT '[]'"},
-	{"users", "user_key", "TEXT NOT NULL DEFAULT ''"},    // per-user Velox/Nox stream key
-	{"users", "region", "TEXT NOT NULL DEFAULT ''"},      // the country the owner set ("" = found by itself)
-	{"users", "region_seen", "TEXT NOT NULL DEFAULT ''"}, // the served country the user last fetched from
+	{"users", "user_key", "TEXT NOT NULL DEFAULT ''"},       // per-user Velox/Nox stream key
+	{"sub_aliases", "renewed", "BIGINT NOT NULL DEFAULT 0"}, // when new keys ended this old link
+	{"users", "region", "TEXT NOT NULL DEFAULT ''"},         // the country the owner set ("" = found by itself)
+	{"users", "region_seen", "TEXT NOT NULL DEFAULT ''"},    // the served country the user last fetched from
 	{"admins", "role", "TEXT NOT NULL DEFAULT 'owner'"},
 	{"admins", "totp_secret", "TEXT NOT NULL DEFAULT ''"},
 	{"admins", "max_users", "BIGINT NOT NULL DEFAULT 0"},

@@ -35,7 +35,8 @@ func (s *Store) NewKeys(u *User) error {
 		n.UUID, n.Password, n.SubToken, n.WGPrivate, n.WGPublic, n.UserKey, n.ID); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(`UPDATE sub_aliases SET since=? WHERE user_id=?`, time.Now().UnixMilli(), n.ID); err != nil {
+	now := time.Now().UnixMilli()
+	if _, err := tx.Exec(`UPDATE sub_aliases SET since=?, renewed=? WHERE user_id=?`, now, now, n.ID); err != nil {
 		return err
 	}
 	if err := tx.Commit(); err != nil {

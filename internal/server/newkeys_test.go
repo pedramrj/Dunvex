@@ -3,6 +3,7 @@ package server
 import (
 	"fmt"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -198,45 +199,128 @@ func TestNewKeysEndTheLinkOfTheOldPanel(t *testing.T) {
 }
 
 // The owner said that somebody of the old panel is his ali. New keys end that old link as well, also when
-// its panel's links were closed before, and when it only comes in after them: those subscriptions were off
-// in the first backup.
+// its panel's links were closed before (v1.46 kept nothing of one that opened him by that answer only), and
+// when it only comes in after them: those subscriptions were off in the first backup. Its id may be 3X-UI's
+// own, or a short one typed there by hand.
 func TestNewKeysEndAnOldLinkThatIsNotOpen(t *testing.T) {
-	const link = "k3v9x2m1q8w7e5r4"
-	const set = `('secret','mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm')`
-	who := oldUser{"ali", link, uuidOf(1), 5}
-	for what, c := range map[string]struct {
-		here  bool // ali was here before the backup
-		first func(t *testing.T) string
-	}{
-		"closed before":     {true, func(t *testing.T) string { return xuiFile(t, who) }},
-		"off in the backup": {false, func(t *testing.T) string { return xuiBackup(t, "vless", "id", set+subsOff, who) }},
+	type how struct {
+		here, closed, v146 bool // ali was here before the backup, its links were closed then, by v1.46
+	}
+	empty := oneServer(t)
+	for what, c := range map[string]how{
+		"closed before":          {here: true, closed: true},
+		"closed before by v1.46": {here: true, closed: true, v146: true},
+		"off in the backup":      {},
 	} {
-		t.Run(what, func(t *testing.T) {
-			srv, st, owner, _ := safetyServer(t)
-			srv.dom.noKick = true
-			t.Cleanup(srv.CloseOldLinks)
-			if c.here {
-				if err := st.CreateUser(srv.newUser("ali")); err != nil {
+		for _, link := range []string{"k3v9x2m1q8w7e5r4", "ali-1403"} {
+			t.Run(what+", "+link, func(t *testing.T) {
+				srv, st, owner := empty(t)
+				who := oldUser{"ali", link, uuidOf(1), 5}
+				if c.here {
+					if err := st.CreateUser(srv.newUser("ali")); err != nil {
+						t.Fatal(err)
+					}
+				}
+				on := xuiBackup(t, "vless", "id", panelA, who)
+				if c.closed {
+					owner.bring(on, "")
+					owner.closeLinks()
+				} else {
+					owner.bring(xuiBackup(t, "vless", "id", panelA+subsOff, who), "")
+				}
+				if c.v146 {
+					if _, err := st.DB.Exec(`DELETE FROM sub_aliases WHERE source LIKE 'ended:%'`); err != nil {
+						t.Fatal(err)
+					}
+				}
+				ali, err := st.UserByName("ali")
+				if err != nil {
 					t.Fatal(err)
 				}
-			}
-			owner.bring(c.first(t), "")
-			if c.here {
-				owner.closeLinks()
-			}
-			ali, err := st.UserByName("ali")
-			if err != nil {
-				t.Fatal(err)
-			}
-			newKeys(t, st, owner, ali.ID)
-			owner.bring(xuiBackup(t, "vless", "id", set, who), "")
-			if srcs := srv.oldSources(); len(srcs) != 1 || st.AliasUser(srcs[0].ID, link) != ali.ID {
-				t.Fatalf("the link did not come in for ali: %+v", srcs)
-			}
-			if answers(srv, srv.oldSources()[0].Routes[0].Port, "/sub/"+link) {
-				t.Error("the old link opens ali with the new keys")
-			}
-		})
+				newKeys(t, st, owner, ali.ID)
+				owner.bring(on, "")
+				if srcs := srv.oldSources(); len(srcs) != 1 || st.AliasUser(srcs[0].ID, link) != ali.ID {
+					t.Fatalf("the link did not come in for ali: %+v", srcs)
+				}
+				if answers(srv, srv.oldSources()[0].Routes[0].Port, "/sub/"+link) {
+					t.Error("the old link opens ali with the new keys")
+				}
+			})
+		}
+	}
+}
+
+// Marzban says from when on a user's links are good. That is about its own links: another panel, where
+// somebody of the same name is the same person here, has links of its own, and those go on opening them.
+// Only new keys end all of them.
+func TestATimeOfOnePanelEndsNoLinkOfAnother(t *testing.T) {
+	const first = "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff" // the first panel's key: not oldSecret
+	marzban := func(secret, created string, id int) string {
+		file := filepath.Join(t.TempDir(), "db.sqlite3")
+		writeSQLite(t, file,
+			`CREATE TABLE jwt (id INTEGER PRIMARY KEY, secret_key VARCHAR(64))`, `INSERT INTO jwt VALUES (1,'`+secret+`')`,
+			`CREATE TABLE users (id INTEGER PRIMARY KEY, username VARCHAR(34), status VARCHAR(8), used_traffic BIGINT, data_limit BIGINT, created_at DATETIME)`,
+			`CREATE TABLE proxies (id INTEGER PRIMARY KEY, user_id INTEGER, type VARCHAR(11), settings JSON)`,
+			`INSERT INTO users VALUES (1,'ali_reza','active',0,0,'`+created+`')`, fmt.Sprintf(`INSERT INTO proxies VALUES (1,1,'VLESS','{"id":"%s"}')`, uuidOf(id)))
+		return file
+	}
+	empty := oneServer(t)
+	for _, second := range []struct {
+		what, link string
+		file       func(id int) string
+	}{
+		{"another Marzban", oldTokAli, func(id int) string { return marzban(oldSecret, "2023-01-01 10:00:00", id) }}, // the link is of November 2023
+		{"a 3X-UI", "ali_reza", func(id int) string {
+			return xuiBackup(t, "vless", "id", panelA, oldUser{"ali_reza", "ali_reza", uuidOf(id), 5})
+		}},
+	} {
+		for what, c := range map[string]struct {
+			here, closed bool // ali_reza was here before both; the first panel's links were closed before the second came
+			id           int  // 1: the same person by his UUID, 2: because the owner said so
+			keys         bool // new keys in between
+		}{
+			"by the UUID":                 {id: 1},
+			"by the answer":               {id: 2},
+			"by the answer, twice":        {here: true, id: 2},
+			"the first closed":            {closed: true, id: 1},
+			"the first closed, by answer": {here: true, closed: true, id: 2},
+			"new keys":                    {id: 1, keys: true},
+			"new keys, the first closed":  {here: true, closed: true, id: 2, keys: true},
+		} {
+			t.Run(second.what+", "+what, func(t *testing.T) {
+				srv, st, owner := empty(t)
+				if c.here {
+					if err := st.CreateUser(srv.newUser("ali_reza")); err != nil {
+						t.Fatal(err)
+					}
+				}
+				owner.bring(marzban(first, "2025-02-01 10:00:00", 1), "")
+				if c.closed {
+					owner.closeLinks()
+				}
+				ali, err := st.UserByName("ali_reza")
+				if err != nil {
+					t.Fatal(err)
+				}
+				for i := range 2 { // the same backup twice
+					owner.bring(second.file(c.id), "")
+					for _, src := range srv.oldSources() {
+						if src.Secret == first {
+							continue
+						}
+						if st.AliasUser(src.ID, "ali_reza") != ali.ID {
+							t.Fatal("the link did not come in for ali_reza")
+						}
+						if got := answers(srv, src.Routes[0].Port, src.Routes[0].Path+second.link); got == (c.keys && i > 0) {
+							t.Errorf("round %d: his link of the second panel opens: %v", i, got)
+						}
+					}
+					if c.keys {
+						newKeys(t, st, owner, ali.ID)
+					}
+				}
+			})
+		}
 	}
 }
 

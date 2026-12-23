@@ -308,27 +308,33 @@ func TestWebListJoins(t *testing.T) {
 	}
 }
 
-// haveTexts checks that the page knows the server's words: each raw text finds its key, and that has a text.
-func haveTexts(t *testing.T, want map[string]string) {
+// haveTexts checks that the page knows the server's words: each raw text finds its key in this list of
+// errors.ts, and that has a text.
+func haveTexts(t *testing.T, list string, want map[string]string) {
 	t.Helper()
 	texts, _ := englishTexts(t)
 	b, err := os.ReadFile(webSrc + "/lib/errors.ts")
 	if err != nil {
 		t.Fatal(err)
 	}
+	_, source, ok := strings.Cut(string(b), "\nconst "+list+": Rule[] = [\n")
+	source, _, end := strings.Cut(source, "\n];")
+	if !ok || !end {
+		t.Fatalf("errors.ts has no list %q", list)
+	}
 	type rule struct {
 		re  *regexp.Regexp
 		key string
 	}
 	var rules []rule
-	for _, m := range regexp.MustCompile(`(?m)^  \[/(.+)/(i?), .*?\bk: "(\w+)"`).FindAllStringSubmatch(string(b), -1) {
+	for _, m := range regexp.MustCompile(`(?m)^  \[/(.+)/(i?), .*?\bk: "(\w+)"`).FindAllStringSubmatch(source, -1) {
 		re, err := regexp.Compile(strings.Replace("(?"+m[2]+")", "(?)", "", 1) + m[1])
 		if err != nil {
 			t.Fatal(err)
 		}
 		rules = append(rules, rule{re, m[3]})
 	}
-	if len(rules) < 40 {
+	if len(rules) < 10 {
 		t.Fatalf("only %d rules found: has their form changed?", len(rules))
 	}
 	for raw, key := range want {
@@ -339,14 +345,15 @@ func haveTexts(t *testing.T, want map[string]string) {
 	}
 }
 
+// A refusal that a form shows in passing (a toast) is looked for in the first list only.
 func TestRefusedSettingsHaveTexts(t *testing.T) {
-	haveTexts(t, map[string]string{"the hours between two updates of a subscription are a whole number up to 8760": "errUpdateHours"})
+	haveTexts(t, "anywhere", map[string]string{"the hours between two updates of a subscription are a whole number up to 8760": "errUpdateHours"})
 }
 
 // How a restore went reaches the panel in the words of the server's log.
 func TestRestoreOutcomesHaveTexts(t *testing.T) {
 	const unusable = "the panel cannot use the database as it was at that moment: "
-	haveTexts(t, map[string]string{
+	haveTexts(t, "rules", map[string]string{
 		unusable + "nobody had set the panel up by then: it would be empty, and ask for a new owner. The database is back to what it was before":                                              "errMomentUnusable",
 		unusable + "cannot use the database postgres://dunvex:xxxxx@127.0.0.1:5432/dunvex: dial tcp 127.0.0.1:5432: connect: connection refused. The database is back to what it was before":  "errMomentUnusable",
 		unusable + "nobody had set the panel up by then. The database is back to what it was before, but not with all of it: the archive did not give its last changes.":                      "errMomentPartly",
