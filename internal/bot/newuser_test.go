@@ -31,7 +31,7 @@ func TestNewUserLine(t *testing.T) {
 			t.Errorf("%q: %+v %v, want %+v", text, got, ok, want)
 		}
 	}
-	for _, text := range []string{"", " ", "ali", "ali 5", "ali 50GB 30 2", "ali 50 GB 30", "ali x", "ali 5 1.5", "ali 5 30 1.5", "ali nan 30", "ali -5", "ali 5 -30", "ali 5 3651", "ali 5 30 101", "ali 99999999", "ali 1 000 30 2", "ali 5 30 2 thanks"} {
+	for _, text := range []string{"", " ", "ali", "ali 5", "ali 50GB 30 2", "ali 50 GB 30", "ali x", "ali 5 1.5", "ali 5 30 1.5", "ali nan 30", "ali -5", "ali 5 -30", "ali 5 3651", "ali 5 30 101", "ali 99999999", "ali 1 000 30 2", "ali 5 30 2 thanks", "ali 1 000 30", "ali ۱ ۰۰۰ ۳۰", "ali 10 000 30", "ali 1 000", "ali 5 30 000"} {
 		if got, ok := newUserLine(text); ok {
 			t.Errorf("%q is read as %+v", text, got)
 		}
