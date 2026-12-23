@@ -974,19 +974,24 @@ func TestTheEndOfTheWALThatIsNotTheMoment(t *testing.T) {
 }
 
 // A backup that was taken while PostgreSQL was down does not say which timeline it is on: that is no reason
-// to refuse every restore.
+// to refuse every restore. Nor is what comes back taken for what was there, where nobody says it at all.
 func TestABackupWithoutATimeline(t *testing.T) {
-	m := newMomentServer(t)
-	at := time.Now().Unix() - 3600
-	m.put("info", fmt.Sprintf(`[{"archive":[{"id":"17-1"}],"backup":[{"archive":{"start":null,"stop":null},"label":"offline","lsn":null,"timestamp":{"start":%d,"stop":%d},"type":"full"}],"status":{"code":0,"message":"ok"}}]`, at, at))
-	(&pglocal.Pending{To: m.to}).Save(m.home)
-	if out, err := m.run("service"); err != nil {
-		t.Errorf("%v\n%s", err, out)
+	for _, down := range []bool{false, true} {
+		m := newMomentServer(t)
+		if down {
+			m.down("")
+		}
+		at := time.Now().Unix() - 3600
+		m.put("info", fmt.Sprintf(`[{"archive":[{"id":"17-1"}],"backup":[{"archive":{"start":null,"stop":null},"label":"offline","lsn":null,"timestamp":{"start":%d,"stop":%d},"type":"full"}],"status":{"code":0,"message":"ok"}}]`, at, at))
+		(&pglocal.Pending{To: m.to}).Save(m.home)
+		if out, err := m.run("service"); err != nil {
+			t.Errorf("down %v: %v\n%s", down, err, out)
+		}
+		if ways := m.ways(); ways != "time offline current" {
+			t.Errorf("down %v: the ways:\n%s", down, ways)
+		}
+		m.ended("")
 	}
-	if ways := m.ways(); ways != "time offline current" {
-		t.Errorf("the ways:\n%s", ways)
-	}
-	m.ended("")
 }
 
 // The archive knows nothing of the timeline that the database is on (its history did not get there): the

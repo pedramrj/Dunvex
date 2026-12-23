@@ -890,7 +890,7 @@ func (c *Cluster) restoreTo(home string, p *Pending, when string, out io.Writer)
 	line, back := p.Line, p.Back
 	if line == 0 || !c.Unfinished() && !c.wrote(ofRestore) { // else what is there is not what it was
 		if line, back = c.line(), nil; line == 0 { // PostgreSQL is down: it was on the newest one
-			line = info.newest(wal)
+			line = max(info.newest(wal), 1) // none says that pgBackRest has not begun
 		}
 	} else {
 		end = p.End

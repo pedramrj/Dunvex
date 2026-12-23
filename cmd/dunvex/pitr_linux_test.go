@@ -431,8 +431,8 @@ func TestPostgreSQLGoesDownAtTheEndOfAMomentRestore(t *testing.T) {
 	}
 }
 
-// A restore that waits since an older version does not say which timeline the
-// database was on: it goes on from the files as that version did.
+// A restore that waits since v1.46.0 says neither what leads back to the database from before it, nor
+// where the last change on that was: it goes on from the files as that version did.
 func TestAWaitingMomentRestoreOfAnOlderVersion(t *testing.T) {
 	m := newMomentServer(t)
 	m.put("at-start", "rm -f $S/online; kill -KILL $PPID; kill -KILL $$\n")
@@ -443,7 +443,7 @@ func TestAWaitingMomentRestoreOfAnOlderVersion(t *testing.T) {
 	if p == nil || p.Safety == "" {
 		t.Fatalf("waiting: %+v", p)
 	}
-	os.WriteFile(pglocal.PendingFile(m.home), []byte(fmt.Sprintf(`{"to":%d,"tries":1,"safety":%q}`, p.To, p.Safety)), 0o600)
+	os.WriteFile(pglocal.PendingFile(m.home), []byte(fmt.Sprintf(`{"to":%d,"tries":1,"safety":%q,"line":1}`, p.To, p.Safety)), 0o600)
 	m.did()
 	if out, err := m.run("service"); err != nil {
 		t.Errorf("%v\n%s", err, out)
