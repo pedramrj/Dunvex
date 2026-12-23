@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"math"
 	"net"
 	"net/url"
 	"regexp"
@@ -18,6 +19,7 @@ import (
 	"github.com/pedramrj/dunvex/internal/domains"
 	"github.com/pedramrj/dunvex/internal/protocol"
 	"github.com/pedramrj/dunvex/internal/store"
+	"github.com/pedramrj/dunvex/internal/util"
 )
 
 // The menu changes users straight in the database; the running service picks
@@ -102,20 +104,35 @@ func (m *model) editUser(id int64, done string, change func(u *store.User) error
 	})
 }
 
+// limits reads the gigabytes and the days of a form, as much as a user can have
+// (0 = no limit). It is false for what is no number: that is not "no limit".
+func limits(gb, days string) (bytes int64, d int, ok bool) {
+	g, ok1 := util.ReadNumber(gb)
+	n, ok2 := util.ReadNumber(days)
+	if !ok1 || !ok2 || g > 100000 || n > 3650 || n != math.Trunc(n) {
+		return 0, 0, false
+	}
+	if bytes = int64(g * (1 << 30)); g > 0 {
+		bytes = max(bytes, 1)
+	}
+	return bytes, int(n), true
+}
+
 func (m *model) addData(id int64) tea.Cmd {
 	gb := field("gigabytes to add, e.g. 20", "")
 	m.modal = &modal{kind: "input", title: "Add data", inputs: []textinput.Model{gb},
 		onOK: func(m *model, vals []string) tea.Cmd {
-			n, err := strconv.ParseFloat(latinDigits(strings.TrimSpace(vals[0])), 64)
-			if err != nil || n <= 0 || n > 100000 {
-				m.say("", errors.New("type a number of gigabytes"))
+			more, _, ok := limits(vals[0], "0")
+			if !ok || more == 0 {
+				m.say("", errors.New("type a number of gigabytes, up to 100000"))
 				return toastLater(m.toastAt)
 			}
-			return m.editUser(id, fmt.Sprintf("%g GB added", n), func(u *store.User) error {
+			gb, _ := util.ReadNumber(vals[0])
+			return m.editUser(id, fmt.Sprintf("%g GB added", gb), func(u *store.User) error {
 				if u.DataLimit == 0 {
 					return errors.New("this user has no data limit")
 				}
-				u.DataLimit += int64(n * (1 << 30))
+				u.DataLimit += more
 				return nil
 			})
 		}}
@@ -131,20 +148,19 @@ func (m *model) newUser() tea.Cmd {
 		inputs: []textinput.Model{field("name (letters, digits, . _ - @)", ""), field("gigabytes", "50"), field("days", "30")},
 		onOK: func(m *model, vals []string) tea.Cmd {
 			name := strings.TrimSpace(vals[0])
-			gb, err1 := strconv.ParseFloat(latinDigits(strings.TrimSpace(vals[1])), 64)
-			days, err2 := strconv.Atoi(latinDigits(strings.TrimSpace(vals[2])))
+			data, days, ok := limits(vals[1], vals[2])
 			switch {
 			case !userNameRe.MatchString(name):
 				m.say("", errors.New("a name of letters, digits and . _ - @ (up to 40)"))
 				return toastLater(m.toastAt)
-			case err1 != nil || gb < 0 || err2 != nil || days < 0:
-				m.say("", errors.New("gigabytes and days are numbers (0 = no limit)"))
+			case !ok:
+				m.say("", errors.New("gigabytes (up to 100000) and days (up to 3650) are numbers; 0 is no limit"))
 				return toastLater(m.toastAt)
 			}
 			st := m.st
 			return m.busy("Adding "+name, func() (string, error) {
 				u := &store.User{Name: name, Enabled: true, ResetPeriod: "none", WGIndex: st.NextWGIndex(),
-					DataLimit: int64(gb * (1 << 30)), InboundIDs: []int64{}}
+					DataLimit: data, InboundIDs: []int64{}}
 				u.GiveKeys()
 				if days > 0 {
 					u.ExpireAt = time.Now().Unix() + int64(days)*86400
