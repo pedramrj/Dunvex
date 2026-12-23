@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -120,6 +121,91 @@ func TestNoMomentRestoreWithoutAnArchiveThatWorks(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), want) || m.did() != "" || pglocal.ReadPending(m.home) != nil {
 			t.Errorf("%s: %v", says, err)
 		}
+	}
+}
+
+// printed is what f prints.
+func printed(t *testing.T, f func()) string {
+	t.Helper()
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	was := os.Stdout
+	os.Stdout = w
+	all := make(chan string)
+	go func() { b, _ := io.ReadAll(r); all <- string(b) }()
+	f()
+	os.Stdout = was
+	w.Close()
+	return <-all
+}
+
+// That the archive has stopped is said, also where pgBackRest itself says nothing any more: all
+// of the WAL waits for it then too.
+func TestTheCommandsSayThatTheArchiveStopped(t *testing.T) {
+	ours := func(m *momentServer) string {
+		return "pgbackrest --config=" + m.dir + "/pgbackrest.conf --stanza=dunvex archive-push %p"
+	}
+	for _, c := range []struct {
+		name, command, on, want string
+		gone                    bool // pgBackRest was removed
+	}{
+		{"it fails", "", "on", "does not work", false},
+		{"it fails, for want of pgBackRest", "", "off", "does not work", true},
+		{"it is paused", "/bin/true # Dunvex: paused", "on", "is paused", false},
+		{"it is off", "(disabled)", "on", "does not archive", false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			m := newMomentServer(t)
+			if c.command == "" {
+				c.command = ours(m)
+			}
+			m.tool("psql", `case "$(cat)" in *postmaster_start_time*) echo 'f|1000|0|`+c.command+`' ;; esac`)
+			m.tool("pgbackrest", `echo "ERROR: [041]: unable to open file"; exit 41`)
+			if c.gone {
+				os.Remove(filepath.Join(m.dir, "bin/pgbackrest"))
+				if pglocal.Command("pgbackrest") != "" {
+					t.Skip("pgBackRest is installed here")
+				}
+			}
+			os.MkdirAll(filepath.Join(m.dir, "data/pg_wal/archive_status"), 0o755)
+			at := time.Now().Add(-time.Hour)
+			for _, f := range []string{"data/pg_wal/000000010000000000000006", "data/pg_wal/archive_status/000000010000000000000006.ready"} {
+				m.put(f, "")
+				os.Chtimes(filepath.Join(m.dir, f), at, at)
+			}
+			none := func(string) string { return "" }
+			text := printed(t, func() { pitrCmd(m.home, nil, func(string) bool { return false }, none) })
+			if !strings.Contains(text, c.want) {
+				t.Errorf("dunvex db pitr says\n%s", text)
+			}
+			text = printed(t, func() { dbStatus(m.home) })
+			if !strings.Contains(text, c.want) || !strings.Contains(text, "Point-in-time recovery: "+c.on+" (") {
+				t.Errorf("dunvex db says\n%s", text)
+			}
+		})
+	}
+}
+
+// PostgreSQL goes down when its disk is full, and says so in its log only.
+func TestAFullDiskIsNamed(t *testing.T) {
+	m := newMomentServer(t)
+	os.MkdirAll(filepath.Join(m.dir, "data/pg_wal"), 0o755)
+	down := errors.New("connection refused")
+	if err := noRoom(m.st.DSN(), down); err != down {
+		t.Errorf("with room: %v", err)
+	}
+	defer func(least int64) { pglocal.LeastRoom = least }(pglocal.LeastRoom)
+	pglocal.LeastRoom = 1 << 60
+	if err := noRoom(m.st.DSN(), down); !errors.Is(err, down) || !strings.Contains(err.Error(), "is full") {
+		t.Errorf("without: %v", err)
+	}
+	if err := noRoom("postgres://dunvex:x@203.0.113.9:5432/dunvex", down); err != down {
+		t.Errorf("a database elsewhere: %v", err)
+	}
+	if noRoom(m.st.DSN(), nil) != nil {
+		t.Error("nothing was wrong")
 	}
 }
 

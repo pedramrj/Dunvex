@@ -57,6 +57,15 @@ func (c Cluster) room(at int64, set, follow string, info PITRInfo, wal map[strin
 		"Make room there, or choose a moment sooner after a backup (dunvex db pitr lists them)", util.HumanBytes(need), dir, util.HumanBytes(free))
 }
 
+// LeastRoom is what PostgreSQL needs on its disk to start: two segments of the WAL.
+var LeastRoom int64 = 32 << 20
+
+// Full says whether PostgreSQL's disk is full: it goes down by that and does not start.
+func (c Cluster) Full() bool {
+	free, ok := freeRoom(filepath.Join(c.Data, "pg_wal"))
+	return ok && free < LeastRoom
+}
+
 // segment is how large one of the WAL is, and all that lie there together (0: there is none).
 func (c Cluster) segment() (size, all int64) {
 	lie, _ := filepath.Glob(filepath.Join(c.Data, "pg_wal", strings.Repeat("[0-9A-F]", 24)))

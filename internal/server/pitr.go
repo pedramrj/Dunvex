@@ -67,6 +67,15 @@ func (s *Server) getPITR(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, v)
 		return
 	}
+	a := c.Archive(time.Now())
+	if a.State == "off" {
+		v.Reason = "off: PostgreSQL does not archive its WAL: run dunvex db pitr enable on the server"
+		writeJSON(w, 200, v)
+		return
+	}
+	if v.State = a.State; a.State == "fails" || a.State == "paused" {
+		v.Why = s.archive.last().Why
+	}
 	info, err := c.PITRInfo()
 	if err != nil {
 		v.Reason = err.Error()
@@ -76,10 +85,6 @@ func (s *Server) getPITR(w http.ResponseWriter, r *http.Request) {
 	v.Enabled, v.Cluster, v.From, v.To, v.Status, v.Backups = true, c.String(), info.From, time.Now().Unix(), info.Status, info.Backups
 	if ok, failed := c.LastArchived(); !ok.IsZero() || !failed.IsZero() {
 		v.Archived, v.Failed = unixOr0(ok), unixOr0(failed)
-	}
-	a := c.Archive(time.Now())
-	if v.State = a.State; a.State == "fails" || a.State == "paused" {
-		v.Why = s.archive.last().Why
 	}
 	if end := c.ArchiveEnd(info); a.State == "paused" && end > 0 {
 		v.To = end
@@ -118,6 +123,11 @@ func (s *Server) restorePITR(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "point-in-time recovery: "+reason)
 		return
 	}
+	ok, failed := c.LastArchived()
+	if why := s.archiveStopped(c); why != "" || failed.After(ok) {
+		fail(w, 409, "WAL archiving fails now, so a restore could lose the changes since: "+cmp.Or(why, "PostgreSQL's log says why")+". dunvex db pitr enable on the server tries it again")
+		return
+	}
 	info, err := c.PITRInfo()
 	if err != nil {
 		fail(w, 500, err.Error())
@@ -125,11 +135,6 @@ func (s *Server) restorePITR(w http.ResponseWriter, r *http.Request) {
 	}
 	if now := time.Now().Unix(); info.From == 0 || in.To < info.From || in.To > now {
 		fail(w, 400, fmt.Sprintf("choose a moment from %s to now", time.Unix(info.From, 0).UTC().Format("2006-01-02 15:04:05 UTC")))
-		return
-	}
-	ok, failed := c.LastArchived()
-	if why := s.archiveStopped(c); why != "" || failed.After(ok) {
-		fail(w, 409, "WAL archiving fails now, so a restore could lose the changes since: "+cmp.Or(why, "PostgreSQL's log says why"))
 		return
 	}
 	if err := c.Room(in.To); err != nil {
@@ -188,8 +193,10 @@ type pitrBackupJob struct {
 
 // PITRTick takes the scheduled pgBackRest backup when one is due, where the archive works: a
 // backup needs the WAL that is written meanwhile.
-func (s *Server) PITRTick(ctx context.Context) error {
-	s.PITRWatch(ctx)
+func (s *Server) PITRTick(context.Context) error {
+	if !s.PITRWatch() {
+		return nil // the archive just begins again, with a backup of its own
+	}
 	c, reason := s.pitrCluster()
 	if reason != "" || s.archive.last().State != "on" {
 		return nil
@@ -231,23 +238,37 @@ func (s *Server) archiveStopped(c pglocal.Cluster) string {
 	return ""
 }
 
-// PITRWatch looks after the archive of the WAL, and tells the owner when it stops and when it
-// goes on. Nobody else would: PostgreSQL keeps the WAL without a word until the disk is full.
-func (s *Server) PITRWatch(context.Context) error {
-	if !pglocal.Root() || !s.archive.busy.TryLock() {
-		return nil
+// RunArchive looks after the archive of the WAL until stop. That is no job of the queue: a backup
+// that takes hours, or a job that was cut off, must not keep it from its rounds.
+func (s *Server) RunArchive(stop <-chan struct{}) {
+	for {
+		s.PITRWatch()
+		select {
+		case <-stop:
+			return
+		case <-time.After(pglocal.ArchiveTimeout):
+		}
+	}
+}
+
+// PITRWatch looks once, and tells the owner when the archive stops and when it goes on. Nobody
+// else would: PostgreSQL keeps the WAL without a word until the disk is full. It says false when
+// another look is still at work.
+func (s *Server) PITRWatch() bool {
+	if !s.archive.busy.TryLock() {
+		return false
 	}
 	defer s.archive.busy.Unlock()
 	c, ok := pglocal.ForDSN(s.St.DSN())
-	if !ok {
-		return nil
+	if !ok || !pglocal.Root() {
+		return true
 	}
 	was, now := s.archive.last(), s.archive.watch.Look(c, time.Now())
 	s.archive.now.Store(&now)
 	if news := archiveNews(was, now); news != "" {
 		s.St.Log("backup", "%s", news)
 	}
-	return nil
+	return true
 }
 
 // archiveNews is what the owner is told when the archive goes from one state to the next
