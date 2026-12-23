@@ -152,6 +152,10 @@ func TestXUIMarks(t *testing.T) {
 		if len(b.Users) == 0 {
 			t.Fatal("no users")
 		}
+		// a long link id marks the user by itself
+		if u := b.Users[0]; (u.KeyMark != "") != (len(u.Key) >= 16) || u.KeyMark != "" && !slices.Contains(u.Marks, u.KeyMark) {
+			t.Errorf("link id %q: its mark is %q, of %q", u.Key, u.KeyMark, u.Marks)
+		}
 		return b.Users[0].Marks
 	}
 	inInbound := func(client string) string {
@@ -190,7 +194,7 @@ func TestXUIMarks(t *testing.T) {
 // What the owner says about somebody from Marzban or Hiddify is remembered by a
 // mark, too: Marzban's names mean somebody only under its own signing key.
 func TestMarksOfMarzbanAndHiddify(t *testing.T) {
-	marzban := func(key, name string) []string {
+	marzbanUser := func(key, name string) User {
 		t.Helper()
 		path := filepath.Join(t.TempDir(), "db.sqlite3")
 		makeDB(t, path, `CREATE TABLE users (id INTEGER PRIMARY KEY, username VARCHAR(34), status VARCHAR(8))`, `INSERT INTO users VALUES (1,'`+name+`','active')`,
@@ -200,11 +204,13 @@ func TestMarksOfMarzbanAndHiddify(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return b.Users[0].Marks
+		return b.Users[0]
 	}
-	of := func(id, name string) []string {
-		return hiddify(t, `{"users":[{"name":"`+name+`","uuid":"`+id+`"}],"domains":[],"hconfigs":[{"key":"proxy_path","value":"p"}]}`).Users[0].Marks
+	marzban := func(key, name string) []string { return marzbanUser(key, name).Marks }
+	hiddifyUser := func(id, name string) User {
+		return hiddify(t, `{"users":[{"name":"`+name+`","uuid":"`+id+`"}],"domains":[],"hconfigs":[{"key":"proxy_path","value":"p"}]}`).Users[0]
 	}
+	of := func(id, name string) []string { return hiddifyUser(id, name).Marks }
 	const one, two = "11111111-2222-4333-8444-555555555551", "11111111-2222-4333-8444-555555555552"
 	for _, c := range []struct {
 		what string
@@ -217,6 +223,8 @@ func TestMarksOfMarzbanAndHiddify(t *testing.T) {
 		{"Marzban without its key", marzban("", "sara"), marzban("", "sara"), false},
 		{"Hiddify, the same UUID", of(one, "sara"), of(strings.ToUpper(one), "Sara"), true},
 		{"Hiddify, another UUID", of(one, "sara"), of(two, "sara"), false},
+		{"Marzban, the link's own", marzban("key", "Sara"), []string{marzbanUser("key", "sara").KeyMark}, true},
+		{"Hiddify, the link's own", of(one, "sara"), []string{hiddifyUser(one, "Sara").KeyMark}, true},
 	} {
 		if same := slices.ContainsFunc(c.a, func(m string) bool { return slices.Contains(c.b, m) }); same != c.same {
 			t.Errorf("%s: one person %v, want %v", c.what, same, c.same)
@@ -430,7 +438,7 @@ func TestHiddifyFullBackup(t *testing.T) {
 		if !isUUID(got.Key) || got.Key != got.UUID {
 			t.Errorf("%s: the link names the user by UUID: %q, %q", want.Name, got.Key, got.UUID)
 		}
-		want.Key, want.UUID, want.Marks = got.Key, got.UUID, got.Marks
+		want.Key, want.UUID, want.Marks, want.KeyMark = got.Key, got.UUID, got.Marks, got.KeyMark
 		if !reflect.DeepEqual(got, want) {
 			t.Errorf("user %d\n got %+v\nwant %+v", i, got, want)
 		}

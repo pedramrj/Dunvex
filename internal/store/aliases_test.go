@@ -1,6 +1,7 @@
 package store
 
 import (
+	"fmt"
 	"maps"
 	"testing"
 )
@@ -74,7 +75,8 @@ func TestClosedLinksAreRemembered(t *testing.T) {
 		}
 	}
 	shut("one", "closed:here")
-	closed := rows{Marks: open[Marks], "two": open["two"], "closed:here": {"1": ali.ID, "2": mina.ID}, Joined: {"another ali": ali.ID}}
+	closed := rows{Marks: open[Marks], "two": open["two"], "closed:here": {"1": ali.ID, "2": mina.ID}, Joined: {"another ali": ali.ID},
+		fmt.Sprint(ended, ali.ID): {"3": ali.ID}} // for new keys to end it
 	check("closed", closed)
 
 	bring("three", Imported{User: mina, Alias: "1", Existing: true, Marks: []string{"mina"}})
@@ -87,5 +89,6 @@ func TestClosedLinksAreRemembered(t *testing.T) {
 	// who is known by more than an answer has their link for good
 	join("four", "3")
 	bring("four", Imported{User: ali, Alias: "3", Existing: true, Marks: []string{"another ali"}})
-	check("the link is his own", rows{Marks: {"ali": ali.ID, "mina": mina.ID, "another ali": ali.ID}, "two": open["two"], "closed:here": closed["closed:here"], "four": {"3": ali.ID}})
+	check("the link is his own", rows{Marks: {"ali": ali.ID, "mina": mina.ID, "another ali": ali.ID}, "two": open["two"], "closed:here": closed["closed:here"], "four": {"3": ali.ID},
+		fmt.Sprint(ended, ali.ID): {"3": ali.ID}})
 }

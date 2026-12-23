@@ -197,6 +197,49 @@ func TestNewKeysEndTheLinkOfTheOldPanel(t *testing.T) {
 	}
 }
 
+// The owner said that somebody of the old panel is his ali. New keys end that old link as well, also when
+// its panel's links were closed before, and when it only comes in after them: those subscriptions were off
+// in the first backup.
+func TestNewKeysEndAnOldLinkThatIsNotOpen(t *testing.T) {
+	const link = "k3v9x2m1q8w7e5r4"
+	const set = `('secret','mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm')`
+	who := oldUser{"ali", link, uuidOf(1), 5}
+	for what, c := range map[string]struct {
+		here  bool // ali was here before the backup
+		first func(t *testing.T) string
+	}{
+		"closed before":     {true, func(t *testing.T) string { return xuiFile(t, who) }},
+		"off in the backup": {false, func(t *testing.T) string { return xuiBackup(t, "vless", "id", set+subsOff, who) }},
+	} {
+		t.Run(what, func(t *testing.T) {
+			srv, st, owner, _ := safetyServer(t)
+			srv.dom.noKick = true
+			t.Cleanup(srv.CloseOldLinks)
+			if c.here {
+				if err := st.CreateUser(srv.newUser("ali")); err != nil {
+					t.Fatal(err)
+				}
+			}
+			owner.bring(c.first(t), "")
+			if c.here {
+				owner.closeLinks()
+			}
+			ali, err := st.UserByName("ali")
+			if err != nil {
+				t.Fatal(err)
+			}
+			newKeys(t, st, owner, ali.ID)
+			owner.bring(xuiBackup(t, "vless", "id", set, who), "")
+			if srcs := srv.oldSources(); len(srcs) != 1 || st.AliasUser(srcs[0].ID, link) != ali.ID {
+				t.Fatalf("the link did not come in for ali: %+v", srcs)
+			}
+			if answers(srv, srv.oldSources()[0].Routes[0].Port, "/sub/"+link) {
+				t.Error("the old link opens ali with the new keys")
+			}
+		})
+	}
+}
+
 // Marzban's links say when they were made: new keys end those made before, as
 // "revoke subscription" does there.
 func TestNewKeysEndMarzbansOlderLinks(t *testing.T) {

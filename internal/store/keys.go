@@ -6,8 +6,9 @@ import (
 	"github.com/pedramrj/dunvex/internal/util"
 )
 
-// GiveKeys puts new credentials into u: everything their links and configs are
-// made of, whatever the protocol.
+// GiveKeys puts new credentials into u: everything of theirs that links and configs
+// are made of, whatever the protocol. (The Telegram proxy and an open DNS tunnel
+// have one link for everybody, with nothing of the user in it.)
 func (u *User) GiveKeys() {
 	u.UUID, u.Password, u.SubToken = util.UUID(), util.RandomString(20), util.RandomString(22)
 	u.WGPrivate, u.WGPublic = util.WireGuardKeys()
@@ -17,7 +18,7 @@ func (u *User) GiveKeys() {
 }
 
 // NewKeys gives a user new credentials and ends the links another panel once
-// gave them: nothing they had before lets anybody in. Credentials are saved
+// gave them: none of their keys from before lets anybody in. Credentials are saved
 // here and nowhere else, so whoever read the user earlier and saves them later
 // (UpdateUser) does not bring the old ones back.
 func (s *Store) NewKeys(u *User) error {

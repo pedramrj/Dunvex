@@ -135,6 +135,7 @@ func readXUI(tabs map[string]*table) (*Backup, error) {
 		}
 		if len(g.key) >= 16 { // 3X-UI's own: nobody else has it, and it is there with the subscriptions off, too
 			mark("", g.key)
+			u.KeyMark = xuiMark(set["secret"], "", g.key)
 		}
 		var names, notes []string
 		never, anyEnabled, unlimited := false, false, false

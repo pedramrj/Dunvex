@@ -46,28 +46,63 @@ func TestNewKeysChangeEveryKey(t *testing.T) {
 // of that panel are closed nothing says any more whose it was, but it stays ended: the same
 // answer to the same backup does not have it open the user again.
 func TestAnEndedLinkStaysEndedOverAClosing(t *testing.T) {
+	for _, first := range []string{"new keys, then the closing", "the closing, then new keys"} {
+		st, bring, _ := aliasBook(t)
+		ali := &User{Name: "ali", UUID: "a", SubToken: "a"}
+		bring("one", Imported{User: ali, Marks: []string{"ali"}})
+		join := func(link string) {
+			bring("one", Imported{User: ali, Alias: link, Existing: true, Joined: true, Marks: []string{"another ali"}})
+		}
+		closed := func() {
+			if err := st.CloseAliases("one", "closed:here"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		join("old")
+		if strings.HasPrefix(first, "the closing") {
+			closed()
+		}
+		if err := st.NewKeys(ali); err != nil {
+			t.Fatal(err)
+		}
+		join("newer") // this one came in after the new keys
+		closed()
+		if _, _, err := st.UserByAlias("closed:here", "old"); !errors.Is(err, ErrNotFound) {
+			t.Errorf("%s: whose it was is still known: %v", first, err)
+		}
+		join("old")
+		join("newer")
+		for link, ended := range map[string]bool{"old": true, "newer": false} {
+			if _, since, err := st.UserByAlias("one", link); err != nil || since > 0 != ended {
+				t.Errorf("%s: %s ended at %d, want ended: %v (%v)", first, link, since, ended, err)
+			}
+		}
+	}
+}
+
+// Somebody comes in without their link (it was not open there), or v1.46 closed it. New keys end it
+// all the same: it is known by its mark when it comes in later. Another link of theirs opens.
+func TestALinkThatComesAfterNewKeys(t *testing.T) {
 	st, bring, _ := aliasBook(t)
 	ali := &User{Name: "ali", UUID: "a", SubToken: "a"}
-	bring("one", Imported{User: ali, Marks: []string{"ali"}})
-	join := func(link string) {
-		bring("one", Imported{User: ali, Alias: link, Existing: true, Joined: true, Marks: []string{"another ali"}})
-	}
-	join("old")
+	bring("one", Imported{User: ali, Marks: []string{"ali", "his link"}})
 	if err := st.NewKeys(ali); err != nil {
 		t.Fatal(err)
 	}
-	join("newer") // this one came in after the new keys
-	if err := st.CloseAliases("one", "closed:here"); err != nil {
-		t.Fatal(err)
-	}
-	if _, _, err := st.UserByAlias("closed:here", "old"); !errors.Is(err, ErrNotFound) {
-		t.Errorf("whose it was is still known: %v", err)
-	}
-	join("old")
-	join("newer")
-	for link, ended := range map[string]bool{"old": true, "newer": false} {
-		if _, since, err := st.UserByAlias("one", link); err != nil || since > 0 != ended {
-			t.Errorf("%s: ended at %d, want ended: %v (%v)", link, since, ended, err)
+	for range 2 { // the same backup twice
+		bring("one", Imported{User: ali, Existing: true, Marks: []string{"ali", "his link"}, Alias: "k3v9", KeyMark: "his link"})
+		if _, since, err := st.UserByAlias("one", "k3v9"); err != nil || since == 0 {
+			t.Errorf("his old link opens him with the new keys (%v)", err)
 		}
+	}
+	bring("one", Imported{User: ali, Existing: true, Marks: []string{"ali", "his other link"}, Alias: "m1q8", KeyMark: "his other link"})
+	if _, since, err := st.UserByAlias("one", "m1q8"); err != nil || since != 0 {
+		t.Errorf("the link that he got there later is ended at %d (%v)", since, err)
+	}
+	// the link of somebody else is not his
+	mina := &User{Name: "mina", UUID: "m", SubToken: "m"}
+	bring("two", Imported{User: mina, Alias: "k3v9", Marks: []string{"his link"}, KeyMark: "his link"})
+	if _, since, err := st.UserByAlias("two", "k3v9"); err != nil || since != 0 {
+		t.Errorf("mina's link is ended at %d (%v)", since, err)
 	}
 }
