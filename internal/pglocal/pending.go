@@ -19,15 +19,16 @@ type Pending struct {
 	Safety string `json:"safety,omitempty"` // the pg_dump copy of the database from before it
 	NoCopy string `json:"noCopy,omitempty"` // why there is none: the database was damaged
 	Line   uint64 `json:"line,omitempty"`   // the timeline the database was on when pgBackRest began (0: it has not)
-	Failed string `json:"failed,omitempty"` // why it failed, where it is not undone yet either
+	Failed string `json:"failed,omitempty"` // why its last try failed, while the way back from that is not at its end
 
 	// The way back to what the database was before it: what pgBackRest is asked for, and where in
 	// the WAL the last change before it is. (v1.46.0 noted neither.)
 	Back []string `json:"back,omitempty"`
 	End  string   `json:"end,omitempty"`
 
-	AtEnd bool `json:"atEnd,omitempty"` // its files are those of the end of the WAL, which is before the moment: they do not name it
-	Alone bool `json:"alone,omitempty"` // PostgreSQL has the files of a backup alone, and waits for the copy (see Alone)
+	AtEnd bool `json:"atEnd,omitempty"` // the WAL ends before the moment, so files of its end are those of this restore (see wrote)
+
+	home string // where it is kept
 }
 
 // MaxTries is how often a restore that is cut off is begun.
@@ -48,6 +49,7 @@ func ReadPending(home string) *Pending {
 		p = &Pending{}
 		p.To, _ = strconv.ParseInt(strings.TrimSpace(string(b)), 10, 64)
 	}
+	p.home = home
 	return p
 }
 
@@ -56,6 +58,7 @@ func (p *Pending) Begun() bool { return p.Tries > 1 || p.Line > 0 }
 
 // Save keeps the restore for the next start of the service.
 func (p *Pending) Save(home string) error {
+	p.home = home
 	b, err := json.Marshal(p)
 	if err != nil {
 		return err

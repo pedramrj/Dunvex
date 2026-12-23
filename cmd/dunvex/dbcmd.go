@@ -1178,7 +1178,7 @@ func pitrRestore(home, to string, yes bool) error {
 		if cut := pglocal.ReadPending(home); cut != nil && cut.Tries > 0 {
 			// this one replaces one that was cut off: the copy from before that one
 			// is the one from before this one, and what it has put back may do
-			p.Tries, p.Safety, p.NoCopy, p.Line, p.Back, p.End, p.Alone = 1, cut.Safety, cut.NoCopy, cut.Line, cut.Back, cut.End, cut.Alone
+			p.Tries, p.Safety, p.NoCopy, p.Line, p.Back, p.End = 1, cut.Safety, cut.NoCopy, cut.Line, cut.Back, cut.End
 			p.AtEnd = cut.AtEnd && cut.To == p.To
 		}
 		if err := p.Save(home); err != nil {
@@ -1230,7 +1230,7 @@ func momentRestore(home string, hold *os.File, out io.Writer) (*pitrResult, erro
 	if ok {
 		err = applyPITR(home, dsn, &c, p, hold, out)
 	}
-	if err != nil && ok && c.Unfinished() && takesCopy(p) && c.Alone(home, p, hold, out) == nil {
+	if err != nil && ok && c.Unfinished() && takesCopy(p) && c.Alone(p, hold, out) == nil {
 		keepPassword(&c, dsn)
 	}
 	if err != nil && ok && c.Unfinished() && p.Begun() {
