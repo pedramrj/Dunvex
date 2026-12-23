@@ -30,13 +30,14 @@ export function WalletPage() {
   }, [load]);
   if (!w) return err ? <ErrorState message={err} onRetry={load} /> : <Skeleton className="h-96" />;
   const methods = w.methods ?? [];
+  const sum = parseAmount(amount, m.cur());
   const topUp = () => {
-    const v = parseAmount(amount, m.cur());
+    if (!sum) return;
     // the payment page opens in a new tab before the answer comes back, so
     // browsers do not block it as a pop-up
     const tab = window.open("", "_blank");
     setBusy(true);
-    api<Order>("wallet/topup", { method: "POST", body: { amount: v, method } })
+    api<Order>("wallet/topup", { method: "POST", body: { amount: sum, method } })
       .then((o) => {
         if (tab) tab.location.href = o.page;
         else window.location.href = o.page;
@@ -58,10 +59,10 @@ export function WalletPage() {
         <Panel title={t("topUp")} sub={t("topUpHint")} icon={<Plus className="size-4" />} className="mb-[var(--gap)]">
           {methods.length === 0 ? <div className="text-ink3 text-[13px]">{t("noMethods")}</div> : (
             <div className="flex flex-wrap items-end gap-3">
-              <label className="min-w-0"><Label>{t("amountField")} ({m.label()})</Label>
-                <Input inputMode="numeric" dir="ltr" className="num w-48" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^\d.,٫۰-۹٠-٩]/g, ""))} /></label>
+              <label className="min-w-0"><Label hint={sum ? m.amount(sum) : undefined}>{t("amountField")} ({m.label()})</Label>
+                <Input inputMode="decimal" dir="ltr" className="num w-48" value={amount} aria-invalid={sum === null || undefined} onChange={(e) => setAmount(e.target.value)} /></label>
               <div><Label>{t("payMethod")}</Label><Segmented value={method} onChange={setMethod} options={methods.map((m) => ({ value: m, label: t(("method_" + m) as Key) }))} /></div>
-              <Button variant="primary" loading={busy} disabled={!amount || !method} onClick={topUp}>{t("topUp")}</Button>
+              <Button variant="primary" loading={busy} disabled={!sum || !method} onClick={topUp}>{t("topUp")}</Button>
             </div>
           )}
         </Panel>

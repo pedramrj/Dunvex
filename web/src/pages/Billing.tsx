@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { BadgeCheck, CalendarDays, Check, ChevronLeft, ChevronRight, Clock, CreditCard, Download, ExternalLink, Pencil, Plus, Receipt, Search, ShoppingBag, Trash2, Wallet, X } from "lucide-react";
 import { api, BASE, type BillingSettings, type BillingSummary, type Inbound, type Order, type OrderStatus, type OrderTotals, type Plan, type WalletTx } from "../lib/api";
-import { digits } from "../lib/digits";
-import { ago, bytes, cx, date, dateTime, GB } from "../lib/format";
+import { gigabytes, gigabytesText, wholeNumber } from "../lib/digits";
+import { ago, bytes, cx, date, dateTime } from "../lib/format";
 import { monthLabel, monthRange, periodBounds, type Period } from "../lib/period";
 import { usePaged } from "../lib/usePaged";
 import { useI18n, type Key, type Lang } from "../lib/i18n";
@@ -302,43 +302,53 @@ function Plans({ wallet, editable = true }: { wallet: boolean; editable?: boolea
 }
 
 function PlanSheet({ plan, onClose, onSaved }: { plan: Plan; onClose: () => void; onSaved: () => void }) {
-  const { t } = useI18n();
+  const { t, n, lang } = useI18n();
   const toast = useToast();
   const m = useMoney();
   const [p, setP] = useState(plan);
   // what is typed in each currency's field, read when saving ("5." stays as typed)
   const [prices, setPrices] = useState<Record<string, string>>(() =>
     Object.fromEntries(m.info.currencies.map((c) => [c, inputText(c === m.base ? plan.price : plan.prices?.[c] ?? 0, m.cur(c))])));
-  const [gb, setGb] = useState(plan.dataLimit ? String(Math.round((plan.dataLimit / GB) * 100) / 100) : "0");
+  // the limits as typed: an empty field is not 0, which means "no limit"
+  const [limits, setLimits] = useState({ gb: gigabytesText(plan.dataLimit), days: String(plan.days), devices: String(plan.ipLimit) });
   const [inbounds, setInbounds] = useState<Inbound[]>([]);
   const [busy, setBusy] = useState(false);
   useEffect(() => { api<Inbound[]>("inbounds").then(setInbounds).catch(() => {}); }, []);
   const set = <K extends keyof Plan>(k: K, v: Plan[K]) => setP((x) => ({ ...x, [k]: v }));
+  const amounts = Object.fromEntries(m.info.currencies.map((c) => [c, parseAmount(prices[c] ?? "", m.cur(c))]));
+  const data = limits.gb === gigabytesText(plan.dataLimit) ? plan.dataLimit : gigabytes(limits.gb);
+  const days = wholeNumber(limits.days), devices = wholeNumber(limits.devices);
+  const gap: Key | undefined = !amounts[m.base] || m.info.currencies.some((c) => amounts[c] === null) ? "price"
+    : data === null ? "dataLimit" : days === null ? "duration" : devices === null ? "deviceLimit" : undefined;
   const save = () => {
+    if (gap) return;
     setBusy(true);
-    const others: Record<string, number> = {};
-    for (const c of m.info.currencies) if (c !== m.base) others[c] = parseAmount(prices[c] ?? "", m.cur(c));
-    const body = { ...p, price: parseAmount(prices[m.base] ?? "", m.cur()), prices: others, dataLimit: Math.round((parseFloat(gb) || 0) * GB) };
+    const { [m.base]: price, ...others } = amounts;
+    const body = { ...p, price, prices: others, dataLimit: data, days, ipLimit: devices };
     api<Plan>(p.id ? `billing/plans/${p.id}` : "billing/plans", { method: p.id ? "PUT" : "POST", body })
       .then(() => { toast(t("saved")); onSaved(); })
       .catch((e) => toast(e.message, "error"))
       .finally(() => setBusy(false));
   };
-  const num = (v: string) => Math.max(0, parseInt(digits(v), 10) || 0);
+  const needed = <span className="text-warn">{t("asRequired")}</span>;
   return (
     <Sheet open onClose={onClose} title={p.id ? t("editPlan") : t("newPlan")}
-      footer={<div className="flex gap-2"><Button variant="primary" loading={busy} onClick={save}>{t("save")}</Button><Button onClick={onClose}>{t("cancel")}</Button></div>}>
+      footer={<div className="flex items-center gap-2 min-w-0"><Button variant="primary" loading={busy} disabled={!!gap} onClick={save}>{t("save")}</Button><Button onClick={onClose}>{t("cancel")}</Button>
+        <span role="status" className="min-w-0 truncate text-[12.5px] text-ink3">{gap && t("asFillFirst").replace("{field}", t(gap))}</span></div>}>
       <div className="flex flex-col gap-4">
         <label><Label>{t("planName")}</Label><Input value={p.name} maxLength={60} onChange={(e) => set("name", e.target.value)} autoFocus /></label>
         {m.info.currencies.map((c) => (
-          <label key={c}><Label hint={c !== m.base ? t("priceOtherHint") : undefined}>{t("priceIn").replace("{c}", m.label(c))}</Label>
-            <Input inputMode="decimal" className="num" dir="ltr" value={prices[c] ?? ""} onChange={(e) => { const v = e.target.value.replace(/[^\d.,٫۰-۹٠-٩]/g, ""); setPrices((x) => ({ ...x, [c]: v })); }} /></label>
+          <label key={c}><Label hint={amounts[c] ? m.fmt(amounts[c], c) : amounts[c] === null || c === m.base ? needed : t("priceOtherHint")}>{t("priceIn").replace("{c}", m.label(c))}</Label>
+            <Input inputMode="decimal" className="num" dir="ltr" value={prices[c] ?? ""} aria-invalid={amounts[c] === null || undefined} onChange={(e) => { const v = e.target.value; setPrices((x) => ({ ...x, [c]: v })); }} /></label>
         ))}
         <div className="grid grid-cols-2 gap-3">
-          <label><Label>{t("dataGB")}</Label><Input inputMode="decimal" className="num" dir="ltr" value={gb} onChange={(e) => setGb(e.target.value.replace(/[^\d.]/g, ""))} /></label>
-          <label><Label>{t("daysField")}</Label><Input inputMode="numeric" className="num" dir="ltr" value={String(p.days)} onChange={(e) => set("days", num(e.target.value))} /></label>
+          <label><Label hint={data === null ? needed : data ? bytes(data, lang, 2) : t("unlimited")}>{t("dataGB")}</Label>
+            <Input type="number" min={0} className="num" dir="ltr" value={limits.gb} onChange={(e) => setLimits({ ...limits, gb: e.target.value })} /></label>
+          <label><Label hint={days === null ? needed : days ? n(days) + " " + t("days", days) : t("unlimited")}>{t("daysField")}</Label>
+            <Input type="number" min={0} inputMode="numeric" className="num" dir="ltr" value={limits.days} onChange={(e) => setLimits({ ...limits, days: e.target.value })} /></label>
         </div>
-        <label><Label>{t("devicesField")}</Label><Input inputMode="numeric" className="num" dir="ltr" value={String(p.ipLimit)} onChange={(e) => set("ipLimit", Math.min(100, num(e.target.value)))} /></label>
+        <label><Label hint={devices === null ? needed : devices ? n(devices) + " " + t("devices", devices) : t("unlimited")}>{t("devicesField")}</Label>
+          <Input type="number" min={0} max={100} inputMode="numeric" className="num" dir="ltr" value={limits.devices} onChange={(e) => setLimits({ ...limits, devices: e.target.value })} /></label>
         <Toggle checked={p.startOnFirstUse} onChange={(v) => set("startOnFirstUse", v)} label={t("startOnFirst")} />
         <Toggle checked={p.enabled} onChange={(v) => set("enabled", v)} label={t("forSale")} />
         {inbounds.length > 0 && (
@@ -387,9 +397,12 @@ function Payments({ initial, onSaved }: { initial: BillingSettings; onSaved: () 
   const [tonRate, setTonRate] = useState(() => inputText(initial.tonRate ?? 0, curOf(initial.currencyCode)));
   const [busy, setBusy] = useState(false);
   const set = <K extends keyof BillingSettings>(k: K, v: BillingSettings[K]) => setS((x) => ({ ...x, [k]: v }));
+  const usdtRate = parseAmount(rate, curOf(s.currencyCode)), ton = parseAmount(tonRate, curOf(s.currencyCode));
+  const wrong = usdtRate === null ? t("usdtRateIn") : ton === null ? t("tonRateIn") : "";
   const save = () => {
+    if (wrong) return;
     setBusy(true);
-    api("billing/settings", { method: "PUT", body: { ...s, usdtRate: parseAmount(rate, curOf(s.currencyCode)), tonRate: parseAmount(tonRate, curOf(s.currencyCode)) } }).then(() => { toast(t("saved")); onSaved(); reload(); }).catch((e) => toast(e.message, "error")).finally(() => setBusy(false));
+    api("billing/settings", { method: "PUT", body: { ...s, usdtRate, tonRate: ton } }).then(() => { toast(t("saved")); onSaved(); reload(); }).catch((e) => toast(e.message, "error")).finally(() => setBusy(false));
   };
   const card = (i: number, k: "number" | "holder" | "bank" | "currency", v: string) => set("cards", s.cards.map((c, j) => (j === i ? { ...c, [k]: v } : c)));
   const setBase = (code: string) => setS((x) => ({ ...x, currencyCode: code, currencies: [code, ...x.currencies.filter((c) => c !== code)] }));
@@ -408,7 +421,7 @@ function Payments({ initial, onSaved }: { initial: BillingSettings; onSaved: () 
           </div>
           {s.currencyCode !== initial.currencyCode && <p role="status" className="text-[12.5px] leading-6 text-warn">{t("baseCurrencyWarn")}</p>}
           <label><Label>{t("supportLink")}</Label><Input dir="ltr" className="sensitive" value={s.support} onChange={(e) => set("support", e.target.value)} /></label>
-          <label><Label>{t("orderHours")}</Label><Input inputMode="numeric" dir="ltr" className="num w-32" value={String(s.orderHours)} onChange={(e) => set("orderHours", parseInt(digits(e.target.value), 10) || 0)} /></label>
+          <label><Label>{t("orderHours")}</Label><Input type="number" min={1} inputMode="numeric" dir="ltr" className="num w-32" value={s.orderHours} onChange={(e) => set("orderHours", Math.floor(+e.target.value))} /></label>
         </div>
       </Panel>
       <Panel title={t("currencies")} sub={t("currenciesHint")} icon={<Wallet className="size-4" />}>
@@ -427,7 +440,7 @@ function Payments({ initial, onSaved }: { initial: BillingSettings; onSaved: () 
               <div key={i} className="grid grid-cols-[1fr_1fr_88px_auto] gap-2 items-center">
                 <Input dir="ltr" className="mono" aria-label={t("currencyCode")} placeholder={t("currencyCode")} maxLength={5} value={c.code} onChange={(e) => own(i, "code", e.target.value.toUpperCase().replace(/[^A-Z]/g, ""))} />
                 <Input dir="auto" aria-label={t("currencySymbol")} placeholder={t("currencySymbol")} maxLength={12} value={c.symbol ?? ""} onChange={(e) => own(i, "symbol", e.target.value)} />
-                <Input dir="ltr" className="num" inputMode="numeric" aria-label={t("currencyDecimals")} placeholder={t("currencyDecimals")} value={String(c.decimals)} onChange={(e) => own(i, "decimals", Math.min(6, parseInt(digits(e.target.value), 10) || 0))} />
+                <Input type="number" min={0} max={6} dir="ltr" className="num" inputMode="numeric" aria-label={t("currencyDecimals")} placeholder={t("currencyDecimals")} value={c.decimals} onChange={(e) => own(i, "decimals", Math.min(6, Math.max(0, Math.floor(+e.target.value))))} />
                 <IconButton label={t("delete")} tone="danger" onClick={() => setS((x) => ({ ...x, customCurrencies: x.customCurrencies.filter((_, j) => j !== i), currencies: x.currencies.filter((code) => code !== c.code || code === x.currencyCode) }))}><Trash2 className="size-4" /></IconButton>
               </div>
             ))}
@@ -468,7 +481,7 @@ function Payments({ initial, onSaved }: { initial: BillingSettings; onSaved: () 
           <label><Label>{t("usdtAddress")}</Label><Input dir="ltr" className="mono sensitive" value={s.usdtAddress} maxLength={34} onChange={(e) => set("usdtAddress", e.target.value.trim())} /></label>
           <div className="grid grid-cols-2 gap-3">
             <label><Label hint={t("usdtRateHint").replace("{c}", currencyLabel(curOf(s.currencyCode), lang))}>{t("usdtRateIn").replace("{c}", currencyLabel(curOf(s.currencyCode), lang))}</Label>
-              <Input inputMode="decimal" dir="ltr" className="num" value={rate} onChange={(e) => setRate(e.target.value.replace(/[^\d.,٫۰-۹٠-٩]/g, ""))} /></label>
+              <Input inputMode="decimal" dir="ltr" className="num" value={rate} aria-invalid={usdtRate === null || undefined} onChange={(e) => setRate(e.target.value)} /></label>
             <label><Label>{t("tronKey")}</Label><Input dir="ltr" className="mono sensitive" value={s.tronApiKey} onChange={(e) => set("tronApiKey", e.target.value.trim())} /></label>
           </div>
         </div>
@@ -479,16 +492,18 @@ function Payments({ initial, onSaved }: { initial: BillingSettings; onSaved: () 
           <Toggle checked={!!s.ton} onChange={(v) => set("ton", v)} label={t("tonCoinPay")} hint={t("tonCoinHint")} />
           <label><Label>{t("tonAddress")}</Label><Input dir="ltr" className="mono sensitive" value={s.tonAddress ?? ""} maxLength={67} onChange={(e) => set("tonAddress", e.target.value.trim())} /></label>
           <label><Label hint={t("tonRateHint").replace("{c}", currencyLabel(curOf(s.currencyCode), lang))}>{t("tonRateIn").replace("{c}", currencyLabel(curOf(s.currencyCode), lang))}</Label>
-            <Input inputMode="decimal" dir="ltr" className="num" value={tonRate} onChange={(e) => setTonRate(e.target.value.replace(/[^\d.,٫۰-۹٠-٩]/g, ""))} /></label>
+            <Input inputMode="decimal" dir="ltr" className="num" value={tonRate} aria-invalid={ton === null || undefined} onChange={(e) => setTonRate(e.target.value)} /></label>
         </div>
       </Panel>
       <Panel title={t("resellerWallet")} icon={<Wallet className="size-4" />}>
         <div className="flex flex-col gap-4">
           <Toggle checked={s.wallet} onChange={(v) => set("wallet", v)} label={t("resellerWallet")} hint={t("resellerWalletHint")} />
-          <label><Label>{t("discount")}</Label><Input inputMode="numeric" dir="ltr" className="num w-32" value={String(s.discount)} onChange={(e) => set("discount", Math.min(90, parseInt(digits(e.target.value), 10) || 0))} /></label>
+          <label><Label>{t("discount")}</Label><Input type="number" min={0} max={90} inputMode="numeric" dir="ltr" className="num w-32" value={s.discount} onChange={(e) => set("discount", Math.min(90, Math.max(0, Math.floor(+e.target.value))))} /></label>
         </div>
       </Panel>
-      <div className="xl:col-span-2 flex justify-end"><Button variant="primary" loading={busy} onClick={save}>{t("save")}</Button></div>
+      <div className="xl:col-span-2 flex items-center justify-end gap-3">
+        <span role="status" className="min-w-0 text-[12.5px] text-ink3">{wrong && t("asFillFirst").replace("{field}", wrong.replace("{c}", currencyLabel(curOf(s.currencyCode), lang)))}</span>
+        <Button variant="primary" loading={busy} disabled={!!wrong} onClick={save}>{t("save")}</Button></div>
     </div>
   );
 }
@@ -507,10 +522,10 @@ function Wallets() {
   const [err, setErr] = useState("");
   const load = useCallback(() => api<{ id: number; username: string; balance: number }[]>("billing/wallets").then((l) => { setList(l); setErr(""); }).catch((e) => setErr(e.message)), []);
   useEffect(() => { load(); }, [load]);
+  const change = parseAmount(amount, m.cur(), true);
   const save = () => {
-    if (!adjust) return;
-    const v = parseAmount(amount, m.cur()) * (/^\s*[-−]/.test(amount) ? -1 : 1);
-    api(`billing/wallets/${adjust.id}`, { method: "POST", body: { amount: v, note } })
+    if (!adjust || !change) return;
+    api(`billing/wallets/${adjust.id}`, { method: "POST", body: { amount: change, note } })
       .then(() => { toast(t("saved")); setAdjust(null); setAmount(""); setNote(""); load(); })
       .catch((e) => toast(e.message, "error"));
   };
@@ -530,9 +545,9 @@ function Wallets() {
         </ul>
       )}
       <Dialog open={!!adjust} onClose={() => setAdjust(null)} title={t("adjustBalance") + (adjust ? " · " + adjust.username : "")}
-        footer={<><Button onClick={() => setAdjust(null)}>{t("cancel")}</Button><Button variant="primary" onClick={save}>{t("save")}</Button></>}>
-        <Label hint={t("adjustHint")}>{t("amountField")}</Label>
-        <Input dir="ltr" className="num mt-1.5" value={amount} onChange={(e) => setAmount(e.target.value)} autoFocus />
+        footer={<><Button onClick={() => setAdjust(null)}>{t("cancel")}</Button><Button variant="primary" disabled={!change} onClick={save}>{t("save")}</Button></>}>
+        <Label hint={change ? m.fmt(change) : t("adjustHint")}>{t("amountField")}</Label>
+        <Input dir="ltr" className="num mt-1.5" value={amount} aria-invalid={change === null || undefined} onChange={(e) => setAmount(e.target.value)} autoFocus />
         <Label>{t("note")}</Label>
         <Input className="mt-1.5 sensitive" value={note} maxLength={120} onChange={(e) => setNote(e.target.value)} />
       </Dialog>
@@ -623,14 +638,15 @@ function RecordSale({ open, onClose, onDone }: { open: boolean; onClose: () => v
     api<User[]>("users").then(setUsers).catch(() => {});
   }, [open]);
   const plan = plans.find((p) => String(p.id) === planId);
+  const paid = parseAmount(amount, m.cur(cur)); // an empty field is the plan's price
   const save = () => {
     setBusy(true);
-    api<Order>("billing/orders", { method: "POST", body: { kind, planId: Number(planId), userId: Number(userId) || 0, amount: parseAmount(amount, m.cur(cur)), currency: cur, contact, note } })
+    api<Order>("billing/orders", { method: "POST", body: { kind, planId: Number(planId), userId: Number(userId) || 0, amount: paid, currency: cur, contact, note } })
       .then((o) => { toast(t("slRecorded").replace("{code}", o.code)); setAmount(""); setContact(""); setNote(""); onDone(); })
       .catch((e) => toast(e.message, "error"))
       .finally(() => setBusy(false));
   };
-  const ok = !!plan && (kind === "new" || !!userId);
+  const ok = !!plan && (kind === "new" || !!userId) && paid !== null;
   return (
     <Dialog open={open} onClose={onClose} title={t("slRecord")}
       footer={<><Button onClick={onClose}>{t("cancel")}</Button><Button variant="primary" loading={busy} disabled={!ok} onClick={save}>{t("slSave")}</Button></>}>
@@ -654,8 +670,8 @@ function RecordSale({ open, onClose, onDone }: { open: boolean; onClose: () => v
           </div>
         )}
         <div>
-          <Label hint={plan ? t("slAmountHint").replace("{v}", m.fmt(priceIn(plan), cur)) : undefined}>{t("slAmount")}</Label>
-          <Input inputMode="numeric" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder={plan ? inputText(priceIn(plan), m.cur(cur)) : ""} dir="ltr" />
+          <Label hint={paid ? m.fmt(paid, cur) : plan ? t("slAmountHint").replace("{v}", m.fmt(priceIn(plan), cur)) : undefined}>{t("slAmount")}</Label>
+          <Input inputMode="decimal" value={amount} aria-invalid={paid === null || undefined} onChange={(e) => setAmount(e.target.value)} placeholder={plan ? inputText(priceIn(plan), m.cur(cur)) : ""} dir="ltr" />
         </div>
         <div>
           <Label>{t("slContact")}</Label>

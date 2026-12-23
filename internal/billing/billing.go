@@ -180,13 +180,11 @@ func cardNumber(s string) string {
 		switch {
 		case r >= '0' && r <= '9':
 			return r
-		case r >= '۰' && r <= '۹': // Persian digits
-			return '0' + (r - '۰')
 		case r == ' ' || r == '-':
 			return -1
 		}
 		return 'x'
-	}, s)
+	}, util.LatinDigits(s))
 	if strings.ContainsRune(digits, 'x') {
 		return strings.Join(strings.Fields(s), "")
 	}

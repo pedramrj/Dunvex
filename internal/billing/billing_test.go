@@ -343,3 +343,16 @@ func TestDataText(t *testing.T) {
 		}
 	}
 }
+
+// Buyers copy the card's number into their bank's app, which takes 0 to 9 only.
+func TestCardNumber(t *testing.T) {
+	for typed, want := range map[string]string{
+		"6037 9900 0000 0000": "6037990000000000", "6037-9900-0000-0000": "6037990000000000",
+		"۶۰۳۷ ۹۹۰۰ ۰۰۰۰ ۰۰۰۰": "6037990000000000", "٦٠٣٧ ٩٩٠٠ ٠٠٠٠ ٠٠٠٠": "6037990000000000",
+		"IR12 0170 0000": "IR1201700000",
+	} {
+		if got := cardNumber(typed); got != want {
+			t.Errorf("%q: %q, want %q", typed, got, want)
+		}
+	}
+}
