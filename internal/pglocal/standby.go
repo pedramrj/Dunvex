@@ -58,12 +58,22 @@ func ParseJoin(s string) (Join, error) {
 	return j, nil
 }
 
+// slotKeeps is how much WAL a primary keeps for a standby that is away: 8 GB, and at most
+// half the room there is, so that one that is gone for good does not fill the disk.
+func slotKeeps(free int64, known bool) string {
+	keep := int64(8 << 30)
+	if known {
+		keep = min(keep, max(free/2, 64<<20))
+	}
+	return fmt.Sprintf("%dMB", keep>>20)
+}
+
 // StandbySetup prepares the primary for a standby at the address given: a
-// replication user with a new password, a replication slot (the WAL the
-// standby still needs is kept, at most 8 GB of it, so a standby that is gone
-// cannot fill the disk), pg_hba.conf letting that address replicate, and
-// PostgreSQL listening on the network (a restart when it was not). host is
-// the address the standby reaches this server at.
+// replication user with a new password, pg_hba.conf letting that address
+// replicate, PostgreSQL listening on the network (a restart when it was not),
+// and at the end, when all of that is right, a replication slot: from then on the
+// WAL that the standby still needs is kept (see slotKeeps). host is the address
+// the standby reaches this server at.
 func (c *Cluster) StandbySetup(standbyIP, host, db string, out io.Writer) (Join, error) {
 	ip := net.ParseIP(standbyIP)
 	if ip == nil {
@@ -75,7 +85,20 @@ func (c *Cluster) StandbySetup(standbyIP, host, db string, out io.Writer) (Join,
 	if rec, _ := c.InRecovery(); rec {
 		return Join{}, errors.New("this server is a standby itself")
 	}
+	if c.Setting("max_slot_wal_keep_size") == "" {
+		return Join{}, errors.New("a standby needs PostgreSQL 13 or newer: before that nothing limits the WAL that is kept for one")
+	}
+	// replication carries every row and password hash: only over TLS (hostssl), never plain
+	if c.Setting("ssl") != "on" {
+		return Join{}, errors.New("PostgreSQL's TLS (ssl) is off here; the standby replicates only over TLS: turn ssl on (Ubuntu and Debian make a certificate with the ssl-cert package) and run this again")
+	}
+	hba := c.Setting("hba_file")
+	b, err := os.ReadFile(hba)
+	if err != nil {
+		return Join{}, fmt.Errorf("pg_hba.conf: %w", err)
+	}
 	pass := util.RandomString(32)
+	free, known := freeRoom(filepath.Join(c.Data, "pg_wal"))
 	sql := fmt.Sprintf(`DO $$BEGIN
   IF EXISTS (SELECT FROM pg_roles WHERE rolname = '%[1]s') THEN
     ALTER ROLE %[1]s WITH REPLICATION LOGIN PASSWORD '%[2]s';
@@ -83,10 +106,9 @@ func (c *Cluster) StandbySetup(standbyIP, host, db string, out io.Writer) (Join,
     CREATE ROLE %[1]s WITH REPLICATION LOGIN PASSWORD '%[2]s';
   END IF;
 END$$;
-SELECT pg_create_physical_replication_slot('%[3]s', true) WHERE NOT EXISTS (SELECT FROM pg_replication_slots WHERE slot_name = '%[3]s');
-ALTER SYSTEM SET max_slot_wal_keep_size = '8GB';
+ALTER SYSTEM SET max_slot_wal_keep_size = '%[3]s';
 ALTER SYSTEM SET hot_standby = 'on';
-`, replicaRole, pass, replicaSlot)
+`, replicaRole, pass, slotKeeps(free, known))
 	if err := c.PSQL("postgres", sql); err != nil {
 		return Join{}, errors.New(strings.ReplaceAll(err.Error(), pass, "xxxxx"))
 	}
@@ -97,16 +119,7 @@ ALTER SYSTEM SET hot_standby = 'on';
 	if c.Setting("password_encryption") != "scram-sha-256" {
 		method = "md5"
 	}
-	// replication carries every row and password hash: only over TLS (hostssl), never plain
-	if c.Setting("ssl") != "on" {
-		return Join{}, errors.New("PostgreSQL's TLS (ssl) is off here; the standby replicates only over TLS: turn ssl on (Ubuntu and Debian make a certificate with the ssl-cert package) and run this again")
-	}
 	line := fmt.Sprintf("hostssl replication %s %s%s %s", replicaRole, ip, bits, method)
-	hba := c.Setting("hba_file")
-	b, err := os.ReadFile(hba)
-	if err != nil {
-		return Join{}, fmt.Errorf("pg_hba.conf: %w", err)
-	}
 	if !strings.Contains(string(b), line) {
 		add := "\n# Dunvex: the standby (dunvex db standby-setup)\n" + line + "\n"
 		if err := os.WriteFile(hba, append(b, add...), 0o640); err != nil {
@@ -127,6 +140,9 @@ ALTER SYSTEM SET hot_standby = 'on';
 		return Join{}, err
 	}
 	if err := c.WaitReady(false, time.Minute); err != nil {
+		return Join{}, err
+	}
+	if err := c.PSQL("postgres", fmt.Sprintf("SELECT pg_create_physical_replication_slot('%[1]s', true) WHERE NOT EXISTS (SELECT FROM pg_replication_slots WHERE slot_name = '%[1]s');\n", replicaSlot)); err != nil {
 		return Join{}, err
 	}
 	return Join{Host: host, Port: c.Port, Password: pass, PG: c.Version, Timescale: c.TimescaleVersion(db)}, nil
@@ -263,11 +279,9 @@ func (c *Cluster) Promote(out io.Writer) error {
 		return err
 	}
 	fmt.Fprintln(out, "• Point-in-time recovery for this server (pgBackRest) ...")
+	c.letGo() // archive_command is there since StandbyJoin, but not the archive
 	if err := c.EnablePITR(out); err != nil {
 		fmt.Fprintln(out, "  ! not set up:", err, "— run: dunvex db pitr enable")
-		// WAL waiting for an archive that fails would fill the disk
-		c.PSQL("postgres", "ALTER SYSTEM SET archive_mode = 'off';\n")
-		c.Ctl("restart")
 	}
 	return nil
 }

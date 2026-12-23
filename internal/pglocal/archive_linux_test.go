@@ -49,8 +49,9 @@ var archiveTools = map[string]string{
 	"chown":         `:`,
 	"chgrp":         `touch $S/group`,
 	"systemctl":     `:`,
+	"apt-get":       `echo "E: Unable to locate package" >&2; exit 100`,
 	"pg_lsclusters": `echo "17 main 5432 online postgres $S/data $S/log"`,
-	"pg_ctlcluster": `did pg "$3"; [ "$3" != restart ] || settings restart`,
+	"pg_ctlcluster": `did pg "$3"; case $3 in restart) settings restart ;; promote) echo f >$S/now/recovery; archiver ;; esac`,
 	"runuser":       `shift 3; [ "$1 $2" != "test -r" ] || { reads "${3%/*}" && reads "$3"; exit; }; exec "$@"`,
 	"psql": `cat >$S/sql; [ ! -e $S/down ] || { echo 'connection refused' >&2; exit 2; }
 while IFS= read -r l || [ -n "$l" ]; do case "$l" in
@@ -58,13 +59,14 @@ while IFS= read -r l || [ -n "$l" ]; do case "$l" in
 'ALTER SYSTEM RESET '*) l=${l#ALTER SYSTEM RESET }; rm -f $S/auto/${l%?} ;;
 'SELECT pg_reload_conf();') settings ;;
 *pg_postmaster_start_time*) echo "$(cat $S/now/recovery)|$(cat $S/now/started)|$(cat $S/now/archived)|$(cat $S/now/archive_command)" ;;
+*pg_is_in_recovery*) cat $S/now/recovery ;;
 *pg_database_size*) cat $S/now/size ;;
 'SHOW archive_command') [ "$(cat $S/now/archive_mode)" = on ] && cat $S/now/archive_command || echo '(disabled)' ;;
 'SHOW '*) cat "$S/now/${l#SHOW }" 2>/dev/null || { echo 'unrecognized configuration parameter' >&2; exit 3; } ;;
 CHECKPOINT*) for r in $S/data/pg_wal/archive_status/*.done; do w=${r##*/}; rm -f $r $S/data/pg_wal/${w%.done}; done ;;
 esac; done <$S/sql
 cat $S/sql >>$S/sqls`,
-	"pgbackrest": `conf= type= cmd= path=
+	"pgbackrest": `conf= type= cmd= path= c= db=$(cat $S/repo/db)
 for a; do case "$a" in --config=*) conf=${a#*=} ;; --type=*) type=${a#*=} ;; --*) ;; *) [ -z "$cmd" ] && cmd=$a || path=$a ;; esac; done
 case $cmd in info|repo-ls|archive-push) ;; *) did $cmd $type ;; esac
 reads ${conf%/*} && reads $conf || { echo "ERROR: [041]: unable to open file '$conf' for read: [13] Permission denied"; exit 41; }
@@ -72,16 +74,17 @@ wrong $cmd
 on() { [ "$(cat $S/now/archive_mode)" = on ] && grep -q pgbackrest $S/now/archive_command || { echo "ERROR: [087]: archive_mode must be enabled"; exit 87; }; }
 case $cmd in
 stanza-create) [ ! -e $S/repo/other ] || { echo 'ERROR: [028]: backup and archive info files exist but do not match the database'; exit 28; }
-	mkdir -p $S/repo/archive/dunvex/17-1 ;;
-stanza-upgrade) rm $S/repo/other; mkdir -p $S/repo/archive/dunvex/17-1 ;;
-archive-push) [ -d $S/repo/archive/dunvex/17-1 ] || { echo 'ERROR: [103]: unable to find a valid repository'; exit 103; }
-	n=${path##*/}; d=$S/repo/archive/dunvex/17-1/$(echo $n | cut -c1-16); mkdir -p $d; cp $path $d/$n-0a.zst ;;
+	mkdir -p $S/repo/archive/dunvex/17-$db ;;
+stanza-upgrade) rm $S/repo/other; db=$((db + 1)); echo $db >$S/repo/db; mkdir -p $S/repo/archive/dunvex/17-$db ;;
+archive-push) [ ! -e $S/repo/other ] || { echo 'ERROR: [044]: PostgreSQL version 17, system-id 2 do not match stanza version 17, system-id 1'; exit 44; }
+	[ -d $S/repo/archive/dunvex/17-$db ] || { echo 'ERROR: [103]: unable to find a valid repository'; exit 103; }
+	n=${path##*/}; d=$S/repo/archive/dunvex/17-$db/$(echo $n | cut -c1-16); mkdir -p $d; cp $path $d/$n-0a.zst ;;
 check) on; n=$S/data/pg_wal/00000001000000000000F0$(printf %02X $(($(wc -l <$S/did) % 256)))
 	echo wal >$n; touch $S/data/pg_wal/archive_status/${n##*/}.ready; archiver
 	[ ! -e $S/data/pg_wal/archive_status/${n##*/}.ready ] || { echo "ERROR: [082]: WAL segment ${n##*/} was not archived before the 60000ms timeout"; exit 82; } ;;
-backup) on; [ -s $S/backups ] || type=full; echo $type >>$S/backups; date +%s >>$S/backups ;;
-info) printf '[{"archive":[{"database":{"id":1},"id":"17-1"}],"backup":['
-	[ ! -s $S/backups ] || while read -r k && read -r at; do printf '%s{"database":{"id":1},"label":"%s","type":"%s","archive":{"start":"000000010000000000000001"},"timestamp":{"start":%s,"stop":%s}}' "$c" $at $k $at $at; c=,; done <$S/backups
+backup) on; grep -q " $db\$" $S/backups || type=full; echo $type $(date +%s) $db >>$S/backups ;;
+info) printf '[{"archive":['; for i in $(seq $db); do printf '%s{"database":{"id":%s},"id":"17-%s"}' "$c" $i $i; c=,; done; printf '],"backup":['; c=
+	while read -r k at i; do printf '%s{"database":{"id":%s},"label":"%s","type":"%s","archive":{"start":"000000010000000000000001"},"timestamp":{"start":%s,"stop":%s}}' "$c" $i $at $k $at $at; c=,; done <$S/backups
 	echo '],"status":{"code":0,"message":"ok"}}]' ;;
 repo-ls) printf '{".":{"type":"path"}'
 	for f in $S/repo/$path/*; do if [ -d "$f" ]; then printf ',"%s":{"type":"path"}' ${f##*/}; elif [ -e "$f" ]; then printf ',"%s":{"type":"file","time":%s}' ${f##*/} $(stat -c %Y "$f"); fi; done
@@ -99,7 +102,7 @@ func newArchiveServer(t *testing.T) *archiveServer {
 	for name, body := range archiveTools {
 		os.WriteFile(s.path("bin/"+name), []byte("#!/bin/sh\nS="+s.dir+"\n"+archiveHead+body+"\n"), 0o755)
 	}
-	for f, v := range map[string]string{"did": "", "sqls": "", "backups": "", "now/archive_mode": "off", "now/archive_command": "", "now/wal_level": "replica", "now/max_wal_senders": "10",
+	for f, v := range map[string]string{"did": "", "sqls": "", "backups": "", "repo/db": "1", "now/archive_mode": "off", "now/archive_command": "", "now/wal_level": "replica", "now/max_wal_senders": "10",
 		"now/recovery": "f", "now/started": "1000", "now/archived": "0", "now/size": "1000"} {
 		s.put(f, v)
 	}
@@ -148,6 +151,14 @@ func (s *archiveServer) waits(n int, size int64, ago time.Duration) {
 func (s *archiveServer) waiting() int {
 	l, _ := filepath.Glob(s.path("data/pg_wal/archive_status/*.ready"))
 	return len(l)
+}
+
+// other has the archive be that of another database, with a backup.
+func (s *archiveServer) other() {
+	s.put("repo/other", "")
+	if s.read("backups") == "" {
+		s.put("backups", "full 100 1\n")
+	}
 }
 
 // on has the set-up done, with a backup.
@@ -293,12 +304,124 @@ func TestSomebodyElsesArchiveStays(t *testing.T) {
 // takes the new database into it, and drops the old backups as new ones come.
 func TestTheArchiveOfTheDatabaseBefore(t *testing.T) {
 	s := newArchiveServer(t)
-	s.put("repo/other", "")
+	s.other()
 	if err := s.c.EnablePITR(io.Discard); err != nil {
 		t.Fatal(err)
 	}
 	if did := s.did(); did != "stanza-create, stanza-upgrade, pg restart, check, backup diff" {
 		t.Errorf("it did %s", did)
+	}
+	// archiving was on all the time (pg_upgradecluster takes the settings along)
+	for what, begin := range map[string]func(){
+		"asked for": func() {
+			if err := s.c.EnablePITR(io.Discard); err != nil {
+				t.Error(err)
+			}
+		},
+		"by itself": func() {
+			s.put("now/archived", "0")
+			if a := new(Watch).Look(s.c, time.Now()); a.State != "on" || !a.Begun {
+				t.Errorf("%+v", a)
+			}
+		},
+	} {
+		s.did()
+		s.other()
+		s.waits(3, 1, time.Hour)
+		begin()
+		if did := s.did(); !strings.HasPrefix(did, "stanza-create, stanza-upgrade, ") || !strings.HasSuffix(did, "check, backup diff") || s.waiting() != 0 {
+			t.Errorf("%s: it did %s, %d wait", what, did, s.waiting())
+		}
+		if !s.c.kept() {
+			t.Errorf("%s: this database has no backup", what)
+		}
+	}
+}
+
+// A server that follows another one has an archive of its own as soon as it takes its place.
+// What waits for one that does not work would fill the disk here too.
+func TestAStandbyTakesThePlace(t *testing.T) {
+	for _, c := range []struct {
+		what string
+		prep func(s *archiveServer)
+		did  string
+		on   bool
+	}{
+		{"for the first time", func(*archiveServer) {}, "stanza-create, check, backup diff", true},
+		{"with the archive of the database that was here before", (*archiveServer).other, "stanza-create, stanza-upgrade, check, backup diff", true},
+		{"as it had it once: the archive lacks what came in between", func(s *archiveServer) {
+			os.MkdirAll(s.path("repo/archive/dunvex/17-1"), 0o755)
+			s.put("backups", "full 100 1\n")
+		}, "stanza-create, check, backup diff", true},
+		{"and the archive does not work", func(s *archiveServer) { s.put("wrong-check", "ERROR: [082]: too slow\n") }, "stanza-create, check", false},
+		{"and pgBackRest is gone", func(s *archiveServer) { os.Remove(s.path("bin/pgbackrest")) }, "", false},
+	} {
+		t.Run(c.what, func(t *testing.T) {
+			s := newArchiveServer(t)
+			if err := s.c.WritePITRConf(); err != nil { // as StandbyJoin leaves it
+				t.Fatal(err)
+			}
+			for _, d := range []string{"auto", "now"} {
+				s.put(d+"/archive_mode", "on")
+				s.put(d+"/archive_command", s.c.archiveCommand())
+			}
+			s.put("now/recovery", "t")
+			c.prep(s)
+			if Command("pgbackrest") != "" && !exists(s.path("bin/pgbackrest")) {
+				t.Skip("pgBackRest is installed here")
+			}
+			if err := s.c.Promote(io.Discard); err != nil {
+				t.Fatal(err)
+			}
+			if did := s.did(); did != strings.TrimSuffix("pg promote, "+c.did, ", ") {
+				t.Errorf("it did %s", did)
+			}
+			s.waits(3, 1, 0)
+			s.c.PSQL("postgres", "SELECT pg_reload_conf();\n")
+			if s.waiting() > 0 || s.c.archives() != c.on || s.c.Paused() == c.on || s.read("auto/archive_mode") != "on" {
+				t.Errorf("%d wait for %q, archive_mode %q", s.waiting(), s.read("now/archive_command"), s.read("auto/archive_mode"))
+			}
+		})
+	}
+}
+
+func TestSlotKeeps(t *testing.T) {
+	for _, c := range []struct {
+		free  int64
+		known bool
+		want  string
+	}{{0, false, "8192MB"}, {100 << 30, true, "8192MB"}, {10 << 30, true, "5120MB"}, {0, true, "64MB"}} {
+		if got := slotKeeps(c.free, c.known); got != c.want {
+			t.Errorf("%d (%v): %s, want %s", c.free, c.known, got, c.want)
+		}
+	}
+}
+
+// A slot has PostgreSQL keep the WAL for a server that may never come: there is none before
+// all the rest is right.
+func TestAStandbySetUpThatFailsKeepsNoWAL(t *testing.T) {
+	for _, c := range []struct{ what, name, value, wrong string }{
+		{"it is right", "ssl", "on", ""},
+		{"without TLS", "ssl", "off", "TLS"},
+		{"without pg_hba.conf", "hba_file", "/nowhere/pg_hba.conf", "pg_hba.conf"},
+		{"with a PostgreSQL that has no limit for a slot", "max_slot_wal_keep_size", "", "13"},
+	} {
+		t.Run(c.what, func(t *testing.T) {
+			s := newArchiveServer(t)
+			s.put("pg_hba.conf", "local all all peer\n")
+			for n, v := range map[string]string{"ssl": "on", "hba_file": s.path("pg_hba.conf"), "listen_addresses": "*",
+				"password_encryption": "scram-sha-256", "max_slot_wal_keep_size": "-1", c.name: c.value} {
+				s.put("now/"+n, v)
+			}
+			if c.value == "" {
+				os.Remove(s.path("now/" + c.name))
+			}
+			_, err := s.c.StandbySetup("203.0.113.9", "203.0.113.4", "dunvex", io.Discard)
+			slot := strings.Contains(s.read("sqls"), "pg_create_physical_replication_slot")
+			if (err == nil) != (c.wrong == "") || err != nil && !strings.Contains(err.Error(), c.wrong) || slot != (c.wrong == "") {
+				t.Errorf("%v, a slot: %v", err, slot)
+			}
+		})
 	}
 }
 
