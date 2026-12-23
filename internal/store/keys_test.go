@@ -51,7 +51,7 @@ func TestAnEndedLinkStaysEndedOverAClosing(t *testing.T) {
 		ali := &User{Name: "ali", UUID: "a", SubToken: "a"}
 		bring("one", Imported{User: ali, Marks: []string{"ali"}})
 		join := func(link string) {
-			bring("one", Imported{User: ali, Alias: link, Existing: true, Joined: true, Marks: []string{"another ali"}})
+			bring("one", Imported{User: ali, Alias: link, Existing: true, Joined: true, Marks: []string{"another ali", "of " + link}, KeyMark: "of " + link})
 		}
 		closed := func() {
 			if err := st.CloseAliases("one", "closed:here"); err != nil {
@@ -98,6 +98,11 @@ func TestALinkThatComesAfterNewKeys(t *testing.T) {
 	bring("one", Imported{User: ali, Existing: true, Marks: []string{"ali", "his other link"}, Alias: "m1q8", KeyMark: "his other link"})
 	if _, since, err := st.UserByAlias("one", "m1q8"); err != nil || since != 0 {
 		t.Errorf("the link that he got there later is ended at %d (%v)", since, err)
+	}
+	// of a link that has no mark of its own nothing says that it is a later one: it is ended, too
+	bring("one", Imported{User: ali, Existing: true, Marks: []string{"ali"}, Alias: "short"})
+	if _, since, err := st.UserByAlias("one", "short"); err != nil || since == 0 {
+		t.Errorf("a link that nothing is known of opens him with the new keys (%v)", err)
 	}
 	// the link of somebody else is not his
 	mina := &User{Name: "mina", UUID: "m", SubToken: "m"}

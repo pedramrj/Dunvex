@@ -9,7 +9,9 @@ import (
 // Old subscription links. Users brought over from another panel (3X-UI,
 // Marzban, Hiddify) keep the links that panel gave them: each link names the
 // user by that panel's own key (3X-UI's subscription id, Hiddify's UUID,
-// Marzban's user name), kept here with the source it came from.
+// Marzban's user name), kept here with the source it came from. A link made before
+// since (unix milliseconds) opens nobody: the old panel said so of its own, or new
+// keys ended it, then renewed is when.
 
 var aliasTables = []string{
 	`CREATE TABLE IF NOT EXISTS sub_aliases (
@@ -17,6 +19,7 @@ var aliasTables = []string{
 		alias TEXT NOT NULL,
 		user_id BIGINT NOT NULL,
 		since BIGINT NOT NULL DEFAULT 0,
+		renewed BIGINT NOT NULL DEFAULT 0,
 		PRIMARY KEY (source, alias)
 	)`,
 	`CREATE INDEX IF NOT EXISTS sub_aliases_user ON sub_aliases(user_id)`,
@@ -65,6 +68,10 @@ func (s *Store) ImportUsers(source string, items []Imported, settings map[string
 	if err != nil {
 		return err
 	}
+	renewed, err := s.renewed()
+	if err != nil {
+		return err
+	}
 	tx, err := s.DB.Begin()
 	if err != nil {
 		return err
@@ -89,18 +96,27 @@ func (s *Store) ImportUsers(source string, items []Imported, settings map[string
 				return err
 			}
 		}
-		// what new keys ended stays ended when its panel's backup comes again. A link is known by its mark,
-		// too: that is there when the link is not, because it did not open anybody or was closed
-		keep := func(source, alias, mark string, since int64) error {
-			_, err := tx.Exec(`INSERT INTO sub_aliases(source,alias,user_id,since)
-				VALUES(?,?,?,GREATEST(?, (SELECT MAX(since) FROM sub_aliases WHERE alias IN (?,?) AND user_id=?)))
-				ON CONFLICT (source, alias) DO UPDATE SET user_id=excluded.user_id, since=excluded.since`, source, alias, u.ID, since, alias, mark, u.ID)
+		// what new keys ended stays ended when its panel's backup comes again
+		keep := func(source, alias string, since int64, marks ...string) error {
+			at := renewed[u.ID][alias]
+			for _, m := range marks {
+				at = max(at, renewed[u.ID][m])
+			}
+			_, err := tx.Exec(`INSERT INTO sub_aliases(source,alias,user_id,since,renewed) VALUES(?,?,?,?,?)
+				ON CONFLICT (source, alias) DO UPDATE SET user_id=excluded.user_id, since=excluded.since, renewed=excluded.renewed`,
+				source, alias, u.ID, max(since, at), at)
 			return err
 		}
 		if it.Alias != "" {
-			err := keep(source, it.Alias, it.KeyMark, it.Since)
+			// a link is known by its mark, too: that is there when the link is not, because it did not open
+			// anybody or was closed. Without a mark of its own (an id typed by hand) by all that they have
+			marks := it.Marks
+			if it.KeyMark != "" {
+				marks = []string{it.KeyMark}
+			}
+			err := keep(source, it.Alias, it.Since, marks...)
 			if err == nil && it.Joined && links[it.Alias] == 0 {
-				err = keep(Lent+source, it.Alias, "", 0)
+				err = keep(Lent+source, it.Alias, 0, marks...)
 			} else if err == nil && !it.Joined && lent[it.Alias] != 0 {
 				_, err = tx.Exec(`DELETE FROM sub_aliases WHERE source=? AND alias=?`, Lent+source, it.Alias)
 			}
@@ -113,7 +129,7 @@ func (s *Store) ImportUsers(source string, items []Imported, settings map[string
 			marks = Joined + source
 		}
 		for _, m := range it.Marks {
-			if err := keep(marks, m, "", 0); err != nil {
+			if err := keep(marks, m, 0); err != nil {
 				return fmt.Errorf("the old panel's %s: %w", u.Name, err)
 			}
 		}
@@ -126,6 +142,29 @@ func (s *Store) ImportUsers(source string, items []Imported, settings map[string
 		return err
 	}
 	return tx.Commit()
+}
+
+// renewed is what new keys ended, and when: user → link or mark → time. The times that an old panel
+// gave its links are not in it: they say nothing about the links of another one.
+func (s *Store) renewed() (map[int64]map[string]int64, error) {
+	rows, err := s.DB.Query(`SELECT user_id, alias, MAX(renewed) FROM sub_aliases WHERE renewed>0 GROUP BY user_id, alias`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int64]map[string]int64{}
+	for rows.Next() {
+		var id, at int64
+		var alias string
+		if err := rows.Scan(&id, &alias, &at); err != nil {
+			return nil, err
+		}
+		if out[id] == nil {
+			out[id] = map[string]int64{}
+		}
+		out[id][alias] = at
+	}
+	return out, rows.Err()
 }
 
 // UserByAlias finds the user an old link of source names, and the time
@@ -239,9 +278,9 @@ func (s *Store) CloseAliases(source, closed string) error {
 		return err
 	}
 	defer tx.Rollback()
-	if _, err := tx.Exec(`INSERT INTO sub_aliases(source,alias,user_id,since) SELECT ? || user_id, alias, user_id, since FROM sub_aliases
+	if _, err := tx.Exec(`INSERT INTO sub_aliases(source,alias,user_id,since,renewed) SELECT ? || user_id, alias, user_id, since, renewed FROM sub_aliases
 		WHERE source=? AND alias IN (SELECT alias FROM sub_aliases WHERE source=?)
-		ON CONFLICT (source, alias) DO UPDATE SET since=excluded.since`, ended, source, Lent+source); err != nil {
+		ON CONFLICT (source, alias) DO UPDATE SET since=excluded.since, renewed=excluded.renewed`, ended, source, Lent+source); err != nil {
 		return err
 	}
 	const (
