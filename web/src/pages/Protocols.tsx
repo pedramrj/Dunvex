@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, ChevronDown, CircleCheck, CircleSlash, CircleX, Globe2, Link2, Plus, Radar, RefreshCw, Server, Sparkles, Trash2 } from "lucide-react";
 import { api, type Field, type Group, type HealthResult, type Inbound, type NodeView, type Preset } from "../lib/api";
 import { given, optional } from "../lib/digits";
+import { fill } from "../lib/errors";
 import { ago, bytes, cx, groupColor, groups } from "../lib/format";
 import { msColor, useHealth, worstByInbound } from "../lib/health";
 import { iranByInbound, useIran } from "../lib/iran";
@@ -70,7 +71,7 @@ export function ProtocolsPage({ arg }: { arg?: string }) {
     api<{ inbound?: Inbound; warning?: string }>("inbounds", { body: { preset: p.id, port: 0, remark: "", params: {}, nodeId: 0 } })
       .then((r) => {
         if (!r.inbound || p.id === "vless-xicmp") toast(t("pcAddedNoPort").replace("{name}", p.name)); // xICMP reads pings: no port
-        else toast(t("pcAdded").replace("{name}", p.name).replace("{port}", n(r.inbound.port)));
+        else toast(fill(t("pcAdded").replace("{name}", p.name), lang, undefined, { port: String(r.inbound.port) }));
         if (r.warning) toast(r.warning, "error"); // what the restart that followed reported
         return load();
       })
@@ -346,7 +347,7 @@ function AddSheet({ open, group, initial, presets, inbounds, nodes, hasDomain, o
   };
 
   const shown = presets.filter((p) => !group || p.group === group);
-  const portHint = !pick ? "" : pick.id === "vless-xicmp" ? t("asPortNone") : pick.defaultPort ? t("asPortAuto").replace("{port}", n(pick.defaultPort)) : t("asPortRandom");
+  const portHint = !pick ? "" : pick.id === "vless-xicmp" ? t("asPortNone") : pick.defaultPort ? fill(t("asPortAuto"), lang, undefined, { port: String(pick.defaultPort) }) : t("asPortRandom");
   return (
     <Sheet open={open} onClose={onClose} wide title={pick ? <span dir="ltr">{pick.name}</span> : t("choosePreset")}
       footer={pick && (<>

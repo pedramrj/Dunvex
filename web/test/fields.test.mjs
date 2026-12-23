@@ -56,6 +56,10 @@ test("the form of a user sends what differs from how it was opened, not from how
   assert.match(form, /keptLimit\(f\.gb, opened\.gb, user\.dataLimit\)/);
 });
 
+test("a port is not written like an amount: 2,083 cannot be typed as one", () => {
+  assert.deepEqual(where(/\bn\([\w.]*[pP]ort\)/), []);
+});
+
 test("a number field is the panel's own: a browser takes the digits of its own language only", () => {
   assert.deepEqual(where(/<input\b[^>]*type="number"/), []);
   assert.deepEqual(where(/rest\.type === "number"\) return <NumberField/).map((at) => at.split(":")[0]), ["components/ui.tsx"]);
