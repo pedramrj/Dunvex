@@ -331,6 +331,187 @@ func TestABackupAloneIsNotTheDatabaseFromBefore(t *testing.T) {
 	}
 }
 
+// A disk that is full keeps no note of what a restore does, so what is noted may be older than what is on
+// the disk: here it still says that the files are those of the end of the WAL before the moment.
+func (m *momentServer) staleNote() {
+	m.t.Helper()
+	p := pglocal.ReadPending(m.home)
+	if p == nil {
+		m.t.Fatal("nothing waits")
+	}
+	p.AtEnd, p.Failed = true, ""
+	p.Save(m.home)
+}
+
+const cutAfter = "if grep -q '%s' $S/way; then rm $S/always-ended; kill -KILL $PPID; kill -KILL $$; fi\n"
+
+// The moment is on an older timeline and after its last change, and PostgreSQL goes down on the way there,
+// also in the replay to its end. The way back is there when the server goes down: those files are not the
+// moment's, and nobody is told that the restore went through before it did.
+func TestTheWayBackIsNotTakenForTheMoment(t *testing.T) {
+	for _, stale := range []bool{false, true} {
+		m := newMomentServer(t)
+		m.undid(kept{"daily", 2000, 1, 8}, kept{"after", 990, 2, 8})
+		m.to = time.Now().Unix() - 1010
+		m.moment(m.sql(`UPDATE users SET name='then'`), func() {
+			if strings.HasSuffix(m.read("way"), "default after current") {
+				m.sql(`UPDATE users SET name='mine'`)()
+			}
+		})
+		m.put("always-start", "grep -q 'default after' $S/way || rm -f $S/online\n")
+		m.put("always-ended", fmt.Sprintf(cutAfter, "default after"))
+		(&pglocal.Pending{To: m.to}).Save(m.home)
+		if out, err := m.run("service"); err == nil || !strings.Contains(err.Error(), "killed") {
+			t.Fatalf("it was not cut off: %v\n%s", err, out)
+		}
+		if p := pglocal.ReadPending(m.home); p == nil || p.Failed == "" || !strings.Contains(unfinishedMoment(p), "the database is not back to what it was before yet") {
+			t.Errorf("nobody is told why it goes back: %+v", p)
+		}
+		if stale {
+			m.staleNote()
+		}
+		const first = "time daily current\ndefault daily current\ndefault after current"
+		if ways := m.ways(); ways != first {
+			t.Fatalf("the ways of the first one:\n%s", ways)
+		}
+		m.put("way", first+"\n") // PostgreSQL stays up now
+		if out, err := m.run("service"); err != nil {
+			t.Errorf("%v\n%s", err, out)
+		}
+		if ways := m.ways(); ways != first+"\ntime daily current" || !has(m.st, "then") {
+			t.Errorf("stale note %v: the database is at the moment: %v, the ways:\n%s", stale, has(m.st, "then"), ways)
+		}
+		m.ended("")
+	}
+}
+
+// The same in the end, where no way leads back either: PostgreSQL has the files of a backup alone, and the
+// copy from before the restore is not in place yet (the server goes down, or the copy cannot be put back at
+// once). A moment near the end of the WAL is no reason to take that older database for it.
+func TestABackupAloneIsNotTheMoment(t *testing.T) {
+	for _, how := range []string{"cut off", "cut off, with an old note", "the copy does not go in"} {
+		t.Run(how, func(t *testing.T) {
+			m := newMomentServer(t)
+			m.archived("0000000100000000/000000010000000000000009-0a1b.zst", 5, "")
+			m.to = time.Now().Unix() - 30
+			shut := m.through()
+			m.moment(func() { shut.Store(true) }, func() { shut.Store(true) }, func() {
+				m.sql(`UPDATE users SET name='older'`)()
+				shut.Store(false)
+			})
+			m.put("always-start", "grep -q immediate $S/data/postgresql.auto.conf || rm -f $S/online\n")
+			if how != "the copy does not go in" {
+				m.put("always-ended", fmt.Sprintf(cutAfter, "immediate"))
+			}
+			(&pglocal.Pending{To: m.to}).Save(m.home)
+			for range 2 * pglocal.MaxTries {
+				m.run("service")
+			}
+			p := pglocal.ReadPending(m.home)
+			if p == nil || strings.Contains(m.read("way"), "immediate") {
+				t.Fatalf("waiting: %+v, the ways:\n%s", p, m.read("way"))
+			}
+			if how == "the copy does not go in" {
+				os.Rename(p.Safety, p.Safety+".away")
+				cmd := m.command("service")
+				if err := cmd.Start(); err != nil {
+					t.Fatal(err)
+				}
+				m.until("it tried the copy", func() bool { now := pglocal.ReadPending(m.home); return now == nil || now.Tries > p.Tries+1 })
+				os.Rename(p.Safety+".away", p.Safety)
+				cmd.Wait()
+			} else if out, err := m.run("service"); err == nil || !strings.Contains(err.Error(), "killed") || !has(m.st, "older") {
+				t.Fatalf("it was not cut off there: %v\n%s", err, out)
+			}
+			if how == "cut off, with an old note" {
+				m.staleNote()
+			}
+			for i := 0; i < 5 && pglocal.ReadPending(m.home) != nil; i++ {
+				m.run("service")
+			}
+			m.ended("the copy from before it is in place now")
+			m.whole()
+		})
+	}
+}
+
+// The replay fills the disk each time, to its last byte: nothing can be noted then, until pgBackRest has taken
+// that WAL away. The tries are counted all the same, and the copy takes its place after them.
+func TestADiskThatIsFullTakesNoNote(t *testing.T) {
+	m := newMomentServer(t)
+	shut := m.through()
+	m.moment(func() { shut.Store(true) }, func() { shut.Store(true) }, func() { shut.Store(false) })
+	m.put("always-begin", "rmdir $H/pitr.pending.part 2>/dev/null\n")
+	m.put("always-start", "grep -q immediate $S/data/postgresql.auto.conf || { rm -f $S/online; mkdir -p $H/pitr.pending.part; }\n")
+	(&pglocal.Pending{To: m.to}).Save(m.home)
+	starts := 0
+	for ; starts < 9 && pglocal.ReadPending(m.home) != nil; starts++ {
+		m.run("service")
+	}
+	if ways := m.ways(); starts != 2*pglocal.MaxTries+1 || strings.Count(ways, "time") != 1 || !strings.HasSuffix(ways, "\nimmediate full current") {
+		t.Errorf("%d starts of the service, and the ways:\n%s", starts, ways)
+	}
+	m.ended("the copy from before it is in place now")
+	m.whole()
+}
+
+// Its own way back is there, and the server goes down before anybody has said so. What comes next is refused
+// before it touches anything: the same restore, or one to another moment. No restore went through here.
+func TestARefusalAfterItsOwnWayBack(t *testing.T) {
+	for _, next := range []string{"service", "command"} {
+		m := newMomentServer(t)
+		m.moment(m.sql(`UPDATE users SET name='then'`), m.sql(`UPDATE users SET name='mine'`))
+		m.put("at-time", "echo 'ERROR: [082]: No space left on device' >&2; exit 82\n")
+		m.put("always-ended", fmt.Sprintf(cutAfter, "default"))
+		(&pglocal.Pending{To: m.to}).Save(m.home)
+		if out, err := m.run("service"); err == nil || !strings.Contains(err.Error(), "killed") {
+			t.Fatalf("it was not cut off: %v\n%s", err, out)
+		}
+		m.ways()
+		why := "WAL archiving does not work"
+		if next == "service" {
+			m.put("at-check", "echo 'ERROR: [082]: WAL segment was not archived' >&2; exit 82\n")
+		} else {
+			m.to -= 9000
+			why = "the earliest moment a restore can reach is "
+		}
+		out, _ := m.run(next)
+		if !strings.Contains(out, why) || !strings.Contains(out, "The database is back to what it was before") || strings.Contains(out, "went through") || m.ways() != "" {
+			t.Errorf("%s:\n%s", next, out)
+		}
+		m.ended(why)
+		m.whole()
+	}
+}
+
+// A try that failed was undone, and the next one brings the moment. That one is cut off in its look, and what
+// waits says nothing of the failure any more: a database without an answer would be undone for it.
+func TestALaterTryForgetsWhyTheOneBeforeItFailed(t *testing.T) {
+	m := newMomentServer(t)
+	m.moment(func() {}, func() {})
+	m.put("at-time", "echo 'ERROR: [082]: No space left on device' >&2; exit 82\n")
+	m.put("always-ended", fmt.Sprintf(cutAfter, "default"))
+	(&pglocal.Pending{To: m.to}).Save(m.home)
+	if out, err := m.run("service"); err == nil || !strings.Contains(err.Error(), "killed") {
+		t.Fatalf("it was not cut off: %v\n%s", err, out)
+	}
+	if p := pglocal.ReadPending(m.home); p == nil || !strings.Contains(p.Failed, "No space left on device") {
+		t.Errorf("the first one: %+v", p)
+	}
+	m.ways()
+	m.cutInTheLook("service")
+	if p := pglocal.ReadPending(m.home); p == nil || p.Failed != "" || p.Tries != 2 {
+		t.Errorf("the second one: %+v", p)
+	}
+	if out, err := m.run("service"); err != nil {
+		t.Errorf("%v\n%s", err, out)
+	}
+	if ways := m.ways(); ways != "time full current" {
+		t.Errorf("the ways:\n%s", ways)
+	}
+	m.ended("")
+}
+
 // The restore before this one brought a good moment, only nobody had looked at it to its end. When another
 // moment is refused then, the database stays at the first one: it is not what it was before the two, and
 // that is said.
@@ -345,6 +526,27 @@ func TestARefusalAfterAGoodMoment(t *testing.T) {
 		t.Errorf("%v\n%s", err, out)
 	}
 	if ways := m.ways(); ways != "" || !has(m.st, "then") {
+		t.Errorf("the database is at the first moment: %v, the ways:\n%s", has(m.st, "then"), ways)
+	}
+	m.ended(first)
+}
+
+// The same, and the second moment is after the last change of an older timeline. pgBackRest does not begin (another
+// one is at work): that is no replay that found no change after the moment, and its end is not asked for.
+func TestAPgBackRestThatDoesNotBeginAfterAGoodMoment(t *testing.T) {
+	m := newMomentServer(t)
+	m.undid(kept{"daily", 2000, 1, 8}, kept{"after", 990, 2, 8})
+	m.to = time.Now().Unix() - 1010
+	m.moment(m.sql(`UPDATE users SET name='then'`), func() { t.Error("it went on to the end of the WAL") })
+	m.cutInTheLook("command")
+	m.ways()
+	m.to++
+	m.put("at-begin", "echo 'ERROR: [050]: unable to acquire lock on file' >&2; exit 50\n")
+	const first = "The restore before this one went through"
+	if out, err := m.run("command"); err == nil || !strings.Contains(out, "unable to acquire lock") || !strings.Contains(out, first) {
+		t.Errorf("%v\n%s", err, out)
+	}
+	if ways := m.ways(); ways != "time daily current" || !has(m.st, "then") {
 		t.Errorf("the database is at the first moment: %v, the ways:\n%s", has(m.st, "then"), ways)
 	}
 	m.ended(first)

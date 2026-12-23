@@ -74,15 +74,16 @@ esac`,
 case "$q" in
 *pg_is_in_recovery*) [ -e $S/data/recovery.signal ] && echo t || echo f ;;
 *pg_control_checkpoint*) cat $S/data/global/pg_control ;;
-*'RESET recovery_target_time'*) c=$S/data/postgresql.auto.conf
-	case "$q" in *'RESET recovery_target;'*) : >$c ;; *) grep '^recovery_target = ' $c >$S/left; cat $S/left >$c ;; esac ;;
+*'ALTER SYSTEM RESET'*) : >$S/left; while IFS= read -r l; do case "$q" in *"RESET ${l%% =*};"*) ;; *) echo "$l" >>$S/left ;; esac; done <$S/data/postgresql.auto.conf
+	cat $S/left >$S/data/postgresql.auto.conf ;;
 *max_wal_size*) [ ! -e $S/max_wal_size ] || cat $S/max_wal_size ;;
 *pg_current_wal_lsn*) [ ! -e $S/lsn ] || cat $S/lsn ;;
 esac`,
-	"pgbackrest": `type= target= set= line= option= cmd= path=
+	"pgbackrest": `type= target= set= line= option= cmd= path= more=
 for a; do case "$a" in
 --type=*) type=${a#*=} ;; --target=*) target=${a#*=} ;; --set=*) set=${a#*=} ;; --target-timeline=*) line=${a#*=} ;;
 --recovery-option=recovery_target_timeline=*) line=${a##*=}; option=yes ;;
+--recovery-option=*) more=${a#*=} ;;
 --*) ;; *) [ -z "$cmd" ] && cmd=$a || path=$a ;; esac; done
 case "$cmd" in
 info) cat $S/info ;;
@@ -107,6 +108,7 @@ restore) [ $type != immediate ] || [ -n "$option" ] || { echo "ERROR: [031]: opt
 	echo "restore_command = 'x'" >$S/data/postgresql.auto.conf
 	[ $type != time ] || echo "recovery_target_time = '$target'" >>$S/data/postgresql.auto.conf
 	[ $type != immediate ] || echo "recovery_target = 'immediate'" >>$S/data/postgresql.auto.conf
+	[ -z "$more" ] || echo "${more%%=*} = '${more#*=}'" >>$S/data/postgresql.auto.conf
 	touch $S/data/recovery.signal; echo 1 >$S/data/global/pg_control ;; # the backup's timeline
 esac`,
 }
