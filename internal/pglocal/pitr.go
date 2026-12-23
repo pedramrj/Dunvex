@@ -107,7 +107,8 @@ func (c Cluster) pgbackrest(args ...string) ([]byte, error) {
 	}
 	out, err := show.Run(cmd)
 	if err != nil {
-		return out, fmt.Errorf("pgbackrest %s: %v: %s", args[len(args)-1], err, complaint(out))
+		command := args[slices.IndexFunc(args, func(a string) bool { return !strings.HasPrefix(a, "--") })]
+		return out, fmt.Errorf("pgbackrest %s: %v: %s", command, err, complaint(out))
 	}
 	return out, nil
 }
