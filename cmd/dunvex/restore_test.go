@@ -419,6 +419,41 @@ func TestMovingTheOldDatabaseOutlivesItsTerminal(t *testing.T) {
 	}
 }
 
+// A panel that is on PostgreSQL already and is given the address of another, empty database would start
+// empty there, and its setup link would belong to whoever opens it first.
+func TestMovingToAnotherPostgres(t *testing.T) {
+	home, st := workingPanel(t)
+	here, there := os.Getenv("DUNVEX_DB"), pgtest.DSN(t)
+	t.Setenv("DUNVEX_DB", "")
+	writeDSN(home, here)
+	if err := migrateToPostgres(home, there, false); err == nil || !strings.Contains(err.Error(), "it would start empty there") || dbTarget(home) != here {
+		t.Errorf("to an empty one: %v; the panel's database is the old one: %v", err, dbTarget(home) == here)
+	}
+	if err := st.CheckTools(); err != nil {
+		t.Skip("no pg_dump / pg_restore here (embedded PostgreSQL has none): ", err)
+	}
+	file := filepath.Join(t.TempDir(), "move.dump") // as the refusal says
+	if err := dbBackup(home, file); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("DUNVEX_DB", there)
+	if err := dbRestore(home, file, false); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("DUNVEX_DB", "")
+	if err := migrateToPostgres(home, there, false); err != nil || dbTarget(home) != there {
+		t.Errorf("with the panel in it: %v", err)
+	}
+	st2, err := openStore(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st2.Close()
+	if !has(st2, "mine") {
+		t.Error("the users did not come along")
+	}
+}
+
 // Of two restores asked for, the last one counts: what the panel had staged
 // before must not go on top of it at the next start.
 func TestDBRestoreReplacesAStagedOne(t *testing.T) {
