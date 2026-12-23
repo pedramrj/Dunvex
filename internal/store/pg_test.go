@@ -4,8 +4,10 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"sort"
 	"strings"
 	"testing"
@@ -353,6 +355,9 @@ func TestBackupAndRestore(t *testing.T) {
 	}
 	if err := st.Backup(file); err == nil {
 		t.Fatal("a backup over an existing file")
+	}
+	if fi, err := os.Stat(file); err != nil || runtime.GOOS != "windows" && fi.Mode().Perm() != 0o600 {
+		t.Errorf("every key is in it, and its mode is %v (%v)", fi.Mode(), err)
 	}
 	other := openTest(t)
 	other.SetSetting("only-here", "1")
