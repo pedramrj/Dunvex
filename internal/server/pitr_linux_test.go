@@ -146,7 +146,7 @@ func TestNewsOfTheArchive(t *testing.T) {
 func TestNoRestoreWhileTheArchiveIsPaused(t *testing.T) {
 	srv, st, owner, _ := safetyServer(t)
 	dir := momentsHere(t, st)
-	os.WriteFile(filepath.Join(dir, "bin/psql"), []byte("#!/bin/sh\ncase \"$(cat)\" in *archive_command*) echo '/bin/true # Dunvex: paused' ;; esac\n"), 0o755)
+	os.WriteFile(filepath.Join(dir, "bin/psql"), []byte("#!/bin/sh\ncase \"$(cat)\" in *postmaster_start_time*) echo 'f|1000|0|/bin/true # Dunvex: paused' ;; esac\n"), 0o755)
 	for _, path := range []string{"/backups/pitr/restore", "/backups/pitr/backup"} {
 		if code, out := owner.do("POST", path, map[string]any{"to": time.Now().Unix() - 60}); code != 409 || pglocal.ReadPending(srv.Home) != nil {
 			t.Errorf("%s: %d %v", path, code, out)

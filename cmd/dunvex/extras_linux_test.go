@@ -4,8 +4,10 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/pedramrj/dunvex/internal/pglocal"
 	"github.com/pedramrj/dunvex/internal/util"
@@ -52,6 +54,72 @@ func TestANodeGivesItsArchiveBack(t *testing.T) {
 	m.put("sql", "")
 	if noMoments(m.st); m.read("sql") != "" {
 		t.Error("the next start does it again")
+	}
+}
+
+// Where pgBackRest itself is gone from a node, each segment of the WAL waits for it for ever.
+func TestANodeWithoutPgBackRestArchivesNothing(t *testing.T) {
+	m := newMomentServer(t)
+	m.tool("psql", `cat >>$S/sql`)
+	os.Remove(filepath.Join(m.dir, "bin/pgbackrest"))
+	if pglocal.Command("pgbackrest") != "" {
+		t.Skip("pgBackRest is installed here")
+	}
+	boss, err := m.st.FirstAdmin()
+	if err == nil {
+		err = m.st.DeleteAdmin(boss.ID)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	noMoments(m.st)
+	if sql := m.read("sql"); !strings.Contains(sql, "archive_mode = 'off'") || m.is("pgbackrest.conf") {
+		t.Errorf("PostgreSQL is told: %q", sql)
+	}
+}
+
+// The owner turns it off, or takes Dunvex off the server: nobody clears the archive away then,
+// so nothing goes there any more. What it has stays.
+func TestPointInTimeRecoveryIsTurnedOff(t *testing.T) {
+	m := newMomentServer(t)
+	m.tool("psql", `cat >>$S/sql`)
+	m.archived("0000000100000000/000000010000000000000001-0a.zst", 60, "x")
+	off := func(string) bool { return false }
+	none := func(string) string { return "" }
+	if err := pitrCmd(m.home, []string{"disable"}, off, none); err != nil {
+		t.Fatal(err)
+	}
+	if sql := m.read("sql"); !strings.Contains(sql, "archive_command = '/bin/true'") || !strings.Contains(sql, "archive_mode = 'off'") {
+		t.Errorf("PostgreSQL is told: %q", sql)
+	}
+	if m.is("pgbackrest.conf") || !m.is("repo/archive/dunvex") {
+		t.Errorf("the config is there: %v, the archive: %v", m.is("pgbackrest.conf"), m.is("repo/archive/dunvex"))
+	}
+	m.put("sql", "")
+	if err := pitrCmd(m.home, []string{"disable"}, off, none); err != nil || m.read("sql") != "" {
+		t.Errorf("a second time: %v, %q", err, m.read("sql"))
+	}
+}
+
+// A restore to a moment needs the archive: where that does not work, the panel is not stopped
+// for it.
+func TestNoMomentRestoreWithoutAnArchiveThatWorks(t *testing.T) {
+	m := newMomentServer(t)
+	for says, want := range map[string]string{
+		"/bin/true # Dunvex: paused": "is paused",
+		"pgbackrest --config=" + m.dir + "/pgbackrest.conf --stanza=dunvex archive-push %p": "does not work",
+	} {
+		m.tool("psql", `case "$(cat)" in *postmaster_start_time*) echo 'f|1000|0|`+says+`' ;; *archive_command*) echo '`+says+`' ;; esac`)
+		os.MkdirAll(filepath.Join(m.dir, "data/pg_wal/archive_status"), 0o755)
+		at := time.Now().Add(-time.Hour)
+		for _, f := range []string{"data/pg_wal/000000010000000000000006", "data/pg_wal/archive_status/000000010000000000000006.ready"} {
+			m.put(f, "")
+			os.Chtimes(filepath.Join(m.dir, f), at, at)
+		}
+		err := pitrRestore(m.home, strconv.FormatInt(m.to, 10), true)
+		if err == nil || !strings.Contains(err.Error(), want) || m.did() != "" || pglocal.ReadPending(m.home) != nil {
+			t.Errorf("%s: %v", says, err)
+		}
 	}
 }
 

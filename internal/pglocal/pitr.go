@@ -332,10 +332,21 @@ func (info PITRInfo) newest(wal map[string]int64) (line uint64) {
 	return line
 }
 
-// DisablePITR turns point-in-time recovery off again and deletes its archive. v1.42 to
-// v1.45 set it up on nodes too, where nobody takes the backups that clear old WAL away:
-// it grew there until the disk was full.
+// PITRSetUp says whether point-in-time recovery was set up here, also where pgBackRest itself
+// is gone since: then all of the WAL waits for it.
+func (c Cluster) PITRSetUp() bool { return exists(ConfPath(c)) }
+
+// DisablePITR turns point-in-time recovery off again. What the archive has stays.
 func (c Cluster) DisablePITR() error {
+	if err := c.off(); err != nil {
+		return err
+	}
+	return os.Remove(ConfPath(c))
+}
+
+// DropPITR turns it off and deletes its archive too. v1.42 to v1.45 set it up on nodes, where
+// nobody takes the backups that clear old WAL away: it grew there until the disk was full.
+func (c Cluster) DropPITR() error {
 	if err := c.off(); err != nil {
 		return err
 	}

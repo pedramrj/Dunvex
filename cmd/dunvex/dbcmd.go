@@ -49,7 +49,9 @@ const dbUsage = `usage: dunvex db [command]
 
   point-in-time recovery (pgBackRest; a panel's own PostgreSQL):
   pitr                        the recovery window and the backups
-  pitr enable                 set it up (WAL archiving, a full backup weekly, a differential daily)
+  pitr enable                 set it up (WAL archiving, a full backup weekly, a differential daily),
+                              or have it go on where the archiving has stopped
+  pitr disable                turn it off: what the archive has stays, and no WAL goes there
   pitr backup [full|diff|incr]
                               a backup now
   pitr restore --to <moment> [--yes]
@@ -424,6 +426,9 @@ func dbStatus(home string) error {
 	}
 	if c, ok := pglocal.ForDSN(st.DSN()); ok && c.PITREnabled() {
 		fmt.Println("• Point-in-time recovery: on (dunvex db pitr)")
+		if stopped := archiveStopped(c); stopped != nil {
+			fmt.Println("  !", stopped)
+		}
 	} else if ok {
 		fmt.Println("• Point-in-time recovery: off (dunvex db pitr enable)")
 	}
@@ -884,14 +889,14 @@ func upgradeLocal(home, dsn string, out io.Writer) {
 }
 
 // noMoments takes point-in-time recovery off a node that an earlier version gave it: its
-// archive only grows there (see DisablePITR). The archive of a server that has been a
+// archive only grows there (see DropPITR). The archive of a server that has been a
 // panel stays.
 func noMoments(st *store.Store) {
 	c, ok := pglocal.ForDSN(st.DSN())
-	if !ok || !pglocal.Root() || !c.PITREnabled() || !st.NoAdmin() {
+	if !ok || !pglocal.Root() || !c.PITRSetUp() || !st.NoAdmin() {
 		return
 	}
-	if err := c.DisablePITR(); err != nil {
+	if err := c.DropPITR(); err != nil {
 		log.Print("point-in-time recovery stays on: ", err)
 		return
 	}
@@ -951,6 +956,18 @@ func pitrCmd(home string, args []string, flag func(string) bool, value func(stri
 		}
 		fmt.Println("✓ point-in-time recovery is on")
 		return pitrStatus(c)
+	case "disable":
+		c, err := localCluster(home)
+		if err != nil {
+			return err
+		}
+		if c.PITRSetUp() {
+			if err := c.DisablePITR(); err != nil {
+				return err
+			}
+		}
+		fmt.Println("✓ point-in-time recovery is off. The backups that it has made stay in", pglocal.RepoPath(c))
+		return nil
 	case "backup":
 		c, err := localCluster(home)
 		if err != nil {
@@ -975,7 +992,19 @@ func pitrCmd(home string, args []string, flag func(string) bool, value func(stri
 		}
 		return pitrRestore(home, to, yes)
 	}
-	return fmt.Errorf("unknown pitr command %q (status, enable, backup, restore)", sub)
+	return fmt.Errorf("unknown pitr command %q (status, enable, disable, backup, restore)", sub)
+}
+
+// archiveStopped says that no WAL gets into the archive now (nil: it does, or PostgreSQL is down).
+func archiveStopped(c pglocal.Cluster) error {
+	switch a := c.Archive(time.Now()); a.State {
+	case "fails":
+		return fmt.Errorf("WAL archiving does not work: PostgreSQL keeps the WAL since %s for it (%s, with %s free). The panel tries again every hour; dunvex db pitr enable tries now, and says what is wrong",
+			a.Since.Format("2006-01-02 15:04"), human(uint64(a.Waits)), human(uint64(a.Free)))
+	case "paused":
+		return errors.New("WAL archiving is paused: it did not work, and the WAL would have filled the disk. The panel tries again every hour; dunvex db pitr enable tries now, and says what is wrong")
+	}
+	return nil
 }
 
 func pitrStatus(c pglocal.Cluster) error {
@@ -989,13 +1018,20 @@ func pitrStatus(c pglocal.Cluster) error {
 	}
 	ok, failed := c.LastArchived()
 	fmt.Printf("• Point-in-time recovery for PostgreSQL %s: %s\n", c, info.Status)
+	stopped := archiveStopped(c)
 	if info.From > 0 {
-		fmt.Printf("  a restore can reach any moment from %s to now\n", time.Unix(info.From, 0).Format("2006-01-02 15:04:05"))
+		until := "now"
+		if end := c.ArchiveEnd(info); stopped != nil && end > 0 {
+			until = time.Unix(end, 0).Format("2006-01-02 15:04:05")
+		}
+		fmt.Printf("  a restore can reach any moment from %s to %s\n", time.Unix(info.From, 0).Format("2006-01-02 15:04:05"), until)
 	}
-	if !ok.IsZero() {
+	if stopped != nil {
+		fmt.Println("  !", stopped)
+	} else if !ok.IsZero() {
 		fmt.Printf("  WAL last archived %s ago", time.Since(ok).Round(time.Second))
 		if failed.After(ok) {
-			fmt.Printf(", ! and failed after it (%s): see /var/log/pgbackrest", failed.Format("15:04:05"))
+			fmt.Printf(", ! and failed after it (%s): PostgreSQL's log says why", failed.Format("15:04:05"))
 		}
 		fmt.Println()
 	}
@@ -1025,6 +1061,9 @@ func pitrRestore(home, to string, yes bool) error {
 		return errBackupWaits
 	}
 	if cut := pglocal.ReadPending(home); cut == nil || !cut.Begun() { // one that has begun goes to its end
+		if err := archiveStopped(c); err != nil {
+			return fmt.Errorf("no restore: %w", err)
+		}
 		if err := c.Room(target.Unix()); err != nil {
 			return err
 		}
