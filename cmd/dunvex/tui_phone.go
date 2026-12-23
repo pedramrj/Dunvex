@@ -172,10 +172,17 @@ func (p *page) meter(name string, v float64) {
 	p.add(stMuted.Render(padTo(name, 8)) + segMeter(v, p.w-13) + stBold.Render(fmt.Sprintf("%4.0f%%", v)))
 }
 
-// rank is a name, its share of the first one and its amount.
-func (p *page) rank(name string, v, first float64, c lipgloss.Color) {
-	nw := min(18, max(8, p.w-24))
-	p.add(stText.Render(padTo(trunc(name, nw), nw)) + " " + bar(v/max(first, 1)*100, p.w-nw-11, c) + stMuted.Render(fmt.Sprintf("%10s", human(uint64(v)))))
+// ranks are names, their shares of the first one and their amounts.
+func (p *page) ranks(list []rankRow) {
+	nw := 18
+	for _, r := range list {
+		nw = max(nw, lipgloss.Width(r.name))
+	}
+	nw = min(nw, max(8, p.w-23))
+	for _, r := range list {
+		share := float64(r.bytes) / max(float64(list[0].bytes), 1) * 100
+		p.add(stText.Render(padTo(trunc(r.name, nw), nw)) + " " + bar(share, p.w-nw-11, r.colour) + stMuted.Render(fmt.Sprintf("%10s", human(uint64(r.bytes)))))
+	}
 }
 
 // qr adds the QR code of a text, or says what it needs.
@@ -334,8 +341,11 @@ func (p *page) together() {
 	a[1], b[0] = b[1], a[0]
 }
 
+// wrap breaks a text into rows of w columns. A "·" ends a row rather than begin
+// the next one: the space before it does not break.
 func wrap(text string, w int) []string {
-	return strings.Split(ansi.Wrap(text, max(1, w), ""), "\n")
+	rows := ansi.Wrap(strings.ReplaceAll(text, " · ", "\u00a0· "), max(1, w), "")
+	return strings.Split(strings.ReplaceAll(rows, "\u00a0", " "), "\n")
 }
 
 // ---------------------------------------------------------------- what is on them
@@ -448,8 +458,7 @@ func (m *model) sectionPage(p *page) {
 			p.note, p.noteCol = fmt.Sprintf("● paused, %d up", m.logOff), colWarn
 			p.buttons = append(p.buttons, keyed("j", "newer"), keyed("f", "follow"))
 		}
-		rows, _ := m.logRows(p.w, m.h)
-		p.add(rows...)
+		p.add(m.logRows(p.w, m.h)...)
 	case secBackups:
 		p.note = strconv.Itoa(len(m.snap.backups))
 		p.buttons = append(p.buttons, keyed("n", "back up now"))
@@ -510,9 +519,11 @@ func (m *model) dashPage(p *page) {
 
 	if len(m.snap.top) > 0 && m.snap.top[0].Bytes > 0 {
 		p.head("top users · 30 days")
+		list := []rankRow{}
 		for _, t := range m.snap.top {
-			p.rank(t.Name, float64(t.Bytes), float64(m.snap.top[0].Bytes), colLight)
+			list = append(list, rankRow{t.Name, t.Bytes, colLight})
 		}
+		p.ranks(list)
 	}
 	p.head("protocols", stBold.Render(fmt.Sprintf("%d/%d", m.protocolsOn(), len(m.snap.inbounds)))+stDim.Render(" on"))
 	for _, in := range m.snap.inbounds {
@@ -622,9 +633,7 @@ func (m *model) analyticsPage(p *page) {
 		parts []rankRow
 	}{{"protocols · 7 days", a.protocols}, {"operators · 7 days", a.operators}} {
 		p.head(r.name)
-		for _, part := range r.parts {
-			p.rank(part.name, float64(part.bytes), float64(r.parts[0].bytes), part.colour)
-		}
+		p.ranks(r.parts)
 		if len(r.parts) == 0 {
 			p.add(stDim.Render("nothing counted yet"))
 		}
@@ -635,35 +644,58 @@ func (m *model) analyticsPage(p *page) {
 	p.say(stDim, "Every chart and drill-down is in the web panel: Analytics.")
 }
 
-// logRows are the last rows of the log that fill n rows, up to the line logOff
-// from its end, and how many of its lines they hold.
-func (m *model) logRows(w, n int) (rows []string, lines int) {
+// logRows are the last n rows of the log, up to the line logOff from its end. Of
+// the first line there may be the end only.
+func (m *model) logRows(w, n int) (rows []string) {
 	for i := len(m.logs) - 1 - m.logOff; i >= 0 && len(rows) < n; i-- {
-		at, rest, st := logParts(strings.ReplaceAll(m.logs[i], "\t", " "))
-		if _, text, ok := strings.Cut(rest, "]: "); ok { // without the host and the process: they are always the same
-			rest = text
-		}
-		part := wrap(at+" "+rest, w)
-		for k := range part {
-			if k == 0 && strings.HasPrefix(part[0], at) {
-				part[0] = stFaint.Render(at) + st.Render(part[0][len(at):])
-			} else {
-				part[k] = st.Render(part[k])
-			}
-		}
-		if len(rows)+len(part) <= n {
-			lines++
-		}
-		rows = append(part, rows...)
+		rows = append(logLine(m.logs[i], w), rows...)
 	}
-	return rows, lines
+	return rows[max(0, len(rows)-n):]
+}
+
+// logLine is a line of the log in rows of w columns.
+func logLine(l string, w int) []string {
+	at, rest, st := logParts(strings.ReplaceAll(l, "\t", " "))
+	if _, text, ok := strings.Cut(rest, "]: "); ok { // without the host and the process: they are always the same
+		rest = text
+	}
+	part := wrap(at+" "+rest, w)
+	if in := lipgloss.Width(at) + 1; w >= 50 && in < 10 { // room to go on under the text, not under its time
+		part = strings.Split(at+" "+strings.Join(wrap(rest, w-in), "\n"+strings.Repeat(" ", in)), "\n")
+	}
+	for k := range part {
+		if k == 0 && strings.HasPrefix(part[0], at) {
+			part[0] = stFaint.Render(at) + st.Render(part[0][len(at):])
+		} else {
+			part[k] = st.Render(part[k])
+		}
+	}
+	return part
+}
+
+// logFits is how many lines of the log its page or pane has room for, from line i
+// on to the newer ones (step 1) or the older ones (-1). It is one at least.
+func (m *model) logFits(i, step int) (n int) {
+	w, h := m.inner()
+	room := logRoom(w, h)
+	if m.phone() {
+		p, _, _, rows := m.layout()
+		w, room = p.w, rows
+	}
+	for rows := 0; i >= 0 && i < len(m.logs); i += step {
+		if rows += len(logLine(m.logs[i], w)); rows > room && n > 0 {
+			break
+		}
+		n++
+	}
+	return n
 }
 
 func (m *model) networkPage(p *page) {
 	p.head("kernel tuning")
 	for _, kv := range m.snap.sysctl {
 		p.say(stDim, kv[0])
-		p.add("  " + stBold.Render(padTo(orDash(kv[1]), 7)) + tuneMark(kv[0], kv[1]))
+		p.add("  " + stBold.Render(padTo(orDash(kv[1]), 6)) + " " + tuneMark(kv[0], kv[1]))
 	}
 	p.head("connections", stDim.Render("tcp ")+stBold.Render(strconv.Itoa(m.snap.tcp)), stDim.Render("udp ")+stBold.Render(strconv.Itoa(m.snap.udp)))
 	p.head("listening tcp ports")
@@ -1056,6 +1088,9 @@ func (m *model) settle() {
 			width(&m.modal.inputs[i], fieldW)
 		}
 	}
+	if m.logOff > 0 { // the log goes back until its first line is at the top
+		m.logOff = min(m.logOff, len(m.logs)-m.logFits(0, 1))
+	}
 	if !m.phone() {
 		if md := m.modal; md != nil && len(md.inputs) > 0 && md.focus >= len(md.inputs) { // a box has no line for Save
 			md.focusOn(len(md.inputs) - 1)
@@ -1066,7 +1101,7 @@ func (m *model) settle() {
 		return
 	}
 	m.userSel = max(0, min(m.userSel, len(m.visibleUsers())-1))
-	m.logOff = max(0, min(m.logOff, len(m.logs)-1))
+	m.logOff = max(0, m.logOff)
 	at := int(m.sec)
 	if m.navFocus {
 		at = -1
@@ -1226,8 +1261,7 @@ func (m *model) next() {
 	p, _, _, room := m.layout()
 	switch top := p.window(room); {
 	case p.end:
-		_, lines := m.logRows(p.w, room)
-		m.logOff += max(1, lines)
+		m.logOff += m.logFits(len(m.logs)-1-m.logOff, -1)
 	case len(p.lines) <= room:
 		if len(p.items) > 0 {
 			p.pick(m, (p.sel+1)%len(p.items))

@@ -404,12 +404,27 @@ func keycap(k string) string {
 }
 
 // keyHint renders "key action" pairs.
-func keyHint(pairs ...string) string {
+func keyHint(pairs ...string) string { return keyHints("  ·  ", pairs...) }
+
+func keyHints(between string, pairs ...string) string {
 	parts := []string{}
 	for i := 0; i+1 < len(pairs); i += 2 {
 		parts = append(parts, stKey.Render(pairs[i])+" "+stDim.Render(pairs[i+1]))
 	}
-	return strings.Join(parts, stFaint.Render("  ·  "))
+	return strings.Join(parts, stFaint.Render(between))
+}
+
+// keysIn are key hints in a row w wide: closer together where they have no room,
+// and without the last ones where that is not enough.
+func keysIn(w int, pairs ...string) string {
+	for n := len(pairs); n > 2; n -= 2 {
+		for _, between := range []string{"  ·  ", " · "} {
+			if row := keyHints(between, pairs[:n]...); lipgloss.Width(row) <= w {
+				return row
+			}
+		}
+	}
+	return keyHint(pairs[:2]...)
 }
 
 // areaChart draws the last w values as a filled area h rows tall in one
@@ -472,7 +487,8 @@ func pitch(n, w int) (bw, gap int) {
 }
 
 // columns draws one block column per value (scaled to the largest), height
-// rows tall, with a gap between columns when there is room.
+// rows tall, with a gap between columns when there is room. The last one has
+// none after it: with columns as wide as the page, that would cut the newest off.
 func columns(vals []float64, w, height int) []string {
 	n := len(vals)
 	if n == 0 {
@@ -489,7 +505,10 @@ func columns(vals []float64, w, height int) []string {
 	for row := 0; row < height; row++ {
 		st := lipgloss.NewStyle().Foreground(ramp[4-min(4, row*4/height)]) // lighter towards the top
 		var b strings.Builder
-		for _, v := range vals {
+		for i, v := range vals {
+			if i > 0 {
+				b.WriteString(strings.Repeat(" ", gap))
+			}
 			units := 0.0
 			if mx > 0 {
 				units = v / mx * float64(height*8)
@@ -503,10 +522,10 @@ func columns(vals []float64, w, height int) []string {
 				k = int(fill)
 			}
 			if k == 0 && row == height-1 {
-				b.WriteString(base.Render(strings.Repeat("▁", bw)) + strings.Repeat(" ", gap))
+				b.WriteString(base.Render(strings.Repeat("▁", bw)))
 				continue
 			}
-			b.WriteString(st.Render(strings.Repeat(string(levels[k]), bw)) + strings.Repeat(" ", gap))
+			b.WriteString(st.Render(strings.Repeat(string(levels[k]), bw)))
 		}
 		out[row] = b.String()
 	}

@@ -278,12 +278,18 @@ func totalRows(c []store.TableCount) int64 {
 func engineLine(st *store.Store) string { return databaseWords(st.ServerVersion(), st.Where())[0] }
 
 // databaseWords is the database in one line, the fullest text first: without the
-// package its version names and the options of its address, and without its user.
+// package its version names and the options of its address, without its user, with
+// its server only, and without an address.
 func databaseWords(version, where string) []string {
 	number, _, _ := strings.Cut(version, " ")
+	major, _, _ := strings.Cut(number, ".")
 	address, _, _ := strings.Cut(where, "?")
-	return []string{"PostgreSQL " + version + " · " + where, "PostgreSQL " + number + " · " + address,
+	words := []string{"PostgreSQL " + version + " · " + where, "PostgreSQL " + number + " · " + address,
 		"PostgreSQL " + number + " · " + address[strings.LastIndex(address, "@")+1:]}
+	if u, err := url.Parse(where); err == nil && u.Hostname() != "" {
+		words = append(words, "PostgreSQL "+number+" · "+u.Hostname())
+	}
+	return append(words, "PostgreSQL "+number, "PostgreSQL "+major)
 }
 
 func dbCmd(home string, args []string) error {
