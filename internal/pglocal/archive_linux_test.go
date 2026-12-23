@@ -46,31 +46,32 @@ settings() { # what is not in the file has its default
 `
 
 var archiveTools = map[string]string{
-	"chown":         `:`,
+	"chown":         `rm -f $S/repo/closed`,
 	"chgrp":         `touch $S/group`,
 	"systemctl":     `:`,
-	"apt-get":       `echo "E: Unable to locate package" >&2; exit 100`,
+	"apt-get":       `touch $S/apt; echo "E: Unable to locate package" >&2; exit 100`,
 	"pg_lsclusters": `echo "17 main 5432 online postgres $S/data $S/log"`,
-	"pg_ctlcluster": `did pg "$3"; case $3 in restart) settings restart ;; promote) echo f >$S/now/recovery; archiver ;; esac`,
+	"pg_ctlcluster": `did pg "$3"; case $3 in restart) wrong restart >&2; settings restart ;; promote) echo f >$S/now/recovery; archiver ;; esac`,
 	"runuser":       `shift 3; [ "$1 $2" != "test -r" ] || { reads "${3%/*}" && reads "$3"; exit; }; exec "$@"`,
 	"psql": `cat >$S/sql; [ ! -e $S/down ] || { echo 'connection refused' >&2; exit 2; }
 while IFS= read -r l || [ -n "$l" ]; do case "$l" in
 'ALTER SYSTEM SET '*) l=${l#ALTER SYSTEM SET }; v=${l#* = ?}; echo "${v%??}" >$S/auto/${l%% *} ;;
 'ALTER SYSTEM RESET '*) l=${l#ALTER SYSTEM RESET }; rm -f $S/auto/${l%?} ;;
 'SELECT pg_reload_conf();') settings ;;
-*pg_postmaster_start_time*) echo "$(cat $S/now/recovery)|$(cat $S/now/started)|$(cat $S/now/archived)|$(cat $S/now/archive_command)" ;;
+*pg_postmaster_start_time*) echo "$(cat $S/now/recovery)|$(cat $S/now/started)|$(cat $S/now/archived)|$([ "$(cat $S/now/archive_mode)" = on ] && cat $S/now/archive_command || echo '(disabled)')" ;;
 *pg_is_in_recovery*) cat $S/now/recovery ;;
 *pg_database_size*) cat $S/now/size ;;
 'SHOW archive_command') [ "$(cat $S/now/archive_mode)" = on ] && cat $S/now/archive_command || echo '(disabled)' ;;
 'SHOW '*) cat "$S/now/${l#SHOW }" 2>/dev/null || { echo 'unrecognized configuration parameter' >&2; exit 3; } ;;
 CHECKPOINT*) for r in $S/data/pg_wal/archive_status/*.done; do w=${r##*/}; rm -f $r $S/data/pg_wal/${w%.done}; done ;;
 esac; done <$S/sql
-cat $S/sql >>$S/sqls`,
+cat $S/sql >>$S/sqls; for f in $S/auto/*; do [ ! -e $f ] || echo "${f##*/} = '$(cat $f)'"; done >$S/data/postgresql.auto.conf`,
 	"pgbackrest": `conf= type= cmd= path= c= db=$(cat $S/repo/db)
 for a; do case "$a" in --config=*) conf=${a#*=} ;; --type=*) type=${a#*=} ;; --*) ;; *) [ -z "$cmd" ] && cmd=$a || path=$a ;; esac; done
-case $cmd in info|repo-ls|archive-push) ;; *) did $cmd $type ;; esac
+case $cmd in info|repo-ls|repo-get|archive-push) ;; *) did $cmd $type ;; esac
 reads ${conf%/*} && reads $conf || { echo "ERROR: [041]: unable to open file '$conf' for read: [13] Permission denied"; exit 41; }
 wrong $cmd
+[ $cmd = info ] || [ ! -e $S/repo/closed ] || { echo "ERROR: [041]: unable to open file '$S/repo/archive' for write: [13] Permission denied"; exit 41; }
 on() { [ "$(cat $S/now/archive_mode)" = on ] && grep -q pgbackrest $S/now/archive_command || { echo "ERROR: [087]: archive_mode must be enabled"; exit 87; }; }
 case $cmd in
 stanza-create) [ ! -e $S/repo/other ] || { echo 'ERROR: [028]: backup and archive info files exist but do not match the database'; exit 28; }
@@ -86,6 +87,7 @@ backup) on; grep -q " $db\$" $S/backups || type=full; echo $type $(date +%s) $db
 info) printf '[{"archive":['; for i in $(seq $db); do printf '%s{"database":{"id":%s},"id":"17-%s"}' "$c" $i $i; c=,; done; printf '],"backup":['; c=
 	while read -r k at i; do printf '%s{"database":{"id":%s},"label":"%s","type":"%s","archive":{"start":"000000010000000000000001"},"timestamp":{"start":%s,"stop":%s}}' "$c" $i $at $k $at $at; c=,; done <$S/backups
 	echo '],"status":{"code":0,"message":"ok"}}]' ;;
+repo-get) cat $S/repo/$path ;;
 repo-ls) printf '{".":{"type":"path"}'
 	for f in $S/repo/$path/*; do if [ -d "$f" ]; then printf ',"%s":{"type":"path"}' ${f##*/}; elif [ -e "$f" ]; then printf ',"%s":{"type":"file","time":%s}' ${f##*/} $(stat -c %Y "$f"); fi; done
 	echo '}' ;;
@@ -229,12 +231,17 @@ func TestADownloadedKeyIsOpenToAll(t *testing.T) {
 }
 
 // PostgreSQL keeps each segment of its WAL until it is archived. So a set-up that fails must
-// not leave archiving on: the disk would be full some days later, and PostgreSQL down.
+// not leave that on: the disk would be full some days later, and PostgreSQL down. What fails
+// before PostgreSQL knows of it leaves nothing behind; after that the panel tries again.
 func TestASetUpThatFailsLeavesNoArchive(t *testing.T) {
-	for _, c := range []struct{ wrong, did string }{
-		{"stanza-create", "stanza-create"}, // before PostgreSQL is touched at all
-		{"check", "stanza-create, pg restart, check"},
-		{"backup", "stanza-create, pg restart, check, backup diff"},
+	for _, c := range []struct {
+		wrong, did string
+		again      string // what the panel does when the cause is gone
+	}{
+		{"stanza-create", "stanza-create", ""},
+		{"restart", "stanza-create, pg restart", "stanza-create, check, backup diff"},
+		{"check", "stanza-create, pg restart, check", "stanza-create, check, backup diff"},
+		{"backup", "stanza-create, pg restart, check, backup diff", "stanza-create, check, backup diff"},
 	} {
 		t.Run(c.wrong, func(t *testing.T) {
 			s := newArchiveServer(t)
@@ -246,21 +253,21 @@ func TestASetUpThatFailsLeavesNoArchive(t *testing.T) {
 			if did := s.did(); did != c.did {
 				t.Errorf("it did %s, want %s", did, c.did)
 			}
-			if s.c.PITREnabled() {
-				t.Error("it passes for set up")
+			if s.c.PITRSetUp() != (c.again != "") || c.again == "" && strings.Contains(s.read("sqls"), "ALTER") {
+				t.Errorf("it passes for set up: %v; PostgreSQL was told %s", s.c.PITRSetUp(), s.read("sqls"))
 			}
+			os.Remove(s.path("wrong-" + c.wrong))
 			s.waits(3, 1, 0)
-			s.c.PSQL("postgres", "SELECT pg_reload_conf();\n")
+			s.c.Ctl("restart") // at the latest from here on PostgreSQL does what it was told
 			if n := s.waiting(); n > 0 && s.read("now/archive_mode") == "on" {
 				t.Errorf("%d segments wait for an archive that does not work", n)
 			}
-			if m := s.read("auto/archive_mode"); m == "on" {
-				t.Error("archiving is on again at the next start of PostgreSQL")
+			s.did()
+			if a := new(Watch).Look(s.c, time.Now()); a.Begun != (c.again != "") || s.did() != c.again {
+				t.Errorf("the panel does not try it again: %+v", a)
 			}
-			// the cause is gone: the same command does it
-			os.Remove(s.path("wrong-" + c.wrong))
 			if err := s.c.EnablePITR(io.Discard); err != nil || !s.c.PITREnabled() || s.read("auto/archive_mode") != "on" {
-				t.Errorf("again: %v, on: %v, archive_mode %q", err, s.c.PITREnabled(), s.read("auto/archive_mode"))
+				t.Errorf("asked for again: %v, on: %v, archive_mode %q", err, s.c.PITREnabled(), s.read("auto/archive_mode"))
 			}
 		})
 	}
@@ -289,11 +296,12 @@ func TestSomebodyElsesArchiveStays(t *testing.T) {
 			s := newArchiveServer(t)
 			s.put("now/archive_mode", "on")
 			s.put("now/"+name, set+"\n")
+			os.Remove(s.path("bin/pgbackrest"))
 			err := s.c.EnablePITR(io.Discard)
 			if err == nil || strings.Contains(err.Error(), "KEY") {
 				t.Errorf("it says: %v", err)
 			}
-			if sql := s.read("sqls"); strings.Contains(sql, "ALTER") || s.did() != "" || s.c.PITREnabled() {
+			if sql := s.read("sqls"); strings.Contains(sql, "ALTER") || s.did() != "" || s.c.PITRSetUp() || exists(s.path("apt")) {
 				t.Errorf("it was changed: %s", sql)
 			}
 		})
@@ -479,9 +487,13 @@ func TestTheWatchSeesAnArchiveThatStopped(t *testing.T) {
 		}, "on"},
 		{"it waits for an hour", func(s *archiveServer) { s.waits(2, 1, time.Hour) }, "fails"},
 		{"PostgreSQL follows another server", func(s *archiveServer) { s.waits(2, 1, time.Hour); s.put("now/recovery", "t") }, ""},
-		{"it is somebody else's", func(s *archiveServer) { s.waits(2, 1, time.Hour); s.put("now/archive_command", "cp %p /mnt/%f") }, ""},
-		{"archiving is off", func(s *archiveServer) { s.waits(2, 1, time.Hour); s.put("now/archive_command", "") }, ""},
-		{"there is no config", func(s *archiveServer) { s.waits(2, 1, time.Hour); os.Remove(ConfPath(s.c)) }, ""},
+		{"it is somebody else's", func(s *archiveServer) { s.waits(2, 1, time.Hour); s.put("now/archive_command", "cp %p /mnt/%f") }, "off"},
+		{"archiving is off", func(s *archiveServer) { s.waits(2, 1, time.Hour); s.put("now/archive_mode", "off") }, "off"},
+		{"it was never set up", func(s *archiveServer) {
+			s.waits(2, 1, time.Hour)
+			s.put("now/archive_mode", "off")
+			os.Remove(ConfPath(s.c))
+		}, ""},
 	} {
 		t.Run(c.what, func(t *testing.T) {
 			s := newArchiveServer(t)
@@ -549,6 +561,86 @@ func TestTheWatchOpensTheConfig(t *testing.T) {
 	}
 }
 
+// Its repository may be closed as well: a pgBackRest that root has called leaves files there.
+func TestTheWatchOpensTheRepository(t *testing.T) {
+	s := newArchiveServer(t)
+	s.on()
+	s.put("now/archived", "0")
+	s.put("repo/closed", "")
+	s.waits(3, 1, time.Hour)
+	if a := new(Watch).Look(s.c, time.Now()); a.State != "on" || a.Begun || s.waiting() != 0 {
+		t.Errorf("%+v, %d wait", a, s.waiting())
+	}
+}
+
+// The owner took pgBackRest and its config away to be rid of it: PostgreSQL would keep all of
+// its WAL for that from then on.
+func TestAnArchiveWithoutItsConfig(t *testing.T) {
+	s, w, now := newArchiveServer(t), new(Watch), time.Now()
+	s.on()
+	s.put("now/archived", "0")
+	os.Remove(ConfPath(s.c))
+	s.waits(3, 1, time.Hour)
+	if !s.c.PITRSetUp() {
+		t.Error("nobody sees that PostgreSQL still archives")
+	}
+	if a := w.Look(s.c, now); a.State != "paused" || !strings.Contains(a.Why, "pgbackrest.conf is gone") || s.waiting() != 0 {
+		t.Errorf("%+v, %d wait", a, s.waiting())
+	}
+	if a := w.Look(s.c, now.Add(time.Hour)); a.State != "paused" || exists(ConfPath(s.c)) || s.did() != "" {
+		t.Errorf("an hour later: %+v", a)
+	}
+	if err := s.c.DisablePITR(); err != nil || s.c.PITRSetUp() {
+		t.Errorf("switched off: %v, set up: %v", err, s.c.PITRSetUp())
+	}
+}
+
+// PostgreSQL starts again only when its owner says so.
+func TestTheWatchDoesNotRestartPostgreSQL(t *testing.T) {
+	s := newArchiveServer(t)
+	s.on()
+	s.c.letGo()
+	s.did()
+	s.put("now/max_wal_senders", "0")
+	if a := new(Watch).Look(s.c, time.Now()); a.State != "paused" || !strings.Contains(a.Why, "dunvex db pitr enable") || s.did() != "stanza-create" || !s.c.Paused() {
+		t.Errorf("%+v, paused: %v", a, s.c.Paused())
+	}
+}
+
+// Another pgBackRest that is at work may be about to do the same.
+func TestASetUpWhileAnotherIsAtWork(t *testing.T) {
+	s := newArchiveServer(t)
+	s.on()
+	s.put("backups", "")
+	s.put("wrong-stanza-create", "ERROR: [050]: unable to acquire lock on file\n")
+	if err := s.c.EnablePITR(io.Discard); err == nil || s.c.Paused() {
+		t.Errorf("%v, and its archive is given up: %v", err, s.c.Paused())
+	}
+}
+
+// pgBackRest's config may have got a bucket, a key or another retention since: that stays. Where
+// the database lies is ours to say.
+func TestTheConfigOfTheOwnerStays(t *testing.T) {
+	s := newArchiveServer(t)
+	s.on()
+	b, _ := os.ReadFile(ConfPath(s.c))
+	mine := strings.Replace(string(b), "repo1-retention-full=2", "repo1-retention-full=9\nrepo1-s3-key-secret=K", 1)
+	os.WriteFile(ConfPath(s.c), []byte(mine), 0o644)
+	os.Chmod(ConfPath(s.c), 0o640)
+	s.c.Port = 5433
+	if err := s.c.WritePITRConf(); err != nil {
+		t.Fatal(err)
+	}
+	b, _ = os.ReadFile(ConfPath(s.c))
+	if string(b) != strings.Replace(mine, "pg1-port=5432", "pg1-port=5433", 1) || mode(t, ConfPath(s.c)) != 0o640 {
+		t.Errorf("it is %o and says\n%s", mode(t, ConfPath(s.c)), b)
+	}
+	os.WriteFile(ConfPath(s.c), []byte(strings.Replace(s.c.conf(), "5433", "5432", 1)), 0o640)
+	if s.c.WritePITRConf(); mode(t, ConfPath(s.c)) != 0o644 {
+		t.Error("one that is as Dunvex wrote it stays closed")
+	}
+}
+
 // Where v1.46 was installed by a shell that keeps new files to their owner: the archive never
 // began, and all WAL since then lies there. No backup needs it.
 func TestAnArchiveThatNeverBeganBegins(t *testing.T) {
@@ -608,7 +700,8 @@ func TestTheWALDoesNotFillTheDisk(t *testing.T) {
 	if a := w.Look(s.c, now.Add(2*time.Hour)); a.State != "paused" || !strings.Contains(a.Why, "free") || s.did() != "" {
 		t.Errorf("without room for a backup: %+v", a)
 	}
-	s.put("now/size", "1000")
+	info := s.read("bin/pgbackrest") // with one to go on from, it is as much as that at most
+	s.put("bin/pgbackrest", strings.Replace(info, `"timestamp":`, `"info":{"repository":{"delta":1000}},"timestamp":`, 1))
 	if a := new(Watch).Look(s.c, now.Add(2*time.Hour)); a.State != "on" || !a.Begun || s.c.Paused() { // another start of the panel
 		t.Errorf("with the cause gone: %+v", a)
 	}
@@ -702,5 +795,38 @@ func TestNoRestoreOverAHole(t *testing.T) {
 	has(backup(1, 9000))
 	if err := s.c.Room(now - 8500); err == nil || !strings.Contains(err.Error(), "take a new backup first") {
 		t.Errorf("with no backup since: %v", err)
+	}
+	// another server was the primary from 3 to 9: its WAL is not here
+	os.Rename(s.path("repo/archive/dunvex/17-1/0000000100000000"), s.path("repo/archive/dunvex/17-1/0000000300000000"))
+	for n, ago := range map[int]int64{1: 9000, 2: 8000, 3: 7000} {
+		f := fmt.Sprintf("0000000100000000000000%02X-0a.zst", n)
+		os.Remove(s.path("repo/archive/dunvex/17-1/0000000300000000/" + f))
+		seg(n, ago)
+	}
+	for n, ago := range map[int]int64{9: 1000, 10: 500} {
+		dir := s.path("repo/archive/dunvex/17-1/0000000300000000/")
+		os.Remove(dir + fmt.Sprintf("0000000100000000000000%02X-0a.zst", n))
+		f, at := dir+fmt.Sprintf("0000000300000000000000%02X-0a.zst", n), time.Unix(now-ago, 0)
+		os.WriteFile(f, []byte("wal"), 0o644)
+		os.Chtimes(f, at, at)
+	}
+	s.put("repo/archive/dunvex/17-1/00000003.history", "1\t0/3FFFFFF\tno recovery target specified\n")
+	at := time.Unix(now-1100, 0)
+	os.Chtimes(s.path("repo/archive/dunvex/17-1/00000003.history"), at, at)
+	has(backup(1, 9000), strings.Replace(backup(9, 1000), "0000000100000000000000", "0000000300000000000000", 1))
+	for ago, ok := range map[int64]bool{8500: true, 1050: false, 800: true} {
+		if err := s.c.Room(now - ago); (err == nil) != ok || err != nil && !strings.Contains(err.Error(), "the archive has no WAL from ") {
+			t.Errorf("after another server was the primary, %d seconds ago: %v, want %v", ago, err, ok)
+		}
+	}
+	has(backup(1, 9000))
+	// the clock says that none is due yet, but nothing after the hole is within reach
+	s.did()
+	if kind, err := s.c.BackupTick(time.Now()); kind != "diff" || err != nil || s.did() != "backup diff" {
+		t.Errorf("the panel takes no backup: %q, %v", kind, err)
+	}
+	has(backup(1, 9000), strings.Replace(backup(9, 1000), "0000000100000000000000", "0000000300000000000000", 1))
+	if kind, err := s.c.BackupTick(time.Now()); kind != "" || err != nil {
+		t.Errorf("and with one: %q, %v", kind, err)
 	}
 }

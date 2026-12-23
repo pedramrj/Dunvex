@@ -16,6 +16,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"sort"
 	"strconv"
@@ -158,12 +159,27 @@ func AddPgBackRest() error {
 	return errors.New("no apt-get, dnf or yum to install pgbackrest with")
 }
 
-// WritePITRConf writes pgBackRest's config and makes its folders.
+// place are the lines of the config that say which database it is about; the first one is a
+// comment that names it.
+var place = regexp.MustCompile(`(?m)^(# .*|pg1-(?:path|port)=.*)$`)
+
+// WritePITRConf writes pgBackRest's config and makes its folders. What the owner has changed in
+// it since (a bucket, a key, how long backups are kept) stays: there only the place of the
+// database is brought up to date.
 func (c Cluster) WritePITRConf() error {
 	if err := openDir(ConfDir); err != nil {
 		return err
 	}
-	if err := writeOpen(ConfPath(c), []byte(c.conf())); err != nil {
+	conf := c.conf()
+	if old, err := os.ReadFile(ConfPath(c)); err == nil && len(old) > 0 && place.ReplaceAllString(string(old), "") != place.ReplaceAllString(conf, "") {
+		for _, key := range []string{"pg1-path", "pg1-port"} {
+			line := regexp.MustCompile("(?m)^" + key + "=.*$")
+			old = line.ReplaceAllLiteral(old, []byte(line.FindString(conf)))
+		}
+		if err := os.WriteFile(ConfPath(c), old, 0o640); err != nil { // its mode stays as well
+			return err
+		}
+	} else if err := writeOpen(ConfPath(c), []byte(conf)); err != nil {
 		return err
 	}
 	for _, d := range []string{RepoPath(c), LogDir + c.suffix()} {
@@ -199,30 +215,26 @@ func (c Cluster) archiving() (restart bool, err error) {
 
 // EnablePITR sets point-in-time recovery up for the cluster: pgBackRest and
 // its config, the stanza, WAL archiving (PostgreSQL restarts when it was off), a
-// check that WAL arrives, and the first full backup. When that fails, all is as it
-// was before: WAL that waits for an archive that fails would fill the disk.
+// check that WAL arrives, and the first full backup. When that fails, PostgreSQL keeps
+// no WAL for it, which would fill the disk, and the panel tries again (Watch); where
+// PostgreSQL has not been told of it yet, all is as it was before.
 func (c *Cluster) EnablePITR(out io.Writer) error {
 	show.Source("pitr.go", pitrSource, "EnablePITR")
-	if err := AddPgBackRest(); err != nil {
-		return err
-	}
 	if err := c.Ensure(); err != nil {
 		return err
 	}
 	if c.anothers() {
 		return errors.New("this PostgreSQL archives its WAL already, in a way of its own (archive_command, archive_library): it keeps that")
 	}
+	if err := AddPgBackRest(); err != nil {
+		return err
+	}
 	was := exists(ConfPath(*c))
 	if err := c.WritePITRConf(); err != nil {
 		return err
 	}
-	err := c.start(out)
-	if err != nil && !was {
-		if c.Setting("archive_mode") == "on" {
-			if e := c.off(); e != nil {
-				return errors.Join(err, e)
-			}
-		}
+	err := c.start(out, true)
+	if err != nil && !was && !c.asked() {
 		os.Remove(ConfPath(*c))
 	}
 	return err
@@ -332,16 +344,23 @@ func (info PITRInfo) newest(wal map[string]int64) (line uint64) {
 	return line
 }
 
-// PITRSetUp says whether point-in-time recovery was set up here, also where pgBackRest itself
-// is gone since: then all of the WAL waits for it.
-func (c Cluster) PITRSetUp() bool { return exists(ConfPath(c)) }
+// PITRSetUp says whether point-in-time recovery was set up here, also where pgBackRest or its
+// config is gone since: then all of the WAL waits for it.
+func (c Cluster) PITRSetUp() bool { return exists(ConfPath(c)) || c.asked() }
 
 // DisablePITR turns point-in-time recovery off again. What the archive has stays.
 func (c Cluster) DisablePITR() error {
 	if err := c.off(); err != nil {
 		return err
 	}
-	return os.Remove(ConfPath(c))
+	return removed(ConfPath(c))
+}
+
+func removed(file string) error {
+	if err := os.Remove(file); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return nil
 }
 
 // DropPITR turns it off and deletes its archive too. v1.42 to v1.45 set it up on nodes, where
@@ -355,12 +374,14 @@ func (c Cluster) DropPITR() error {
 			return err
 		}
 	}
-	return os.Remove(ConfPath(c))
+	return removed(ConfPath(c))
 }
 
 // BackupTick takes the scheduled backup when one is due: a full one when the
 // last is a week old (or there is none), else a differential one a day after
-// the last backup. It says which it took ("" for none).
+// the last backup, or at once where the archive lacks some of the WAL since (no
+// moment after that is within reach until there is one). It says which it took (""
+// for none).
 func (c Cluster) BackupTick(now time.Time) (string, error) {
 	if !c.PITREnabled() {
 		return "", nil
@@ -381,11 +402,16 @@ func (c Cluster) BackupTick(now time.Time) (string, error) {
 			last = b.Stop
 		}
 	}
+	lost := func() bool {
+		wal, _ := c.files(info.wal)
+		size, _ := c.segment()
+		return c.missing(info, wal, size) > 0
+	}
 	kind := ""
 	switch {
 	case lastFull == 0 || now.Sub(time.Unix(lastFull, 0)) >= 7*24*time.Hour-time.Hour:
 		kind = "full"
-	case now.Sub(time.Unix(last, 0)) >= 24*time.Hour-time.Hour:
+	case now.Sub(time.Unix(last, 0)) >= 24*time.Hour-time.Hour, lost():
 		kind = "diff"
 	default:
 		return "", nil

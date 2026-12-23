@@ -118,6 +118,23 @@ func TestAHoleInTheWAL(t *testing.T) {
 			t.Errorf("%s: from %d to %d, want %d to %d", c.name, from, to, c.from, c.to)
 		}
 	}
+	const mb16 = 16 << 20
+	for _, c := range []struct {
+		name     string
+		segs     map[string]int64
+		from, to int64
+	}{
+		{"a restore began the second one", map[string]int64{"000000010000000000000010-1f": 100, "000000010000000000000011-1f": 200, "000000010000000000000012-1f": 300,
+			"000000020000000000000011-1f": 900, "000000020000000000000012-1f": 1000}, 0, 0},
+		{"what it undid had a hole", map[string]int64{"000000010000000000000010-1f": 100, "000000010000000000000011-1f": 200, "000000010000000000000015-1f": 300,
+			"000000020000000000000011-1f": 900}, 0, 0},
+		{"another server was the primary for a while", map[string]int64{"000000010000000000000010-1f": 100, "000000010000000000000011-1f": 200,
+			"000000030000000000000020-1f": 900, "000000030000000000000021-1f": 1000}, 200, 900},
+	} {
+		if from, to := hole("000000010000000000000010", 1<<40, c.segs, mb16); from != c.from || to != c.to {
+			t.Errorf("%s: from %d to %d, want %d to %d", c.name, from, to, c.from, c.to)
+		}
+	}
 	if from, to := hole("00000002000000000000003E", 900, map[string]int64{"00000002000000000000003E-1f.zst": 300, "00000002000000000000003F-1f.zst": 400, "000000020000000100000000-1f.zst": 700}, 64<<20); from != 0 || to != 0 {
 		t.Errorf("larger segments: from %d to %d", from, to)
 	}
