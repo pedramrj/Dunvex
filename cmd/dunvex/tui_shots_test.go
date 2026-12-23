@@ -33,8 +33,9 @@ func sampleMenu(t *testing.T, hours int) *model {
 	}
 	names := []string{"taraneh", "kaveh-android", "parisa", "sara-iphone", "farhad", "behnam-mac", "office-1", "yasaman", "arash-tv", "negar", "dariush", "family-pack"}
 	for i, n := range names {
+		ends := now.Add(time.Duration(i*3-4)*24*time.Hour + 12*time.Hour) // and half a day, or a second later each page would say one day less
 		u := &store.User{Name: n, UUID: fmt.Sprintf("00000000-0000-0000-0000-%012d", i), Password: "p", SubToken: fmt.Sprintf("tok%d", i), Enabled: i != 9,
-			DataLimit: int64(50+i*10) << 30, ExpireAt: now.Add(time.Duration(i*3-4) * 24 * time.Hour).Unix(), ResetPeriod: "none", InboundIDs: []int64{},
+			DataLimit: int64(50+i*10) << 30, ExpireAt: ends.Unix(), ResetPeriod: "none", InboundIDs: []int64{},
 			CreatedAt: now.Add(-40 * 24 * time.Hour).Unix(), LastOnlineAt: now.Unix() - int64(i%3)*500}
 		if err := st.CreateUser(u); err != nil {
 			t.Fatal(err)
