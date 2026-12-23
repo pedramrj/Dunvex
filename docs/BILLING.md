@@ -8,6 +8,11 @@ and wallets for resellers. Everything is under **Sales** in the panel. Payment d
 A plan is what a buyer gets: data, days, devices at once, optionally only some protocols, and whether the time
 starts at the first connection. A hidden plan is not offered in the shop or the bot, and resellers cannot use it.
 
+Data, days and devices each need a number, in the digits of any keyboard: 0 is no limit, and beside each field stands
+what will be sold. Up to v1.46.0, data typed in Persian or Arabic digits, or left empty, was saved as no limit. Look at
+**Sales › Plans** for plans that say "Unlimited" and should not. A plan you correct counts for the orders made after it;
+the orders and users from before keep what they got.
+
 When a plan is applied to an existing user (a renewal):
 
 - an active user keeps the data left, the usage is set back to zero and the days are added to the time left;
