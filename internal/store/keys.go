@@ -1,6 +1,7 @@
 package store
 
 import (
+	"cmp"
 	"time"
 
 	"github.com/pedramrj/dunvex/internal/util"
@@ -31,12 +32,16 @@ func (s *Store) NewKeys(u *User) error {
 		return err
 	}
 	defer tx.Rollback()
-	if _, err := tx.Exec(`UPDATE users SET uuid=?, password=?, sub_token=?, wg_private=?, wg_public=?, user_key=? WHERE id=?`,
-		n.UUID, n.Password, n.SubToken, n.WGPrivate, n.WGPublic, n.UserKey, n.ID); err != nil {
+	done, err := tx.Exec(`UPDATE users SET uuid=?, password=?, sub_token=?, wg_private=?, wg_public=?, user_key=? WHERE id=?`,
+		n.UUID, n.Password, n.SubToken, n.WGPrivate, n.WGPublic, n.UserKey, n.ID)
+	if err != nil {
 		return err
 	}
-	now := time.Now().UnixMilli()
-	if _, err := tx.Exec(`UPDATE sub_aliases SET since=?, renewed=? WHERE user_id=?`, now, now, n.ID); err != nil {
+	if found, err := done.RowsAffected(); err != nil || found == 0 {
+		return cmp.Or(err, ErrNotFound)
+	}
+	now := time.Now().UnixMilli() // a clock that was ahead may have ended a link later than that
+	if _, err := tx.Exec(`UPDATE sub_aliases SET since=GREATEST(since, ?), renewed=GREATEST(renewed, ?) WHERE user_id=?`, now, now, n.ID); err != nil {
 		return err
 	}
 	if err := tx.Commit(); err != nil {

@@ -169,18 +169,23 @@ func (s *Store) renewed() (map[int64]map[string]int64, error) {
 
 // UserByAlias finds the user an old link of source names, and the time
 // before which that user's links were revoked (unix milliseconds, 0 = none).
+// Both are read at once: new keys that come in between would open an ended link.
 func (s *Store) UserByAlias(source, alias string) (*User, int64, error) {
-	var id, since int64
-	err := s.DB.QueryRow(`SELECT user_id, since FROM sub_aliases WHERE source=? AND alias=?`, source, alias).Scan(&id, &since)
+	var since int64
+	u, err := scanUser(and{s.DB.QueryRow(`SELECT `+userCols+`, since FROM sub_aliases JOIN users ON id=user_id WHERE source=? AND alias=?`, source, alias), &since})
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, 0, ErrNotFound
 	}
-	if err != nil {
-		return nil, 0, err
-	}
-	u, err := s.UserByID(id)
 	return u, since, err
 }
+
+// and is a row with one more column at its end.
+type and struct {
+	scanner
+	last any
+}
+
+func (r and) Scan(dest ...any) error { return r.scanner.Scan(append(dest, r.last)...) }
 
 // AliasUser is the user an old link of source names (0 = none).
 func (s *Store) AliasUser(source, alias string) int64 {
