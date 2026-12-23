@@ -96,7 +96,7 @@ func TestTheOwnerIsToldOfAnArchiveThatStopped(t *testing.T) {
 		if err := srv.PITRTick(t.Context()); err != nil {
 			t.Error(err)
 		}
-		srv.PITRWatch(t.Context())
+		srv.PITRWatch()
 	}
 	if news := told(); len(news) != 1 || !strings.HasPrefix(news[0], "backup: WAL archiving does not work: pgbackrest archive-push: exit status 39: [039]: something is wrong. ") {
 		t.Errorf("the owner is told:\n%s", strings.Join(news, "\n"))
@@ -110,8 +110,18 @@ func TestTheOwnerIsToldOfAnArchiveThatStopped(t *testing.T) {
 			t.Errorf("%s: %d %v", path, code, out)
 		}
 	}
+	// pgBackRest itself may say nothing any more: the page says why all the same
+	tool, _ := os.ReadFile(filepath.Join(dir, "bin/pgbackrest"))
+	put("bin/pgbackrest", "#!/bin/sh\necho 'ERROR: [041]: closed'; exit 41\n")
+	if _, page := owner.do("GET", "/backups/pitr", nil); page["state"] != "fails" || !strings.Contains(fmt.Sprint(page["why"]), "something is wrong") || page["reason"] == nil {
+		t.Errorf("the page without pgBackRest: %v", page)
+	}
+	if code, out := owner.do("POST", "/backups/pitr/restore", map[string]any{"to": time.Now().Unix() - 60}); code != 409 {
+		t.Errorf("a restore without pgBackRest: %d %v", code, out)
+	}
+	put("bin/pgbackrest", string(tool))
 	os.Remove(filepath.Join(dir, ready))
-	srv.PITRWatch(t.Context())
+	srv.PITRWatch()
 	if news := told(); len(news) != 2 || !strings.HasPrefix(news[0], "backup: WAL archiving works again") {
 		t.Errorf("then the owner is told:\n%s", strings.Join(news, "\n"))
 	}
@@ -154,5 +164,10 @@ func TestNoRestoreWhileTheArchiveIsPaused(t *testing.T) {
 	}
 	if _, page := owner.do("GET", "/backups/pitr", nil); page["state"] != "paused" {
 		t.Errorf("the page: %v", page)
+	}
+	// archive_mode is off: there is nothing to restore from, whatever the config says
+	os.WriteFile(filepath.Join(dir, "bin/psql"), []byte("#!/bin/sh\ncase \"$(cat)\" in *postmaster_start_time*) echo 'f|1000|0|(disabled)' ;; esac\n"), 0o755)
+	if _, page := owner.do("GET", "/backups/pitr", nil); page["enabled"] != false || !strings.HasPrefix(fmt.Sprint(page["reason"]), "off: ") {
+		t.Errorf("the page of one that is off: %v", page)
 	}
 }

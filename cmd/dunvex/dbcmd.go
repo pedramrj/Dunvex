@@ -178,6 +178,18 @@ func openStore(home string) (*store.Store, error) {
 	return st, nil
 }
 
+// noRoom adds to what is wrong with the database that its disk is full: PostgreSQL goes down by
+// that, and says so in its log only.
+func noRoom(dsn string, err error) error {
+	if err == nil {
+		return nil
+	}
+	if c, ok := pglocal.ForDSN(dsn); ok && c.Full() {
+		return fmt.Errorf("%w (the disk of %s is full: make some room there, start PostgreSQL and then dunvex; docs/DATABASE.md says how)", err, c.Data)
+	}
+	return err
+}
+
 // openWait opens the database, waiting up to a minute for a server that is
 // still starting (at boot, PostgreSQL and Dunvex start together).
 func openWait(dsn string) (*store.Store, error) {
@@ -185,7 +197,7 @@ func openWait(dsn string) (*store.Store, error) {
 	for {
 		st, err := store.Open(dsn)
 		if err == nil || time.Now().After(deadline) {
-			return st, err
+			return st, noRoom(dsn, err)
 		}
 		msg := err.Error()
 		if !strings.Contains(msg, "connection refused") && !strings.Contains(msg, "SQLSTATE 57P03") { // it starts, recovers or stops
@@ -424,13 +436,15 @@ func dbStatus(home string) error {
 	} else {
 		fmt.Println("• Analytics series: plain tables")
 	}
-	if c, ok := pglocal.ForDSN(st.DSN()); ok && c.PITREnabled() {
-		fmt.Println("• Point-in-time recovery: on (dunvex db pitr)")
+	if c, ok := pglocal.ForDSN(st.DSN()); ok {
+		if c.PITREnabled() {
+			fmt.Println("• Point-in-time recovery: on (dunvex db pitr)")
+		} else {
+			fmt.Println("• Point-in-time recovery: off (dunvex db pitr enable)")
+		}
 		if stopped := archiveStopped(c); stopped != nil {
 			fmt.Println("  !", stopped)
 		}
-	} else if ok {
-		fmt.Println("• Point-in-time recovery: off (dunvex db pitr enable)")
 	}
 	if old, _ := filepath.Glob(filepath.Join(home, "data.db.imported-*")); len(old) > 0 {
 		fmt.Println("• The SQLite file from before PostgreSQL is kept:", old[len(old)-1])
@@ -838,7 +852,11 @@ func createTimescale(c pglocal.Cluster, out io.Writer) {
 func enablePITR(c *pglocal.Cluster, out io.Writer) error {
 	fmt.Fprintln(out, "• Point-in-time recovery (pgBackRest, WAL archiving) ...")
 	if err := c.EnablePITR(out); err != nil {
-		fmt.Fprintln(out, "  ! not set up (", err, "): backups are pg_dump files only; later: dunvex db pitr enable")
+		again := "later: dunvex db pitr enable"
+		if c.PITRSetUp() {
+			again = "the panel tries it again every hour"
+		}
+		fmt.Fprintln(out, "  ! not set up (", err, "): backups are pg_dump files only;", again)
 		return err
 	}
 	fmt.Fprintf(out, "  ✓ every change archived (at most %s later), a full backup weekly and a differential daily, in %s\n",
@@ -952,6 +970,9 @@ func pitrCmd(home string, args []string, flag func(string) bool, value func(stri
 			return err
 		}
 		if err := c.EnablePITR(os.Stdout); err != nil {
+			if stopped := archiveStopped(c); stopped != nil {
+				err = fmt.Errorf("%w. %w", err, stopped)
+			}
 			return err
 		}
 		fmt.Println("✓ point-in-time recovery is on")
@@ -995,7 +1016,8 @@ func pitrCmd(home string, args []string, flag func(string) bool, value func(stri
 	return fmt.Errorf("unknown pitr command %q (status, enable, disable, backup, restore)", sub)
 }
 
-// archiveStopped says that no WAL gets into the archive now (nil: it does, or PostgreSQL is down).
+// archiveStopped says that no WAL gets into the archive that was set up (nil: it does, or there is
+// none, or PostgreSQL is down).
 func archiveStopped(c pglocal.Cluster) error {
 	switch a := c.Archive(time.Now()); a.State {
 	case "fails":
@@ -1003,22 +1025,30 @@ func archiveStopped(c pglocal.Cluster) error {
 			a.Since.Format("2006-01-02 15:04"), human(uint64(a.Waits)), human(uint64(a.Free)))
 	case "paused":
 		return errors.New("WAL archiving is paused: it did not work, and the WAL would have filled the disk. The panel tries again every hour; dunvex db pitr enable tries now, and says what is wrong")
+	case "off":
+		return errors.New("PostgreSQL does not archive its WAL: dunvex db pitr enable turns that on")
 	}
 	return nil
 }
 
 func pitrStatus(c pglocal.Cluster) error {
+	stopped := archiveStopped(c)
 	if !c.PITREnabled() {
 		fmt.Println("• Point-in-time recovery: off (dunvex db pitr enable)")
+		if stopped != nil {
+			fmt.Println("  !", stopped)
+		}
 		return nil
 	}
 	info, err := c.PITRInfo()
 	if err != nil {
+		if stopped != nil {
+			fmt.Println("•", stopped)
+		}
 		return err
 	}
 	ok, failed := c.LastArchived()
 	fmt.Printf("• Point-in-time recovery for PostgreSQL %s: %s\n", c, info.Status)
-	stopped := archiveStopped(c)
 	if info.From > 0 {
 		until := "now"
 		if end := c.ArchiveEnd(info); stopped != nil && end > 0 {
