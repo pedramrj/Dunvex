@@ -3,7 +3,8 @@ package pglocal
 // The archive of the WAL, and the disk. PostgreSQL keeps each segment of its WAL until
 // archive_command has taken it, and it tries for ever: an archive that does not work fills
 // the disk, and then PostgreSQL goes down and does not start any more. So archiving is on
-// only where it works (start), and the panel looks after it (Watch).
+// only where it works (start), and the panel looks after it (Watch). What counts is always
+// what PostgreSQL has been told, not what pgBackRest's files say.
 
 import (
 	"errors"
@@ -32,6 +33,13 @@ func (c Cluster) archives() bool {
 	return strings.Contains(c.Setting("archive_command"), "--config="+ConfPath(c)+" ")
 }
 
+// asked says whether PostgreSQL has been told to give its WAL to the archive of Dunvex, now or
+// from its next start on: that stands in its own file, whatever became of pgBackRest since.
+func (c Cluster) asked() bool {
+	b, _ := os.ReadFile(filepath.Join(c.Data, "postgresql.auto.conf"))
+	return strings.Contains(string(b), "--config="+ConfPath(c)+" ") || strings.Contains(string(b), paused)
+}
+
 // Paused says whether PostgreSQL keeps no WAL for the archive, since that did not work.
 func (c Cluster) Paused() bool { return c.Setting("archive_command") == paused }
 
@@ -48,6 +56,9 @@ func (c Cluster) anothers() bool {
 // it closed where the shell that set it up keeps new files to their owner. It may hold the
 // key of a bucket by now: so it is opened to him, not to everybody.
 func (c Cluster) readable() error {
+	if !exists(ConfPath(c)) {
+		return fmt.Errorf("pgBackRest's config %s is gone (dunvex db pitr enable writes it again, and dunvex db pitr disable turns the archive off)", ConfPath(c))
+	}
 	may := func() error { return AsPostgres("test", "-r", ConfPath(c)).Run() }
 	if may() == nil {
 		return nil
@@ -59,6 +70,17 @@ func (c Cluster) readable() error {
 		return fmt.Errorf("PostgreSQL's user cannot read %s", ConfPath(c))
 	}
 	return nil
+}
+
+// mend has PostgreSQL's user reach what pgBackRest needs: its config, and the repository, where
+// a pgBackRest that root has called leaves files of root's.
+func (c Cluster) mend() error {
+	for _, dir := range []string{RepoPath(c), LogDir + c.suffix()} {
+		if exists(dir) {
+			chown(dir)
+		}
+	}
+	return c.readable()
 }
 
 // stanza has pgBackRest take the database into its archive.
@@ -77,6 +99,9 @@ func (c Cluster) stanza() error {
 
 // kept says whether there is a good backup, for which the WAL is worth keeping.
 func (c Cluster) kept() bool {
+	if !exists(ConfPath(c)) {
+		return false // nor will there be one
+	}
 	info, err := c.PITRInfo()
 	return err != nil || info.From > 0 // nobody can tell: then rather too much of it
 }
@@ -112,19 +137,21 @@ func (c Cluster) drained() bool {
 	return least == 0
 }
 
-// start turns archiving on (PostgreSQL restarts when it was off), checks that the WAL arrives,
-// and takes the backup that a restore starts from. When something fails, PostgreSQL keeps no
-// WAL for the archive, unless it archived until now, for backups that are there.
-func (c *Cluster) start(out io.Writer) (err error) {
-	if err := c.readable(); err != nil {
-		return err
-	}
-	on, kept := c.archives(), c.kept()
+// start turns archiving on, checks that the WAL arrives, and takes the backup that a restore
+// starts from. Where PostgreSQL did not archive until now it has to start again for that: only
+// with restarts. When something fails, PostgreSQL keeps no WAL for the archive, unless it
+// archived until now, for backups that are there, or another pgBackRest is at work.
+func (c *Cluster) start(out io.Writer, restarts bool) (err error) {
+	on, kept, told := c.archives(), exists(ConfPath(*c)), false
 	defer func() {
-		if err != nil && !(on && kept) && c.archives() {
+		if err != nil && !atWork(err) && !(on && kept) && (told || c.archives()) {
 			c.letGo()
 		}
 	}()
+	if err := c.readable(); err != nil {
+		return err
+	}
+	kept = c.kept()
 	if err := c.stanza(); err != nil {
 		return err
 	}
@@ -132,9 +159,13 @@ func (c *Cluster) start(out io.Writer) (err error) {
 	if on && !kept {
 		c.letGo() // no restore needs it, and the check would wait behind it
 	}
+	told = true
 	restart, err := c.archiving()
 	if err != nil {
 		return fmt.Errorf("WAL archiving: %w", err)
+	}
+	if restart && !restarts {
+		return errors.New("PostgreSQL has to start again for it, and dunvex db pitr enable does that")
 	}
 	if restart {
 		fmt.Fprintf(out, "  restarting PostgreSQL %s for WAL archiving ...\n", c)
@@ -205,7 +236,7 @@ func (c Cluster) push() error {
 
 // Archive is how the archiving of the WAL goes.
 type Archive struct {
-	State string    // "on", "fails" (PostgreSQL keeps the WAL), "paused" (it does not), or "": there is none
+	State string    // "on", "fails" (PostgreSQL keeps the WAL), "paused" (it does not), "off" (it was set up, but PostgreSQL does not archive), or "": there is none
 	Since time.Time // when it stopped working
 	Why   string    // and what pgBackRest says about it
 	Waits int64     // how much WAL PostgreSQL keeps for it
@@ -245,9 +276,6 @@ func (c Cluster) Archive(now time.Time) Archive {
 // archive is Archive, and whether the WAL that waits is about to fill the disk (ok: PostgreSQL
 // answers).
 func (c Cluster) archive(now time.Time) (a Archive, full, ok bool) {
-	if !exists(ConfPath(c)) {
-		return a, false, true
-	}
 	says, err := c.Query("postgres", "SELECT pg_is_in_recovery(), extract(epoch FROM pg_postmaster_start_time())::bigint, "+
 		"coalesce(extract(epoch FROM last_archived_time)::bigint, 0), current_setting('archive_command') FROM pg_stat_archiver")
 	f := strings.SplitN(says, "|", 4)
@@ -261,6 +289,9 @@ func (c Cluster) archive(now time.Time) (a Archive, full, ok bool) {
 	case f[3] == paused:
 		return Archive{State: "paused", Free: free}, false, true
 	case !strings.Contains(f[3], "--config="+ConfPath(c)+" "):
+		if exists(ConfPath(c)) {
+			a.State = "off"
+		}
 		return a, false, true
 	}
 	long := func(epoch string) bool {
@@ -280,7 +311,7 @@ func (c Cluster) archive(now time.Time) (a Archive, full, ok bool) {
 func (w *Watch) look(c Cluster, now time.Time) (a Archive, ok bool) {
 	a, full, ok := c.archive(now)
 	switch {
-	case !ok, a.State == "", a.State == "on" && !full:
+	case !ok, a.State == "", a.State == "off", a.State == "on" && !full:
 		return a, ok
 	case a.State == "paused":
 		return w.resume(c, now, a.Free), true
@@ -290,12 +321,12 @@ func (w *Watch) look(c Cluster, now time.Time) (a Archive, ok bool) {
 		return a, true
 	}
 	w.tried = now
-	err := c.readable()
+	err := c.mend()
 	if err == nil && c.kept() {
 		err = c.stanza()
 	}
-	if err == nil && !c.kept() {
-		err = c.start(io.Discard) // no backup needs what waits: it begins from here
+	if !c.kept() {
+		err = c.start(io.Discard, false) // no backup needs what waits: it begins from here
 		a.Begun = err == nil
 	} else {
 		if err == nil || atWork(err) {
@@ -331,12 +362,11 @@ func (w *Watch) resume(c Cluster, now time.Time, free int64) Archive {
 		return a
 	}
 	w.tried = now
-	size, _ := c.Query("postgres", "SELECT sum(pg_database_size(oid))::bigint FROM pg_database")
-	if n, _ := strconv.ParseInt(size, 10, 64); free < n+spare {
-		a.Why = fmt.Sprintf("the disk has no room for a new backup: %s is free, and it takes %s", util.HumanBytes(free), util.HumanBytes(n+spare))
+	if need := c.takes() + spare; free < need {
+		a.Why = fmt.Sprintf("the disk has no room for a new backup: %s is free, and it takes %s", util.HumanBytes(free), util.HumanBytes(need))
 		return a
 	}
-	switch err := c.start(io.Discard); {
+	switch err := c.start(io.Discard, false); {
 	case err == nil:
 		return Archive{State: "on", Free: free, Begun: true}
 	case atWork(err):
@@ -345,6 +375,20 @@ func (w *Watch) resume(c Cluster, now time.Time, free int64) Archive {
 		a.Why = err.Error()
 	}
 	return a
+}
+
+// takes is how much room a new backup needs at most: as much as the last full one, and where
+// there is none as much as the databases.
+func (c Cluster) takes() (size int64) {
+	info, _ := c.PITRInfo()
+	for _, b := range info.Backups {
+		size = max(size, b.Repo)
+	}
+	if size == 0 {
+		all, _ := c.Query("postgres", "SELECT sum(pg_database_size(oid))::bigint FROM pg_database")
+		size, _ = strconv.ParseInt(all, 10, 64)
+	}
+	return size
 }
 
 // atWork says whether pgBackRest did not begin since another one is at work.

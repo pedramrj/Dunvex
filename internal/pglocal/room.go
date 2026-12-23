@@ -31,24 +31,18 @@ func (c Cluster) Room(at int64) error {
 // room is Room for the way that a restore takes there (see way).
 func (c Cluster) room(at int64, set, follow string, info PITRInfo, wal map[string]int64) error {
 	dir := filepath.Join(c.Data, "pg_wal")
-	lie, _ := filepath.Glob(filepath.Join(dir, strings.Repeat("[0-9A-F]", 24)))
-	var size, here int64 // of one segment, and of all that lie there: pgBackRest clears them away
-	for _, f := range lie {
-		if fi, err := os.Stat(f); err == nil {
-			size = fi.Size()
-			here += size
-		}
-	}
+	size, here := c.segment() // pgBackRest clears away what lies there
 	free, ok := freeRoom(dir)
 	i := slices.IndexFunc(info.Backups, func(b PITRBackup) bool { return b.Label == set })
 	if !ok || size == 0 || i < 0 || len(info.Backups[i].first) != 24 {
 		return nil
 	}
 	b := info.Backups[i]
-	segs := c.segments(b, follow, info, wal)
-	if err := c.gap(at, b, segs, size, info, wal); err != nil {
+	line := follows(b, follow)
+	if err := c.gap(at, b, line, size, info, wal); err != nil {
 		return err
 	}
+	segs := c.segments(b, line, line, info, wal)
 	// What it no longer needs it clears away late: seen with up to 4 times max_wal_size there.
 	most := int64(2048) // MB, as Tuning sets it
 	set, _ = c.Query("postgres", "SELECT setting FROM pg_settings WHERE name = 'max_wal_size'")
@@ -63,16 +57,32 @@ func (c Cluster) room(at int64, set, follow string, info PITRInfo, wal map[strin
 		"Make room there, or choose a moment sooner after a backup (dunvex db pitr lists them)", util.HumanBytes(need), dir, util.HumanBytes(free))
 }
 
-// segments are the files of the WAL that a restore from a backup finds on the timeline that it
-// follows, and when each was archived.
-func (c Cluster) segments(b PITRBackup, follow string, info PITRInfo, wal map[string]int64) map[string]int64 {
-	line, err := strconv.ParseUint(follow, 10, 32)
-	if err != nil { // "current"
-		line = b.line
+// segment is how large one of the WAL is, and all that lie there together (0: there is none).
+func (c Cluster) segment() (size, all int64) {
+	lie, _ := filepath.Glob(filepath.Join(c.Data, "pg_wal", strings.Repeat("[0-9A-F]", 24)))
+	for _, f := range lie {
+		if fi, err := os.Stat(f); err == nil {
+			size = fi.Size()
+			all += size
+		}
 	}
+	return size, all
+}
+
+// follows is the timeline that a restore from a backup follows (see way).
+func follows(b PITRBackup, follow string) uint64 {
+	if line, err := strconv.ParseUint(follow, 10, 32); err == nil {
+		return line
+	}
+	return b.line // "current"
+}
+
+// segments are the files of the WAL from a backup on, on the timelines from one to another,
+// and when each was archived.
+func (c Cluster) segments(b PITRBackup, from, to uint64, info PITRInfo, wal map[string]int64) map[string]int64 {
 	segs := map[string]int64{}
 	for folder := range wal {
-		if len(folder) == 16 && timeline(folder) == line && folder[8:] >= b.first[8:16] {
+		if len(folder) == 16 && timeline(folder) >= from && timeline(folder) <= to && folder[8:] >= b.first[8:16] {
 			files, _ := c.files(info.wal + "/" + folder)
 			maps.Copy(segs, files)
 		}
@@ -82,9 +92,9 @@ func (c Cluster) segments(b PITRBackup, follow string, info PITRInfo, wal map[st
 
 // gap says when a restore cannot get to a moment, or could not be undone, since a part of the
 // WAL is not in the archive: PostgreSQL let go of it while that did not work (Watch).
-func (c Cluster) gap(at int64, b PITRBackup, segs map[string]int64, size int64, info PITRInfo, wal map[string]int64) error {
+func (c Cluster) gap(at int64, b PITRBackup, line uint64, size int64, info PITRInfo, wal map[string]int64) error {
 	when := func(t int64) string { return time.Unix(t, 0).Format("2006-01-02 15:04:05 MST") }
-	if from, _ := hole(b.first, at, segs, size); from > 0 {
+	if from, _ := hole(b.first, at, c.segments(b, b.line, line, info, wal), size); from > 0 {
 		next := "after the next backup"
 		for _, n := range info.Backups {
 			if !n.Error && n.Stop > at {
@@ -94,15 +104,23 @@ func (c Cluster) gap(at int64, b PITRBackup, segs map[string]int64, size int64, 
 		}
 		return fmt.Errorf("no restore: the archive has no WAL from %s on until the backup after it, since archiving did not work then. Choose a moment before that, or %s", when(from), next)
 	}
-	set, follow, _ := c.way(math.MaxInt64, 0, info, wal)
-	i := slices.IndexFunc(info.Backups, func(n PITRBackup) bool { return n.Label == set })
-	if i < 0 || len(info.Backups[i].first) != 24 {
-		return nil
-	}
-	if from, _ := hole(info.Backups[i].first, math.MaxInt64, c.segments(info.Backups[i], follow, info, wal), size); from > 0 {
+	if from := c.missing(info, wal, size); from > 0 {
 		return fmt.Errorf("no restore: the archive has no WAL from %s on until it began again, and no backup since, so a restore that fails could not be undone: take a new backup first (dunvex db pitr backup)", when(from))
 	}
 	return nil
+}
+
+// missing is since when the archive lacks a part of the WAL that came after the newest backup
+// (0: it has all of it, or nobody can tell).
+func (c Cluster) missing(info PITRInfo, wal map[string]int64, size int64) int64 {
+	set, follow, _ := c.way(math.MaxInt64, 0, info, wal)
+	i := slices.IndexFunc(info.Backups, func(n PITRBackup) bool { return n.Label == set })
+	if size == 0 || i < 0 || len(info.Backups[i].first) != 24 {
+		return 0
+	}
+	b := info.Backups[i]
+	from, _ := hole(b.first, math.MaxInt64, c.segments(b, b.line, follows(b, follow), info, wal), size)
+	return from
 }
 
 // pause is how long nothing is archived, in seconds, when no segment waits for it any more:
@@ -150,14 +168,29 @@ func inOrder(files map[string]int64) (names []string) {
 }
 
 // hole is where the WAL from a backup to a moment breaks off: when the last segment before that
-// was archived, and the first one after it (0: it does not).
+// was archived, and the first one after it (0: it does not). The numbers of the segments go on
+// from one timeline to the next: segs are those of the one that a restore follows, and of the
+// ones before it, which count up to where that one begins.
 func hole(first string, at int64, segs map[string]int64, size int64) (from, to int64) {
-	last := int64(-1)
-	for _, name := range inOrder(segs) {
-		n, t := nth(name, size), segs[name]
-		if n < nth(first, size) {
-			continue
+	names := inOrder(segs)
+	if len(names) == 0 {
+		return 0, 0
+	}
+	line, begins := timeline(names[len(names)-1]), int64(math.MaxInt64)
+	for _, name := range names {
+		if timeline(name) == line {
+			begins = min(begins, nth(name, size))
 		}
+	}
+	archived := map[int64]int64{}
+	for _, name := range names {
+		if n := nth(name, size); n >= nth(first, size) && (n < begins || timeline(name) == line) {
+			archived[n] = segs[name]
+		}
+	}
+	last := int64(-1)
+	for _, n := range slices.Sorted(maps.Keys(archived)) {
+		t := archived[n]
 		if last >= 0 && n > last+1 {
 			return from, t
 		}
