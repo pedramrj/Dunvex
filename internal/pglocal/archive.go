@@ -30,16 +30,25 @@ const paused = "/bin/true # Dunvex: paused"
 // wait that long).
 var pace = time.Second
 
-// archives says whether PostgreSQL gives its WAL to the archive of Dunvex.
-func (c Cluster) archives() bool {
-	return strings.Contains(c.Setting("archive_command"), "--config="+ConfPath(c)+" ")
+// ours says whether that is the archive_command of Dunvex. Its config is in pgBackRest's own place,
+// which a command of somebody else's may name as well, but not with this stanza.
+func (c Cluster) ours(command string) bool {
+	return strings.Contains(command, "--config="+ConfPath(c)+" ") && strings.Contains(command, " --stanza="+Stanza+" ")
 }
+
+// archives says whether PostgreSQL gives its WAL to the archive of Dunvex.
+func (c Cluster) archives() bool { return c.ours(c.Setting("archive_command")) }
 
 // asked says whether PostgreSQL has been told to give its WAL to the archive of Dunvex, now or
 // from its next start on: that stands in its own file, whatever became of pgBackRest since.
 func (c Cluster) asked() bool {
 	b, _ := os.ReadFile(filepath.Join(c.Data, "postgresql.auto.conf"))
-	return strings.Contains(string(b), "--config="+ConfPath(c)+" ") || strings.Contains(string(b), paused)
+	for line := range strings.Lines(string(b)) {
+		if strings.HasPrefix(line, "archive_command ") && (c.ours(line) || strings.Contains(line, paused)) {
+			return true
+		}
+	}
+	return false
 }
 
 // Paused says whether PostgreSQL keeps no WAL for the archive, since that did not work.
@@ -91,6 +100,10 @@ func (c Cluster) stanza() error {
 	if err != nil && strings.Contains(string(out), "[028]") {
 		// The archive there is that of another database: PostgreSQL was set up anew, or has a
 		// new version. pgBackRest drops the old backups as new ones come.
+		if !c.own() {
+			return fmt.Errorf("%w. The archive there belongs to another database. When another server still uses it, give this one a folder of its own (repo1-path in %s); when it is an earlier one of this server, take it over: sudo -u postgres pgbackrest --config=%s --stanza=%s stanza-upgrade",
+				err, ConfPath(c), ConfPath(c), Stanza)
+		}
 		out, err = c.pgbackrest("stanza-upgrade")
 	}
 	if err != nil && !strings.Contains(string(out), "already exists") {
@@ -99,11 +112,15 @@ func (c Cluster) stanza() error {
 	return nil
 }
 
+// own says whether the archive is in the folder of this server that Dunvex gave it. One in another place,
+// such as a bucket, may be that of another server, which somebody took the config from.
+func (c Cluster) own() bool {
+	conf, _ := os.ReadFile(ConfPath(c))
+	return c.repo() == RepoPath(c) && !regexp.MustCompile(`(?m)^\s*repo([2-9]|\d\d)`).Match(conf)
+}
+
 // kept says whether there is a good backup, for which the WAL is worth keeping.
 func (c Cluster) kept() bool {
-	if !exists(ConfPath(c)) {
-		return false // nor will there be one
-	}
 	info, err := c.PITRInfo()
 	return err != nil || info.From > 0 // nobody can tell: then rather too much of it
 }
@@ -291,7 +308,7 @@ func (c Cluster) archive(now time.Time) (a Archive, full, ok bool) {
 		return a, false, true
 	case f[3] == paused:
 		return Archive{State: "paused", Free: free}, false, true
-	case !strings.Contains(f[3], "--config="+ConfPath(c)+" "):
+	case !c.ours(f[3]):
 		if c.configured() {
 			if a.State = "off"; c.anothers() {
 				a.State = "others"

@@ -201,12 +201,20 @@ func (c Cluster) WritePITRConf() error {
 	}
 	conf := c.conf()
 	if old, err := os.ReadFile(ConfPath(c)); err == nil && c.changed(old) {
+		now := old
 		for _, key := range []string{"pg1-path", "pg1-port"} {
 			line := regexp.MustCompile("(?m)^" + key + "=.*$")
-			old = line.ReplaceAllLiteral(old, []byte(line.FindString(conf)))
+			now = line.ReplaceAllLiteral(now, []byte(line.FindString(conf)))
 		}
-		if err := os.WriteFile(ConfPath(c), old, 0o640); err != nil { // its mode stays as well
-			return err
+		if !bytes.Equal(now, old) { // the key in it may be nowhere else: it is never half there
+			was, err := os.Stat(ConfPath(c))
+			if err == nil {
+				err = util.ReplaceFile(ConfPath(c), now)
+			}
+			if err != nil {
+				return err
+			}
+			os.Chmod(ConfPath(c), was.Mode().Perm())
 		}
 	} else if err := writeOpen(ConfPath(c), []byte(conf)); err != nil {
 		return err
@@ -301,7 +309,7 @@ type PITRBackup struct {
 // PITRInfo is what point-in-time recovery can do now.
 type PITRInfo struct {
 	Backups []PITRBackup `json:"backups"`
-	From    int64        `json:"from"` // the earliest moment a restore can reach (the oldest backup's end)
+	From    int64        `json:"from"` // the earliest moment a restore can reach (the second after the oldest backup's end)
 	Status  string       `json:"status"`
 	WALMin  string       `json:"walMin"`
 	WALMax  string       `json:"walMax"`
@@ -367,7 +375,7 @@ func (c Cluster) PITRInfo() (PITRInfo, error) {
 		info.Backups = append(info.Backups, PITRBackup{Label: b.Label, Type: b.Type, Start: b.Timestamp.Start, Stop: b.Timestamp.Stop,
 			Size: b.Info.Size, Repo: b.Info.Repository.Delta, Error: b.Error, first: b.Archive.Start, line: timeline(b.Archive.Start), end: lsn(b.LSN.Stop)})
 		if !b.Error && (info.From == 0 || b.Timestamp.Stop < info.From) {
-			info.From = b.Timestamp.Stop
+			info.From = b.Timestamp.Stop + 1 // it ended somewhere in that second, and is no use for a moment before that
 		}
 	}
 	sort.Slice(info.Backups, func(i, j int) bool { return info.Backups[i].Stop < info.Backups[j].Stop })
@@ -405,8 +413,10 @@ func (c Cluster) DisablePITR() (kept string, err error) {
 
 // putAway takes pgBackRest's config away, or puts it aside where the owner has changed it.
 func (c Cluster) putAway() (kept string, err error) {
-	old, _ := os.ReadFile(ConfPath(c))
+	old, err := os.ReadFile(ConfPath(c))
 	switch {
+	case err != nil && !errors.Is(err, os.ErrNotExist): // nobody can tell whose it is
+		return "", err
 	case c.theirs():
 		return "", nil
 	case c.changed(old):
@@ -456,10 +466,7 @@ func (c Cluster) BackupTick(now time.Time) (string, error) {
 		return "", err
 	}
 	var lastFull, last int64
-	for _, b := range info.Backups {
-		if b.Error {
-			continue
-		}
+	for _, b := range info.Backups { // also one in which pgBackRest found a damaged page: the next one has it too, and the good ones would go for it
 		if b.Type == "full" && b.Stop > lastFull {
 			lastFull = b.Stop
 		}
@@ -599,7 +606,7 @@ func pick(at int64, backups []PITRBackup, began map[uint64]int64, history func(l
 	var left map[uint64]uint64               // where in the WAL that one left each of those it comes from
 	for i := len(backups) - 1; i >= 0; i-- { // the newest first
 		b := &backups[i]
-		if b.Stop > at || b.Error {
+		if b.Stop >= at || b.Error {
 			continue
 		}
 		if b.line == line {
