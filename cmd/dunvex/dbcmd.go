@@ -90,6 +90,12 @@ func dbTarget(home string) string {
 // devDatabase gives a dev build (-tags devseed) a database without setup.
 var devDatabase func(home string) (string, error)
 
+// again is how long the service waits before it tries to get back from a moment once more.
+var again = time.Minute
+
+// lookFor is how long a database that a restore has put back may be without an answer.
+var lookFor = 2 * time.Minute
+
 // openService opens the database for the service itself (the panel, or a node's
 // agent), and first does the restores that wait for it: those asked for in
 // Settings › Backup, and those of a command that was killed. Other commands
@@ -97,7 +103,7 @@ var devDatabase func(home string) (string, error)
 // database under it.
 func openService(home string) (*store.Store, error) {
 	os.Remove(stoppedMark(home)) // it runs again
-	if pglocal.ReadPending(home) != nil {
+	for pglocal.ReadPending(home) != nil {
 		hold, err := lockWork(home, log.Writer())
 		if err != nil {
 			return nil, err
@@ -105,10 +111,15 @@ func openService(home string) (*store.Store, error) {
 		how, err := momentRestore(home, hold, log.Writer())
 		hold.Close()
 		if err != nil {
-			log.Print("point-in-time recovery: ", err) // openStore waits a while for a PostgreSQL that somebody repairs
-		} else if how.Error+how.Note != "" {
+			log.Print("point-in-time recovery: ", err)
+		}
+		if how != nil && how.Error+how.Note != "" {
 			log.Print("point-in-time recovery: ", how.Error, how.Note)
 		}
+		if !errors.Is(err, errOwed) { // openStore waits a while for a PostgreSQL that somebody repairs
+			break
+		}
+		time.Sleep(again) // the service does not end: an update that has not proven itself yet would be undone for it
 	}
 	if backup.Staged(home) {
 		st, err := openToRestore(home)
@@ -164,9 +175,15 @@ func openStore(home string) (*store.Store, error) {
 	} else if pglocal.Root() && wantsExtras(home) {
 		upgradeLocal(home, dsn, os.Stderr)
 	}
+	p := pglocal.ReadPending(home)
+	if p != nil && p.Line > 0 {
+		if c, ok := pglocal.ForDSN(dsn); ok && c.Unjudged() { // what is there may be thrown away yet
+			return nil, errors.New(unfinishedMoment(p))
+		}
+	}
 	st, err := openWait(dsn)
 	if err != nil {
-		if p := pglocal.ReadPending(home); p != nil {
+		if p != nil {
 			err = fmt.Errorf("%w (%s)", err, unfinishedMoment(p))
 		}
 		return nil, err
@@ -644,6 +661,9 @@ func dbBackup(home, file string) error {
 // all of it, or nothing. A file that cannot be restored is refused before the
 // service stops. noCopy does without the copy of the database as it is.
 func dbRestore(home, file string, noCopy bool) error {
+	if p := pglocal.ReadPending(home); p != nil && p.Line > 0 { // the service brings that to its end first
+		return withoutService(home, func(*os.File) error { return errors.New(unfinishedMoment(p)) })
+	}
 	st, err := openToRestore(home)
 	if why := store.Unusable(err); why != nil {
 		return fmt.Errorf("no restore: the database does not open (%w). dunvex db pitr restore --to <moment> puts it back to a moment from before the damage", why)
@@ -954,13 +974,17 @@ func pitrCmd(home string, args []string, flag func(string) bool, value func(stri
 	if len(args) > 0 {
 		sub = args[0]
 	}
+	p := pglocal.ReadPending(home)
+	if p != nil && p.Line > 0 && (sub == "enable" || sub == "disable" || sub == "backup") { // it needs the archive as it is
+		return errors.New(unfinishedMoment(p))
+	}
 	switch sub {
 	case "status":
 		c, err := localCluster(home)
 		if err != nil {
 			return err
 		}
-		if p := pglocal.ReadPending(home); p != nil {
+		if p != nil {
 			fmt.Println("•", unfinishedMoment(p))
 		}
 		return pitrStatus(c)
@@ -1116,7 +1140,7 @@ func pitrRestore(home, to string, yes bool) error {
 		if cut := pglocal.ReadPending(home); cut != nil && cut.Tries > 0 {
 			// this one replaces one that was cut off: the copy from before that one
 			// is the one from before this one, and what it has put back may do
-			p.Tries, p.Safety, p.NoCopy, p.Line = 1, cut.Safety, cut.NoCopy, cut.Line
+			p.Tries, p.Safety, p.NoCopy, p.Line, p.Back, p.End = 1, cut.Safety, cut.NoCopy, cut.Line, cut.Back, cut.End
 		}
 		if err := p.Save(home); err != nil {
 			return fmt.Errorf("not restored: %w", err)
@@ -1139,14 +1163,21 @@ func pitrRestore(home, to string, yes bool) error {
 
 // unfinishedMoment says what a restore to a moment that waits means.
 func unfinishedMoment(p *pglocal.Pending) string {
-	return fmt.Sprintf("a restore to %s is at work, or was cut off: the service goes on with it when it starts (systemctl start dunvex)",
-		time.Unix(p.To, 0).Format("2006-01-02 15:04:05 MST"))
+	how := "is at work, or was cut off: the service goes on with it"
+	if p.Failed != "" {
+		how = fmt.Sprintf("failed (%s), and the database is not back to what it was before yet: the service goes on with that", p.Failed)
+	}
+	return fmt.Sprintf("a restore to %s %s when it starts (systemctl start dunvex)", time.Unix(p.To, 0).Format("2006-01-02 15:04:05 MST"), how)
 }
+
+// errOwed: PostgreSQL runs, but with a database that is not the panel's.
+var errOwed = errors.New("PostgreSQL runs now with a database that the panel must not work with: the service goes on with it when it starts, or run dunvex db pitr restore again, also with another moment")
 
 // momentRestore does the restore to a moment that waits in home, or goes on with
 // one that was cut off, and says how it went, also to the panel. It waits there
 // until it has come to its end: with an error PostgreSQL has no files to start
-// with, and the next start tries again. Its caller holds the lock (lockWork).
+// with, or runs with a database that nobody may use (errOwed), and the next start
+// tries again. Its caller holds the lock (lockWork).
 func momentRestore(home string, hold *os.File, out io.Writer) (*pitrResult, error) {
 	p := pglocal.ReadPending(home)
 	if p == nil { // the process this one waited for has done it
@@ -1163,6 +1194,12 @@ func momentRestore(home string, hold *os.File, out io.Writer) (*pitrResult, erro
 	if err != nil && ok && c.Unfinished() && p.Begun() {
 		p.Save(home) // with why it failed
 		return nil, fmt.Errorf("%w. PostgreSQL cannot start until a restore goes through: the service tries again when it starts, or run dunvex db pitr restore again, also with another moment", err)
+	}
+	if err != nil && ok && c.Unjudged() && p.Begun() {
+		if err = fromCopy(&c, dsn, p, err, out); c.Unjudged() {
+			p.Save(home)
+			return nil, fmt.Errorf("%w. %w", err, errOwed)
+		}
 	}
 	how := &pitrResult{At: time.Now().Unix(), Target: p.To}
 	if err != nil {
@@ -1209,11 +1246,55 @@ func applyPITR(home, dsn string, c *pglocal.Cluster, p *pglocal.Pending, hold *o
 		}
 		p.Save(home)
 	}
-	err := c.RestorePITR(home, p, hold, out)
+	err := c.RestorePITR(home, p, hold, out, func() (bool, error) { return usable(c, dsn) })
 	if !c.Unfinished() {
 		keepPassword(c, dsn)
 	}
 	return err
+}
+
+// usable is what the panel says to a database that a restore has put back: why it cannot work
+// with it (nil: it can), and whether it is sure of that.
+func usable(c *pglocal.Cluster, dsn string) (sure bool, why error) {
+	for end := time.Now().Add(lookFor); ; time.Sleep(2 * time.Second) {
+		keepPassword(c, dsn)
+		st, err := openWait(dsn)
+		if err == nil {
+			err = st.HasOwner()
+			st.Close()
+		}
+		switch {
+		case errors.Is(err, store.ErrNoOwner):
+			return true, errors.New("nobody had set the panel up by then: it would be empty, and ask for a new owner")
+		case err == nil || !store.Passing(err):
+			return true, err
+		case time.Now().After(end):
+			return false, err
+		}
+	}
+}
+
+// fromCopy puts the copy from before a restore in place of what the restore has left, where the
+// archive has not brought the database from before back however often that was tried (err says why).
+func fromCopy(c *pglocal.Cluster, dsn string, p *pglocal.Pending, err error, out io.Writer) error {
+	if p.Tries <= 2*pglocal.MaxTries || p.Safety == "" {
+		return err
+	}
+	fmt.Fprintln(out, "  !", err)
+	fmt.Fprintln(out, "• The copy from before the restore takes its place:", p.Safety, "...")
+	st, e := store.OpenAsIs(dsn)
+	if e == nil {
+		e = st.PutBack(p.Safety)
+		st.Close()
+	}
+	if e == nil {
+		_, e = usable(c, dsn)
+	}
+	if e != nil {
+		return fmt.Errorf("%w; and the copy from before it does not take its place: %w", err, e)
+	}
+	c.Settle()
+	return fmt.Errorf("%w; the copy from before it is in place now (its analytics are those of that moment)", err)
 }
 
 // copyFor makes the pg_dump copy of the database before a restore to a moment. damage

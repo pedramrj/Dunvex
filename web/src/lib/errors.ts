@@ -50,13 +50,17 @@ const anywhere: Rule[] = [
 
 const rules: Rule[] = [
   ...anywhere,
-  // putting a backup back
+  // putting a backup back, or going back to a moment (these three first: the reason follows in them)
+  [/the copy from before it is in place now/i, () => ({ k: "errMomentCopy", fix: "errMomentCopyFix" })],
+  [/back to what it was before, but not with all of it/i, () => ({ k: "errMomentPartly", fix: "errMomentPartlyFix" })],
+  [/^the panel cannot use the database as it was at that moment/i, () => ({ k: "errMomentUnusable", fix: "errMomentUnusableFix" })],
   [/the database from before could not be put back(.*there is no copy of it)?/i, (m) => ({ k: "errNotPutBack", fix: m[1] ? "errNotPutBackNoCopy" : "errNotPutBackFix" })],
   [/files of the backup could not be taken out again/i, () => ({ k: "errFilesStay", fix: "errRestoreCutOffFix" })],
   [/^no restore: the database is damaged/i, () => ({ k: "errDamaged", fix: "errDamagedFix" })],
   [/^choose an earlier moment: at this one too, the database is damaged/i, () => ({ k: "errStillDamaged", fix: "errStillDamagedFix" })],
   [/^there is no copy of the database from before this restore/i, () => ({ k: "errNoCopy" })],
   [/^no restore: the replay of the WAL up to that moment needs about (.+?) more on the disk of .+, and (.+?) is free/i, (m) => ({ k: "errPitrRoom", fix: "errPitrRoomFix", v: { need: m[1], free: m[2] } })],
+  [/^no restore: going back to what the database is now, if the restore fails, needs about (.+?) more on the disk of .+, and (.+?) is free/i, (m) => ({ k: "errPitrRoom", fix: "errPitrRoomBackFix", v: { need: m[1], free: m[2] } })],
   [/^no restore: the archive has no WAL from (.+?) on until the backup after it/i, (m) => ({ k: "errPitrHole", fix: "errPitrHoleFix", v: { from: m[1] } })],
   [/^no restore: the archive has no WAL from .+? on until it began again/i, () => ({ k: "errPitrNoWayBack", fix: "errPitrNoWayBackFix" })],
   [/this is a backup of (.+?), not of Dunvex: bring its (\d+) users/i, (m) => ({ k: "errOtherPanel", fix: "errOtherPanelFix", v: { panel: m[1] }, n: { n: m[2] } })],
@@ -67,7 +71,7 @@ const rules: Rule[] = [
   [/the panel does not run as root on Linux here/i, () => ({ k: "errPitrRoot" })],
   [/the database is not on this server: its own server keeps its backups/i, () => ({ k: "errPitrElsewhere" })],
   [/(pg_\w+) is not installed on this server/i, (m) => ({ k: "errPgTool", fix: "errPgToolFix", v: { core: m[1] } })],
-  [/WAL archiving (?:fails now|does not work)/i, () => ({ k: "errPitrArchive", fix: "errPitrArchiveTry" })],
+  [/WAL archiving (?:fails now|does not work)|the archive does not say which backup leads/i, () => ({ k: "errPitrArchive", fix: "errPitrArchiveTry" })],
   [/PostgreSQL \S+ (?:stopped while it replayed the WAL|does not answer after the restore)/i, () => ({ k: "errPitrReplay", fix: "errPitrReplayFix" })],
   [/^no restore: /i, () => ({ k: "errRestoreNotBegun", fix: "errRestoreNotBegunFix" })],
   [/the restore was (?:interrupted|cut off) (\d+) times/i, (m) => ({ k: "errRestoreCutOff", fix: "errRestoreCutOffFix", n: { n: m[1] } })],
@@ -118,11 +122,16 @@ export function readable(raw: string, lang: Lang, about?: ErrAbout): Readable {
   return find(rules, raw, lang, about);
 }
 
+/** The sentence and what to do about it, as one text. */
+export function whole(r: Readable, lang: Lang): string {
+  return r.text + (r.fix ? (lang === "zh" ? "。" : ". ") + r.fix : "");
+}
+
 /** What a message or a prompt says: the errors any action can end in, in lang. Another text
  *  stays as it is: it may be one of the page's. */
 export function said(text: string, lang: Lang): string {
   const r = find(anywhere, text, lang);
-  return r.known ? r.text + (r.fix ? (lang === "zh" ? "。" : ". ") + r.fix : "") : text;
+  return r.known ? whole(r, lang) : text;
 }
 
 function find(list: Rule[], raw: string, lang: Lang, about?: ErrAbout): Readable {

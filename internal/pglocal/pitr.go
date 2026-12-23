@@ -7,6 +7,7 @@ package pglocal
 // WAL after the older one) are kept.
 
 import (
+	"cmp"
 	_ "embed"
 	"encoding/json"
 	"errors"
@@ -24,6 +25,7 @@ import (
 	"time"
 
 	"github.com/pedramrj/dunvex/internal/show"
+	"github.com/pedramrj/dunvex/internal/util"
 )
 
 //go:embed pitr.go
@@ -454,20 +456,22 @@ func (c Cluster) files(folder string) (map[string]int64, error) {
 // in the folder of the WAL (nothing: then the backups alone say which timelines
 // there are). last says that the moment may be from after the last change on that
 // timeline, when the database was down: from then on, or up to slack seconds before the
-// last of its WAL was archived.
-func (c Cluster) way(at, slack int64, info PITRInfo, wal map[string]int64) (set, follow string, last bool) {
+// last of its WAL was archived. An error says why nobody can tell.
+func (c Cluster) way(at, slack int64, info PITRInfo, wal map[string]int64) (set, follow string, last bool, err error) {
 	began, newest := map[uint64]int64{}, uint64(0)
 	for name, t := range wal {
 		if strings.HasSuffix(name, ".history") {
 			began[timeline(name)], newest = t, max(newest, timeline(name))
 		}
 	}
+	var unread error
 	b, line := pick(at, info.Backups, began, func(line uint64) string {
-		out, _ := c.ask("repo-get", fmt.Sprintf("%s/%08X.history", info.wal, line))
+		out, err := c.ask("repo-get", fmt.Sprintf("%s/%08X.history", info.wal, line))
+		unread = err
 		return string(out)
 	})
 	if b == nil {
-		return "", "", false
+		return "", "", false, unread
 	}
 	follow = "current" // the one of the backup
 	if b.line != line {
@@ -477,7 +481,7 @@ func (c Cluster) way(at, slack int64, info PITRInfo, wal map[string]int64) (set,
 		stopped, err := c.lastWAL(line, info, wal)
 		last = err == nil && at >= stopped-slack
 	}
-	return b.Label, follow, last
+	return b.Label, follow, last, nil
 }
 
 // lastWAL is when the last segment of a timeline was archived (0: there is none).
@@ -583,12 +587,16 @@ func ParseTarget(s string) (time.Time, error) {
 // archived WAL up to the moment, and becomes a primary on a new timeline. What it
 // undid stays within reach of a later one (pick).
 //
-// It is all or nothing. One that fails half way is undone, from the same
-// archive; with an error the cluster is what it was, unless it is Unfinished:
-// then that failed too. One that was cut off (p, kept in home, counts them) goes
-// on with the files it left. hold is the lock its caller holds: pgBackRest, which
-// goes on by itself when this process is killed, keeps it until it is done.
-func (c *Cluster) RestorePITR(home string, p *Pending, hold *os.File, out io.Writer) error {
+// It is all or nothing. One that fails half way is undone, from the same archive,
+// and so is one with whose database the panel cannot work; with an error the
+// cluster is what it was, unless it is Unfinished or Unjudged: then that is still
+// to be done, and p says so. look is what the panel says to a database that came
+// back: why it cannot use it (nil: it can), and whether it is sure of that, for a
+// database that does not answer yet may still be a good one. A restore that was
+// cut off (p, kept in home, counts them) goes on with the files it left. hold is
+// the lock its caller holds: pgBackRest, which goes on by itself when this process
+// is killed, keeps it until it is done.
+func (c *Cluster) RestorePITR(home string, p *Pending, hold *os.File, out io.Writer, look func() (sure bool, why error)) error {
 	if !c.PITREnabled() {
 		return errors.New("point-in-time recovery is not set up here (dunvex db pitr enable)")
 	}
@@ -601,7 +609,7 @@ func (c *Cluster) RestorePITR(home string, p *Pending, hold *os.File, out io.Wri
 	if goesOn {
 		fmt.Fprintln(out, "• Its files are back already: PostgreSQL goes on from them ...")
 	}
-	if goesOn || p.Line > 0 && !c.Unfinished() && c.restored("") { // or those of the one that this one replaces
+	if goesOn || p.Line > 0 && c.Unjudged() { // or those of the one that this one replaces
 		err = c.replay()
 	}
 	switch {
@@ -615,21 +623,66 @@ func (c *Cluster) RestorePITR(home string, p *Pending, hold *os.File, out io.Wri
 	default:
 		err = c.restoreTo(home, p, when, out)
 	}
-	if err != nil && c.Unfinished() && p.Begun() {
-		fmt.Fprintln(out, "  !", err)
-		fmt.Fprintln(out, "• The database goes back to what it was before ...")
-		if e := c.putBack(c.back()...); e != nil {
-			p.Failed = err.Error()
-			return fmt.Errorf("%w; and going back to what it was failed too: %w", err, e)
-		}
-	} else if err != nil && c.Ctl("start") == nil { // it may have been stopped for it
+	undo, unusable := err != nil && c.Unfinished() && p.Begun(), false
+	if err != nil && !undo && c.Ctl("start") == nil { // it may have been stopped for it
 		c.Online = true
 	}
-	// the recovery settings pgBackRest wrote must not reach a later standby, nor
-	// pass for those of a later restore
+	if c.Unjudged() {
+		sure, why := true, fmt.Errorf("the look at it was cut off %d times (the service or the server stopped in the middle of it)", p.Tries-1)
+		if p.Failed != "" || p.Tries <= 2*MaxTries {
+			fmt.Fprintln(out, "• Can the panel work with it? ...")
+			sure, why = look()
+		}
+		switch {
+		case why == nil && p.Failed != "" && err != nil: // the way back had come to its end before it was cut off
+			err = c.isBack(p, err)
+		case why == nil:
+		case !sure && p.Failed == "" && p.Tries < 2*MaxTries:
+			return fmt.Errorf("the database does not answer after the restore: %w", why)
+		default:
+			if err == nil {
+				err = fmt.Errorf("the panel cannot use the database as it was at that moment: %w", why)
+			}
+			undo, unusable, c.dead = true, true, !sure
+			p.Failed, p.Tries = err.Error(), max(p.Tries, MaxTries) // from here on there is only the way back
+			p.Save(home)
+		}
+	}
+	if undo {
+		fmt.Fprintln(out, "  !", err)
+		fmt.Fprintln(out, "• The database goes back to what it was before ...")
+		if e := c.putBack(c.back(p, unusable)...); e != nil {
+			p.Failed = err.Error()
+			if !c.Unfinished() && c.Ctl("start") == nil {
+				c.Online = true
+			}
+			return fmt.Errorf("%w; and going back to what it was failed too: %w", err, e)
+		}
+		err = c.isBack(p, err)
+	}
+	c.Settle()
+	return err
+}
+
+// Settle ends a restore: the recovery settings that pgBackRest wrote must not reach a later
+// standby, nor pass for those of a later restore.
+func (c Cluster) Settle() {
 	c.PSQL("postgres", "ALTER SYSTEM RESET restore_command;\nALTER SYSTEM RESET recovery_target_time;\n"+
 		"ALTER SYSTEM RESET recovery_target_action;\nALTER SYSTEM RESET recovery_target_timeline;\nSELECT pg_reload_conf();\n")
-	return err
+}
+
+// isBack adds to why a restore failed that the database is what it was before it. PostgreSQL
+// takes a segment that the archive cannot give for the end of the WAL, and is content with
+// that: where the new timeline left the old one before the last change on it, some of it is
+// missing.
+func (c Cluster) isBack(p *Pending, err error) error {
+	b, _ := os.ReadFile(filepath.Join(c.Data, "pg_wal", fmt.Sprintf("%08X.history", c.line())))
+	rows := strings.Split(strings.TrimSpace(string(b)), "\n")
+	last := strings.Fields(rows[len(rows)-1]) // the timeline before, the place, why
+	if p.End != "" && len(last) > 1 && last[0] == strconv.FormatUint(p.Line, 10) && lsn(last[1]) < lsn(p.End) {
+		return fmt.Errorf("%w. The database is back to what it was before, but not with all of it: the archive did not give its last changes. A restore to right before this one tries that again (dunvex db pitr restore)", err)
+	}
+	return fmt.Errorf("%w. The database is back to what it was before", err)
 }
 
 // StartingPoint takes the differential backup after a restore: a later one starts
@@ -651,6 +704,10 @@ func (c Cluster) Unfinished() bool {
 	return c.lost || !exists(filepath.Join(c.Data, "global", "pg_control")) || exists(filepath.Join(c.Data, "recovery.signal"))
 }
 
+// Unjudged says whether PostgreSQL has the files of a restore, and nobody has said yet that they
+// will do (Settle): until then nobody but the restore may work with that database.
+func (c Cluster) Unjudged() bool { return !c.Unfinished() && c.restored("") }
+
 // restored says whether pgBackRest was done with the files, for this moment ("": for any):
 // its settings are there then, until PostgreSQL has replayed the WAL.
 func (c Cluster) restored(when string) bool {
@@ -666,6 +723,7 @@ func (c Cluster) restored(when string) bool {
 // one that was cut off (PostgreSQL does not start with those, and the WAL up to
 // then was archived before it), and over damaged ones.
 func (c *Cluster) restoreTo(home string, p *Pending, when string, out io.Writer) error {
+	end := ""
 	switch {
 	case c.Unfinished():
 		c.dead = !p.Begun()
@@ -674,7 +732,7 @@ func (c *Cluster) restoreTo(home string, p *Pending, when string, out io.Writer)
 		fmt.Fprintln(out, "• Archiving the WAL up to now ...")
 		// a change after the moment: the replay stops at the first one, and it fails
 		// where the WAL has none
-		c.Query("postgres", "SELECT txid_current()")
+		end, _ = c.Query("postgres", "SELECT pg_current_wal_lsn() FROM txid_current()")
 		if err := c.CheckArchive(); err != nil {
 			if _, e := c.Query("postgres", "SELECT 1"); e == nil || p.NoCopy == "" {
 				return fmt.Errorf("WAL archiving does not work, so no restore: %w", err)
@@ -704,9 +762,11 @@ func (c *Cluster) restoreTo(home string, p *Pending, when string, out io.Writer)
 	if p.NoCopy != "" {
 		slack += ArchiveTimeout
 	}
-	set, follow, last := c.way(p.To, int64(slack/time.Second), info, wal)
+	set, follow, last, err := c.way(p.To, int64(slack/time.Second), info, wal)
 	switch {
 	case set != "":
+	case err != nil:
+		return fmt.Errorf("no restore: the archive does not say which backup leads to that moment: %w", err)
 	case info.From == 0:
 		return errors.New("there is no backup to restore from yet")
 	case p.To < info.From:
@@ -719,15 +779,24 @@ func (c *Cluster) restoreTo(home string, p *Pending, when string, out io.Writer)
 			return err
 		}
 	}
-	if p.Line == 0 || !c.Unfinished() {
-		if p.Line = c.line(); p.Line == 0 { // PostgreSQL is down: it was on the newest one
-			p.Line = info.newest(wal)
+	line, back := p.Line, p.Back
+	if line == 0 || !c.Unfinished() && !c.restored("") { // else what is there is not what it was
+		if line, back = c.line(), nil; line == 0 { // PostgreSQL is down: it was on the newest one
+			line = info.newest(wal)
 		}
-		if err := p.Save(home); err != nil {
+	} else {
+		end = p.End
+	}
+	if len(back) == 0 { // looked for before anything is touched
+		if back, err = c.wayBack(line, info, wal, out); err != nil {
 			return fmt.Errorf("no restore: %w", err)
 		}
-		c.was = p.Line
 	}
+	p.Line, p.Back, p.End = line, back, end
+	if err := p.Save(home); err != nil {
+		return fmt.Errorf("no restore: %w", err)
+	}
+	c.was = p.Line
 	args := []string{"--set=" + set, "--target-timeline=" + follow}
 	fmt.Fprintf(out, "• PostgreSQL %s stops: restoring backup %s and replaying the WAL to %s ...\n", c, set, when)
 	err = c.putBack(append(args, "--type=time", "--target="+when, "--target-action=promote")...)
@@ -750,22 +819,65 @@ func (c Cluster) waiting() bool {
 // it was on (else of the newest one), from a backup that leads there. pgBackRest by
 // itself takes the newest backup, and that may be one of the part that an earlier
 // restore undid; and PostgreSQL the newest timeline, which may be one that the
-// restore to be undone has begun.
-func (c Cluster) back() []string {
-	args := []string{"--type=default"}
-	if info, err := c.PITRInfo(); err == nil {
-		if wal, err := c.files(info.wal); err == nil {
-			for name := range wal {
-				if c.was > 0 && timeline(name) > c.was {
-					delete(wal, name)
-				}
-			}
-			if set, follow, _ := c.way(math.MaxInt64, 0, info, wal); set != "" {
-				args = append(args, "--set="+set, "--target-timeline="+follow)
-			}
+// restore to be undone has begun, and is the one of the moment where the panel
+// cannot use that (unusable).
+func (c Cluster) back(p *Pending, unusable bool) []string {
+	way := p.Back
+	if len(way) == 0 { // begun by a version that did not note it, or the archive could not be listed
+		if info, err := c.PITRInfo(); err == nil {
+			wal, _ := c.files(info.wal)
+			way, _, _, _ = c.leads(p.Line, info, wal)
 		}
 	}
-	return args
+	if len(way) == 0 && unusable && p.Line > 0 {
+		way = []string{"--target-timeline=" + strconv.FormatUint(p.Line, 10)}
+	}
+	return append([]string{"--type=default"}, way...)
+}
+
+// leads finds the backup that leads to the end of a timeline (0: of the newest one), and how much
+// room on the disk it takes to get there. None is no error where the archive cannot be listed:
+// pgBackRest finds one by itself.
+func (c Cluster) leads(line uint64, info PITRInfo, wal map[string]int64) (way []string, need, free int64, err error) {
+	if wal == nil {
+		return nil, 0, 0, nil
+	}
+	upTo := map[string]int64{}
+	for name, t := range wal {
+		if line == 0 || timeline(name) <= line {
+			upTo[name] = t
+		}
+	}
+	info.Backups = slices.DeleteFunc(slices.Clone(info.Backups), func(b PITRBackup) bool { return line > 0 && b.line > line })
+	set, follow, _, err := c.way(math.MaxInt64, 0, info, upTo)
+	if set == "" {
+		return nil, 0, 0, cmp.Or(err, errors.New("no backup leads to what the database is now"))
+	}
+	need, free = c.needs(math.MaxInt64, set, follow, info, upTo)
+	return []string{"--set=" + set, "--target-timeline=" + follow}, need, free, nil
+}
+
+// wayBack is how the database gets back to the end of its timeline, should the restore fail. That
+// may take the WAL of a whole day, and where the disk has no room for it the panel would stay
+// down: a small backup right before the restore makes it short.
+func (c Cluster) wayBack(line uint64, info PITRInfo, wal map[string]int64, out io.Writer) ([]string, error) {
+	way, need, free, err := c.leads(line, info, wal)
+	if err == nil && need <= free || c.dead || c.Unfinished() || !c.Online {
+		return way, nil
+	}
+	fmt.Fprintln(out, "• A small backup first: the way back is short then, should the restore fail ...")
+	if err := c.Backup("incr"); err != nil {
+		return nil, fmt.Errorf("the backup right before it failed, and without one the disk has no room for the way back: %w", err)
+	}
+	if info, err = c.PITRInfo(); err != nil {
+		return nil, err
+	}
+	wal, _ = c.files(info.wal)
+	if way, need, free, err = c.leads(line, info, wal); err == nil && need > free {
+		err = fmt.Errorf("going back to what the database is now, if the restore fails, needs about %s more on the disk of %s, and %s is free: make room there",
+			util.HumanBytes(need), filepath.Join(c.Data, "pg_wal"), util.HumanBytes(free))
+	}
+	return way, err
 }
 
 // putBack has pgBackRest put the cluster's files back, and PostgreSQL replay the

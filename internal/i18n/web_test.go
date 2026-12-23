@@ -308,6 +308,47 @@ func TestWebListJoins(t *testing.T) {
 	}
 }
 
+// How a restore went reaches the panel in the words of the server's log: the page knows them.
+func TestRestoreOutcomesHaveTexts(t *testing.T) {
+	texts, _ := englishTexts(t)
+	b, err := os.ReadFile(webSrc + "/lib/errors.ts")
+	if err != nil {
+		t.Fatal(err)
+	}
+	type rule struct {
+		re  *regexp.Regexp
+		key string
+	}
+	var rules []rule
+	for _, m := range regexp.MustCompile(`(?m)^  \[/(.+)/(i?), .*?\bk: "(\w+)"`).FindAllStringSubmatch(string(b), -1) {
+		re, err := regexp.Compile(strings.Replace("(?"+m[2]+")", "(?)", "", 1) + m[1])
+		if err != nil {
+			t.Fatal(err)
+		}
+		rules = append(rules, rule{re, m[3]})
+	}
+	if len(rules) < 40 {
+		t.Fatalf("only %d rules found: has their form changed?", len(rules))
+	}
+	const unusable = "the panel cannot use the database as it was at that moment: "
+	for raw, want := range map[string]string{
+		unusable + "nobody had set the panel up by then: it would be empty, and ask for a new owner. The database is back to what it was before":                                             "errMomentUnusable",
+		unusable + "cannot use the database postgres://dunvex:xxxxx@127.0.0.1:5432/dunvex: dial tcp 127.0.0.1:5432: connect: connection refused. The database is back to what it was before": "errMomentUnusable",
+		unusable + "nobody had set the panel up by then. The database is back to what it was before, but not with all of it: the archive did not give its last changes.":                     "errMomentPartly",
+		"pgbackrest restore: exit status 82: No space left on device. The database is back to what it was before, but not with all of it: the archive did not give its last changes.":        "errMomentPartly",
+		unusable + "nobody had set the panel up by then; and going back to what it was failed too: pgbackrest restore: exit status 50; the copy from before it is in place now, without":     "errMomentCopy",
+		"no restore: going back to what the database is now, if the restore fails, needs about 1.2 GB more on the disk of /var/lib/postgresql/17/main/pg_wal, and 300 MB is free: make room": "errPitrRoom",
+		"no restore: the replay of the WAL up to that moment needs about 1.2 GB more on the disk of /var/lib/postgresql/17/main/pg_wal, and 300 MB is free: PostgreSQL would stop half way.": "errPitrRoom",
+		"no restore: the archive does not say which backup leads to that moment: pgbackrest repo-get: exit status 41":                                                                        "errPitrArchive",
+		"no restore: the backup right before it failed, and without one the disk has no room for the way back: pgbackrest backup: exit status 82":                                            "errRestoreNotBegun",
+	} {
+		i := slices.IndexFunc(rules, func(r rule) bool { return r.re.MatchString(raw) })
+		if i < 0 || rules[i].key != want || texts[want] == "" {
+			t.Errorf("rule %d, want %s with a text: %s", i, want, raw)
+		}
+	}
+}
+
 // What an import leaves behind, and what it warns about, reaches the panel
 // as a code: every code has its text, so the owner never sees a bare one.
 func TestImportCodesHaveTexts(t *testing.T) {
