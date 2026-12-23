@@ -1221,13 +1221,13 @@ func unfinishedMoment(p *pglocal.Pending) string {
 	return fmt.Sprintf("a restore to %s %s when it starts (systemctl start dunvex)", time.Unix(p.To, 0).Format("2006-01-02 15:04:05 MST"), how)
 }
 
-// errOwed: PostgreSQL runs, but with a database that is not the panel's.
-var errOwed = errors.New("PostgreSQL runs now with a database that the panel must not work with: the service goes on with it when it starts, or run dunvex db pitr restore again, also with another moment")
+// errOwed: PostgreSQL can start, but with a database that is not the panel's.
+var errOwed = errors.New("PostgreSQL has a database now that the panel must not work with: the service goes on with it when it starts, or run dunvex db pitr restore again, also with another moment")
 
 // momentRestore does the restore to a moment that waits in home, or goes on with
 // one that was cut off, and says how it went, also to the panel. It waits there
 // until it has come to its end: with an error PostgreSQL has no files to start
-// with, or runs with a database that nobody may use (errOwed), and the next start
+// with, or has a database that nobody may use (errOwed), and the next start
 // tries again. Its caller holds the lock (lockWork).
 func momentRestore(home string, hold *os.File, out io.Writer) (*pitrResult, error) {
 	p := pglocal.ReadPending(home)

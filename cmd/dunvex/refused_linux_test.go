@@ -52,20 +52,61 @@ func TestARefusedMomentTouchesNothing(t *testing.T) {
 	}
 }
 
-// Nor is a database put back when pgBackRest does not begin at all: another one is at work.
+// Nor is a database put back when pgBackRest does not begin at all: another one is at work. Nor one with
+// which PostgreSQL does not start any more, or lets nobody in: its files stay what they are, and the panel
+// does not ask for them again by itself.
 func TestAPgBackRestThatDoesNotBeginTouchesNothing(t *testing.T) {
-	for _, left := range byHand {
+	for state, get := range map[string]func(m *momentServer, p *pglocal.Pending){
+		"it runs":           func(*momentServer, *pglocal.Pending) {},
+		"it does not start": func(m *momentServer, _ *pglocal.Pending) { m.down("x") },
+		"it lets nobody in": func(m *momentServer, p *pglocal.Pending) { m.put("deaf", ""); p.NoCopy = "it lets nobody in" },
+	} {
+		for i, left := range append([]string{""}, byHand...) {
+			m, p := newMomentServer(t), &pglocal.Pending{}
+			m.put("data/postgresql.auto.conf", left)
+			m.put("at-begin", "echo 'ERROR: [050]: unable to acquire lock on file' >&2; exit 50\n")
+			get(m, p)
+			control := m.read("data/global/pg_control")
+			p.To = m.to
+			p.Save(m.home)
+			out, err := m.run("service")
+			if err != nil || !strings.Contains(out, "unable to acquire lock") || strings.Contains(out, "back to what it was") {
+				t.Errorf("%s, %d: %v\n%s", state, i, err, out)
+			}
+			if ways, now := m.ways(), m.read("data/global/pg_control"); ways != "time full current" || now != control {
+				t.Errorf("%s, %d: the control file is %q, and the ways:\n%s", state, i, now, ways)
+			}
+			if set := m.read("data/postgresql.auto.conf"); state != "it runs" && set != strings.TrimSpace(left) {
+				t.Errorf("%s, %d: PostgreSQL's settings are\n%s", state, i, set)
+			}
+			if state != "it runs" { // it does not answer, so those of the one by hand stay
+				m.put("data/postgresql.auto.conf", "")
+			}
+			if state != "it does not start" { // that one has no panel to say it to
+				m.ended("unable to acquire lock")
+			} else if p := pglocal.ReadPending(m.home); p != nil {
+				t.Errorf("%s, %d: it still waits: %+v", state, i, p)
+			}
+			m.whole()
+		}
+	}
+}
+
+// The disk is full: neither do the settings of the one by hand go out of PostgreSQL's, nor can the restore
+// be noted. It has not begun then.
+func TestARestoreThatCannotBeNotedTouchesNothing(t *testing.T) {
+	for i, left := range byHand {
 		m := newMomentServer(t)
 		m.put("data/postgresql.auto.conf", left)
-		m.put("at-begin", "echo 'ERROR: [050]: unable to acquire lock on file' >&2; exit 50\n")
 		(&pglocal.Pending{To: m.to}).Save(m.home)
-		if out, err := m.run("service"); err != nil {
-			t.Errorf("%v\n%s", err, out)
+		m.put("always-check", "mkdir -p $H/pitr.pending.part; touch $S/full\n")
+		out, _ := m.run("service")
+		if !strings.Contains(out, "no restore: ") || strings.Contains(out, "back to what it was") {
+			t.Errorf("%d:\n%s", i, out)
 		}
-		if ways := m.ways(); ways != "time full current" {
-			t.Errorf("the ways:\n%s", ways)
+		if ways, did := m.ways(), m.did(); ways != "" || strings.Contains(did, "pg stop") {
+			t.Errorf("%d: it did\n%s\nand restored\n%s", i, did, ways)
 		}
-		m.ended("unable to acquire lock")
 		m.whole()
 	}
 }

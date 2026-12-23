@@ -662,7 +662,8 @@ func ParseTarget(s string) (time.Time, error) {
 // cluster is what it was, unless it is Unfinished or Unjudged: then that is still
 // to be done, and p says so. (One that is refused may come after one that nobody had
 // judged yet. When that was a good one the cluster stays there, and the error says so.
-// Where pgBackRest has not begun for either, nothing is touched.) look is what the panel says to a database that came
+// Where pgBackRest has not begun for either, nothing is touched, but for the settings that a
+// restore by hand has left long ago.) look is what the panel says to a database that came
 // back: why it cannot use it (nil: it can), and whether it is sure of that, for a
 // database that does not answer yet may still be a good one. A restore that was
 // cut off (p, kept in home, counts them) goes on with the files it left. hold is
@@ -903,14 +904,19 @@ func (c *Cluster) restoreTo(home string, p *Pending, when string, out io.Writer)
 	if p.Line == 0 && c.wrote(ofRestore) { // of one that somebody made by hand, long ago: from here on they say what this one has left
 		c.Settle()
 	}
+	was := p.Line
 	p.Line, p.Back, p.End, p.AtEnd, p.Failed = line, back, end, false, ""
 	if err := p.Save(home); err != nil {
+		p.Line = was
 		return fmt.Errorf("no restore: %w", err)
 	}
 	c.was = p.Line
 	args := []string{"--set=" + set, "--target-timeline=" + follow}
 	fmt.Fprintf(out, "• PostgreSQL %s stops: restoring backup %s and replaying the WAL to %s ...\n", c, set, when)
 	if err := c.fetch(append(args, "--type=time", "--target="+when, "--target-action=promote")...); err != nil {
+		if !c.Unfinished() { // pgBackRest has not begun: the files are what they were, and so are their settings
+			p.Line = was
+		}
 		return err
 	}
 	if err = c.replay(); err != nil && last && !c.lost {

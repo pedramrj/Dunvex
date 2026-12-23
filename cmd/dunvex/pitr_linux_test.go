@@ -74,7 +74,8 @@ esac`,
 case "$q" in
 *pg_is_in_recovery*) [ -e $S/data/recovery.signal ] && echo t || echo f ;;
 *pg_control_checkpoint*) cat $S/data/global/pg_control ;;
-*'ALTER SYSTEM RESET'*) : >$S/left; while IFS= read -r l; do case "$q" in *"RESET ${l%% =*};"*) ;; *) echo "$l" >>$S/left ;; esac; done <$S/data/postgresql.auto.conf
+*'ALTER SYSTEM RESET'*) [ ! -e $S/full ] || { echo 'No space left on device' >&2; exit 1; }
+	: >$S/left; while IFS= read -r l; do case "$q" in *"RESET ${l%% =*};"*) ;; *) echo "$l" >>$S/left ;; esac; done <$S/data/postgresql.auto.conf
 	cat $S/left >$S/data/postgresql.auto.conf ;;
 *max_wal_size*) [ ! -e $S/max_wal_size ] || cat $S/max_wal_size ;;
 *pg_current_wal_lsn*) [ ! -e $S/lsn ] || cat $S/lsn ;;
