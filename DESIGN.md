@@ -379,8 +379,9 @@ meters for CPU, memory and disk, block columns and areas for traffic. Only glyph
 every Linux terminal (box drawing, block elements, the bullet). Ten sections on the number keys
 (1–9, 0), a command palette, and an action menu on every user (link and QR, renew, add data, reset
 usage, on/off, delete). Three panes from 64 columns and 18 rows up; a phone gets one page at a time,
-and whatever changes something takes a second tap. `DUNVEX_TUI_SHOTS=<folder> go test ./cmd/dunvex
--run TestTUIShots` writes every screen for a visual check.
+and whatever changes something takes a second tap. From 64 columns up no width cuts the menu's own
+words: with less room a text has a shorter form or goes on in a second row. `DUNVEX_TUI_SHOTS=<folder>
+go test ./cmd/dunvex -run TestTUIShots` writes every screen for a visual check.
 
 ## Do's and Don'ts
 

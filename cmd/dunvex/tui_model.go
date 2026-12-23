@@ -49,19 +49,22 @@ var sections = []struct{ icon, name string }{
 	{"", "Live logs"}, {"", "Backups"}, {"", "Service"}, {"", "Network"}, {"", "Login & QR"},
 }
 
-type serviceAction struct{ key, name, desc string }
+type serviceAction struct {
+	key, name string
+	desc      []string // what it does, the fullest text first; serviceDesc has those of the others
+}
 
 // Every action has a letter: pressing it in the Service section runs it, no arrows needed.
 var serviceActions = []serviceAction{
-	{"r", "Restart service", "restart dunvex and its cores"},
-	{"u", "Update Dunvex", "download the latest release"},
-	{"c", "Update cores", "fresh Xray and sing-box"},
-	{"p", "Change panel port", "move the panel to another port"},
-	{"a", "Reset admin login", "new username and password (turns 2FA off)"},
-	{"b", "Back up now", "copy the database to /root"},
-	{"m", "Menu at SSH login", "open this menu when root logs in over SSH"},
-	{"d", "Database", "PostgreSQL: its state, and moving an old data.db into it"},
-	{"x", "Uninstall", "remove Dunvex (the database is backed up)"},
+	{"r", "Restart service", []string{"restart dunvex and its cores", "and its cores"}},
+	{"u", "Update Dunvex", []string{"download the latest release", "latest release"}},
+	{"c", "Update cores", []string{"fresh Xray and sing-box", "Xray, sing-box"}},
+	{"p", "Change panel port", []string{"move the panel to another port", "to another port"}},
+	{"a", "Reset admin login", []string{"new username and password (turns 2FA off)", "new name and password, 2FA off", "turns 2FA off"}},
+	{"b", "Back up now", []string{"copy the database to /root", "a copy in /root"}},
+	{"m", "Menu at SSH login", nil},
+	{"d", "Database", nil},
+	{"x", "Uninstall", []string{"remove Dunvex (the database is backed up)", "remove Dunvex, keep a backup", "keeps a backup"}},
 }
 
 // ---------------------------------------------------------------- data
@@ -1021,10 +1024,10 @@ func (m *model) contentKey(s string) tea.Cmd {
 			if m.logOff > 0 {
 				m.logOff--
 			}
-		case "pgup":
-			m.logOff += 10
+		case "pgup": // a page, whatever its lines take
+			m.logOff += m.logFits(len(m.logs)-1-m.logOff, -1)
 		case "pgdown":
-			m.logOff = max(0, m.logOff-10)
+			m.logOff = max(0, m.logOff-m.logFits(len(m.logs)-m.logOff, 1))
 		case "end", "G":
 			m.logOff = 0
 		}
