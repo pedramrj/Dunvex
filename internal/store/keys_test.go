@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 // New keys change all that lets a user in, and nothing else. A field that comes to User later
@@ -77,6 +78,70 @@ func TestAnEndedLinkStaysEndedOverAClosing(t *testing.T) {
 				t.Errorf("%s: %s ended at %d, want ended: %v (%v)", first, link, since, ended, err)
 			}
 		}
+	}
+}
+
+// New keys come while somebody opens an old link: it leads to the keys from before, or to
+// nobody, and never to the new ones.
+func TestAnOldLinkWhileTheKeysChange(t *testing.T) {
+	st, bring, _ := aliasBook(t)
+	ali := &User{Name: "ali", UUID: "a", SubToken: "a"}
+	bring("one", Imported{User: ali, Alias: "old", Marks: []string{"ali"}})
+	tx, err := st.DB.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(`LOCK TABLE users IN ACCESS EXCLUSIVE MODE`); err != nil {
+		t.Fatal(err)
+	}
+	type found struct {
+		u     *User
+		since int64
+		err   error
+	}
+	link := make(chan found, 1)
+	go func() {
+		u, since, err := st.UserByAlias("one", "old")
+		link <- found{u, since, err}
+	}()
+	for n, i := 0, 0; n == 0; i++ { // until it wants to read the user
+		if time.Sleep(20 * time.Millisecond); i > 500 {
+			t.Fatal("it does not come to the user")
+		}
+		st.DB.QueryRow(`SELECT count(*) FROM pg_locks WHERE NOT granted AND database=(SELECT oid FROM pg_database WHERE datname=current_database())`).Scan(&n)
+	}
+	for _, q := range []string{`UPDATE users SET uuid='new' WHERE id=?`, `UPDATE sub_aliases SET since=1000, renewed=1000 WHERE user_id=?`} {
+		if _, err := tx.Exec(q, ali.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	if got := <-link; got.err != nil || got.u.UUID == "new" != (got.since == 1000) {
+		t.Errorf("the link leads to the keys %q, and is ended at %d (%v)", got.u.UUID, got.since, got.err)
+	}
+}
+
+// The clock of the old panel was ahead when it ended a link, or that of this server was once:
+// new keys do not open it again. And who was deleted meanwhile gets none.
+func TestNewKeysOpenNothing(t *testing.T) {
+	st, bring, _ := aliasBook(t)
+	ahead := time.Now().Add(24 * time.Hour).UnixMilli()
+	ali := &User{Name: "ali", UUID: "a", SubToken: "a"}
+	bring("one", Imported{User: ali, Alias: "old", Since: ahead, Marks: []string{"ali"}})
+	if err := st.NewKeys(ali); err != nil {
+		t.Fatal(err)
+	}
+	if _, since, err := st.UserByAlias("one", "old"); err != nil || since != ahead {
+		t.Errorf("links from before %d open him, want %d (%v)", since, ahead, err)
+	}
+	if err := st.DeleteUser(ali.ID); err != nil {
+		t.Fatal(err)
+	}
+	if was := *ali; !errors.Is(st.NewKeys(ali), ErrNotFound) || !reflect.DeepEqual(was, *ali) {
+		t.Errorf("he is deleted, and has new keys: %+v", ali)
 	}
 }
 

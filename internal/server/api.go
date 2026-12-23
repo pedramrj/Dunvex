@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -811,7 +812,10 @@ func (s *Server) regenerateUser(w http.ResponseWriter, r *http.Request) {
 	if u == nil {
 		return
 	}
-	if err := s.St.NewKeys(u); err != nil {
+	if err := s.St.NewKeys(u); errors.Is(err, store.ErrNotFound) {
+		fail(w, 404, "user not found")
+		return
+	} else if err != nil {
 		fail(w, 500, err.Error())
 		return
 	}
