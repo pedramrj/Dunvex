@@ -128,6 +128,7 @@ func (c *Cluster) start(out io.Writer) (err error) {
 	if err := c.stanza(); err != nil {
 		return err
 	}
+	kept = kept && c.kept() // the archive may have been that of another database until now
 	if on && !kept {
 		c.letGo() // no restore needs it, and the check would wait behind it
 	}
@@ -290,13 +291,13 @@ func (w *Watch) look(c Cluster, now time.Time) (a Archive, ok bool) {
 	}
 	w.tried = now
 	err := c.readable()
+	if err == nil && c.kept() {
+		err = c.stanza()
+	}
 	if err == nil && !c.kept() {
 		err = c.start(io.Discard) // no backup needs what waits: it begins from here
 		a.Begun = err == nil
 	} else {
-		if err == nil {
-			err = c.stanza()
-		}
 		if err == nil || atWork(err) {
 			err = c.push()
 		}
