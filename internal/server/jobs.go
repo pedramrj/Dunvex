@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/pedramrj/dunvex/internal/jobs"
+	"github.com/pedramrj/dunvex/internal/pglocal"
 )
 
 // nodeUpdateJob is a server to bring to the panel's version.
@@ -30,6 +31,7 @@ func (s *Server) JobList(tick func()) ([]jobs.Periodic, []jobs.Task) {
 		{Name: "guard.lists", Every: time.Hour, RunOnStart: true, Run: func(context.Context) error { s.Mgr.GuardCheck(); return nil }},
 		{Name: "series.minute", Every: time.Minute, Run: func(context.Context) error { return s.SeriesMinute() }},
 		{Name: "series.prune", Every: 6 * time.Hour, RunOnStart: true, Run: func(context.Context) error { return s.St.PruneSeries() }},
+		{Name: "pitr.watch", Every: pglocal.ArchiveTimeout, Timeout: time.Hour, RunOnStart: true, Run: s.PITRWatch},
 		{Name: "pitr.schedule", Every: time.Hour, Timeout: 6 * time.Hour, RunOnStart: true, Run: s.PITRTick},
 		{Name: "notify.tick", Every: time.Minute, Run: func(context.Context) error { s.NoticeTick(); return nil }},
 	}
@@ -49,7 +51,7 @@ func (s *Server) JobList(tick func()) ([]jobs.Periodic, []jobs.Task) {
 			}
 			err := c.Backup(j.Type)
 			if err != nil {
-				s.St.Log("settings", "the %s point-in-time backup failed: %v", j.Type, err)
+				s.St.Log("backup", "the %s point-in-time backup failed: %v", j.Type, err)
 			}
 			return err
 		},
@@ -118,8 +120,10 @@ func (s *Server) RunSeries(stop <-chan struct{}) {
 				s.St.PruneSeries()
 				pruned = time.Now()
 			}
-			if time.Now().Minute() == 7 { // hourly: a point-in-time backup when one is due
+			if m := time.Now().Minute(); m == 7 { // hourly: a point-in-time backup when one is due
 				go s.PITRTick(context.Background())
+			} else if m%5 == 0 {
+				go s.PITRWatch(context.Background())
 			}
 		}
 	}
