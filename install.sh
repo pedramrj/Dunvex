@@ -16,6 +16,7 @@
 #   An update from a version on SQLite sets PostgreSQL up and moves data.db into it before the new
 #   binary takes over; when that fails, nothing changes and the old version keeps running.
 set -euo pipefail
+umask 022 # apt, PostgreSQL and pgBackRest read, as users of their own, what is written here; the secret files have their own mode
 
 # the database choice is the installer's: the dunvex binary reads DUNVEX_DB as an address
 DB_CHOICE="${DUNVEX_DB:-}"
@@ -1715,6 +1716,16 @@ copy_data() { # copy_data file: data.db is whole only while nothing writes to it
   return 1
 }
 
+stop_archive() { # nobody clears the archive of point-in-time recovery away any more: nothing goes there from now on
+  local port
+  port=$(sed -nE 's#^postgres(ql)?://[^/]*@(127\.0\.0\.1|localhost)(:([0-9]+))?/.*#p\4#p' "$HOME_DIR/db.dsn")
+  [ -n "$port" ] || return 0 # the database is elsewhere
+  port=${port#p}
+  as_postgres() { runuser -u postgres -- psql -X -q -p "${port:-5432}" "$@"; }
+  [[ "$(as_postgres -t -A -c "SHOW archive_command")" == *" --stanza=dunvex "* ]] || return 0
+  as_postgres -c "ALTER SYSTEM SET archive_command = '/bin/true'" -c "ALTER SYSTEM SET archive_mode = 'off'" -c "SELECT pg_reload_conf()"
+}
+
 do_uninstall() {
   MODE_LABEL="removing dunvex"
   banner
@@ -1728,6 +1739,7 @@ do_uninstall() {
     TASK_NOTE="$backup" task BACKUP "save database" copy_data "$backup"
   else STEP_N=$((STEP_N + 1)); step_ok BACKUP "save database" "nothing to save"; fi
   task STOP "stop service" bash -c "systemctl disable --now dunvex >/dev/null 2>&1 || true; rm -f '$UNIT' /etc/sysctl.d/99-dunvex.conf /etc/profile.d/dunvex.sh; systemctl daemon-reload"
+  [ ! -f "$HOME_DIR/db.dsn" ] || stop_archive >>"$LOG" 2>&1 || true
   task WIPE "remove files" rm -rf "$HOME_DIR" "$BIN"
   finale_uninstall "$backup"
 }

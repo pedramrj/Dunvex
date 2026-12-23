@@ -75,6 +75,7 @@ func loginMenuOn(home string) error {
 			return err
 		}
 	}
+	os.Chmod(loginMenuScript, 0o644) // every user's shell reads it, also when a strict umask wrote it
 	if err := os.Remove(loginMenuOffMarker(home)); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}

@@ -36,6 +36,7 @@ var conPrograms = map[string]string{
 	"iptables":     `:`,
 	"ufw":          `exit 1`,
 	"firewall-cmd": `exit 1`,
+	"runuser":      `echo "runuser $*" >>"$W/calls"; case "$*" in *'SHOW archive_command'*) cat "$W/archives" 2>/dev/null ;; esac`,
 	"systemctl":    `echo "systemctl $*" >>"$W/calls"`,
 	"mktemp":       `[[ " ${FAIL:-} " != *" tmp "* ]] || [ "$1" != -d ] || { echo "mktemp: failed to create directory: No space left on device" >&2; exit 1; }; exec /usr/bin/mktemp "$@"`,
 	"head":         `[[ " ${FAIL:-} " != *" full "* ]] || [ "$1" != -c ] || { echo "head: write error: No space left on device" >&2; exit 1; }; exec /usr/bin/head "$@"`,
@@ -59,6 +60,7 @@ db)
     if fails backup; then echo "pg_dump: error: connection to server failed" >&2; exit 1; fi
     echo dump >"$3"; exit 0
   fi
+  umask >"$W/umask"
   echo "• Installing PostgreSQL ..."
   say '@ pglocal.go InstallPackages' '| func InstallPackages(role string, out io.Writer) error {' '|   return Apt("install", "postgresql")' '| }'
   say '+ pglocal.go Later' '| func Later() {' '|   if written := "` + conLater + `"; len(written) > 0 {' '|     return' '|   }' '| }'
@@ -332,6 +334,7 @@ type conRun struct {
 	mute   bool                      // the terminal never answers
 	late   time.Duration             // its answers take this long
 	untold bool                      // no signal says that the connection is broken
+	strict bool                      // the shell keeps new files to their owner
 	words  []string                  // looked for on the whole screen while it is there
 	during func(s *conTerm, tty int) // asked after every piece
 }
@@ -366,6 +369,9 @@ func conInstall(t *testing.T, dir string, o conRun) (*conTerm, error) {
 	c := exec.Command("bash", append([]string{filepath.Join(dir, "install.sh")}, o.args...)...)
 	if o.untold {
 		c.Args = append([]string{"bash", "-c", `trap '' HUP; exec bash "$0" "$@"`}, c.Args[1:]...)
+	}
+	if o.strict {
+		c.Args = append([]string{"bash", "-c", `umask 077; exec bash "$0" "$@"`}, c.Args[1:]...)
 	}
 	c.Stdin, c.Stdout, c.Stderr = line, line, line
 	c.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: true}
@@ -907,6 +913,29 @@ func TestInstallerPassesThePasswordOn(t *testing.T) {
 	}
 }
 
+// PostgreSQL, apt and pgBackRest read, as users of their own, what the installer and its programs
+// write: a shell that keeps new files to their owner must not close that to them. What is secret
+// stays closed.
+func TestInstallerIsNotAsStrictAsItsShell(t *testing.T) {
+	t.Parallel()
+	dir := conWorld(t)
+	if s, err := conInstall(t, dir, conRun{w: 80, h: 24, key: true, strict: true}); err != nil {
+		t.Fatalf("%v\n%s", err, s.text())
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, "umask")); strings.TrimSpace(string(b)) != "0022" {
+		t.Errorf("its programs run with umask %s", b)
+	}
+	for name, want := range map[string]os.FileMode{"home": 0o700, "home/install-info.txt": 0o600, "bin/dunvex": 0o755} {
+		fi, err := os.Stat(filepath.Join(dir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := fi.Mode().Perm(); got != want {
+			t.Errorf("%s is %o, want %o", name, got, want)
+		}
+	}
+}
+
 // Without the screen a step goes on too when the connection breaks.
 func TestInstallerLinesLoseTheirConnection(t *testing.T) {
 	t.Parallel()
@@ -955,6 +984,48 @@ func TestUninstallCopiesFirst(t *testing.T) {
 			copied, stopped := strings.Index(string(b), "db backup"), strings.Index(string(b), "systemctl disable")
 			if err != nil || copied < 0 || stopped < copied || there == nil {
 				t.Errorf("%v, still there: %v\n%s\n%s", err, there == nil, b, s.text())
+			}
+		})
+	}
+}
+
+// PostgreSQL stays, and nobody clears the archive of its WAL away any more: so nothing goes there
+// from then on, whatever version is taken off. An archive of the owner's own goes on.
+func TestUninstallEndsTheArchive(t *testing.T) {
+	t.Parallel()
+	const own = "pgbackrest --config=/etc/pgbackrest/dunvex-17-main.conf --stanza=dunvex archive-push %p"
+	for _, c := range []struct{ name, dsn, archives, port string }{
+		{"on", "postgres://dunvex:Se-cret_1@127.0.0.1:5433/dunvex?sslmode=disable", own, "5433"},
+		{"the usual port", "postgres://dunvex:x@localhost/dunvex", own, "5432"},
+		{"off", "postgres://dunvex:x@127.0.0.1:5432/dunvex?sslmode=disable", "(disabled)", ""},
+		{"somebody else's", "postgres://dunvex:x@127.0.0.1:5432/dunvex?sslmode=disable", "wal-g wal-push %p", ""},
+		{"a database elsewhere", "postgres://dunvex:x@203.0.113.9:5432/dunvex", own, ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			dir := conWorld(t)
+			if s, err := conInstall(t, dir, conRun{w: 80, h: 24, key: true}); err != nil {
+				t.Fatalf("%v\n%s", err, s.text())
+			}
+			os.WriteFile(filepath.Join(dir, "home", "db.dsn"), []byte(c.dsn+"\n"), 0o600)
+			os.WriteFile(filepath.Join(dir, "archives"), []byte(c.archives+"\n"), 0o644)
+			calls := filepath.Join(dir, "calls")
+			os.Remove(calls)
+			if s, err := conInstall(t, dir, conRun{w: 80, h: 24, key: true, args: []string{"uninstall"}}); err != nil {
+				t.Fatalf("%v\n%s", err, s.text())
+			}
+			b, _ := os.ReadFile(calls)
+			var changed string
+			for _, l := range strings.Split(string(b), "\n") {
+				if strings.Contains(l, "ALTER SYSTEM") {
+					changed += l
+				}
+			}
+			if c.port == "" && changed != "" {
+				t.Errorf("it changed %s", changed)
+			}
+			if c.port != "" && (!strings.Contains(changed, "-p "+c.port+" ") || !strings.Contains(changed, "archive_command = '/bin/true'") || !strings.Contains(changed, "archive_mode = 'off'") || !strings.Contains(changed, "pg_reload_conf")) {
+				t.Errorf("the archive goes on:\n%s", b)
 			}
 		})
 	}

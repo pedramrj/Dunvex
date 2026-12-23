@@ -35,6 +35,15 @@ func TestLoginMenu(t *testing.T) {
 		t.Fatalf("not valid shell: %v %s", err, out)
 	}
 
+	// the shell of every user reads it at login, also when a strict one wrote it
+	os.Chmod(loginMenuScript, 0o600)
+	if err := loginMenuCmd(home, []string{"on"}); err != nil {
+		t.Fatal(err)
+	}
+	if fi, err := os.Stat(loginMenuScript); err != nil || fi.Mode().Perm() != 0o644 {
+		t.Errorf("the script is closed to other users: %v %v", fi.Mode(), err)
+	}
+
 	if err := loginMenuCmd(home, []string{"off"}); err != nil {
 		t.Fatal(err)
 	}

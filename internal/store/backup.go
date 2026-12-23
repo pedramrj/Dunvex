@@ -87,6 +87,10 @@ func (s *Store) dumpTables(path string, tables []string) error {
 	}
 	tmp := path + ".part"
 	os.Remove(tmp)
+	// pg_dump would open a new file to every user of the server, and every key is in it
+	if err := os.WriteFile(tmp, nil, 0o600); err != nil {
+		return err
+	}
 	args := []string{"--format=custom", "--no-owner", "--no-privileges", "--file=" + tmp}
 	for _, t := range tables {
 		args = append(args, "--table=public."+t)
