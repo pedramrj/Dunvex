@@ -380,8 +380,11 @@ every Linux terminal (box drawing, block elements, the bullet). Ten sections on 
 (1–9, 0), a command palette, and an action menu on every user (link and QR, renew, add data, reset
 usage, on/off, delete). Three panes from 64 columns and 18 rows up; a phone gets one page at a time,
 and whatever changes something takes a second tap. From 64 columns up no width cuts the menu's own
-words: with less room a text has a shorter form or goes on in a second row. `DUNVEX_TUI_SHOTS=<folder>
-go test ./cmd/dunvex -run TestTUIShots` writes every screen for a visual check.
+words: with less room a text has a shorter form or goes on in a second row. A page that is higher than
+its pane scrolls: a heavier part of the frame's right edge shows where the rows in view stand, and the
+lower edge how many are out of sight and which keys bring them. A box gives up its empty rows before it
+scrolls, and a frame with nothing out of sight stays plain. `DUNVEX_TUI_SHOTS=<folder> go test
+./cmd/dunvex -run TestTUIShots` writes every screen for a visual check.
 
 ## Do's and Don'ts
 

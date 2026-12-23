@@ -990,12 +990,11 @@ func (p *page) window(room int) int {
 	if p.end {
 		return max(0, len(p.lines)-room)
 	}
-	top := *p.top
+	chosen := [2]int{}
 	if p.sel >= 0 && p.sel < len(p.items) {
-		it := p.items[p.sel]
-		top = min(max(top, it[1]-room), it[0])
+		chosen = p.items[p.sel]
 	}
-	return max(0, min(top, len(p.lines)-room))
+	return inView(*p.top, chosen[0], chosen[1], room, len(p.lines))
 }
 
 // spot is a part of the screen and what a tap on it does.
@@ -1098,6 +1097,7 @@ func (m *model) settle() {
 		if m.toast != "" && time.Since(m.toastAt) > 6*time.Second { // it came while this was a page
 			m.toast = ""
 		}
+		m.settlePanes()
 		return
 	}
 	m.userSel = max(0, min(m.userSel, len(m.visibleUsers())-1))
