@@ -24,9 +24,10 @@ func Dirs(home string) map[string]string {
 	return map[string]string{DirCerts: filepath.Join(home, "certs"), DirReceipts: filepath.Join(home, "receipts"), DirSupport: filepath.Join(home, "support")}
 }
 
-// withDB hands the backup's database to f as a file.
-func (u *Unpacked) withDB(f func(path string) error) error {
-	dir, err := os.MkdirTemp("", store.RestoreTemp)
+// withDB hands the backup's database to f as a file, in a temporary folder whose
+// name begins with temp.
+func (u *Unpacked) withDB(temp string, f func(path string) error) error {
+	dir, err := os.MkdirTemp("", temp)
 	if err != nil {
 		return err
 	}
@@ -40,14 +41,14 @@ func (u *Unpacked) withDB(f func(path string) error) error {
 
 // Check says whether the backup can be restored (see store.CheckBackup). It
 // changes nothing.
-func (u *Unpacked) Check(st *store.Store) error { return u.withDB(st.CheckBackup) }
+func (u *Unpacked) Check(st *store.Store) error { return u.withDB(store.CheckTemp, st.CheckBackup) }
 
 // restore puts the backup in place of the database (database is the store's way to do
-// that) and the folders of a panel: all of it, or (on any error) nothing. list keeps on
-// the disk what goes into the folders, before the first file does.
-func (u *Unpacked) restore(database func(string, func() error) ([]store.TableCount, error), dirs map[string]string, list func([]placed) error) (counts []store.TableCount, err error) {
+// that, temp its RestoreTemp) and the folders of a panel: all of it, or (on any error)
+// nothing. list keeps on the disk what goes into the folders, before the first file does.
+func (u *Unpacked) restore(temp string, database func(string, func() error) ([]store.TableCount, error), dirs map[string]string, list func([]placed) error) (counts []store.TableCount, err error) {
 	var ps []placed
-	err = u.withDB(func(path string) (err error) {
+	err = u.withDB(temp, func(path string) (err error) {
 		counts, err = database(path, func() (err error) {
 			if ps, err = placing(u.Files, dirs, time.Now()); err == nil {
 				err = list(ps)
@@ -243,7 +244,7 @@ func doStaged(home string, st *store.Store) *Outcome {
 	}
 	var back error
 	if sg.Tries > 1 { // the start before this one died in the middle
-		left, _ := filepath.Glob(filepath.Join(os.TempDir(), store.RestoreTemp+"*"))
+		left, _ := filepath.Glob(filepath.Join(os.TempDir(), st.RestoreTemp()+"*"))
 		for _, dir := range left {
 			os.RemoveAll(dir)
 		}
@@ -290,7 +291,7 @@ func (sg *staged) restore(home string, st *store.Store) ([]store.TableCount, err
 	if sg.Safety == NoCopy {
 		database = st.RestoreWithoutCopy
 	}
-	return up.restore(database, Dirs(home), func(ps []placed) error {
+	return up.restore(st.RestoreTemp(), database, Dirs(home), func(ps []placed) error {
 		sg.Files = ps
 		return sg.save(home)
 	})

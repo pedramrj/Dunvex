@@ -126,7 +126,7 @@ func TestRestoreBundleIsAllOrNothing(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := up.restore(st.RestoreFileThen, Dirs(home), unlisted); err == nil || !strings.Contains(err.Error(), c.want) {
+		if _, err := up.restore(st.RestoreTemp(), st.RestoreFileThen, Dirs(home), unlisted); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: %v", c.name, err)
 		}
 		untouched(t, c.name, st, home)
@@ -140,7 +140,7 @@ func TestRestoreBundleIsAllOrNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	untouched(t, "only checked", st, home)
-	if _, err := up.restore(st.RestoreFileThen, Dirs(home), unlisted); err != nil {
+	if _, err := up.restore(st.RestoreTemp(), st.RestoreFileThen, Dirs(home), unlisted); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := st.UserByName("theirs"); err != nil || countAdmins(st) != 1 {
@@ -233,7 +233,7 @@ func TestARetryCleansUpAfterTheKilledStart(t *testing.T) {
 	for _, v := range []string{"TMPDIR", "TMP", "TEMP"} {
 		t.Setenv(v, tmp)
 	}
-	left := filepath.Join(tmp, "dunvex-restore-1")
+	left := filepath.Join(tmp, st.RestoreTemp()+"1")
 	for _, killed := range []bool{false, true} {
 		os.MkdirAll(left, 0o700)
 		os.WriteFile(filepath.Join(left, "before.dump"), []byte("the whole database"), 0o600)
@@ -248,6 +248,49 @@ func TestARetryCleansUpAfterTheKilledStart(t *testing.T) {
 		if _, err := os.Stat(left); errors.Is(err, os.ErrNotExist) != killed {
 			t.Errorf("after a killed start: %v, the folder: %v", killed, err)
 		}
+	}
+}
+
+// Everything on a server shares one temporary folder. A start that tries again
+// removes what its own killed one left there, and nothing that somebody else is at
+// work on: another panel that restores, or the check of a backup.
+func TestARetryLeavesTheOthersAtWork(t *testing.T) {
+	st, home := myPanel(t)
+	other, theirs := myPanel(t)
+	tmp := t.TempDir()
+	for _, v := range []string{"TMPDIR", "TMP", "TEMP"} {
+		t.Setenv(v, tmp)
+	}
+	backup := bundleOf(t, oldPanel(t, theirOwner, theirUser))
+	up, err := Unpack(backup, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	retry := func(during string) {
+		t.Helper()
+		inUse, _ := filepath.Glob(filepath.Join(tmp, "dunvex-*"))
+		if len(inUse) == 0 {
+			t.Fatalf("%s: no folder of its own to be seen", during)
+		}
+		Stage(home, backup, "monday.tar", "")
+		begin(home)
+		if o := RestoreStaged(home, st); o == nil || o.Error != "" {
+			t.Errorf("%s: %+v", during, o)
+		}
+		for _, dir := range inUse {
+			if fs, _ := os.ReadDir(dir); len(fs) == 0 {
+				t.Errorf("%s: a retry of another panel removed %s", during, filepath.Base(dir))
+			}
+		}
+	}
+	if _, err := up.restore(other.RestoreTemp(), other.RestoreFileThen, Dirs(theirs), func([]placed) error { retry("in the middle of a restore"); return nil }); err != nil {
+		t.Error(err)
+	}
+	if err := up.withDB(store.CheckTemp, func(string) error { retry("while a backup is checked"); return nil }); err != nil {
+		t.Error(err)
+	}
+	if left, _ := os.ReadDir(tmp); len(left) != 0 {
+		t.Errorf("left behind: %v", left)
 	}
 }
 

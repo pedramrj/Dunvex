@@ -8,6 +8,7 @@ package store
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -182,9 +183,19 @@ var (
 	ErrNewer = errors.New("this backup was made by a newer Dunvex: update this one first")
 )
 
-// RestoreTemp begins the names of the temporary folders a restore works in.
-// They hold copies of the database; one that is killed leaves them behind.
-const RestoreTemp = "dunvex-restore-"
+// RestoreTemp begins the names of the temporary folders that a restore into this
+// database works in. They hold copies of the database; one that is killed leaves
+// them behind, and the start that tries again removes them. Everything on the
+// server shares the place they are in: with a name of its own for each database,
+// a retry leaves alone what another panel is at work on.
+func (s *Store) RestoreTemp() string {
+	sum := sha256.Sum256([]byte(s.Where()))
+	return fmt.Sprintf("dunvex-restore-%x-", sum[:4])
+}
+
+// CheckTemp begins the name of the temporary folder in which a backup is only
+// checked: that waits for no other restore, so a retry leaves it alone too.
+const CheckTemp = "dunvex-check-"
 
 // ErrNotPutBack is the one failure a restore cannot undo: the backup was in,
 // could not be used, and the database from before did not go back either (the
@@ -201,7 +212,7 @@ func (s *Store) CheckBackup(path string) error {
 		return err
 	}
 	if lite {
-		db, done, err := openSQLiteCopy(path)
+		db, done, err := openSQLiteCopy(path, CheckTemp)
 		if err != nil {
 			return err
 		}
@@ -482,7 +493,7 @@ func (s *Store) restoreFile(path string, then func() error, copied bool) ([]Tabl
 	}
 	// pg_restore commits before the tables are brought up to this version:
 	// this copy is the way back from there
-	dir, err := os.MkdirTemp("", RestoreTemp)
+	dir, err := os.MkdirTemp("", s.RestoreTemp())
 	if err != nil {
 		return nil, err
 	}

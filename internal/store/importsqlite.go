@@ -32,10 +32,10 @@ type ImportResult struct {
 // ErrNotEmpty is returned when an import would land on data.
 var ErrNotEmpty = errors.New("the database already holds Dunvex data")
 
-// openSQLiteCopy opens a copy of a SQLite file (with its write-ahead log);
-// done closes and deletes it.
-func openSQLiteCopy(path string) (db *sql.DB, done func(), err error) {
-	tmp, err := os.MkdirTemp("", RestoreTemp)
+// openSQLiteCopy opens a copy of a SQLite file (with its write-ahead log), in a
+// temporary folder whose name begins with temp; done closes and deletes it.
+func openSQLiteCopy(path, temp string) (db *sql.DB, done func(), err error) {
+	tmp, err := os.MkdirTemp("", temp)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -113,7 +113,7 @@ func (s *Store) ImportSQLite(path string, wipe bool) (ImportResult, error) {
 // mayLackOwner).
 func (s *Store) importSQLite(path string, wipe, own bool, then func() error) (ImportResult, error) {
 	var res ImportResult
-	lite, done, err := openSQLiteCopy(path)
+	lite, done, err := openSQLiteCopy(path, s.RestoreTemp())
 	if err != nil {
 		return res, err
 	}
