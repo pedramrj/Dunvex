@@ -27,6 +27,19 @@ says why: set on the user, by a tag, detected from where the subscription was fe
 default. **Edit › User's country** sets it by hand; *Automatic* leaves it to the panel. The user's details show it
 too. See [COUNTRIES.md](COUNTRIES.md#a-users-country-a-relays-country).
 
+## New keys
+
+When a user's link has come into other hands, open the user and press **New keys**. They get a new subscription link and
+new keys for every protocol, WireGuard and AmneziaWG too, and all they had before ends: the link, the links of the panel
+they came from, and every config. Send them the new link. An app that is connected at that moment may stay connected
+until it connects again, and on a server with a WireGuard inbound Xray starts again for the change.
+
+A Telegram chat that was linked with the old link stays linked, and the page of an old order goes on showing the user's
+link, the new one too. If somebody else had the old link, send the new one another way.
+
+Up to v1.46.0, **New keys** left the WireGuard key and the links of the old panel as they were: press it again for
+everybody it was meant for.
+
 ## Filters
 
 Under the status tabs on the **Users** page:

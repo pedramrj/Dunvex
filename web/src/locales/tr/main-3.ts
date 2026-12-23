@@ -209,7 +209,7 @@ export default {
   open: "Aç",
   copyLink: "Bağlantıyı kopyala",
   deleted: "Silindi",
-  regenerateHint: "Kullanıcının abonelik bağlantısı ve anahtarları değişir; eski yapılandırmalar çalışmayı bırakır.",
+  newKeysHint: "Kullanıcı yeni bir abonelik bağlantısı ve yeni anahtarlar alır; şu an elindekilerin hepsi çalışmaz olur: bağlantı, eski panelin bağlantısı da dahil, ve tüm yapılandırmalar. Ona yeni bağlantıyı gönderin. Şu anda bağlı olan bir uygulama, yeniden bağlanana kadar bağlı kalabilir.",
   activity: "Etkinlik",
   skipToContent: "İçeriğe geç",
   last6min: "son 6 dk",

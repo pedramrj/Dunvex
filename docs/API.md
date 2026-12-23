@@ -58,7 +58,7 @@ Role: **R** any admin (resellers see only their own users), **A** admin or owner
 | PUT | `/users/{id}` | R | Change a user (limit, expiry, protocols, note, `"region":"RU"` for the user's country with `""` to find it by itself…) |
 | DELETE | `/users/{id}` | R | Delete a user |
 | POST | `/users/{id}/reset` | R | Reset the user's usage |
-| POST | `/users/{id}/regenerate` | R | New UUID, password and subscription link |
+| POST | `/users/{id}/regenerate` | R | New keys for every protocol and a new subscription link. All from before ends, also the links of an old panel (see [USERS.md](USERS.md#new-keys)) |
 | GET | `/users/{id}/usage` | R | Hourly usage history |
 | GET | `/users/{id}/configs` | R | Share links and subscription address |
 | GET | `/presets` | A | Every protocol preset and its fields |

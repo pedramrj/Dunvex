@@ -22,13 +22,15 @@ var aliasTables = []string{
 	`CREATE INDEX IF NOT EXISTS sub_aliases_user ON sub_aliases(user_id)`,
 }
 
-// The sources in sub_aliases of what is not a link. The last two are followed by
+// The sources in sub_aliases of what is not a link. Joined and Lent are followed by
 // the source they are about: people who are a user here only because the owner
-// said so, and about whom he may say otherwise once its links are closed.
+// said so, and about whom he may say otherwise once its links are closed. ended
+// is followed by the user.
 const (
 	Marks  = "marks"   // what an imported user is known by when their old panel's backup comes again
 	Joined = "joined:" // the marks of such people (of no source: its links are closed, or never came in)
 	Lent   = "lent:"   // their links that opened nobody before
+	ended  = "ended:"  // those of them that new keys had ended, once that source is closed
 )
 
 // Imported is one user brought over from another panel: the user, the key its
@@ -227,7 +229,8 @@ func (s *Store) AliasesOf(userID int64) map[string]string {
 
 // CloseAliases ends the old links of a source (its users stay). The source closed
 // keeps whose they were, so that the next backup finds these people again, but
-// not who had one only because the owner said so: that he can take back now.
+// not who had one only because the owner said so: that he can take back now. Such
+// a link does not come to life again by that, where new keys had ended it.
 func (s *Store) CloseAliases(source, closed string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -236,6 +239,11 @@ func (s *Store) CloseAliases(source, closed string) error {
 		return err
 	}
 	defer tx.Rollback()
+	if _, err := tx.Exec(`INSERT INTO sub_aliases(source,alias,user_id,since) SELECT ? || user_id, alias, user_id, since FROM sub_aliases
+		WHERE source=? AND since > 0 AND alias IN (SELECT alias FROM sub_aliases WHERE source=?)
+		ON CONFLICT (source, alias) DO UPDATE SET since=excluded.since`, ended, source, Lent+source); err != nil {
+		return err
+	}
 	const (
 		drop = `DELETE FROM sub_aliases WHERE source=? AND alias IN (SELECT alias FROM sub_aliases WHERE source=?)`
 		move = `UPDATE sub_aliases SET source=? WHERE source=?`

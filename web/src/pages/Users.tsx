@@ -839,12 +839,14 @@ function UserDetail({ u, onClose, onChanged, tagSuggest }: { u: User; onClose: (
   const regions = useRegions(can(me.admin.role, "admin"));
   const [plans, setPlans] = useState<Plan[]>([]);
   const [renew, setRenew] = useState(false);
+  const cur = det ?? u;
   useEffect(() => {
     if (!scoped(me.admin.role)) api<Plan[]>("billing/plans").then((ps) => setPlans(can(me.admin.role, "admin") ? ps : ps.filter((p) => p.enabled))).catch(() => {});
   }, [me.admin.role]);
   useEffect(() => {
+    setCfg(null); // those of the keys before this one are dead
     api<{ subUrl: string; configs: ConfigEntry[] }>(`users/${u.id}/configs`).then(setCfg).catch(() => {});
-  }, [u.id, u.subToken]);
+  }, [u.id, cur.subToken]);
   useEffect(() => {
     api<typeof series>(`users/${u.id}/usage?days=${days}`).then(setSeries).catch(() => {});
   }, [u.id, days]);
@@ -859,7 +861,9 @@ function UserDetail({ u, onClose, onChanged, tagSuggest }: { u: User; onClose: (
   }, [u.id]);
   const act = (path: string, method = "POST", body?: unknown) =>
     api(path, { method, body: body ?? {} }).then(() => { toast(t("saved")); onChanged(); }).catch((e) => toast(e.message, "error"));
-  const cur = det ?? u;
+  // the new link and its code are here at once, not only when the user is next looked at
+  const newKeys = () => api<User>(`users/${cur.id}/regenerate`, { body: {} })
+    .then((v) => { setDet((d) => d && { ...d, ...v }); toast(t("saved")); onChanged(); }).catch((e) => toast(e.message, "error"));
   const pct = cur.dataLimit > 0 ? (cur.used / cur.dataLimit) * 100 : 0;
 
   if (edit) return <UserForm open user={cur} tagSuggest={tagSuggest} onClose={() => setEdit(false)} onSaved={() => { setEdit(false); onChanged(); }} />;
@@ -872,7 +876,7 @@ function UserDetail({ u, onClose, onChanged, tagSuggest }: { u: User; onClose: (
           {plans.length > 0 && <Button size="sm" variant="soft" icon={<CalendarPlus className="size-4" />} onClick={() => setRenew(true)}>{t("renewWithPlan")}</Button>}
           <Button size="sm" icon={<RotateCcw className="size-4" />} onClick={() => act(`users/${cur.id}/reset`)}>{t("resetUsage")}</Button>
           <Button size="sm" icon={<Power className="size-4" />} onClick={() => act(`users/${cur.id}`, "PUT", { enabled: !cur.enabled })}>{cur.enabled ? t("disable") : t("enable")}</Button>
-          <Button size="sm" icon={<KeyRound className="size-4" />} onClick={async () => { if (await confirm({ title: t("regenerate"), body: t("regenerateHint") })) act(`users/${cur.id}/regenerate`); }}>{t("regenerate")}</Button>
+          <Button size="sm" icon={<KeyRound className="size-4" />} onClick={async () => { if (await confirm({ title: t("regenerate"), body: t("newKeysHint") })) newKeys(); }}>{t("regenerate")}</Button>
           <span className="ms-auto" />
           <ConfirmButton icon={<Trash2 className="size-4" />} onConfirm={() => api(`users/${cur.id}`, { method: "DELETE" }).then(() => { onChanged(); onClose(); })}>{t("delete")}</ConfirmButton>
         </div>
