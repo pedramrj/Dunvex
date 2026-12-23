@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -225,6 +226,26 @@ func TestEmptySettingsAreTheirDefaults(t *testing.T) {
 	srv.Handler().ServeHTTP(w, r)
 	if h := w.Header().Get("Profile-Update-Interval"); h != "12" {
 		t.Errorf("the apps are told to update every %q hours", h)
+	}
+	// one empty row does not take the owner's other two values with it
+	for k, v := range map[string]string{fragmentSetting: "true", fragmentPacketsSetting: "1-3", fragmentLengthSetting: "", fragmentDelaySetting: "30-40"} {
+		srv.St.SetSetting(k, v)
+	}
+	if f, want := srv.fragment(), (protocol.Fragment{Packets: "1-3", Length: protocol.FragmentLength, Delay: "30-40"}); f == nil || *f != want {
+		t.Errorf("the fragment with an empty row: %+v, want %+v", f, want)
+	}
+}
+
+// v1.46.0 stored any text as the hours between two updates. Who has one there can change
+// the title, and is told what the hours have to be only when they change those.
+func TestAnOldNumberThatIsNoneKeepsNothingFromBeingSaved(t *testing.T) {
+	srv, owner, _ := tricksServer(t, false)
+	srv.St.SetSetting("sub_update_hours", "0.5")
+	if code, out := owner.do("PUT", "/settings", map[string]string{"sub_title": "Mine", "sub_update_hours": "0.5"}); code != 200 || srv.St.GetSetting("sub_title", "") != "Mine" {
+		t.Errorf("a new title beside the old hours: %d %v", code, out)
+	}
+	if code, out := owner.do("PUT", "/settings", map[string]string{"sub_title": "Yours", "sub_update_hours": "1.5"}); code != 400 || !strings.Contains(fmt.Sprint(out), "whole number") || srv.St.GetSetting("sub_title", "") != "Mine" {
+		t.Errorf("other hours that are no whole number: %d %v", code, out)
 	}
 }
 

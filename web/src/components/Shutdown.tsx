@@ -2,6 +2,7 @@ import { useState, type ReactNode } from "react";
 import { Radar, Siren } from "lucide-react";
 import { api, type BridgeSettings, type NetRound, type NodeView, type ShutdownSettings } from "../lib/api";
 import { ago, cx, date } from "../lib/format";
+import { optional } from "../lib/digits";
 import { useI18n, type Key } from "../lib/i18n";
 import { isRTL } from "../lib/langs";
 import { countryName, sosPrefix, useRegions } from "../lib/regions";
@@ -187,7 +188,6 @@ export function ShutdownFields({ bridge, set, servers, country }: { bridge: Brid
   // typed one per line; the server drops blank lines
   const lines = (v?: string[]) => (v ?? []).join("\n");
   const list = (s: string) => s.split("\n");
-  const num = (s: string) => Math.max(0, Math.floor(Number(s) || 0));
   const relays = servers.filter((s) => s.role === "relay");
   const domain = (sd.emergencyDomain ?? "").trim().replace(/\.$/, "").toLowerCase();
   return (
@@ -216,9 +216,9 @@ export function ShutdownFields({ bridge, set, servers, country }: { bridge: Brid
       <div>
         <Label hint={t("sdBudgetHint")}>{t("sdBudget")}</Label>
         <div className="flex flex-wrap items-center gap-2 text-[12.5px] text-ink2">
-          <Input type="number" min={0} max={100000} dir="ltr" className="num w-24 h-9" value={sd.budgetGb ? String(sd.budgetGb) : ""} placeholder="50" onChange={(e) => up({ budgetGb: num(e.target.value) })} />
+          <Input type="number" min={0} max={100000} inputMode="numeric" dir="ltr" className="num w-24 h-9" value={sd.budgetGb ? String(sd.budgetGb) : ""} placeholder="50" onChange={(e) => up({ budgetGb: optional(e.target.value) })} />
           <span>{t("wearGB")}</span>
-          <Input type="number" min={0} max={30} dir="ltr" className="num w-20 h-9" value={sd.budgetDays ? String(sd.budgetDays) : ""} placeholder="4" onChange={(e) => up({ budgetDays: num(e.target.value) })} />
+          <Input type="number" min={0} max={30} inputMode="numeric" dir="ltr" className="num w-20 h-9" value={sd.budgetDays ? String(sd.budgetDays) : ""} placeholder="4" onChange={(e) => up({ budgetDays: optional(e.target.value) })} />
           <span>{t("wearDays", sd.budgetDays || 4)}</span>
         </div>
       </div>
@@ -236,7 +236,7 @@ export function ShutdownFields({ bridge, set, servers, country }: { bridge: Brid
           <>
             <div className="flex flex-wrap gap-4">
               <label><Label>{t("sdEmPort")}</Label>
-                <Input type="number" min={1} max={65535} dir="ltr" className="num w-28" value={sd.emergencyPort ? String(sd.emergencyPort) : ""} placeholder={t("sdAuto")} onChange={(e) => up({ emergencyPort: num(e.target.value) })} /></label>
+                <Input type="number" min={1} max={65535} inputMode="numeric" dir="ltr" className="num w-28" value={sd.emergencyPort ? String(sd.emergencyPort) : ""} placeholder={t("sdAuto")} onChange={(e) => up({ emergencyPort: optional(e.target.value) })} /></label>
               <label className="min-w-44"><Label>{t("sdEmFrom")}</Label>
                 <Select value={String(sd.emergencyFrom || 2)} onChange={(v) => up({ emergencyFrom: Number(v) })}
                   options={[1, 2, 3, 4].map((i) => ({ value: String(i), label: level(i) }))} /></label>

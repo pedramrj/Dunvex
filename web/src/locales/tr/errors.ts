@@ -90,6 +90,7 @@ export default {
   errTlsFix: "Alan adının sertifikasını Alan Adları sayfasında kontrol edin",
   errPortBusy: "Portu başka bir program tutuyor",
   errPortBusyFix: "Başka bir port seçin veya o programı durdurun",
+  errUpdateHours: "İki güncelleme arasındaki saati tam sayı olarak yazın, en fazla {max}",
   errDenied: "Sunucu bu işleme izin vermiyor",
   errReset: "Bağlantı yarıda koptu",
   errAuth: "Reddedildi: anahtar veya belirteç yanlış",

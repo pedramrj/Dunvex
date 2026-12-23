@@ -824,12 +824,12 @@ export interface ShutdownSettings {
   rdnsZone?: string; // the reverse DNS carrier's zone: its NS points at the server abroad
   rdnsResolvers?: string[]; // resolvers inside Iran, host:port
   targetIps?: string[]; // more addresses of the server abroad
-  budgetGb?: number; // per address abroad, over budgetDays (0: 50 GB in 4 days)
-  budgetDays?: number;
+  budgetGb?: number | null; // per address abroad, over budgetDays (0: 50 GB in 4 days; null: its field holds no number, and is not saved like that)
+  budgetDays?: number | null;
   hop?: number; // a relay inside Iran the Bridge goes through (0: none)
   watch?: string; // "", auto, off, or a network state to hold
   emergencyDomain?: string; // the relay's own name for its emergency configs
-  emergencyPort?: number; // the HTTPS one's port, chosen once (0: the panel picks)
+  emergencyPort?: number | null; // the HTTPS one's port, chosen once (0: the panel picks)
   emergencyDns?: boolean; // also a DNS tunnel under t.<domain>
   emergencyResolver?: string; // the resolver the DNS one is given (empty: the relay itself)
   emergencyFrom?: number; // the least network state they wake at (0: whitelist)

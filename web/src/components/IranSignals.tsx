@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { ArrowRightLeft, Gauge, Globe2, RefreshCw, RotateCcw, ShieldAlert, ShieldCheck, ShieldOff, TriangleAlert } from "lucide-react";
 import type { IranResult, IranView, OoniRow, Wear } from "../lib/api";
 import { ago, bytes, cx, date } from "../lib/format";
+import { given } from "../lib/digits";
 import { useI18n, type Key } from "../lib/i18n";
 import { isBlocked, type IranSummary, type SignalsSave } from "../lib/iran";
 import { countryList, countryName, useRegions } from "../lib/regions";
@@ -82,6 +83,7 @@ export function IranPanel({ view, busy, owner, onCheck, onSave }: {
   const every = (m: number) => (m === 0 ? t("iranOff") : m % 60 === 0 ? t("iranEveryHour", m / 60).replace("{n}", n(m / 60)) : t("iranEveryMin", m).replace("{n}", n(m)));
   const run = (p: Promise<unknown>) => { setErr(""); p.catch((e) => setErr(e.message)); };
   const thresholdChanged = gb !== String(view.wearGB) || days !== String(view.wearDays);
+  const wearGB = given(gb), wearDays = given(days);
   // the relays' countries; with none yet, the countries served
   const where = view.countries?.length ? view.countries : c.regions?.served ?? [c.code()];
   const one = where.length === 1 ? c.name(where[0]) : "";
@@ -129,11 +131,11 @@ export function IranPanel({ view, busy, owner, onCheck, onSave }: {
           <div>
             <Label>{t("wearTitle")} · {t("wearThreshold")}</Label>
             <div className="flex flex-wrap items-center gap-2 text-[12.5px] text-ink2">
-              <span className="w-24"><Input type="number" min={1} value={gb} onChange={(e) => setGb(e.target.value)} dir="ltr" aria-label={t("wearGB")} /></span>
+              <span className="w-24"><Input type="number" min={1} inputMode="numeric" value={gb} onChange={(e) => setGb(e.target.value)} dir="ltr" aria-label={t("wearGB")} /></span>
               <span>{t("wearGB")}</span>
-              <span className="w-20"><Input type="number" min={1} value={days} onChange={(e) => setDays(e.target.value)} dir="ltr" aria-label={t("wearDays")} /></span>
-              <span>{t("wearDays", Number(days) || 0)}</span>
-              {thresholdChanged && <Button size="sm" variant="primary" onClick={() => run(onSave({ wearGB: +gb, wearDays: +days }))}>{t("save")}</Button>}
+              <span className="w-20"><Input type="number" min={1} inputMode="numeric" value={days} onChange={(e) => setDays(e.target.value)} dir="ltr" aria-label={t("wearDays")} /></span>
+              <span>{t("wearDays", wearDays ?? 0)}</span>
+              {thresholdChanged && <Button size="sm" variant="primary" disabled={wearGB === null || wearDays === null} onClick={() => wearGB !== null && wearDays !== null && run(onSave({ wearGB, wearDays }))}>{t("save")}</Button>}
             </div>
           </div>
         </div>

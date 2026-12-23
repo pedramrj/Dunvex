@@ -308,8 +308,9 @@ func TestWebListJoins(t *testing.T) {
 	}
 }
 
-// How a restore went reaches the panel in the words of the server's log: the page knows them.
-func TestRestoreOutcomesHaveTexts(t *testing.T) {
+// haveTexts checks that the page knows the server's words: each raw text finds its key, and that has a text.
+func haveTexts(t *testing.T, want map[string]string) {
+	t.Helper()
 	texts, _ := englishTexts(t)
 	b, err := os.ReadFile(webSrc + "/lib/errors.ts")
 	if err != nil {
@@ -330,8 +331,22 @@ func TestRestoreOutcomesHaveTexts(t *testing.T) {
 	if len(rules) < 40 {
 		t.Fatalf("only %d rules found: has their form changed?", len(rules))
 	}
+	for raw, key := range want {
+		i := slices.IndexFunc(rules, func(r rule) bool { return r.re.MatchString(raw) })
+		if i < 0 || rules[i].key != key || texts[key] == "" {
+			t.Errorf("rule %d, want %s with a text: %s", i, key, raw)
+		}
+	}
+}
+
+func TestRefusedSettingsHaveTexts(t *testing.T) {
+	haveTexts(t, map[string]string{"the hours between two updates of a subscription are a whole number up to 8760": "errUpdateHours"})
+}
+
+// How a restore went reaches the panel in the words of the server's log.
+func TestRestoreOutcomesHaveTexts(t *testing.T) {
 	const unusable = "the panel cannot use the database as it was at that moment: "
-	for raw, want := range map[string]string{
+	haveTexts(t, map[string]string{
 		unusable + "nobody had set the panel up by then: it would be empty, and ask for a new owner. The database is back to what it was before":                                              "errMomentUnusable",
 		unusable + "cannot use the database postgres://dunvex:xxxxx@127.0.0.1:5432/dunvex: dial tcp 127.0.0.1:5432: connect: connection refused. The database is back to what it was before":  "errMomentUnusable",
 		unusable + "nobody had set the panel up by then. The database is back to what it was before, but not with all of it: the archive did not give its last changes.":                      "errMomentPartly",
@@ -347,12 +362,7 @@ func TestRestoreOutcomesHaveTexts(t *testing.T) {
 		"no restore: the replay of the WAL up to that moment needs about 1.2 GB more on the disk of /var/lib/postgresql/17/main/pg_wal, and 300 MB is free: PostgreSQL would stop half way.":  "errPitrRoom",
 		"no restore: the archive does not say which backup leads to that moment: pgbackrest repo-get: exit status 41":                                                                         "errPitrArchive",
 		"no restore: the backup right before it failed, and without one the disk has no room for the way back: pgbackrest backup: exit status 82":                                             "errRestoreNotBegun",
-	} {
-		i := slices.IndexFunc(rules, func(r rule) bool { return r.re.MatchString(raw) })
-		if i < 0 || rules[i].key != want || texts[want] == "" {
-			t.Errorf("rule %d, want %s with a text: %s", i, want, raw)
-		}
-	}
+	})
 }
 
 // What an import leaves behind, and what it warns about, reaches the panel

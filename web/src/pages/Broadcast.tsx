@@ -185,7 +185,7 @@ export function BroadcastPage({ arg }: { arg?: string }) {
                   <span className="inline-flex flex-wrap items-center gap-2">
                     {t("bcEndingHint")}
                     <span className="inline-flex items-center gap-1.5">{t("bcWithin")}
-                      <Input type="number" min={1} max={60} value={days} onChange={(e) => setDays(Math.max(1, Math.min(60, given(e.target.value) || 7)))} className="num !h-8 !w-16 text-center" />
+                      <Input type="number" min={1} max={60} inputMode="numeric" value={days} onChange={(e) => setDays(Math.max(1, Math.min(60, given(e.target.value) || 7)))} className="num !h-8 !w-16 text-center" />
                       {t("days")}</span>
                   </span>
                 ) : aud === "selected" ? t("bcSelectedHint") : aud === "tag" ? t("bcTagHint") : aud === "plan" ? t("ntPlanHint") : t(audiences.find((a) => a.id === aud)!.hint)}

@@ -105,6 +105,7 @@ const rules: Rule[] = [
   [/network is unreachable|no route to host/i, () => ({ k: "errNoRoute" })],
   [/x509|certificate|tls: /i, () => ({ k: "errTls", fix: "errTlsFix" })],
   [/address already in use|bind: /i, () => ({ k: "errPortBusy", fix: "errPortBusyFix" })],
+  [/^the hours between two updates of a subscription are a whole number up to (\d+)$/, (m) => ({ k: "errUpdateHours", n: { max: m[1] } })],
   [/permission denied|operation not permitted/i, () => ({ k: "errDenied" })],
   [/connection reset|broken pipe|unexpected EOF|\bEOF\b/i, () => ({ k: "errReset" })],
   [/\b401\b|unauthori[sz]ed|forbidden|\b403\b/i, () => ({ k: "errAuth" })],

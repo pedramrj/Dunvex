@@ -243,7 +243,7 @@ func fragmentFrom(get func(k, def string) string) *protocol.Fragment {
 
 // fragment is the TLS fragment Xray clients get, nil when the owner keeps it off.
 func (s *Server) fragment() *protocol.Fragment {
-	return fragmentFrom(func(k, def string) string { return s.St.GetSetting(k, def) })
+	return fragmentFrom(s.setting)
 }
 
 // PublicBase returns the base URL the server is reachable at (for subscription links).

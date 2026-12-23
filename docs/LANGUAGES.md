@@ -53,10 +53,12 @@ language through, in the panel and on a user page, a shop order and an emergency
   `١٢٬٣٤٥٫٦` in Arabic, `12 345,6` in Russian, `12.345,6` in Turkish, `၁၂,၃၄၅.၆` in Burmese. Data, exports (CSV)
   and the API always use ASCII digits, and so does what a form field shows.
 - A field for a number, the bot and the SSH menu read the digits of any keyboard, with `.`, `,`, `٫` or `/` before the
-  decimals: `50.5`, `50,5`, `۵۰٫۵` and `۵۰/۵` are the same. Thousands may stand apart (`1 500`, `۱٬۵۰۰`). `1,500` is 1500
-  to some and one and a half to others, so it is read as an amount of money only; elsewhere write `1500`.
-- What is no number is never taken for 0, because 0 is "no limit" in many places. The field is marked and the form waits
-  for a number; the bot shows again how to write it.
+  decimals: `50.5`, `50,5`, `۵۰٫۵` and `۵۰/۵` are the same. Thousands may stand apart (`1 500`, `۱٬۵۰۰`), but not with
+  a space in a line for the bot, where spaces part one number from the next. `1,500` is 1500 to some and one and a half
+  to others, so it is read as an amount of money only; elsewhere write `1500`.
+- What is no number is never taken for 0, because 0 is "no limit" in many places, and not for the default of a field that
+  may stay empty either. The field is marked and Save waits for a number (a few fields go back to their usual one
+  instead); the bot shows again how to write it.
 - A number written into a translation follows the same rule when it is a quantity (`٧ أيام`, `۵ مگابایت`). A version,
   a port or a code that users type or look for in an app (`Hiddify 4.0.5`, port `9909`, `TRC20`) may stay in ASCII
   digits.

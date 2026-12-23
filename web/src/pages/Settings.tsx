@@ -4,7 +4,7 @@ import {
   Languages, Search, UserCog, Users as UsersIcon, Waves, Webhook,
 } from "lucide-react";
 import { api, VERSION, type Admin, type CoreStatus, type Role } from "../lib/api";
-import { digits, firstGap, gigabytesText, given, limitBytes } from "../lib/digits";
+import { digits, firstGap, gigabytesText, given, keptLimit, limitBytes, NO_NUMBER } from "../lib/digits";
 import { bytes, cx, date, duration } from "../lib/format";
 import { useI18n, type Calendar, type Key, type Lang } from "../lib/i18n";
 import { langInfo } from "../lib/langs";
@@ -108,6 +108,27 @@ export function SettingsPage({ arg }: { arg?: string }) {
 
 // ---------------------------------------------------------------- owner settings
 
+/** The settings that are numbers, by the names of their fields. An empty field is the default, but for those with needed; when: the switches that show it. */
+const numberFields: Record<string, { label: Key; needed?: boolean; when?: string[] }> = {
+  ip_pause_minutes: { label: "pauseMinutes", needed: true },
+  panel_port: { label: "panelPort", needed: true },
+  tg_daily_hour: { label: "dailyHour", needed: true },
+  sub_update_hours: { label: "updateHours" },
+  mux_streams: { label: "muxStreams", when: ["mux"] },
+  mux_up: { label: "brutalUp", when: ["mux", "mux_brutal"] },
+  mux_down: { label: "brutalDown", when: ["mux", "mux_brutal"] },
+  wg_noise_count: { label: "noiseCount", when: ["wg_noise"] },
+};
+
+/** The first of these settings whose field holds no number: Save waits for it. */
+const settingsGap = (s: S, keys: string[]): Key | undefined => {
+  const at = keys.find((k) => {
+    const f = numberFields[k];
+    return f && (s[k] === NO_NUMBER || f.needed && s[k] === "") && (f.when ?? []).every((on) => s[on] === "true");
+  });
+  return at ? numberFields[at].label : undefined;
+};
+
 function OwnerSettings({ tab }: { tab: TabId }) {
   const { t, lang, n } = useI18n();
   const toast = useToast();
@@ -122,7 +143,7 @@ function OwnerSettings({ tab }: { tab: TabId }) {
   const save = (keys: string[]) => {
     setBusy(true);
     const body: S = {};
-    keys.forEach((k) => (body[k] = s[k] ?? ""));
+    keys.forEach((k) => (body[k] = s[k] === NO_NUMBER ? "" : s[k] ?? "")); // such a one is hidden by its switch
     return api<{ restarting?: boolean }>("settings", { method: "PUT", body })
       .then((r) => {
         toast(r.restarting ? t("restartPanel") : t("saved"));
@@ -139,9 +160,10 @@ function OwnerSettings({ tab }: { tab: TabId }) {
       .catch((e) => toast(e.message, "error"))
       .finally(() => setBusy(false));
   };
-  const SaveBar = ({ keys }: { keys: string[] }) => (
-    <div className="flex justify-end pt-5"><Button variant="primary" loading={busy} onClick={() => save(keys)}>{t("save")}</Button></div>
-  );
+  const SaveBar = ({ keys }: { keys: string[] }) => {
+    const gap = settingsGap(s, keys);
+    return <div className="flex items-center justify-end gap-3 pt-5"><FillFirst gap={gap} /><Button variant="primary" loading={busy} disabled={!!gap} onClick={() => save(keys)}>{t("save")}</Button></div>;
+  };
 
   if (tab === "server")
     return (
@@ -159,7 +181,7 @@ function OwnerSettings({ tab }: { tab: TabId }) {
             <label><Label hint={<span className="mono">{info.effectiveHost}</span>}>{t("host")}</Label><Input data-log dir="ltr" value={s.host ?? ""} placeholder={info.publicIp} onChange={(e) => set("host", e.target.value)} /></label>
           </div>
           <div className="mt-5 flex flex-col gap-4">
-            <label className="max-w-xs"><Label>{t("pauseMinutes")}</Label><Input type="number" min={1} className="num" value={s.ip_pause_minutes ?? "10"} onChange={(e) => set("ip_pause_minutes", e.target.value)} /></label>
+            <label className="max-w-xs"><Label>{t("pauseMinutes")}</Label><Input type="number" min={1} inputMode="numeric" className="num" value={s.ip_pause_minutes ?? "10"} onChange={(e) => set("ip_pause_minutes", e.target.value)} /></label>
             <label className="max-w-md">
               <Label>{t("healthEvery")}</Label>
               <Select className="max-w-xs" value={s.health_hours || "3"} onChange={(v) => set("health_hours", v)}
@@ -185,7 +207,7 @@ function OwnerSettings({ tab }: { tab: TabId }) {
       <Panel icon={<Link2 className="size-4" />} title={t("subscription")}>
         <div className="grid sm:grid-cols-2 gap-4">
           <label><Label>{t("subTitle")}</Label><Input value={s.sub_title ?? ""} onChange={(e) => set("sub_title", e.target.value)} /></label>
-          <label><Label>{t("updateHours")}</Label><Input type="number" className="num" value={s.sub_update_hours ?? "12"} onChange={(e) => set("sub_update_hours", e.target.value)} /></label>
+          <label><Label>{t("updateHours")}</Label><Input type="number" min={0} inputMode="numeric" className="num" value={s.sub_update_hours ?? "12"} onChange={(e) => set("sub_update_hours", e.target.value)} /></label>
           <label className="sm:col-span-2"><Label>{t("supportUrl")}</Label><Input className="sensitive" dir="ltr" value={s.support_url ?? ""} placeholder="https://t.me/yourchannel" onChange={(e) => set("support_url", e.target.value)} /></label>
           <label className="sm:col-span-2"><Label>{t("announce")}</Label><Input value={s.announce ?? ""} onChange={(e) => set("announce", e.target.value)} /></label>
           <label className="sm:col-span-2"><Label>Base URL</Label><Input className="sensitive" dir="ltr" value={s.sub_base_url ?? ""} placeholder="https://sub.example.com:2096" onChange={(e) => set("sub_base_url", e.target.value)} /></label>
@@ -223,7 +245,7 @@ function OwnerSettings({ tab }: { tab: TabId }) {
     return (
       <Panel icon={<LayoutPanelLeft className="size-4" />} title={t("panel")}>
         <div className="grid sm:grid-cols-3 gap-4">
-          <label><Label>{t("panelPort")}</Label><Input type="number" className="num" value={s.panel_port ?? ""} onChange={(e) => set("panel_port", e.target.value)} /></label>
+          <label><Label>{t("panelPort")}</Label><Input type="number" min={1} inputMode="numeric" className="num" value={s.panel_port ?? ""} onChange={(e) => set("panel_port", e.target.value)} /></label>
           <label><Label>{t("panelPath")}</Label><Input dir="ltr" className="mono sensitive" value={s.panel_path ?? ""} onChange={(e) => set("panel_path", e.target.value)} /></label>
           <label><Label>{t("subPath")}</Label><Input dir="ltr" className="mono sensitive" value={s.sub_path ?? ""} onChange={(e) => set("sub_path", e.target.value)} /></label>
         </div>
@@ -241,6 +263,8 @@ function OwnerSettings({ tab }: { tab: TabId }) {
 
   // telegram
   const tg = info.telegram;
+  const tgKeys = ["tg_token", "tg_admins", "tg_lang", "tg_daily_hour", "tg_api", "tg_backup", "tg_user_bot"];
+  const tgGap = settingsGap(s, tgKeys);
   return (
     <>
     <Panel icon={<Bot className="size-4" />} title={t("telegram")} sub={t("botFeatures")}
@@ -251,17 +275,18 @@ function OwnerSettings({ tab }: { tab: TabId }) {
         <label className="sm:col-span-2"><Label>{t("adminIds")}</Label><Input dir="ltr" className="mono sensitive" value={s.tg_admins ?? ""} placeholder="123456789, 987654321" onChange={(e) => set("tg_admins", e.target.value)} />
           <span className="block text-[12px] text-ink3 mt-1.5">{t("adminIdsHint")}</span></label>
         <label><Label>{t("botLang")}</Label><LangSelect value={(s.tg_lang || "fa") as Lang} onChange={(v) => set("tg_lang", v)} /></label>
-        <label><Label>{t("dailyHour")}</Label><Input type="number" min={0} max={23} className="num" value={s.tg_daily_hour ?? "9"} onChange={(e) => set("tg_daily_hour", e.target.value)} /></label>
+        <label><Label>{t("dailyHour")}</Label><Input type="number" min={0} max={23} inputMode="numeric" className="num" value={s.tg_daily_hour ?? "9"} onChange={(e) => set("tg_daily_hour", e.target.value)} /></label>
         <label className="sm:col-span-2"><Label>{t("apiBase")}</Label><Input dir="ltr" className="mono sensitive text-[12.5px]" value={s.tg_api ?? ""} placeholder="https://api.telegram.org" onChange={(e) => set("tg_api", e.target.value)} /></label>
       </div>
       <div className="mt-5 flex flex-col gap-3">
         <Toggle checked={s.tg_backup !== "false"} onChange={(v) => set("tg_backup", String(v))} label={t("sendBackup")} />
         <Toggle checked={s.tg_user_bot !== "false"} onChange={(v) => set("tg_user_bot", String(v))} label={t("userBot")} />
       </div>
-      <div className="flex flex-wrap justify-end gap-2 pt-5">
-        <Button icon={<Send className="size-4" />} onClick={() => save(["tg_token", "tg_admins", "tg_lang", "tg_daily_hour", "tg_api", "tg_backup", "tg_user_bot"]).then(() =>
+      <div className="flex flex-wrap items-center justify-end gap-2 pt-5">
+        <FillFirst gap={tgGap} />
+        <Button icon={<Send className="size-4" />} disabled={!!tgGap} onClick={() => save(tgKeys).then(() =>
           api("settings/telegram/test", { method: "POST", body: {} }).then(() => toast("✓ Telegram")).catch((e) => toast(e.message, "error")))}>{t("testBot")}</Button>
-        <Button variant="primary" loading={busy} onClick={() => save(["tg_token", "tg_admins", "tg_lang", "tg_daily_hour", "tg_api", "tg_backup", "tg_user_bot"])}>{t("save")}</Button>
+        <Button variant="primary" loading={busy} disabled={!!tgGap} onClick={() => save(tgKeys)}>{t("save")}</Button>
       </div>
     </Panel>
     <TrialPanel />
@@ -381,7 +406,7 @@ function AdminSheet({ admin, onClose, onDone }: { admin?: Admin; onClose: () => 
     freeChanges: admin?.freeChanges ?? false,
   });
   const [busy, setBusy] = useState(false);
-  const maxData = limitBytes(f.maxGB);
+  const maxData = admin ? keptLimit(f.maxGB, gb0, admin.maxData ?? 0) : limitBytes(f.maxGB);
   const gap: Key | undefined = f.role !== "reseller" ? undefined : firstGap({ maxUsers: f.maxUsers, maxData });
   const submit = () => {
     if (gap) return;
@@ -701,7 +726,7 @@ function TrickPanels({ s, set, info, SaveBar }: { s: S; set: (k: string, v: stri
                 <Select value={s.mux_protocol || "h2mux"} onChange={(v) => set("mux_protocol", v)}
                   options={["h2mux", "smux", "yamux"].map((v) => ({ value: v, label: v }))} /></label>
               <label><Label>{t("muxStreams")}</Label>
-                <Input type="number" className="num" value={s.mux_streams ?? "8"} onChange={(e) => set("mux_streams", e.target.value)} /></label>
+                <Input type="number" min={1} inputMode="numeric" className="num" value={s.mux_streams ?? "8"} onChange={(e) => set("mux_streams", e.target.value)} /></label>
             </div>
             <div className="mt-4"><Toggle checked={s.mux_padding !== "false"} onChange={(v) => set("mux_padding", String(v))} label={t("muxPadding")} /></div>
             <div className="mt-5 pt-4 border-t border-hair">
@@ -710,9 +735,9 @@ function TrickPanels({ s, set, info, SaveBar }: { s: S; set: (k: string, v: stri
                 <>
                   <div className="mt-4 grid sm:grid-cols-2 gap-4">
                     <label><Label hint={<span className="mono">Mbps</span>}>{t("brutalUp")}</Label>
-                      <Input type="number" className="num" value={s.mux_up ?? "20"} onChange={(e) => set("mux_up", e.target.value)} /></label>
+                      <Input type="number" min={1} inputMode="numeric" className="num" value={s.mux_up ?? "20"} onChange={(e) => set("mux_up", e.target.value)} /></label>
                     <label><Label hint={<span className="mono">Mbps</span>}>{t("brutalDown")}</Label>
-                      <Input type="number" className="num" value={s.mux_down ?? "100"} onChange={(e) => set("mux_down", e.target.value)} /></label>
+                      <Input type="number" min={1} inputMode="numeric" className="num" value={s.mux_down ?? "100"} onChange={(e) => set("mux_down", e.target.value)} /></label>
                   </div>
                   {tr.brutal && (
                     <p className="mt-3 text-[12.5px] leading-relaxed" dir="auto"
@@ -738,7 +763,7 @@ function TrickPanels({ s, set, info, SaveBar }: { s: S; set: (k: string, v: stri
         {on("wg_noise") && (
           <div className="mt-5 grid sm:grid-cols-3 gap-4">
             <label><Label>{t("noiseCount")}</Label>
-              <Input type="number" className="num" value={s.wg_noise_count ?? "5"} onChange={(e) => set("wg_noise_count", e.target.value)} /></label>
+              <Input type="number" min={1} inputMode="numeric" className="num" value={s.wg_noise_count ?? "5"} onChange={(e) => set("wg_noise_count", e.target.value)} /></label>
             {range("wg_noise_size", "50-100", "noiseSize", "bytes")}
             {range("wg_noise_delay", "10-20", "noiseDelay", "ms")}
           </div>

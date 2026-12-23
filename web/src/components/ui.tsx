@@ -1,7 +1,7 @@
 import { createContext, forwardRef, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type ChangeEvent, type InputHTMLAttributes, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { AlertTriangle, Check, Copy, Eye, EyeOff, GripVertical, Loader2, RefreshCw, X } from "lucide-react";
-import { fieldNumber } from "../lib/digits";
+import { fieldNumber, NO_NUMBER } from "../lib/digits";
 import { copyText, cx, nf, statusMeta } from "../lib/format";
 import { useI18n, type Key } from "../lib/i18n";
 import { isRTL, percentParts, perSecondOf, unitsOf } from "../lib/langs";
@@ -113,20 +113,21 @@ export function Input({ className, ...rest }: InputHTMLAttributes<HTMLInputEleme
 /**
  * A field for a number, from any keyboard. A browser's own takes the digits of one language and hands on "" for
  * the others, which then counts as 0; it reads 50,5 as 505, and the mouse wheel changes it. This one hands on what
- * a browser's does, the number in plain digits or "" when there is none (a form reads it with given()), and marks a
- * text that is no number, or not a whole one where the keys are "numeric". Such a text stays when the field is left,
- * unless the form has a number to show there.
+ * a browser's does, the number in plain digits or "" when it is empty, and NO_NUMBER for a text that is none or, where
+ * the keys are "numeric", not a whole one (a form reads it with given() or optional()). Such a text is marked, and
+ * stays when the field is left, unless the form has a number to show there.
  */
 function NumberField({ type: _type, min, max: _max, step: _step, value, inputMode, onChange, onBlur, ...rest }: InputHTMLAttributes<HTMLInputElement>) {
   const [typed, setTyped] = useState<string | null>(null); // as it was typed, until the field is left
   const [left, setLeft] = useState(false);
   const read = (text: string) => fieldNumber(text, Number(min ?? -Infinity), inputMode === "numeric");
-  const wrong = typed !== null && typed.trim() !== "" && read(typed) === "";
-  if (typed !== null && left && !(wrong && (value ?? "") === "")) setTyped(null);
+  const wrong = (typed === null ? value : read(typed)) === NO_NUMBER;
+  const held = value === NO_NUMBER ? "" : value ?? ""; // the number that the form has
+  if (typed !== null && left && !(wrong && held === "")) setTyped(null);
   return (
     <input spellCheck={false} autoComplete="off" {...rest} type="text"
       inputMode={inputMode ?? (Number(min) < 0 ? undefined : "decimal")} // a phone's number keys have no minus sign
-      value={typed ?? value ?? ""} aria-invalid={wrong || undefined}
+      value={typed ?? held} aria-invalid={wrong || undefined}
       onChange={(e) => {
         setTyped(e.target.value);
         setLeft(false);

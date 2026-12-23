@@ -4,9 +4,10 @@ import { answerLost, api, BASE, type BackupFile, type BackupInfo, type BackupRun
 import { useConnection } from "../lib/conn";
 import { fill, readable, whole } from "../lib/errors";
 import { ago, bytes, cx, dateTime, until } from "../lib/format";
+import { given } from "../lib/digits";
 import { useI18n, type Key } from "../lib/i18n";
 import { forgetRestore, noteRestore } from "../lib/restored";
-import { Badge, Button, buttonClass, ConfirmButton, CopyField, Dialog, Input, Label, Panel, Select, Skeleton, Toggle, useConfirm, useToast } from "./ui";
+import { Badge, Button, buttonClass, ConfirmButton, CopyField, Dialog, FillFirst, Input, Label, Panel, Select, Skeleton, Toggle, useConfirm, useToast } from "./ui";
 import { ErrText } from "./ErrText";
 import { MigratePanel } from "./Migrate";
 
@@ -171,9 +172,12 @@ function Schedule({ info, locked, onSaved }: { info: BackupInfo; locked: boolean
   const [tg, setTg] = useState(s.telegram);
   const [pass, setPass] = useState("");
   const [busy, setBusy] = useState(false);
+  const kept = given(keep);
+  const gap: Key | undefined = kept === null ? "bkKeep" : undefined;
   const save = (extra: Record<string, unknown> = {}) => {
+    if (gap) return;
     setBusy(true);
-    return api<BackupInfo>("backups/settings", { method: "PUT", body: { hours: +hours, keep: +keep, telegram: tg, ...(pass ? { passphrase: pass } : {}), ...extra } })
+    return api<BackupInfo>("backups/settings", { method: "PUT", body: { hours: +hours, keep: kept, telegram: tg, ...(pass ? { passphrase: pass } : {}), ...extra } })
       .then((r) => { onSaved(r); setPass(""); toast(t("saved")); })
       .catch((e) => toast(e.message, "error")).finally(() => setBusy(false));
   };
@@ -189,7 +193,7 @@ function Schedule({ info, locked, onSaved }: { info: BackupInfo; locked: boolean
           <Label>{t("bkEvery")}</Label>
           <Select value={hours} onChange={setHours} options={[{ value: "0", label: t("bkByHand") }, ...[1, 2, 3, 6, 12, 24].map((h) => ({ value: String(h), label: t("everyHours").replace("{h}", n(h)) }))]} />
         </label>
-        <label><Label hint={t("bkKeepHint")}>{t("bkKeep")}</Label><Input type="number" min={1} max={500} className="num" value={keep} onChange={(e) => setKeep(e.target.value)} /></label>
+        <label><Label hint={t("bkKeepHint")}>{t("bkKeep")}</Label><Input type="number" min={1} max={500} inputMode="numeric" className="num" value={keep} onChange={(e) => setKeep(e.target.value)} /></label>
       </div>
       <div className="mt-5">
         <Toggle checked={tg} onChange={setTg} label={t("bkTelegram")}
@@ -209,7 +213,7 @@ function Schedule({ info, locked, onSaved }: { info: BackupInfo; locked: boolean
             <Input type="password" autoComplete="new-password" dir="ltr" value={pass} onChange={(e) => setPass(e.target.value)} placeholder={t("bkPassMin")} />
           </label>
           {s.encrypted && (
-            <Button variant="quiet" className={cx(touch, framed)} disabled={busy || locked} onClick={async () => {
+            <Button variant="quiet" className={cx(touch, framed)} disabled={busy || locked || !!gap} onClick={async () => {
               if (await confirm({ title: t("bkRemovePass"), body: t("bkRemovePassBody"), confirmLabel: t("bkRemovePass") })) save({ clearPassphrase: true });
             }}>{t("bkRemovePass")}</Button>
           )}
@@ -217,7 +221,7 @@ function Schedule({ info, locked, onSaved }: { info: BackupInfo; locked: boolean
         {pass && <p className="mt-2 text-[12px] text-warn leading-relaxed max-w-[72ch]">{t("bkPassWarn")}</p>}
       </div>
 
-      <div className="mt-6 flex justify-end"><Button variant="primary" className={touch} loading={busy} disabled={locked} onClick={() => save()}>{t("save")}</Button></div>
+      <div className="mt-6 flex items-center justify-end gap-3"><FillFirst gap={gap} /><Button variant="primary" className={touch} loading={busy} disabled={locked || !!gap} onClick={() => save()}>{t("save")}</Button></div>
     </Panel>
   );
 }

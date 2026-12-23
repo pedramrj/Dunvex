@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { digits, fieldNumber, firstGap, gigabytes, given, latinDigits, limitBytes, planLimits, readAmount, readNumber, readPaid } from "../src/lib/digits.ts";
+import { changed, digits, fieldNumber, firstGap, gigabytes, gigabytesText, given, keptLimit, latinDigits, limitBytes, NO_NUMBER, optional, planLimits, readAmount, readNumber, readPaid } from "../src/lib/digits.ts";
 
 const numbers = JSON.parse(readFileSync(new URL("numbers.json", import.meta.url), "utf8"));
 
@@ -27,32 +27,40 @@ test("a number from any keyboard", () => {
 test("what is no number is none, and nothing is dropped to make it one", () => {
   for (const text of [...numbers.none, "9".repeat(400)]) {
     assert.equal(readNumber(text), null, text);
-    assert.equal(fieldNumber(text), "", text);
+    assert.equal(fieldNumber(text), text.trim() ? NO_NUMBER : "", text); // an empty field is not a wrong one
   }
+  assert.equal(fieldNumber("\u200f"), ""); // left over from a number that was pasted and deleted
   assert.equal(fieldNumber("۵۰٫۵"), "50.5");
   assert.equal(fieldNumber("۰"), "0");
 });
 
 test("a field that starts at 0 takes nothing below it: -5 is no limit of 0", () => {
-  assert.equal(fieldNumber("-5", 0), "");
-  assert.equal(fieldNumber("-5", 1), "");
+  assert.equal(fieldNumber("-5", 0), NO_NUMBER);
+  assert.equal(fieldNumber("-5", 1), NO_NUMBER);
   assert.equal(fieldNumber("0", 0), "0");
   assert.equal(fieldNumber("-5", -60000), "-5"); // a relay's shift goes both ways
   assert.equal(fieldNumber("-5"), "-5");
 });
 
 test("a field that counts whole things takes no part of one", () => {
-  assert.equal(fieldNumber("1.5", 0, true), "");
+  assert.equal(fieldNumber("1.5", 0, true), NO_NUMBER);
   assert.equal(fieldNumber("۳۰", 0, true), "30");
   assert.equal(fieldNumber("30.0", 0, true), "30");
 });
 
 test("what a field hands on: a number, or null, which nobody takes for 0", () => {
   assert.equal(given(""), null);
+  assert.equal(given(NO_NUMBER), null);
   assert.equal(given("0"), 0);
   assert.equal(given("50.5"), 50.5);
   assert.equal(firstGap({ dataLimit: 0, duration: 30, deviceLimit: 0 }), undefined);
   assert.equal(firstGap({ dataLimit: 0, duration: null, deviceLimit: null }), "duration");
+});
+
+test("a field that may stay empty: 0 is its default then, and a text that is no number is not", () => {
+  assert.equal(optional(fieldNumber("")), 0);
+  assert.equal(optional(fieldNumber("۸۴۴۳")), 8443);
+  for (const text of ["8,443", "8443 x", "1,500", "-1"]) assert.equal(optional(fieldNumber(text, 0, true)), null, text);
 });
 
 test("a plan's data: what is typed is what is sold, and nothing typed is not no limit", () => {
@@ -60,7 +68,7 @@ test("a plan's data: what is typed is what is sold, and nothing typed is not no 
   assert.equal(gigabytes("٥٠"), 50 * 2 ** 30);
   assert.equal(gigabytes("0,5"), 2 ** 29);
   assert.equal(gigabytes("0"), 0); // no limit, on purpose
-  for (const text of ["", " ", "abc", "50 GB", "-5", "99999999999"]) assert.equal(gigabytes(text), null, text); // the last is more than the server can count
+  for (const text of ["", " ", "abc", "50 GB", "-5", "99999999999", NO_NUMBER]) assert.equal(gigabytes(text), null, text); // the last is more than the server can count
 });
 
 test("a plan's form: nothing, or no number, keeps it from being saved", () => {
@@ -85,6 +93,25 @@ test("a limit in bytes, from a form that keeps its number", () => {
   assert.equal(limitBytes(0), 0);
   assert.equal(limitBytes(1e-12), 1); // next to nothing, and not "no limit"
   for (const gb of [null, -5, 1e11, Infinity, NaN]) assert.equal(limitBytes(gb), null, String(gb));
+});
+
+test("a limit nobody touched is the stored one: rounded in its field, or above what can be typed", () => {
+  for (const stored of [500 * 2 ** 20, 99999999 * 2 ** 30, 0]) {
+    const opened = +gigabytesText(stored);
+    assert.equal(keptLimit(opened, opened, stored), stored);
+    assert.equal(keptLimit(20, opened, stored), 20 * 2 ** 30);
+    assert.equal(keptLimit(null, opened, stored), null);
+  }
+  assert.equal(keptLimit(99999998, 99999999, 99999999 * 2 ** 30), null);
+  assert.equal(planLimits({ gb: "99999999", days: "1", devices: "1" }, { dataLimit: 99999999 * 2 ** 30 }).dataLimit, 99999999 * 2 ** 30);
+});
+
+test("a form sends what was changed in it: the user may have been renewed while it was open", () => {
+  const opened = { gb: 10, note: "", ipLimit: 1, inboundIds: [3, 4], tags: [], resetPeriod: "none" };
+  assert.deepEqual(changed({ ...opened, inboundIds: [3, 4], tags: [] }, opened), {});
+  assert.deepEqual(changed({ ...opened, note: "paid" }, opened), { note: "paid" });
+  assert.deepEqual(changed({ ...opened, gb: 0, inboundIds: [3], tags: ["vip"] }, opened), { gb: 0, inboundIds: [3], tags: ["vip"] });
+  assert.deepEqual(changed({ ...opened, gb: null }, opened), { gb: null }); // the form waits for a number
 });
 
 test("an amount of money, in the currency's smallest unit", () => {

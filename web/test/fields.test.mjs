@@ -21,6 +21,41 @@ test("a page reads a number field with given(): + and Number() make 0 of an empt
   assert.deepEqual(fields.filter((f) => /(\+|\b(Number|parseInt|parseFloat)\()\s*e\.target\.value/.test(f.text)).map((f) => f.at + ": " + f.text), []);
 });
 
+const numberInputs = (p) => (p.text.match(/<Input\b[^]*?\/>/g) ?? []).filter((f) => /type=(\{[^}]*)?"number"/.test(f));
+
+test("a field that counts whole things says so: the server refuses a part of one, and Save would not know why", () => {
+  const free = pages.flatMap(numberInputs).filter((f) => !/inputMode=("numeric"|\{f\.type === "number")/.test(f) && !f.includes('step="any"') && !f.includes("min={-"));
+  assert.deepEqual(free.map((f) => /value=\{([^}]*)\}/.exec(f)[1]).sort(), ['f.gb ?? ""', 'f.maxGB ?? ""', "limits.gb"]); // gigabytes
+});
+
+test("what a field handed on goes out through given() or optional(): + makes 0 or nothing of a text that is no number", () => {
+  const held = pages.flatMap((p) => numberInputs(p).flatMap((f) => [...f.matchAll(/value=\{(\w+)\}[^]*?onChange=\{\(e\) => set\w+\(e\.target\.value\)\}/g)].map((m) => ({ at: p.file, name: m[1], text: p.text }))));
+  assert.deepEqual(held.map((h) => h.name).sort(), ["days", "gb", "keep", "port", "port"]);
+  assert.deepEqual(held.filter((h) => new RegExp(`(\\+|Number\\()${h.name}\\b`).test(h.text)).map((h) => `${h.at}: ${h.name}`), []);
+});
+
+test("Save waits for a number of the settings that is none: it would be stored as the default", () => {
+  const { text } = pages.find((p) => p.file === "pages/Settings.tsx");
+  const keys = numberInputs({ text }).flatMap((f) => [...f.matchAll(/set\("(\w+)", e\.target\.value\)/g)].map((m) => m[1]));
+  assert.ok(keys.length >= 8, "the fields were not found: " + keys);
+  const known = /const numberFields[^]*?\n\};/.exec(text)?.[0] ?? "";
+  assert.deepEqual(keys.filter((k) => !known.includes(`${k}: {`)), []);
+});
+
+test("the Bridge's fields that may stay empty tell that from a text that is no number", () => {
+  const fields = numberInputs(pages.find((p) => p.file === "components/Shutdown.tsx"));
+  assert.equal(fields.length, 3);
+  assert.deepEqual(fields.filter((f) => !/optional\(e\.target\.value\)/.test(f)), []);
+});
+
+test("the form of a user sends what differs from how it was opened, not from how the user is by now", () => {
+  const form = /function UserForm\([^]*?\n}\n/.exec(pages.find((p) => p.file === "pages/Users.tsx").text)[0];
+  const submit = /const submit = \(\) => \{[^]*?\n  \};\n/.exec(form)[0];
+  assert.match(submit, /changed\(f, opened\)/);
+  assert.doesNotMatch(submit, /init\(\)/);
+  assert.match(form, /keptLimit\(f\.gb, opened\.gb, user\.dataLimit\)/);
+});
+
 test("a number field is the panel's own: a browser takes the digits of its own language only", () => {
   assert.deepEqual(where(/<input\b[^>]*type="number"/), []);
   assert.deepEqual(where(/rest\.type === "number"\) return <NumberField/).map((at) => at.split(":")[0]), ["components/ui.tsx"]);

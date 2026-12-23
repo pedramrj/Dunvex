@@ -7,7 +7,7 @@ import { api, qrURL, saveText, type ConfigEntry, type Event, type Inbound, type 
 import { TagChip, TagInput, TagList, hasTag, normalizeTag, sameTag } from "../components/Tags";
 import { GB, ago, bytes, clock, copyText, cx, date, regionName, speed } from "../lib/format";
 import { operatorName } from "../lib/operators";
-import { firstGap, gigabytesText, given, limitBytes } from "../lib/digits";
+import { changed, firstGap, gigabytesText, given, keptLimit, limitBytes } from "../lib/digits";
 import { useI18n, type Key, type Lang } from "../lib/i18n";
 import { useMoney } from "../lib/money";
 import { LangSelect, ZoneSelect } from "../components/LangPicker";
@@ -528,6 +528,7 @@ function UserForm({ open, onClose, onSaved, user, tagSuggest = [] }: { open: boo
         }
       : { name: "", count: 1, gb: 30, days: 30, startOnFirstUse: true, resetPeriod: "none", inboundIds: [], note: "", ipLimit: 0, tags: [], lang: "", tz: "", region: "" };
   const [f, setF] = useState<FormState>(init);
+  const [opened, setOpened] = useState(f); // as the form was opened: the user behind it is read again every few seconds
   const [daysTouched, setDaysTouched] = useState(false);
   // plans: a new user can come from one; a reseller whose wallet is on must pick one
   const [plans, setPlans] = useState<Plan[]>([]);
@@ -536,7 +537,9 @@ function UserForm({ open, onClose, onSaved, user, tagSuggest = [] }: { open: boo
   const mustPlan = !isAdmin && !!wallet?.enabled;
   useEffect(() => {
     if (open) {
-      setF(init());
+      const now = init();
+      setF(now);
+      setOpened(now);
       setDaysTouched(false);
       setPlanId(0);
       if (isAdmin) api<Inbound[]>("inbounds").then(setInbounds).catch(() => {});
@@ -553,16 +556,17 @@ function UserForm({ open, onClose, onSaved, user, tagSuggest = [] }: { open: boo
   const set = <K extends keyof FormState>(k: K, v: FormState[K]) => setF((x) => ({ ...x, [k]: v }));
 
   const chosen = plans.find((p) => p.id === planId);
-  const dataLimit = limitBytes(f.gb);
+  const dataLimit = user ? keptLimit(f.gb, opened.gb, user.dataLimit) : limitBytes(f.gb);
   const gap: Key | undefined = chosen ? undefined : firstGap({ dataLimit, duration: f.days }); // a plan brings its own
   const submit = () => {
     if (gap) return;
     setBusy(true);
-    const body: Record<string, unknown> = { name: f.name, resetPeriod: f.resetPeriod, note: f.note, ipLimit: f.ipLimit, tags: f.tags, lang: f.lang, tz: f.tz };
-    // a limit nobody touched stays as it is, to the byte
-    if (!user || f.gb !== init().gb) body.dataLimit = dataLimit ?? 0;
-    if (isAdmin) body.inboundIds = f.inboundIds;
-    if (regions) body.region = f.region;
+    // of a user who is here only what was changed: the rest may be different by now, after a renewal
+    const { gb, days, startOnFirstUse, count, inboundIds, region, ...rest }: Partial<FormState> = user ? changed(f, opened) : f;
+    const body: Record<string, unknown> = { ...rest };
+    if (gb !== undefined) body.dataLimit = dataLimit;
+    if (isAdmin) body.inboundIds = inboundIds;
+    if (regions) body.region = region;
     if (!user || daysTouched) {
       body.durationDays = f.days;
       body.startOnFirstUse = f.startOnFirstUse;
@@ -679,7 +683,7 @@ function UserForm({ open, onClose, onSaved, user, tagSuggest = [] }: { open: boo
 
 /** gives a user a plan: days add to the time left, data left is kept;
  * a reseller with a wallet pays for it */
-function RenewDialog({ open, user, plans, onClose, onDone }: { open: boolean; user: User; plans: Plan[]; onClose: () => void; onDone: () => void }) {
+function RenewDialog({ open, user, plans, onClose, onDone }: { open: boolean; user: User; plans: Plan[]; onClose: () => void; onDone: (u: User) => void }) {
   const { t } = useI18n();
   const m = useMoney();
   const toast = useToast();
@@ -698,7 +702,7 @@ function RenewDialog({ open, user, plans, onClose, onDone }: { open: boolean; us
   const go = () => {
     setBusy(true);
     api<User>(`users/${user.id}/renew`, { method: "POST", body: { planId } })
-      .then(() => { toast(t("renewed")); onDone(); })
+      .then((u) => { toast(t("renewed")); onDone(u); })
       .catch((e) => toast(e.message, "error"))
       .finally(() => setBusy(false));
   };
@@ -860,14 +864,14 @@ function UserDetail({ u, onClose, onChanged, tagSuggest }: { u: User; onClose: (
     const id = setInterval(load, 6000);
     return () => clearInterval(id);
   }, [u.id]);
+  // what a change made of the user is here at once, not only when they are next looked at: the new link and its
+  // code, and what a renewal gave, before the form is opened
+  const took = (v: User) => { setDet((d) => d && { ...d, ...v }); onChanged(); };
   const act = (path: string, method = "POST", body?: unknown) =>
-    api(path, { method, body: body ?? {} }).then(() => { toast(t("saved")); onChanged(); }).catch((e) => toast(e.message, "error"));
-  // the new link and its code are here at once, not only when the user is next looked at
-  const newKeys = () => api<User>(`users/${cur.id}/regenerate`, { body: {} })
-    .then((v) => { setDet((d) => d && { ...d, ...v }); toast(t("saved")); onChanged(); }).catch((e) => toast(e.message, "error"));
+    api<User>(path, { method, body: body ?? {} }).then((v) => { toast(t("saved")); took(v); }).catch((e) => toast(e.message, "error"));
   const pct = cur.dataLimit > 0 ? (cur.used / cur.dataLimit) * 100 : 0;
 
-  if (edit) return <UserForm open user={cur} tagSuggest={tagSuggest} onClose={() => setEdit(false)} onSaved={() => { setEdit(false); onChanged(); }} />;
+  if (edit) return <UserForm open user={cur} tagSuggest={tagSuggest} onClose={() => setEdit(false)} onSaved={(v) => { setEdit(false); took(v); }} />;
 
   return (
     <Sheet open onClose={onClose} wide title={<span className="inline-flex items-center gap-3"><Avatar name={cur.name} size={34} online={cur.online} /><span dir="ltr">{cur.name}</span></span>}
@@ -877,12 +881,12 @@ function UserDetail({ u, onClose, onChanged, tagSuggest }: { u: User; onClose: (
           {plans.length > 0 && <Button size="sm" variant="soft" icon={<CalendarPlus className="size-4" />} onClick={() => setRenew(true)}>{t("renewWithPlan")}</Button>}
           <Button size="sm" icon={<RotateCcw className="size-4" />} onClick={() => act(`users/${cur.id}/reset`)}>{t("resetUsage")}</Button>
           <Button size="sm" icon={<Power className="size-4" />} onClick={() => act(`users/${cur.id}`, "PUT", { enabled: !cur.enabled })}>{cur.enabled ? t("disable") : t("enable")}</Button>
-          <Button size="sm" icon={<KeyRound className="size-4" />} onClick={async () => { if (await confirm({ title: t("regenerate"), body: t("newKeysHint") })) newKeys(); }}>{t("regenerate")}</Button>
+          <Button size="sm" icon={<KeyRound className="size-4" />} onClick={async () => { if (await confirm({ title: t("regenerate"), body: t("newKeysHint") })) act(`users/${cur.id}/regenerate`); }}>{t("regenerate")}</Button>
           <span className="ms-auto" />
           <ConfirmButton icon={<Trash2 className="size-4" />} onConfirm={() => api(`users/${cur.id}`, { method: "DELETE" }).then(() => { onChanged(); onClose(); })}>{t("delete")}</ConfirmButton>
         </div>
       }>
-      <RenewDialog open={renew} user={cur} plans={plans} onClose={() => setRenew(false)} onDone={() => { setRenew(false); onChanged(); }} />
+      <RenewDialog open={renew} user={cur} plans={plans} onClose={() => setRenew(false)} onDone={(v) => { setRenew(false); took(v); }} />
       <div className="flex flex-col gap-5">
         {cur.status === "paused" && (
           <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-violet/40 bg-violet/[.08] px-4 py-3 text-[13.5px]">
