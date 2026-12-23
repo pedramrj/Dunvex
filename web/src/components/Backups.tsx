@@ -438,6 +438,17 @@ const localInput = (unix: number) => {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
 };
 
+/** What becomes of the changes while the archive does not take them, and why it does not. */
+function ArchiveStopped({ p }: { p: PITRInfo }) {
+  const { t } = useI18n();
+  return (
+    <Notice show tone="bad" icon={<CircleAlert className="size-4" />}>
+      <span className="block max-w-[72ch] text-[12.5px] leading-relaxed text-ink2">{t(p.state === "paused" ? "pitrPausedHelp" : "pitrFailsHelp")}</span>
+      {p.why && <ErrText raw={p.why} />}
+    </Notice>
+  );
+}
+
 /** Point-in-time recovery (pgBackRest): the window, WAL archiving, the backups, and a restore to a moment. */
 function PointInTime({ info, restore, locked }: { info: BackupInfo; restore: Restore<number>; locked: boolean }) {
   const { t, lang, n } = useI18n();
@@ -454,9 +465,12 @@ function PointInTime({ info, restore, locked }: { info: BackupInfo; restore: Res
     ? <p data-log className="mt-3 text-[12.5px] text-bad [overflow-wrap:anywhere]">{fill(t("pitrLastFailed"), lang, { err: readable(l.error, lang).text }, { when: dateTime(l.target, lang) })}</p>
     : <><p className="mt-3 text-[12.5px] text-ink2">{t("pitrLastOK").replace("{when}", dateTime(l.target, lang)).replace("{ago}", ago(l.at, lang))}</p>
       {l.note && <ErrText raw={l.note} className="mt-1 text-[12.5px] text-warn" />}</>) : null;
+  const stopped = p.state === "fails" || p.state === "paused";
+  const bad = <Badge color="var(--bad)" icon={<CircleAlert className="size-3.5" />}>{t(p.state === "paused" ? "pitrArchivePaused" : "pitrArchiveFailing")}</Badge>;
   if (!p.enabled) {
     return (
-      <Panel icon={<History className="size-4" />} title={t("pitrTitle")} action={<Badge color="var(--color-ink3)">{t("off")}</Badge>}>
+      <Panel icon={<History className="size-4" />} title={t("pitrTitle")} action={stopped ? bad : <Badge color="var(--color-ink3)">{t("off")}</Badge>}>
+        {stopped && <ArchiveStopped p={p} />}
         {!p.reason || p.reason.startsWith("off:") ? (
           <>
             <p className="text-[12.5px] text-ink2 leading-relaxed max-w-[72ch]">{t("pitrOffHelp")}</p>
@@ -467,7 +481,7 @@ function PointInTime({ info, restore, locked }: { info: BackupInfo; restore: Res
       </Panel>
     );
   }
-  const failing = p.failed > 0 && p.failed >= p.archived;
+  const failing = stopped || (p.failed > 0 && p.failed >= p.archived);
   const target = at ? Math.floor(new Date(at).getTime() / 1000) : 0;
   const goBack = async () => {
     if (!target || target < p.from || target > Date.now() / 1000) { toast(t("pitrOutOfRange").replace("{from}", dateTime(p.from, lang)), "error"); return; }
@@ -479,9 +493,9 @@ function PointInTime({ info, restore, locked }: { info: BackupInfo; restore: Res
     api("backups/pitr/backup", { body: { type: "incr" } }).then(() => { toast(t("pitrBackupStarted")); setTimeout(load, 60_000); }).catch((e) => toast(e.message, "error")).finally(() => setBusy(""));
   };
   return (
-    <Panel icon={<History className="size-4" />} title={t("pitrTitle")} sub={t("pitrSub").replace("{from}", dateTime(p.from, lang))}
+    <Panel icon={<History className="size-4" />} title={t("pitrTitle")} sub={p.from > 0 ? t(p.state === "paused" ? "pitrSubTo" : "pitrSub").replace("{from}", dateTime(p.from, lang)).replace("{to}", dateTime(p.to, lang)) : undefined}
       action={failing
-        ? <Badge color="var(--bad)" icon={<CircleAlert className="size-3.5" />}>{t("pitrArchiveFailing")}</Badge>
+        ? bad
         : <Badge color="var(--ok)" icon={<CircleCheck className="size-3.5" />}>{p.archived ? t("pitrArchived").replace("{ago}", ago(p.archived, lang)) : t("on")}</Badge>}>
       {restore.running ? (
         <Notice show tone="info" icon={<Loader2 className="size-4 animate-spin" />}>
@@ -492,6 +506,7 @@ function PointInTime({ info, restore, locked }: { info: BackupInfo; restore: Res
       ) : restore.err ? (
         <Notice show tone="bad" icon={<CircleAlert className="size-4" />}><ErrText raw={restore.err} /></Notice>
       ) : null}
+      {stopped && <ArchiveStopped p={p} />}
       <p className="text-[12.5px] text-ink2 leading-relaxed max-w-[72ch]">{t("pitrHelp").replace("{min}", n(Math.round(p.every / 60)))}</p>
       {p.pending > 0 && <p className="mt-3 text-[12.5px] text-warn">{t("pitrPending").replace("{when}", dateTime(p.pending, lang))}</p>}
       {last}
@@ -500,8 +515,8 @@ function PointInTime({ info, restore, locked }: { info: BackupInfo; restore: Res
           <Label>{t("pitrMoment")}</Label>
           <Input type="datetime-local" step={1} dir="ltr" className="num" value={at} min={localInput(p.from)} max={localInput(p.to)} onChange={(e) => setAt(e.target.value)} />
         </label>
-        <Button variant="danger" className={half} icon={<RotateCcw className="size-4" />} loading={restore.sending} disabled={!!busy || locked || !at || p.pending > 0} onClick={goBack}>{t("pitrRestore")}</Button>
-        <Button className={half} icon={<HardDriveDownload className="size-4" />} loading={busy === "backup"} disabled={!!busy || locked} onClick={backupNow}>{t("pitrBackupNow")}</Button>
+        <Button variant="danger" className={half} icon={<RotateCcw className="size-4" />} loading={restore.sending} disabled={!!busy || locked || !at || stopped || p.pending > 0} onClick={goBack}>{t("pitrRestore")}</Button>
+        <Button className={half} icon={<HardDriveDownload className="size-4" />} loading={busy === "backup"} disabled={!!busy || locked || stopped} onClick={backupNow}>{t("pitrBackupNow")}</Button>
       </div>
       {p.backups.length > 0 && (
         <ul className="mt-5 flex flex-col divide-y divide-hair border-t border-hair">

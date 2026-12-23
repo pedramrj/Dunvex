@@ -371,6 +371,9 @@ export interface PITRInfo {
   enabled: boolean;
   reason?: string;
   cluster?: string;
+  /** of the archive: on, fails (the changes wait for it), paused (they do not) */
+  state?: "on" | "fails" | "paused";
+  why?: string;
   from: number;
   to: number;
   status?: string;
