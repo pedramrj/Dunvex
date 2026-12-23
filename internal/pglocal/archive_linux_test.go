@@ -308,6 +308,92 @@ func TestSomebodyElsesArchiveStays(t *testing.T) {
 	}
 }
 
+// An owner may have an archive of their own since then, also with a pgBackRest of their own, whose
+// config is in the same place. To turn ours off leaves that alone.
+func TestSomebodyElsesArchiveIsNotTurnedOff(t *testing.T) {
+	const theirs = "[global]\nrepo1-path=/backup\nrepo1-cipher-pass=KEY\n\n[main]\npg1-path=/data\n"
+	for name, conf := range map[string]string{"beside the config of Dunvex": "", "with a pgBackRest of their own": theirs} {
+		t.Run(name, func(t *testing.T) {
+			s := newArchiveServer(t)
+			s.on()
+			if conf != "" {
+				os.WriteFile(ConfPath(s.c), []byte(conf), 0o640)
+			}
+			for _, d := range []string{"auto", "now"} {
+				s.put(d+"/archive_command", "wal-g wal-push %p")
+			}
+			s.c.PSQL("postgres", "SELECT 1;\n")
+			stays := func(what string) {
+				t.Helper()
+				if cmd, on := s.read("now/archive_command"), s.read("auto/archive_mode"); cmd != "wal-g wal-push %p" || on != "on" {
+					t.Errorf("%s: PostgreSQL archives with %q, and from its next start on: %s", what, cmd, on)
+				}
+				if b, _ := os.ReadFile(ConfPath(s.c)); conf != "" && string(b) != conf {
+					t.Errorf("%s: their config says\n%s", what, b)
+				}
+			}
+			if a := s.c.Archive(time.Now()); conf == "" && a.State != "others" || conf != "" && a.State != "" {
+				t.Errorf("the archive: %+v", a)
+			}
+			if err := s.c.EnablePITR(io.Discard); err == nil {
+				t.Error("turned on: nobody says why not")
+			}
+			stays("turned on")
+			if conf == "" {
+				if _, err := s.c.DisablePITR(); err == nil || !strings.Contains(err.Error(), "in a way of its own") {
+					t.Errorf("turned off: %v", err)
+				}
+				stays("turned off")
+			} else if s.c.PITRSetUp() || s.c.PITREnabled() {
+				t.Error("their pgBackRest passes for that of Dunvex")
+			}
+			if err := s.c.DropPITR(); err != nil || exists(s.path("repo/archive/dunvex")) || conf == "" && exists(ConfPath(s.c)) {
+				t.Errorf("dropped: %v, and the archive of Dunvex is there: %v", err, exists(s.path("repo/archive/dunvex")))
+			}
+			stays("dropped")
+		})
+	}
+}
+
+// Turned off, a config that the owner has changed is not lost: the key without which nobody can
+// read the backups may be in no other place. Turned on again, it is that one.
+func TestTurnedOffTheConfigOfTheOwnerIsKept(t *testing.T) {
+	s := newArchiveServer(t)
+	s.on()
+	if kept, err := s.c.DisablePITR(); kept != "" || err != nil || exists(ConfPath(s.c)) || s.c.PITRSetUp() {
+		t.Errorf("one that nobody has changed: %q, %v", kept, err)
+	}
+	if err := s.c.EnablePITR(io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(ConfPath(s.c))
+	mine := strings.Replace(string(b), "repo1-retention-full=2", "repo1-retention-full=9\nrepo1-cipher-pass=KEY", 1)
+	os.WriteFile(ConfPath(s.c), []byte(mine), 0o640)
+	aside := func(what string) {
+		t.Helper()
+		if b, _ := os.ReadFile(ConfPath(s.c) + ".off"); string(b) != mine || exists(ConfPath(s.c)) || s.c.PITRSetUp() {
+			t.Errorf("%s: aside is %q, and it passes for set up: %v", what, b, s.c.PITRSetUp())
+		}
+	}
+	if kept, err := s.c.DisablePITR(); err != nil || kept != ConfPath(s.c)+".off" {
+		t.Errorf("turned off: %q, %v", kept, err)
+	}
+	aside("turned off")
+	s.c.Ctl("restart")
+	s.put("wrong-stanza-create", "ERROR: [041]: something is wrong\n")
+	if err := s.c.EnablePITR(io.Discard); err == nil {
+		t.Error("the set-up failed, and nobody says so")
+	}
+	aside("after a set-up that failed")
+	os.Remove(s.path("wrong-stanza-create"))
+	if err := s.c.EnablePITR(io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(ConfPath(s.c)); string(b) != mine || exists(ConfPath(s.c)+".off") {
+		t.Errorf("turned on again it says\n%s", b)
+	}
+}
+
 // PostgreSQL was set up anew, and the archive of the one before is still there: pgBackRest
 // takes the new database into it, and drops the old backups as new ones come.
 func TestTheArchiveOfTheDatabaseBefore(t *testing.T) {
@@ -452,7 +538,7 @@ func TestBackupsOfTheDatabaseBefore(t *testing.T) {
 func TestTheArchiveOutlivesARestart(t *testing.T) {
 	s := newArchiveServer(t)
 	s.on()
-	if err := s.c.DisablePITR(); err != nil {
+	if _, err := s.c.DisablePITR(); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.c.EnablePITR(io.Discard); err != nil {
@@ -487,7 +573,7 @@ func TestTheWatchSeesAnArchiveThatStopped(t *testing.T) {
 		}, "on"},
 		{"it waits for an hour", func(s *archiveServer) { s.waits(2, 1, time.Hour) }, "fails"},
 		{"PostgreSQL follows another server", func(s *archiveServer) { s.waits(2, 1, time.Hour); s.put("now/recovery", "t") }, ""},
-		{"it is somebody else's", func(s *archiveServer) { s.waits(2, 1, time.Hour); s.put("now/archive_command", "cp %p /mnt/%f") }, "off"},
+		{"it is somebody else's", func(s *archiveServer) { s.waits(2, 1, time.Hour); s.put("now/archive_command", "cp %p /mnt/%f") }, "others"},
 		{"archiving is off", func(s *archiveServer) { s.waits(2, 1, time.Hour); s.put("now/archive_mode", "off") }, "off"},
 		{"it was never set up", func(s *archiveServer) {
 			s.waits(2, 1, time.Hour)
@@ -590,7 +676,7 @@ func TestAnArchiveWithoutItsConfig(t *testing.T) {
 	if a := w.Look(s.c, now.Add(time.Hour)); a.State != "paused" || exists(ConfPath(s.c)) || s.did() != "" {
 		t.Errorf("an hour later: %+v", a)
 	}
-	if err := s.c.DisablePITR(); err != nil || s.c.PITRSetUp() {
+	if _, err := s.c.DisablePITR(); err != nil || s.c.PITRSetUp() {
 		t.Errorf("switched off: %v, set up: %v", err, s.c.PITRSetUp())
 	}
 }
@@ -666,6 +752,90 @@ func TestAnArchiveThatNeverBeganBegins(t *testing.T) {
 	}
 	if l, _ := filepath.Glob(s.path("data/pg_wal/0*")); len(l) > 1 {
 		t.Errorf("%d segments still lie there", len(l))
+	}
+}
+
+// Nobody has asked for that first backup now: it does not come where it would fill the disk, or
+// while another pgBackRest is at work. What waited lies there no more in any case.
+func TestAnArchiveBeginsOnlyWithRoom(t *testing.T) {
+	for _, c := range []struct {
+		what, why, did string
+		size           int64
+		prep           func(s *archiveServer)
+	}{
+		{"a database that is too large", "free", "", 1, func(s *archiveServer) { s.put("now/size", strconv.Itoa(huge)) }},
+		{"another pgBackRest at work, and a disk that gets full", "", "stanza-create", huge, func(s *archiveServer) {
+			s.put("wrong-stanza-create", "ERROR: [050]: unable to acquire lock on file\n")
+			s.put("wrong-archive-push", "ERROR: [039]: something is wrong\n")
+		}},
+	} {
+		t.Run(c.what, func(t *testing.T) {
+			s, w, now := newArchiveServer(t), new(Watch), time.Now()
+			s.on()
+			s.put("backups", "")
+			s.put("now/archived", "0")
+			s.waits(3, c.size, time.Hour)
+			c.prep(s)
+			if a := w.Look(s.c, now); a.State != "paused" || a.Begun || !strings.Contains(a.Why, c.why) || s.waiting() != 0 {
+				t.Errorf("%+v, %d wait", a, s.waiting())
+			}
+			if did := s.did(); did != c.did {
+				t.Errorf("it did %s", did)
+			}
+			s.put("now/size", "1000")
+			os.Remove(s.path("wrong-stanza-create"))
+			os.Remove(s.path("wrong-archive-push"))
+			if a := w.Look(s.c, now.Add(time.Hour)); a.State != "on" || !a.Begun || s.did() != "stanza-create, check, backup diff" {
+				t.Errorf("with the cause gone: %+v", a)
+			}
+		})
+	}
+}
+
+// A repository in a bucket, or on another server, is away now and then: pgBackRest says that with
+// status 99 and an empty list of backups. That is no reason to let go of the WAL.
+func TestARepositoryThatIsAway(t *testing.T) {
+	s, w, now := newArchiveServer(t), new(Watch), time.Now()
+	s.on()
+	tool := s.read("bin/pgbackrest")
+	s.put("bin/pgbackrest", strings.Replace(tool, "\ninfo) ", "\ninfo) echo '"+`[{"archive":[],"backup":[],"repo":[{"key":1,"status":{"code":99,"message":"[HostConnectError] unable to get address"}}],"status":{"code":99,"message":"other"}}]`+"'; exit ;;\nold-info) ", 1))
+	for _, f := range []string{"stanza-create", "archive-push", "check"} {
+		s.put("wrong-"+f, "ERROR: [049]: unable to get address\n")
+	}
+	s.put("now/archived", "0")
+	s.waits(3, 1, time.Hour)
+	if info, err := s.c.PITRInfo(); err == nil || !strings.Contains(err.Error(), "unable to get address") {
+		t.Errorf("it says %+v, %v", info, err)
+	}
+	if a := w.Look(s.c, now); a.State != "fails" || !strings.Contains(a.Why, "unable to get address") || s.waiting() != 3 {
+		t.Errorf("%+v, %d wait", a, s.waiting())
+	}
+	s.put("bin/pgbackrest", tool)
+	for _, f := range []string{"stanza-create", "archive-push", "check"} {
+		os.Remove(s.path("wrong-" + f))
+	}
+	if a := w.Look(s.c, now.Add(time.Hour)); a.State != "on" || a.Begun || s.waiting() != 0 {
+		t.Errorf("it is back: %+v, %d wait", a, s.waiting())
+	}
+}
+
+// The room for a new backup is that of its repository: a bucket needs none on this disk.
+func TestAPausedArchiveWithItsRepositoryElsewhere(t *testing.T) {
+	s, now := newArchiveServer(t), time.Now()
+	s.on()
+	if err := s.c.letGo(); err != nil {
+		t.Fatal(err)
+	}
+	s.put("now/size", strconv.Itoa(huge))
+	s.put("backups", "")
+	s.did()
+	if a := new(Watch).Look(s.c, now); a.State != "paused" || !strings.Contains(a.Why, "free") {
+		t.Errorf("on this disk: %+v", a)
+	}
+	b, _ := os.ReadFile(ConfPath(s.c))
+	os.WriteFile(ConfPath(s.c), []byte(strings.Replace(string(b), "start-fast", "repo1-type=s3\nstart-fast", 1)), 0o644)
+	if a := new(Watch).Look(s.c, now); a.State != "on" || !a.Begun {
+		t.Errorf("in a bucket: %+v", a)
 	}
 }
 
@@ -783,27 +953,41 @@ func TestNoRestoreOverAHole(t *testing.T) {
 	s.put("bin/pgbackrest", strings.Replace(string(tool), "\ninfo) ", "\ninfo) cat $S/info; exit ;;\nold-info) ", 1))
 	s.waits(1, 1, 0) // PostgreSQL has a segment there, which says how large they are
 	os.RemoveAll(s.path("repo/archive"))
-	for n, ago := range map[int]int64{1: 9000, 2: 8000, 3: 7000, 9: 1000, 10: 500} {
+	for n, ago := range map[int]int64{1: 7600, 2: 7300, 3: 7000, 9: 1000, 10: 700} {
 		seg(n, ago)
 	}
-	has(backup(1, 9000), backup(9, 1000))
-	for ago, ok := range map[int64]bool{8500: true, 7500: true, 6000: false, 2000: false, 800: true} {
-		if err := s.c.Room(now - ago); (err == nil) != ok || err != nil && !strings.Contains(err.Error(), "the archive has no WAL from ") {
-			t.Errorf("%d seconds ago: %v, want %v", ago, err, ok)
+	has(backup(1, 7600), backup(9, 1000))
+	reaches := func(what string, moments map[int64]bool) {
+		t.Helper()
+		for ago, ok := range moments {
+			if err := s.c.Room(now - ago); (err == nil) != ok || err != nil && !strings.Contains(err.Error(), "the archive has no WAL from ") {
+				t.Errorf("%s, %d seconds ago: %v, want %v", what, ago, err, ok)
+			}
 		}
 	}
-	has(backup(1, 9000))
-	if err := s.c.Room(now - 8500); err == nil || !strings.Contains(err.Error(), "take a new backup first") {
+	reaches("a hole", map[int64]bool{7500: true, 7100: true, 6000: false, 2000: false, 800: true})
+	// The archive took some of what had waited, late, before PostgreSQL let go of the rest: when
+	// they were archived says nothing about what is in them.
+	seg(3, 1500)
+	seg(4, 1490)
+	reaches("a hole after some that waited", map[int64]bool{7500: true, 7100: false, 6000: false, 2000: false, 1200: false, 800: true})
+	seg(5, 1200) // which was written since then: so the archive had them all
+	reaches("a hole after all of them", map[int64]bool{7500: true, 7100: true, 6000: true, 1600: true, 1100: false, 800: true})
+	os.Remove(s.path("repo/archive/dunvex/17-1/0000000100000000/000000010000000000000004-0a.zst"))
+	os.Remove(s.path("repo/archive/dunvex/17-1/0000000100000000/000000010000000000000005-0a.zst"))
+	seg(3, 7000)
+	has(backup(1, 7600))
+	if err := s.c.Room(now - 7500); err == nil || !strings.Contains(err.Error(), "take a new backup first") {
 		t.Errorf("with no backup since: %v", err)
 	}
 	// another server was the primary from 3 to 9: its WAL is not here
 	os.Rename(s.path("repo/archive/dunvex/17-1/0000000100000000"), s.path("repo/archive/dunvex/17-1/0000000300000000"))
-	for n, ago := range map[int]int64{1: 9000, 2: 8000, 3: 7000} {
+	for n, ago := range map[int]int64{1: 7600, 2: 7300, 3: 7000} {
 		f := fmt.Sprintf("0000000100000000000000%02X-0a.zst", n)
 		os.Remove(s.path("repo/archive/dunvex/17-1/0000000300000000/" + f))
 		seg(n, ago)
 	}
-	for n, ago := range map[int]int64{9: 1000, 10: 500} {
+	for n, ago := range map[int]int64{9: 1000, 10: 700} {
 		dir := s.path("repo/archive/dunvex/17-1/0000000300000000/")
 		os.Remove(dir + fmt.Sprintf("0000000100000000000000%02X-0a.zst", n))
 		f, at := dir+fmt.Sprintf("0000000300000000000000%02X-0a.zst", n), time.Unix(now-ago, 0)
@@ -813,19 +997,15 @@ func TestNoRestoreOverAHole(t *testing.T) {
 	s.put("repo/archive/dunvex/17-1/00000003.history", "1\t0/3FFFFFF\tno recovery target specified\n")
 	at := time.Unix(now-1100, 0)
 	os.Chtimes(s.path("repo/archive/dunvex/17-1/00000003.history"), at, at)
-	has(backup(1, 9000), strings.Replace(backup(9, 1000), "0000000100000000000000", "0000000300000000000000", 1))
-	for ago, ok := range map[int64]bool{8500: true, 1050: false, 800: true} {
-		if err := s.c.Room(now - ago); (err == nil) != ok || err != nil && !strings.Contains(err.Error(), "the archive has no WAL from ") {
-			t.Errorf("after another server was the primary, %d seconds ago: %v, want %v", ago, err, ok)
-		}
-	}
-	has(backup(1, 9000))
+	has(backup(1, 7600), strings.Replace(backup(9, 1000), "0000000100000000000000", "0000000300000000000000", 1))
+	reaches("after another server was the primary", map[int64]bool{7500: true, 1050: false, 800: true})
+	has(backup(1, 7600))
 	// the clock says that none is due yet, but nothing after the hole is within reach
 	s.did()
 	if kind, err := s.c.BackupTick(time.Now()); kind != "diff" || err != nil || s.did() != "backup diff" {
 		t.Errorf("the panel takes no backup: %q, %v", kind, err)
 	}
-	has(backup(1, 9000), strings.Replace(backup(9, 1000), "0000000100000000000000", "0000000300000000000000", 1))
+	has(backup(1, 7600), strings.Replace(backup(9, 1000), "0000000100000000000000", "0000000300000000000000", 1))
 	if kind, err := s.c.BackupTick(time.Now()); kind != "" || err != nil {
 		t.Errorf("and with one: %q, %v", kind, err)
 	}

@@ -134,6 +134,7 @@ func TestTheOwnerIsToldOfAnArchiveThatStopped(t *testing.T) {
 func TestNewsOfTheArchive(t *testing.T) {
 	on, fails := pglocal.Archive{State: "on"}, pglocal.Archive{State: "fails", Why: "x", Waits: 3 << 20, Free: 5 << 30}
 	stopped, off, begun := pglocal.Archive{State: "paused", Why: "x"}, pglocal.Archive{State: "off"}, pglocal.Archive{State: "on", Begun: true}
+	others := pglocal.Archive{State: "others"}
 	for _, c := range []struct {
 		was, now pglocal.Archive
 		want     string // what it begins with
@@ -141,15 +142,20 @@ func TestNewsOfTheArchive(t *testing.T) {
 		{pglocal.Archive{}, on, ""}, {on, on, ""}, {fails, fails, ""}, {stopped, stopped, ""}, {on, pglocal.Archive{}, ""},
 		{on, fails, "WAL archiving does not work: x. PostgreSQL keeps the WAL for it (3.00 MiB now, 5.00 GiB free)"},
 		{pglocal.Archive{}, fails, "WAL archiving does not work: x."},
-		{fails, stopped, "WAL archiving is paused, before the WAL fills the disk: x."},
-		{fails, on, "WAL archiving works again: nothing is missing"},
+		{fails, stopped, "WAL archiving is paused, so that the WAL does not fill the disk: x."},
+		{fails, on, "WAL archiving works again"},
 		{stopped, begun, "WAL archiving works now, from a new backup on"},
 		{pglocal.Archive{}, begun, "WAL archiving works now, from a new backup on"},
 		{stopped, on, "WAL archiving works now, from a new backup on"}, // dunvex db pitr enable had it go on
 		{off, on, "WAL archiving works now, from a new backup on"}, {on, off, ""}, {pglocal.Archive{}, off, ""},
+		{others, on, "WAL archiving works now, from a new backup on"}, {on, others, ""}, {pglocal.Archive{}, others, ""},
 	} {
-		if got := archiveNews(c.was, c.now); !strings.HasPrefix(got, c.want) || (got == "") != (c.want == "") {
+		got := archiveNews(c.was, c.now)
+		if !strings.HasPrefix(got, c.want) || (got == "") != (c.want == "") {
 			t.Errorf("%s to %s: %q, want %q", c.was.State, c.now.State, got, c.want)
+		}
+		if strings.Contains(got, "nothing is missing") { // it may have been switched off and on meanwhile
+			t.Errorf("%s to %s: the panel does not know that: %q", c.was.State, c.now.State, got)
 		}
 	}
 }
@@ -171,5 +177,10 @@ func TestNoRestoreWhileTheArchiveIsPaused(t *testing.T) {
 	os.WriteFile(filepath.Join(dir, "bin/psql"), []byte("#!/bin/sh\ncase \"$(cat)\" in *postmaster_start_time*) echo 'f|1000|0|(disabled)' ;; esac\n"), 0o755)
 	if _, page := owner.do("GET", "/backups/pitr", nil); page["enabled"] != false || !strings.HasPrefix(fmt.Sprint(page["reason"]), "off: ") {
 		t.Errorf("the page of one that is off: %v", page)
+	}
+	// or it is on, in a way of the owner's own: then there is nothing to turn on
+	os.WriteFile(filepath.Join(dir, "bin/psql"), []byte("#!/bin/sh\ncase \"$(cat)\" in *postmaster_start_time*) echo 'f|1000|0|wal-g wal-push %p' ;; *archive_mode*) echo on ;; *archive_command*) echo 'wal-g wal-push %p' ;; esac\n"), 0o755)
+	if _, page := owner.do("GET", "/backups/pitr", nil); page["enabled"] != false || !strings.HasPrefix(fmt.Sprint(page["reason"]), "PostgreSQL archives its WAL in a way of its own") {
+		t.Errorf("the page of one with an archive of its own: %v", page)
 	}
 }

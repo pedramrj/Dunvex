@@ -230,7 +230,8 @@ one). By hand:
 dunvex db pitr                          # the window, WAL archiving, the backups
 dunvex db pitr enable                   # set it up: pgBackRest, archiving (a PostgreSQL restart), a full backup;
                                         # or have it go on where archiving has stopped
-dunvex db pitr disable                  # turn it off: its backups stay, and no more WAL goes there
+dunvex db pitr disable                  # turn it off: its backups stay, and no more WAL goes there. A pgBackRest
+                                        # config that you have changed is kept too (as .off), for the next enable
 dunvex db pitr backup [full|diff|incr]  # a backup now
 dunvex db pitr restore --to "2026-12-02 14:30" [--yes]   # this server's time; or 2026-12-02T11:00:00Z, or Unix seconds
 ```
@@ -273,10 +274,11 @@ A restore is **all or nothing**, and one that has begun goes to its end:
   the command say why.
 - Going back needs room on the disk as well. Where there is too little, a small backup right before the restore makes
   that way short; if even that does not help, the restore does not begin.
-- If going back fails too (another pgBackRest is at work, for example), nobody can open the database, and the service
-  tries again every minute. When that has failed a few times, the copy of step 1 takes its place: the panel is back, but
-  without the analytics from after that moment. `dunvex db pitr restore --to …` can be run meanwhile, also with another
-  moment.
+- If going back fails too (another pgBackRest is at work, or a file of that backup is damaged, for example), nobody can
+  open the database, and the service tries again and again. When that has failed a few times, the copy of step 1 takes its
+  place: the panel is back, but without its latest analytics. `dunvex db pitr restore --to …` can be run meanwhile, also
+  with another moment. Only where none of the backups can be read any more, or no copy could be made, does PostgreSQL stay
+  down: the service's log (`journalctl -u dunvex`) says why, and names the copy.
 - One that is cut off all the same (the command killed, the service stopped, the server without power) leaves a database
   that is neither what it was nor what it was at that moment, and that PostgreSQL mostly cannot start with. The service
   goes on with it by itself at its next start (`systemctl start dunvex`): three times at most, then it puts the database
@@ -303,13 +305,15 @@ a PostgreSQL without room on its disk goes down. The panel looks after that ever
   pgBackRest's files or an archive of a database from before, and tries again every hour. PostgreSQL keeps the WAL
   meanwhile: when the cause is gone, nothing is missing.
 - **Archiving is paused**: before that WAL fills the disk (it has taken a fifth of the room there was), PostgreSQL lets go
-  of it. The database loses nothing by that, but a restore to a moment cannot reach the changes from then on. The panel
-  tries again every hour, and archiving begins again with a new backup.
+  of it, and at once where there is no backup yet that it belongs to. The database loses nothing by that, but a restore to
+  a moment cannot reach the changes from then on. The panel tries again every hour, and archiving begins again with a new
+  backup, as soon as the disk has room for one.
 
 The alerts, the webhooks and the bot say when archiving stops and when it goes on. Settings › Backup and `dunvex db pitr`
 show the state and the reason, and there is no restore to a moment until it works. `dunvex db pitr enable` tries at once
 and says what is wrong. What pgBackRest says to PostgreSQL stands in PostgreSQL's own log (`pg_lsclusters` names the
-file); its other logs are in `/var/log/pgbackrest`. An `archive_command` that somebody else has set up stays as it is.
+file); its other logs are in `/var/log/pgbackrest`. An `archive_command` that somebody else has set up stays as it is, and so
+does a pgBackRest config that is not Dunvex's.
 
 **When the disk is full already**, PostgreSQL is down, and the panel with it. Make a little room, and start both again:
 
@@ -411,8 +415,10 @@ at the same time (shared sessions and limits).
   بعد از یکی از پشتیبان‌ها باشد (برای لحظه‌ای ۲۴ ساعت بعد از پشتیبان، حدود ۴٫۷ گیگابایت). اگر بازگردانی ناموفق بماند،
   یا پنل نتواند با پایگاه دادهٔ آن لحظه کار کند (مثلاً لحظه‌ای پیش از راه‌اندازی پنل)، پایگاه داده به وضع قبلش
   برمی‌گردد و پنل دلیلش را می‌گوید؛ و اگر وسط کار بریده شود (مثلاً سرور خاموش شود)، سرویس در شروع بعدی خودش آن را
-  تمام می‌کند (`systemctl start dunvex`). اگر برگشتن به وضع قبل هم نشود، سرویس هر دقیقه دوباره امتحان می‌کند و بعد از
-  چند بار، همان نسخهٔ پیش از بازگردانی را جایش می‌گذارد.
+  تمام می‌کند (`systemctl start dunvex`). اگر برگشتن به وضع قبل هم نشود، سرویس دوباره و دوباره امتحان می‌کند و بعد از
+  چند بار، همان نسخهٔ پیش از بازگردانی را جایش می‌گذارد؛ فقط تازه‌ترین تحلیل ترافیک در آن نیست. PostgreSQL تنها وقتی
+  خاموش می‌ماند که هیچ‌کدام از پشتیبان‌های بایگانی خوانده نشود یا نسخه‌ای از پیش نباشد: گزارش سرویس
+  (`journalctl -u dunvex`) دلیل و نام آن نسخه را می‌گوید.
 - پنلی که نسخهٔ 1.46.0 یا قدیمی‌تر بعد از چنین بازگردانی‌ای خوابانده است (بالا نمی‌آید، یا مالک تازه می‌خواهد) خودش
   برنمی‌گردد. آن را به‌روز کنید و بعد روی سرور، با زمانِ یک دقیقه پیش از آن بازگردانی، این را اجرا کنید:
   `dunvex db pitr restore --to "<زمان>"`. زمانش در نام نسخهٔ `before-restore-pitr-<زمان>.dump` هست. زود انجامش بدهید:
@@ -422,7 +428,8 @@ at the same time (shared sessions and limits).
   PostgreSQL آن فایل‌ها را پاک کند. از پایگاه داده چیزی کم نمی‌شود، ولی بازگردانی به لحظه‌های بعد از آن ممکن نیست تا
   بایگانی با یک پشتیبان تازه دوباره شروع شود. هشدارها، وبهوک‌ها و ربات، ایستادن و دوباره راه افتادنش را خبر می‌دهند.
   `dunvex db pitr enable` همان لحظه امتحان می‌کند و می‌گوید مشکل چیست، و `dunvex db pitr disable` بایگانی را خاموش
-  می‌کند.
+  می‌کند؛ پشتیبان‌هایش می‌مانند، و تنظیم pgBackRest هم اگر خودتان عوضش کرده باشید (با پسوند `.off`). بایگانی‌ای که کس
+  دیگری برای این PostgreSQL چیده باشد دست نمی‌خورد.
 - اگر دیسک از قبل پر شده و PostgreSQL خوابیده است، کمی جا باز کنید (مثلاً `journalctl --vacuum-size=50M` و
   `apt-get clean`، یا انتقال پشتیبان‌های قدیمی)، بعد `systemctl restart postgresql` و `systemctl restart dunvex`. بقیه‌اش
   را پنل در چند دقیقه انجام می‌دهد. هیچ فایلی را در `pg_wal` پاک نکنید: بدون آن‌ها PostgreSQL بالا نمی‌آید.

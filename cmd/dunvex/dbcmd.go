@@ -608,6 +608,9 @@ func migrateToPostgres(home, dsn string, force bool) error {
 		empty := errors.Is(st.HasOwner(), store.ErrNoOwner)
 		st.Close()
 		if cur := dbTarget(home); cur != "" && cur != dsn {
+			if p := pglocal.ReadPending(home); p != nil && p.Line > 0 && empty && !force && !util.FileExists(db) { // it would forget the way back
+				return errors.New(unfinishedMoment(p))
+			}
 			if empty && !force && !util.FileExists(db) && !ownerless(cur) {
 				return fmt.Errorf("the panel is on PostgreSQL already (%s), and the other database is empty: it would start empty there, and ask for a new owner. Nothing was changed. "+
 					"Take it along first: systemctl stop dunvex; dunvex db backup move.dump; DUNVEX_DB='<the new address>' dunvex db restore move.dump; then this command again, and systemctl start dunvex", store.Redact(cur))
@@ -1030,12 +1033,17 @@ func pitrCmd(home string, args []string, flag func(string) bool, value func(stri
 		if err != nil {
 			return err
 		}
+		stay := "stay in " + pglocal.RepoPath(c)
 		if c.PITRSetUp() {
-			if err := c.DisablePITR(); err != nil {
+			kept, err := c.DisablePITR()
+			if err != nil {
 				return err
 			}
+			if kept != "" {
+				stay = "stay where they are, and pgBackRest's config, which is not as Dunvex wrote it, is " + kept + " now (dunvex db pitr enable takes it up again)"
+			}
 		}
-		fmt.Println("✓ point-in-time recovery is off. The backups that it has made stay in", pglocal.RepoPath(c))
+		fmt.Println("✓ point-in-time recovery is off. The backups that it has made", stay)
 		return nil
 	case "backup":
 		c, err := localCluster(home)
@@ -1075,6 +1083,8 @@ func archiveStopped(c pglocal.Cluster) error {
 		return errors.New("WAL archiving is paused: it did not work, and the WAL would have filled the disk. The panel tries again every hour; dunvex db pitr enable tries now, and says what is wrong")
 	case "off":
 		return errors.New("PostgreSQL does not archive its WAL: dunvex db pitr enable turns that on")
+	case "others":
+		return errors.New("PostgreSQL archives its WAL in a way of its own (archive_command), and Dunvex keeps out of that")
 	}
 	return nil
 }
@@ -1096,16 +1106,20 @@ func pitrStatus(c pglocal.Cluster) error {
 		return err
 	}
 	ok, failed := c.LastArchived()
+	_, err = c.InRecovery()
+	down := err != nil
 	fmt.Printf("• Point-in-time recovery for PostgreSQL %s: %s\n", c, info.Status)
 	if info.From > 0 {
 		until := "now"
-		if end := c.ArchiveEnd(info); stopped != nil && end > 0 {
+		if end := c.ArchiveEnd(info); (stopped != nil || down) && end > 0 {
 			until = time.Unix(end, 0).Format("2006-01-02 15:04:05")
 		}
 		fmt.Printf("  a restore can reach any moment from %s to %s\n", time.Unix(info.From, 0).Format("2006-01-02 15:04:05"), until)
 	}
 	if stopped != nil {
 		fmt.Println("  !", stopped)
+	} else if down {
+		fmt.Println("  ! PostgreSQL does not answer, so nothing is archived now: its log says why")
 	} else if !ok.IsZero() {
 		fmt.Printf("  WAL last archived %s ago", time.Since(ok).Round(time.Second))
 		if failed.After(ok) {
@@ -1164,7 +1178,8 @@ func pitrRestore(home, to string, yes bool) error {
 		if cut := pglocal.ReadPending(home); cut != nil && cut.Tries > 0 {
 			// this one replaces one that was cut off: the copy from before that one
 			// is the one from before this one, and what it has put back may do
-			p.Tries, p.Safety, p.NoCopy, p.Line, p.Back, p.End = 1, cut.Safety, cut.NoCopy, cut.Line, cut.Back, cut.End
+			p.Tries, p.Safety, p.NoCopy, p.Line, p.Back, p.End, p.Alone = 1, cut.Safety, cut.NoCopy, cut.Line, cut.Back, cut.End, cut.Alone
+			p.AtEnd = cut.AtEnd && cut.To == p.To
 		}
 		if err := p.Save(home); err != nil {
 			return fmt.Errorf("not restored: %w", err)
@@ -1215,9 +1230,16 @@ func momentRestore(home string, hold *os.File, out io.Writer) (*pitrResult, erro
 	if ok {
 		err = applyPITR(home, dsn, &c, p, hold, out)
 	}
+	if err != nil && ok && c.Unfinished() && takesCopy(p) && c.Alone(home, p, hold, out) == nil {
+		keepPassword(&c, dsn)
+	}
 	if err != nil && ok && c.Unfinished() && p.Begun() {
 		p.Save(home) // with why it failed
-		return nil, fmt.Errorf("%w. PostgreSQL cannot start until a restore goes through: the service tries again when it starts, or run dunvex db pitr restore again, also with another moment", err)
+		is := ""
+		if p.Safety != "" {
+			is = " (the copy of the database from before it is " + p.Safety + ")"
+		}
+		return nil, fmt.Errorf("%w. PostgreSQL cannot start until a restore goes through: the service tries again when it starts, or run dunvex db pitr restore again, also with another moment%s", err, is)
 	}
 	if err != nil && ok && c.Unjudged() && p.Begun() {
 		if err = fromCopy(&c, dsn, p, err, out); c.Unjudged() {
@@ -1301,7 +1323,7 @@ func usable(c *pglocal.Cluster, dsn string) (sure bool, why error) {
 // fromCopy puts the copy from before a restore in place of what the restore has left, where the
 // archive has not brought the database from before back however often that was tried (err says why).
 func fromCopy(c *pglocal.Cluster, dsn string, p *pglocal.Pending, err error, out io.Writer) error {
-	if p.Tries <= 2*pglocal.MaxTries || p.Safety == "" {
+	if !takesCopy(p) {
 		return err
 	}
 	fmt.Fprintln(out, "  !", err)
@@ -1318,8 +1340,11 @@ func fromCopy(c *pglocal.Cluster, dsn string, p *pglocal.Pending, err error, out
 		return fmt.Errorf("%w; and the copy from before it does not take its place: %w", err, e)
 	}
 	c.Settle()
-	return fmt.Errorf("%w; the copy from before it is in place now (its analytics are those of that moment)", err)
+	return fmt.Errorf("%w; the copy from before it is in place now (its analytics are older)", err)
 }
+
+// takesCopy says whether the way back was tried often enough, and there is a copy to take instead.
+func takesCopy(p *pglocal.Pending) bool { return p.Tries > 2*pglocal.MaxTries && p.Safety != "" }
 
 // copyFor makes the pg_dump copy of the database before a restore to a moment. damage
 // says why none can be made, where the database is what the restore has to repair.

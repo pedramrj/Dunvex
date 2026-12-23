@@ -100,6 +100,41 @@ func TestPointInTimeRecoveryIsTurnedOff(t *testing.T) {
 	if err := pitrCmd(m.home, []string{"disable"}, off, none); err != nil || m.read("sql") != "" {
 		t.Errorf("a second time: %v, %q", err, m.read("sql"))
 	}
+	// what the owner has changed in the config is not lost, and he hears where it is
+	m.put("pgbackrest.conf", "[global]\nrepo1-type=s3\nrepo1-cipher-pass=KEY\n\n[dunvex]\npg1-path=/data\n")
+	text := printed(t, func() {
+		if err := pitrCmd(m.home, []string{"disable"}, off, none); err != nil {
+			t.Error(err)
+		}
+	})
+	if !strings.Contains(m.read("pgbackrest.conf.off"), "KEY") || !strings.Contains(text, m.dir+"/pgbackrest.conf.off") || strings.Contains(text, "stay in "+pglocal.RepoDir) {
+		t.Errorf("with a config of the owner's it says\n%s", text)
+	}
+}
+
+// PostgreSQL is down, and may be so since the archive failed and the disk got full: the last
+// moment that a restore reaches is where the archive ends then, and not now.
+func TestTheArchiveOfAPostgreSQLThatIsDown(t *testing.T) {
+	m := newMomentServer(t)
+	m.archived("0000000100000000/000000010000000000000005-0a.zst", 3600, "x")
+	m.archived("0000000100000000/000000010000000000000006-0a.zst", 1800, "x")
+	reaches := func() string {
+		text := printed(t, func() { pitrCmd(m.home, nil, func(string) bool { return false }, func(string) string { return "" }) })
+		_, to, _ := strings.Cut(text, " to ")
+		to, _, _ = strings.Cut(to, "\n")
+		if down := strings.Contains(text, "PostgreSQL does not answer"); down != (m.read("down") != "") {
+			t.Errorf("it says\n%s", text)
+		}
+		return to
+	}
+	if to := reaches(); to != "now" {
+		t.Errorf("as long as it runs, a restore reaches any moment to %q", to)
+	}
+	m.put("down", "1")
+	os.Remove(filepath.Join(m.dir, "online"))
+	if at, err := time.ParseInLocation("2006-01-02 15:04:05", reaches(), time.Local); err != nil || time.Since(at).Round(time.Minute) != 30*time.Minute {
+		t.Errorf("down: to %v, %v", at, err)
+	}
 }
 
 // A restore to a moment needs the archive: where that does not work, the panel is not stopped
@@ -155,13 +190,14 @@ func TestTheCommandsSayThatTheArchiveStopped(t *testing.T) {
 		{"it fails, for want of pgBackRest", "", "off", "does not work", true},
 		{"it is paused", "/bin/true # Dunvex: paused", "on", "is paused", false},
 		{"it is off", "(disabled)", "on", "does not archive", false},
+		{"it is the owner's own", "wal-g wal-push %p", "on", "in a way of its own", false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			m := newMomentServer(t)
 			if c.command == "" {
 				c.command = ours(m)
 			}
-			m.tool("psql", `case "$(cat)" in *postmaster_start_time*) echo 'f|1000|0|`+c.command+`' ;; esac`)
+			m.tool("psql", `case "$(cat)" in *postmaster_start_time*) echo 'f|1000|0|`+c.command+`' ;; *archive_mode*) [ '`+c.command+`' = '(disabled)' ] && echo off || echo on ;; *'SHOW archive_command'*) echo '`+c.command+`' ;; esac`)
 			m.tool("pgbackrest", `echo "ERROR: [041]: unable to open file"; exit 41`)
 			if c.gone {
 				os.Remove(filepath.Join(m.dir, "bin/pgbackrest"))

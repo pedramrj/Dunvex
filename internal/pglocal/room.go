@@ -189,6 +189,10 @@ func inOrder(files map[string]int64) (names []string) {
 // was archived, and the first one after it (0: it does not). The numbers of the segments go on
 // from one timeline to the next: segs are those of the one that a restore follows, and of the
 // ones before it, which count up to where that one begins.
+//
+// The moment is in the first segment that was archived after it. But where that one comes late,
+// it had to wait, and then the moment may be in any of those that followed without a pause (as in
+// replayed), or in one that is missing right after them.
 func hole(first string, at int64, segs map[string]int64, size int64) (from, to int64) {
 	names := inOrder(segs)
 	if len(names) == 0 {
@@ -206,16 +210,23 @@ func hole(first string, at int64, segs map[string]int64, size int64) (from, to i
 			archived[n] = segs[name]
 		}
 	}
-	last := int64(-1)
+	last, before, waited := int64(-1), int64(0), false
 	for _, n := range slices.Sorted(maps.Keys(archived)) {
 		t := archived[n]
-		if last >= 0 && n > last+1 {
+		switch {
+		case last >= 0 && n > last+1:
 			return from, t
-		}
-		if t >= at {
+		case waited && t-pause > before:
 			return 0, 0
+		case !waited && t >= at:
+			if last < 0 || t-from <= int64(ArchiveTimeout.Seconds())+pause {
+				return 0, 0
+			}
+			waited = true
 		}
-		last, from = n, t
+		if last, before = n, t; !waited {
+			from = t
+		}
 	}
 	return 0, 0
 }

@@ -21,18 +21,20 @@ import (
 )
 
 // moment has the database become what it was at the moment when pgBackRest has put those files back
-// (then), and what it was before the restore when it has put those back (back). After that the
-// stand-in does what a test put into at-time or at-default.
-func (m *momentServer) moment(then, back func()) {
+// (then), and what it was before the restore when it has put those back (back), or those of a backup
+// alone (alone). After that the stand-in does what a test put into at-time, at-default or at-immediate.
+func (m *momentServer) moment(then, back func(), alone ...func()) {
 	m.t.Helper()
 	m.put("always-restore", "touch $S/now-$type; until [ -e $S/done-$type ]; do sleep 0.02; done; rm -f $S/done-$type; at $type\n")
 	end := make(chan struct{})
 	m.t.Cleanup(func() { close(end) })
 	go func() {
 		for {
-			for kind, f := range map[string]func(){"time": then, "default": back} {
+			for kind, fs := range map[string][]func(){"time": {then}, "default": {back}, "immediate": alone} {
 				if os.Remove(filepath.Join(m.dir, "now-"+kind)) == nil {
-					f()
+					for _, f := range fs {
+						f()
+					}
 					os.WriteFile(filepath.Join(m.dir, "done-"+kind), nil, 0o600)
 				}
 			}
@@ -264,6 +266,179 @@ func TestTheCopyWhereTheWayBackKeepsFailing(t *testing.T) {
 	m.whole()
 }
 
+// The way back breaks off half way each time (a damaged file in that backup, a disk without room for
+// all of the WAL), so that PostgreSQL has no files to start with. Then it gets those of the newest
+// backup that can be put back, and the copy takes the place of what is in them.
+func TestTheCopyWhereTheWayBackBreaksOff(t *testing.T) {
+	m := newMomentServer(t)
+	m.has(kept{"old", 7200, 1, 2}, kept{"full", 3600, 1, 5})
+	shut := m.through()
+	m.moment(m.sql(`UPDATE admins SET role='reseller'`, `DELETE FROM users`), func() { shut.Store(true) }, func() { shut.Store(false) })
+	const damaged = "echo 'ERROR: [082]: a file of the backup is damaged' >&2; exit 82\n"
+	m.put("always-default", damaged)
+	m.put("always-immediate", "[ $set = old ] || { "+strings.TrimSpace(damaged)+"; }\n")
+	(&pglocal.Pending{To: m.to}).Save(m.home)
+	starts, want := 0, "time full current\n"
+	for ; starts < 9 && pglocal.ReadPending(m.home) != nil; starts++ {
+		want += "default full current\n"
+		out, err := m.run("service")
+		if back := pglocal.ReadPending(m.home) == nil; (err == nil) != back || !back && !strings.Contains(out, "/before-restore-pitr-") {
+			t.Errorf("start %d: %v\n%s", starts+1, err, out)
+		}
+	}
+	if ways := m.ways(); ways != want+"immediate full current\nimmediate old current" || starts != pglocal.MaxTries+2 { // an unusable moment counts for the first three
+		t.Errorf("%d starts of the service, and the ways:\n%s", starts, ways)
+	}
+	m.ended(nobody)
+	m.ended("a file of the backup is damaged")
+	m.ended("the copy from before it is in place now")
+	m.whole()
+}
+
+// It is cut off right there: PostgreSQL runs with a backup's files, and the panel could work with them. But
+// they are older than what the database was, and must not pass for that, also not where the owner chooses
+// another moment then, and that one is refused.
+func TestABackupAloneIsNotTheDatabaseFromBefore(t *testing.T) {
+	for _, next := range []string{"service", "command"} {
+		t.Run(next, func(t *testing.T) {
+			m := newMomentServer(t)
+			shut := m.through()
+			m.moment(m.sql(`UPDATE admins SET role='reseller'`), func() { shut.Store(true) }, func() {
+				m.sql(`UPDATE admins SET role='owner'`, `UPDATE users SET name='older'`)()
+				shut.Store(false)
+			})
+			m.put("always-default", "echo 'ERROR: [082]: a file of the backup is damaged' >&2; exit 82\n")
+			m.put("always-ended", "if grep -q immediate $S/way; then rm $S/always-ended; kill -KILL $PPID; kill -KILL $$; fi\n")
+			(&pglocal.Pending{To: m.to}).Save(m.home)
+			for range pglocal.MaxTries + 2 {
+				m.run("service")
+			}
+			if ways := m.ways(); !strings.HasSuffix(ways, "\nimmediate full current") || pglocal.ReadPending(m.home) == nil || !has(m.st, "older") {
+				t.Fatalf("it was not cut off there: %s", ways)
+			}
+			if next == "command" {
+				m.to -= 9000
+				if out, err := m.run("command"); err == nil || !strings.Contains(out, "the earliest moment a restore can reach is ") || pglocal.ReadPending(m.home) == nil {
+					t.Errorf("%v\n%s", err, out)
+				}
+			}
+			for i := 0; i < 9 && pglocal.ReadPending(m.home) != nil; i++ {
+				m.run("service")
+			}
+			m.ended("the copy from before it is in place now")
+			m.whole()
+		})
+	}
+}
+
+// The restore before this one brought a good moment, only nobody had looked at it to its end. When another
+// moment is refused then, the database stays at the first one: it is not what it was before the two, and
+// that is said.
+func TestARefusalAfterAGoodMoment(t *testing.T) {
+	m := newMomentServer(t)
+	m.moment(m.sql(`UPDATE users SET name='then'`), func() { t.Error("it went back") })
+	m.cutInTheLook("command")
+	m.ways()
+	m.to -= 9000
+	const first = "The restore before this one went through"
+	if out, err := m.run("command"); err == nil || !strings.Contains(out, "the earliest moment a restore can reach is ") || !strings.Contains(out, first) || !strings.Contains(out, "/before-restore-pitr-") {
+		t.Errorf("%v\n%s", err, out)
+	}
+	if ways := m.ways(); ways != "" || !has(m.st, "then") {
+		t.Errorf("the database is at the first moment: %v, the ways:\n%s", has(m.st, "then"), ways)
+	}
+	m.ended(first)
+}
+
+// The first try failed half way, and so did going back (the disk was full). The second one goes
+// through: that the database does not answer at once then is no reason to undo it.
+func TestAGoodSecondTryThatDoesNotAnswerYet(t *testing.T) {
+	m := newMomentServer(t)
+	shut := m.through()
+	var tries atomic.Int32
+	m.moment(func() { shut.Store(tries.Add(1) > 1) }, func() {})
+	for _, at := range []string{"at-time", "at-default"} {
+		m.put(at, "echo 'ERROR: [082]: No space left on device' >&2; exit 82\n")
+	}
+	(&pglocal.Pending{To: m.to}).Save(m.home)
+	hold, _ := lockWork(m.home, io.Discard)
+	_, err := momentRestore(m.home, hold, io.Discard)
+	hold.Close()
+	if p := pglocal.ReadPending(m.home); err == nil || p == nil || p.Failed == "" || m.is("data/global/pg_control") {
+		t.Fatalf("the first try: %v, waiting: %+v", err, p)
+	}
+	m.ways()
+	cmd := m.command("service")
+	said, _ := cmd.StdoutPipe()
+	cmd.Stderr = cmd.Stdout
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	m.until("it looks once more", func() bool { p := pglocal.ReadPending(m.home); return p == nil || p.Tries > 2 })
+	shut.Store(false)
+	text, _ := io.ReadAll(said)
+	if err := cmd.Wait(); err != nil {
+		t.Errorf("%v\n%s", err, text)
+	}
+	if ways := m.ways(); ways != "time full current" {
+		t.Errorf("the ways:\n%s", ways)
+	}
+	m.ended("")
+}
+
+// PostgreSQL was down, and the moment is after its last change: then its files are those of the end of
+// the WAL, and they do not say which moment they are for. A database that does not answer at once is
+// looked at again all the same, and not restored once more.
+func TestTheEndOfTheWALThatDoesNotAnswerYet(t *testing.T) {
+	m := newMomentServer(t)
+	m.archived("0000000100000000/000000010000000000000009-0a1b.zst", 430, "")
+	m.to = time.Now().Unix() - 400
+	m.down("damaged")
+	shut := m.through()
+	m.put("always-start", "grep -q recovery_target_time $S/data/postgresql.auto.conf && rm -f $S/online\n")
+	m.moment(func() {}, func() { shut.Store(true) })
+	(&pglocal.Pending{To: m.to}).Save(m.home)
+	cmd := m.command("service")
+	said, _ := cmd.StdoutPipe()
+	cmd.Stderr = cmd.Stdout
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	m.until("the third look", func() bool { p := pglocal.ReadPending(m.home); return p == nil || p.Tries > 2 })
+	shut.Store(false)
+	text, _ := io.ReadAll(said)
+	if err := cmd.Wait(); err != nil {
+		t.Errorf("%v\n%s", err, text)
+	}
+	if ways := m.ways(); ways != "time full current\ndefault full current" {
+		t.Errorf("the ways:\n%s", ways)
+	}
+	m.ended("")
+}
+
+// The panel is on its way back to a database that nobody can use for now. Moved to an empty one meanwhile
+// it would start empty there, and the way back would be forgotten.
+func TestNoMoveToAnEmptyDatabaseWhileARestoreIsOwed(t *testing.T) {
+	m := newMomentServer(t)
+	here, there := os.Getenv("DUNVEX_DB"), pgtest.DSN(t)
+	t.Setenv("DUNVEX_DB", "")
+	writeDSN(m.home, here)
+	m.empty()
+	m.put("always-begin", noWayBack)
+	if out, err := m.run("command"); err == nil || !strings.Contains(out, "unable to acquire lock") {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if err := migrateToPostgres(m.home, there, false); err == nil || !strings.Contains(err.Error(), "a restore to ") || dbTarget(m.home) != here {
+		t.Errorf("%v; the panel's database is the old one: %v", err, dbTarget(m.home) == here)
+	}
+	os.Remove(filepath.Join(m.dir, "always-begin"))
+	if out, err := m.run("service"); err != nil {
+		t.Errorf("%v\n%s", err, out)
+	}
+	m.ended(nobody)
+	m.whole()
+}
+
 // Somebody chooses another moment after one that the panel could not use, while the way back from that
 // is still owed, or after a look at it that was cut off. What the database was before is what it was
 // before the first one: another failure goes back to there, never to the first moment.
@@ -386,6 +561,7 @@ func TestAMomentRestoreThatIsCutOffInItsLook(t *testing.T) {
 		t.Errorf("the ways:\n%s", ways)
 	}
 	m.ended("the look at it was cut off 6 times")
+	m.ended("the panel could not look at the database as it was at that moment") // it is not said that the moment is a bad one
 	m.whole()
 }
 
