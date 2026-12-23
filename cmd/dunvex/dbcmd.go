@@ -175,17 +175,18 @@ func openStore(home string) (*store.Store, error) {
 	} else if pglocal.Root() && wantsExtras(home) {
 		upgradeLocal(home, dsn, os.Stderr)
 	}
-	p := pglocal.ReadPending(home)
-	if p != nil && p.Line > 0 {
-		if c, ok := pglocal.ForDSN(dsn); ok && c.Unjudged() { // what is there may be thrown away yet
-			return nil, errors.New(unfinishedMoment(p))
-		}
+	if err := judged(home, dsn); err != nil {
+		return nil, err
 	}
 	st, err := openWait(dsn)
 	if err != nil {
-		if p != nil {
+		if p := pglocal.ReadPending(home); p != nil {
 			err = fmt.Errorf("%w (%s)", err, unfinishedMoment(p))
 		}
+		return nil, err
+	}
+	if err := judged(home, dsn); err != nil { // a restore has put it there while this one waited
+		st.Close()
 		return nil, err
 	}
 	if err := importLegacy(home, st, false, os.Stderr); err != nil {
@@ -193,6 +194,17 @@ func openStore(home string) (*store.Store, error) {
 		return nil, fmt.Errorf("moving data.db into PostgreSQL: %w (data.db is unchanged)", err)
 	}
 	return st, nil
+}
+
+// judged is an error where the database is one that a restore has left, and nobody has said yet that it
+// will do: it may be thrown away, so nobody else works with it until then.
+func judged(home, dsn string) error {
+	if p := pglocal.ReadPending(home); p != nil && p.Line > 0 {
+		if c, ok := pglocal.ForDSN(dsn); ok && c.Unjudged() {
+			return errors.New(unfinishedMoment(p))
+		}
+	}
+	return nil
 }
 
 // noRoom adds to what is wrong with the database that its disk is full: PostgreSQL goes down by
@@ -1241,7 +1253,7 @@ func momentRestore(home string, hold *os.File, out io.Writer) (*pitrResult, erro
 		}
 		return nil, fmt.Errorf("%w. PostgreSQL cannot start until a restore goes through: the service tries again when it starts, or run dunvex db pitr restore again, also with another moment%s", err, is)
 	}
-	if err != nil && ok && c.Unjudged() && p.Begun() {
+	if err != nil && ok && c.Unjudged() && p.Line > 0 {
 		if err = fromCopy(&c, dsn, p, err, out); c.Unjudged() {
 			p.Save(home)
 			return nil, fmt.Errorf("%w. %w", err, errOwed)
@@ -1321,9 +1333,11 @@ func usable(c *pglocal.Cluster, dsn string) (sure bool, why error) {
 }
 
 // fromCopy puts the copy from before a restore in place of what the restore has left, where the
-// archive has not brought the database from before back however often that was tried (err says why).
+// archive has not brought the database from before back however often that was tried (err says why), or
+// not all of it.
 func fromCopy(c *pglocal.Cluster, dsn string, p *pglocal.Pending, err error, out io.Writer) error {
-	if !takesCopy(p) {
+	var short pglocal.Short
+	if !errors.As(err, &short) && !takesCopy(p) {
 		return err
 	}
 	fmt.Fprintln(out, "  !", err)
@@ -1332,6 +1346,14 @@ func fromCopy(c *pglocal.Cluster, dsn string, p *pglocal.Pending, err error, out
 	if e == nil {
 		e = st.PutBack(p.Safety)
 		st.Close()
+	}
+	if short.Why != nil { // the panel can work with that one as well
+		c.Settle()
+		if e != nil {
+			fmt.Fprintln(out, "  !", e)
+			return err
+		}
+		return fmt.Errorf("%w. The archive did not give all of the database from before back, so the copy from before it is in place now (its analytics are older)", short.Why)
 	}
 	if e == nil {
 		_, e = usable(c, dsn)
@@ -1344,7 +1366,9 @@ func fromCopy(c *pglocal.Cluster, dsn string, p *pglocal.Pending, err error, out
 }
 
 // takesCopy says whether the way back was tried often enough, and there is a copy to take instead.
-func takesCopy(p *pglocal.Pending) bool { return p.Tries > 2*pglocal.MaxTries && p.Safety != "" }
+func takesCopy(p *pglocal.Pending) bool {
+	return p.Line > 0 && p.Tries > 2*pglocal.MaxTries && p.Safety != ""
+}
 
 // copyFor makes the pg_dump copy of the database before a restore to a moment. damage
 // says why none can be made, where the database is what the restore has to repair.

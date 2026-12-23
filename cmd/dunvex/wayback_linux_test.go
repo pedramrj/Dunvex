@@ -777,7 +777,13 @@ func (m *momentServer) through() (shut *atomic.Bool) {
 	}
 	m.t.Cleanup(func() { l.Close() })
 	shut = &atomic.Bool{}
-	server := dsn.Host
+	lets(l, dsn.Host, shut)
+	m.answersAt(l.Addr().String())
+	return shut
+}
+
+// lets has whoever comes to l talk to the server, while that is not shut.
+func lets(l net.Listener, server string, shut *atomic.Bool) {
 	go func() {
 		for {
 			in, err := l.Accept()
@@ -793,15 +799,19 @@ func (m *momentServer) through() (shut *atomic.Bool) {
 			go func() { io.Copy(out, in); out.Close() }()
 		}
 	}()
+}
+
+// answersAt has the panel look for its PostgreSQL at another address.
+func (m *momentServer) answersAt(address string) {
+	dsn, _ := url.Parse(os.Getenv("DUNVEX_DB"))
+	_, door, _ := net.SplitHostPort(address)
 	tools, _ := filepath.Glob(filepath.Join(m.dir, "bin", "*"))
-	door := strconv.Itoa(l.Addr().(*net.TCPAddr).Port)
 	for _, f := range tools {
 		b, _ := os.ReadFile(f)
 		os.WriteFile(f, []byte(strings.Replace(string(b), " PORT="+dsn.Port()+"\n", " PORT="+door+"\n", 1)), 0o755)
 	}
-	dsn.Host = "127.0.0.1:" + door
+	dsn.Host = address
 	m.t.Setenv("DUNVEX_DB", dsn.String())
-	return shut
 }
 
 // The database does not answer right after the restore (a busy disk, a full one, too many connections):
@@ -875,18 +885,125 @@ func TestTheRoomForTheWayBack(t *testing.T) {
 }
 
 // PostgreSQL takes a segment that the archive cannot give for the end of the WAL, and is content with
-// that: the way back has then lost the last changes. It must not say that the database is what it was.
+// that: the way back has then lost the last changes. The copy from before the restore has them, and takes
+// the place of that database at once. Where it does not go in, the panel runs on without them, and says so.
 func TestAWayBackThatEndsTooEarly(t *testing.T) {
-	for at, want := range map[string]string{"0/6000000": "but not with all of it", "0/8000000": "The database is back to what it was before"} {
-		m := newMomentServer(t)
-		m.empty()
-		m.put("lsn", "0/7000148")
-		m.put("always-last", `mkdir -p $S/data/pg_wal; printf '1\t`+at+`\tno recovery target specified\n' >$S/data/pg_wal/0000000$n.history`+"\n")
-		if out, err := m.run("command"); err == nil || !strings.Contains(out, want) || strings.Contains(out, "but not with all of it") != strings.HasPrefix(want, "but") {
-			t.Errorf("at %s: %v\n%s", at, err, out)
-		}
-		m.ended(want)
+	const whole, copied, partly = "The database is back to what it was before", "the copy from before it is in place now", "but not with all of it"
+	for _, c := range []struct{ name, left, does, says string }{
+		{"it has all", `1\t0/8000000`, "", whole},
+		{"its end is missing", `1\t0/6000000`, "", copied},
+		{"it left another timeline", `2\t0/8000000`, "", copied},
+		{"the copy does not go in", `1\t0/6000000`, "for f in $H/backups/*.dump; do : >$f; done", partly},
+		{"it is cut off before the copy is there", `1\t0/6000000`, "", copied},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			m := newMomentServer(t)
+			back := []string{`UPDATE admins SET role='owner'`}
+			if c.says != whole {
+				back = append(back, `UPDATE users SET name='older'`)
+			}
+			m.moment(m.sql(`UPDATE admins SET role='reseller'`), m.sql(back...))
+			m.put("lsn", "0/7000148")
+			m.put("always-last", `mkdir -p $S/data/pg_wal; printf '`+c.left+`\tno recovery target specified\n' >$S/data/pg_wal/0000000$n.history`+"\n"+c.does+"\n")
+			if strings.HasPrefix(c.name, "it is cut off") {
+				m.put("always-ended", fmt.Sprintf(cutAfter, "default"))
+				if out, err := m.run("command"); err == nil || !strings.Contains(err.Error(), "killed") || !has(m.st, "older") {
+					t.Fatalf("it was not cut off there: %v\n%s", err, out)
+				}
+			}
+			if out, err := m.run("command"); err == nil || !strings.Contains(out, c.says) || strings.Contains(out, partly) && c.says == whole {
+				t.Errorf("%v\n%s", err, out)
+			}
+			m.ended(nobody)
+			m.ended(c.says)
+			if c.says == partly {
+				if !has(m.st, "older") {
+					t.Error("the panel lost what came back")
+				}
+				return
+			}
+			m.whole()
+		})
 	}
+}
+
+// Nobody can say which timeline a database was on that was down before the restore had begun: then the end
+// of the newest one is what it was.
+func TestTheWayBackOfADatabaseThatWasDown(t *testing.T) {
+	m := newMomentServer(t)
+	m.down("")
+	m.put("always-last", `mkdir -p $S/data/pg_wal; printf '2\t0/8000000\tno recovery target specified\n' >$S/data/pg_wal/0000000$n.history`+"\n")
+	m.to -= 9000                                        // out of reach
+	(&pglocal.Pending{To: m.to, Tries: 1}).Save(m.home) // cut off before it touched anything
+	if out, err := m.run("service"); err != nil || strings.Contains(out, "but not with all of it") {
+		t.Errorf("%v\n%s", err, out)
+	}
+	if ways := m.ways(); ways != "default full current" {
+		t.Errorf("the ways:\n%s", ways)
+	}
+	m.ended("The database is back to what it was before")
+	m.whole()
+}
+
+// PostgreSQL had stopped before the moment for another reason, and with all of the WAL it is past it. The way
+// back from that does not begin, and PostgreSQL starts anew meanwhile, so that it does not know any more how far
+// it is: its files do not pass for those of the moment all the same.
+func TestTheEndOfTheWALThatIsNotTheMoment(t *testing.T) {
+	m := newMomentServer(t)
+	m.undid(kept{"daily", 2000, 1, 8}, kept{"after", 990, 2, 8})
+	m.to = time.Now().Unix() - 1010
+	m.put("goes-on", "")
+	m.put("always-start", "grep -q default $S/way || rm -f $S/online\n")
+	m.put("always-begin", "[ $set != after ] || { echo 'ERROR: [050]: unable to acquire lock on file' >&2; exit 50; }\n")
+	if out, err := m.run("command"); err == nil || !strings.Contains(out, "PostgreSQL did not stop at that moment") || !strings.Contains(out, "unable to acquire lock") {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if ways := m.ways(); ways != "time daily current\ndefault daily current\ndefault after current" {
+		t.Fatalf("the ways:\n%s", ways)
+	}
+	m.put("way", "default\n") // PostgreSQL stays up now
+	os.Remove(filepath.Join(m.dir, "goes-on"))
+	os.Remove(filepath.Join(m.dir, "always-begin"))
+	if out, err := m.run("service"); err != nil {
+		t.Errorf("%v\n%s", err, out)
+	}
+	if ways := m.ways(); ways != "default\ntime daily current" {
+		t.Errorf("the ways:\n%s", ways)
+	}
+	m.ended("")
+}
+
+// A backup that was taken while PostgreSQL was down does not say which timeline it is on: that is no reason
+// to refuse every restore.
+func TestABackupWithoutATimeline(t *testing.T) {
+	m := newMomentServer(t)
+	at := time.Now().Unix() - 3600
+	m.put("info", fmt.Sprintf(`[{"archive":[{"id":"17-1"}],"backup":[{"archive":{"start":null,"stop":null},"label":"offline","lsn":null,"timestamp":{"start":%d,"stop":%d},"type":"full"}],"status":{"code":0,"message":"ok"}}]`, at, at))
+	(&pglocal.Pending{To: m.to}).Save(m.home)
+	if out, err := m.run("service"); err != nil {
+		t.Errorf("%v\n%s", err, out)
+	}
+	if ways := m.ways(); ways != "time offline current" {
+		t.Errorf("the ways:\n%s", ways)
+	}
+	m.ended("")
+}
+
+// The archive knows nothing of the timeline that the database is on (its history did not get there): the
+// way back that it knows of leads to what the database was before an earlier restore. That is none.
+func TestNoWayBackToAnotherTimeline(t *testing.T) {
+	m := newMomentServer(t)
+	m.undid(kept{"after", 990, 2, 8})
+	m.on(3)
+	(&pglocal.Pending{To: m.to}).Save(m.home)
+	if out, err := m.run("service"); err != nil {
+		t.Errorf("%v\n%s", err, out)
+	}
+	if did := m.did(); did != "check\nbackup incr\npg start" {
+		t.Errorf("done:\n%s", did)
+	}
+	m.ended("no backup leads to what the database is now")
+	m.whole()
 }
 
 // v1.46.0 had begun the restore and was cut off, and this version goes on with it. That one had not noted

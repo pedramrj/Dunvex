@@ -24,7 +24,7 @@ func (c Cluster) Room(at int64) error {
 		return nil
 	}
 	wal, _ := c.files(info.wal)
-	set, follow, _, _ := c.way(at, 0, info, wal)
+	set, follow, _, _, _ := c.way(at, 0, info, wal)
 	return c.room(at, set, follow, info, wal)
 }
 
@@ -131,7 +131,7 @@ func (c Cluster) gap(at int64, b PITRBackup, line uint64, size int64, info PITRI
 // missing is since when the archive lacks a part of the WAL that came after the newest backup
 // (0: it has all of it, or nobody can tell).
 func (c Cluster) missing(info PITRInfo, wal map[string]int64, size int64) int64 {
-	set, follow, _, _ := c.way(math.MaxInt64, 0, info, wal)
+	set, follow, _, _, _ := c.way(math.MaxInt64, 0, info, wal)
 	i := slices.IndexFunc(info.Backups, func(n PITRBackup) bool { return n.Label == set })
 	if size == 0 || i < 0 || len(info.Backups[i].first) != 24 {
 		return 0
