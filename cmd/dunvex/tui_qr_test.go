@@ -1,6 +1,7 @@
 package main
 
 import (
+	"math"
 	"regexp"
 	"strconv"
 	"strings"
@@ -136,7 +137,7 @@ func linkOf(n int) string {
 // showsLink opens the box with a link in a window.
 func showsLink(m *model, w, h int, name, link string) {
 	m.Update(tea.WindowSizeMsg{Width: w, Height: h})
-	m.modal = &modal{kind: "show", title: name, link: link}
+	m.modal = &modal{kind: "show", title: name, token: "tok", link: link}
 }
 
 // The window that a terminal opens with has room for the code of every link that
@@ -235,5 +236,141 @@ func TestLinkCodeFollowsTheWindow(t *testing.T) {
 	}
 	if press(m, "x"); m.modal != nil {
 		t.Error("a key does not close the box")
+	}
+}
+
+// On a server without a domain the menu asks others for its address, and where they
+// are blocked that takes a while. Until it is there nobody could open a link: there
+// is none, and no code. Then both are there, also in a box that has been open.
+func TestNoCodeBeforeTheAddress(t *testing.T) {
+	const address = "http://203.0.113.140:20530/x7k2p9q4w1ab/"
+	for name, menu := range map[string]func() *model{
+		"beside the menu": func() *model { return wideMenus(t)(100, 40) },
+		"in 24 rows":      func() *model { return wideMenus(t)(80, 24) },
+		"on a phone":      func() *model { return phoneMenus(t)(40, 46) },
+	} {
+		start := func() *model {
+			m := menu()
+			m.panel = newModel(m.home, m.st).panel // as the menu begins
+			return m
+		}
+		none := func(m *model, what string) {
+			t.Helper()
+			if got := scan(t, m.View()); got != "" {
+				t.Errorf("%s, %s: there is no address, and the code says %q", name, what, got)
+			}
+			shows(t, m, "reading…")
+			showsNot(t, m, "/sub/tok", "scan to", "not found")
+		}
+		m := start()
+		press(m, "2", "enter", "l")
+		none(m, "a user's link")
+		if m.phone() {
+			if cmd := press(m, "c"); cmd != nil || m.modal == nil {
+				t.Errorf("%s: c copies a link that is not there", name)
+			}
+			showsNot(t, m, "copy")
+		}
+		m.Update(panelMsg(address))
+		if m.modal == nil {
+			t.Fatalf("%s: the box is closed", name)
+		}
+		if got := scan(t, m.View()); !strings.HasPrefix(got, "http://203.0.113.140:20530/sub/tok") || got != m.modal.link {
+			t.Errorf("%s: the address is there, and the code says %q", name, got)
+		}
+		showsNot(t, m, "reading…")
+
+		for _, token := range []string{"", "0123456789abcdef"} { // and before the setup
+			m = start()
+			m.st.SetSetting("setup_token", token)
+			press(m, "0")
+			none(m, "the login")
+			if m.phone() {
+				if cmd := press(m, "c"); cmd != nil {
+					t.Errorf("%s: c copies an address that is not there", name)
+				}
+				showsNot(t, m, "copy")
+			}
+			m.Update(panelMsg(address))
+			want := address
+			if token != "" {
+				want += "#/setup/" + token
+			}
+			if got := scan(t, m.View()); got != want && m.h > 24 {
+				t.Errorf("%s: the address is there, and the code says %q, not %q", name, got, want)
+			}
+			m.st.SetSetting("setup_token", "")
+		}
+
+		m = start() // links with a name of their own do not wait for it
+		m.st.SetSetting("sub_base_url", "https://sub.example.com")
+		press(m, "2", "enter", "l")
+		if got := scan(t, m.View()); !strings.HasPrefix(got, "https://sub.example.com/sub/tok") || got != m.modal.link {
+			t.Errorf("%s: the links have their own name, and the code says %q", name, got)
+		}
+		m.st.SetSetting("sub_base_url", "")
+	}
+}
+
+// Where no address was found, as on a server with IPv6 alone, the port and the path
+// are shown, and no code: it would lead nowhere.
+func TestNoCodeWhereNoAddressWasFound(t *testing.T) {
+	for name, m := range map[string]*model{"beside the menu": wideMenus(t)(100, 40), "on a phone": phoneMenus(t)(40, 46)} {
+		m.Update(panelMsg("http://:20530/x7k2p9q4w1ab/"))
+		for _, page := range []struct {
+			keys []string
+			link string
+		}{{[]string{"0"}, "http://:20530/x7k2p9q4w1ab/"}, {[]string{"2", "enter", "l"}, "http://:20530/sub/tok"}} {
+			press(m, page.keys...)
+			if got := scan(t, m.View()); got != "" {
+				t.Errorf("%s: there is no address, and the code says %q", name, got)
+			}
+			shows(t, m, page.link, "was not found")
+			showsNot(t, m, "scan to", "reading…")
+		}
+	}
+}
+
+// On a phone a code can be higher than the room between the heading and the buttons,
+// which take one row or two. The page then says so, and only then.
+func TestPhoneSaysThatTheCodeIsTooHigh(t *testing.T) {
+	once(t)
+	menu := phoneMenus(t)
+	for _, silent := range []bool{false, true} { // a row more says that the database does not answer
+		for _, letters := range []int{0, 38, 50, 58} { // the login, and links of so many letters
+			for w := 33; w < 64; w += 2 {
+				for h := 8; h <= 45; h++ {
+					m := menu(w, h)
+					m.snap.silent = silent
+					link := "http://203.0.113.140:20530/x7k2p9q4w1ab/"
+					if letters == 0 {
+						m.Update(panelMsg(link))
+						press(m, "0")
+					} else {
+						link = linkOf(letters)
+						press(m, "2")
+						showsLink(m, w, h, "taraneh", link)
+					}
+					code, _, _ := qrFor(link, w, math.MaxInt)
+					if code == nil {
+						continue // it is too wide, and the page says that
+					}
+					p, _, _, _ := m.layout()
+					*p.top = len(p.lines) // the code is at the end
+					m.settle()
+					inView, above := len(codeRow.FindAllString(m.View(), -1)), ""
+					for _, l := range p.lines {
+						if codeRow.MatchString(l.text) {
+							break
+						}
+						above += " " + strings.TrimSpace(ansi.Strip(l.text))
+					}
+					said := strings.HasSuffix(above, "Close the keyboard to see all of the QR code.")
+					if said != (inView < len(code)) || strings.Contains(above, "keyboard") != said {
+						t.Fatalf("%dx%d, %d letters, database silent %v: %d of %d rows are in view, and above them stands %q", w, h, letters, silent, inView, len(code), above)
+					}
+				}
+			}
+		}
 	}
 }
