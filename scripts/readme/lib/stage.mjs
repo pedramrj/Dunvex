@@ -164,7 +164,7 @@ export async function onCustomerPage(page) {
       let t = (base64Encoded ? Buffer.from(body, "base64").toString("utf8") : body).replace(/Frankfurt/g, "Paris");
       const host = t.match(/"servers":\[\{"lat":[^{}]*?"name":"([^"]+)"/)?.[1];
       t = t.replace(/"servers":\[(\{"lat":[^\]]*)\]/g, (_, l) => `"servers":${JSON.stringify(JSON.parse(`[${l}]`).map((s) => { const name = s.name === host ? "Istanbul" : s.name; return { ...s, ...(CITIES[name] ? at(CITIES[name]) : {}), name }; }))}`);
-      if (host) t = t.replaceAll(`"${host}"`, '"Istanbul"').replaceAll(`>${host}<`, ">Istanbul<").replace(/_flag\/[a-z]{2}\.svg(?="[^>]*><bdi>Istanbul)/g, "_flag/tr.svg");
+      if (host) t = t.replaceAll(`"${host}"`, '"Istanbul"').replaceAll(`>${host}<`, ">Istanbul<").replace(/_flag\/[a-z]{2}\.svg(?:\?v=\d+)?(?="[^>]*><bdi>Istanbul)/g, "_flag/tr.svg");
       await page.cmd("Fetch.fulfillRequest", { requestId, responseCode: responseStatusCode, body: Buffer.from(t).toString("base64"), responseHeaders: responseHeaders.filter((h) => !/^content-(length|encoding)$/i.test(h.name)) });
     } catch { await page.cmd("Fetch.continueRequest", { requestId }).catch(() => {}); }
   });
