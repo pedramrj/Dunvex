@@ -2,7 +2,7 @@
 
 [فارسی در پایین ↓](#نام‌ها-و-لوگو)
 
-The code of Dunvex is free software under the [AGPL-3.0-or-later](LICENSE). Its names and its logo are not part of that
+The code of Dunvex is free software under the [AGPL-3.0-only](LICENSE). Its names and its logo are not part of that
 license ([NOTICE](NOTICE), section 7(e)). They belong to Pedram, so that whoever meets the name Dunvex knows whose work
 it is:
 
@@ -13,13 +13,16 @@ it is:
 
 - Run Dunvex for your customers, free or paid, and say that your service runs on Dunvex.
 - Write about it, teach it, compare it and link to it, and show the logo, unchanged, while you do.
-- Package or mirror an unmodified release under its own name.
+- Package or mirror an unmodified release under its own name, outside the app stores.
 - Keep the names and the credit line wherever the license asks you to keep them.
 
 ## What needs Pedram's written permission
 
 - Calling a modified version Dunvex, or anything a reader could take for it, and putting the logo on it.
-- Presenting a product, a service, a domain, a channel or an app-store listing as the official Dunvex.
+- Putting the Dunvex app into an app store under these names or with the logo, changed or unchanged.
+- Presenting a product, a service, a domain, a channel or an app-store listing as the official Dunvex. Official are only
+  the releases on [github.com/pedramrj/Dunvex](https://github.com/pedramrj/Dunvex/releases) and what a panel fetches from
+  them.
 - Redrawing, recolouring or combining the logo.
 - Registering any of these names, or a similar one, as a trademark, a company or a domain.
 
@@ -40,7 +43,7 @@ To ask for anything else, write to [Pedram](https://github.com/pedramrj).
 
 # نام‌ها و لوگو
 
-کد Dunvex نرم‌افزار آزاد است با لایسنس [AGPL-3.0-or-later](LICENSE). نام‌ها و لوگوی آن جزو این لایسنس نیستند
+کد Dunvex نرم‌افزار آزاد است با لایسنس [AGPL-3.0-only](LICENSE). نام‌ها و لوگوی آن جزو این لایسنس نیستند
 ([NOTICE](NOTICE)، بند ‎7(e)). این‌ها مال Pedram هستند تا هر کس به نام Dunvex برخورد، بداند کار کیست:
 
 - نام‌های **Dunvex**، **Dunvex Core**، **Dunvex Nox**، **Dunvex Velox** و **Dunvex Lynx**؛
@@ -50,13 +53,15 @@ To ask for anything else, write to [Pedram](https://github.com/pedramrj).
 
 - اجرای Dunvex برای مشتری‌هایتان، رایگان یا پولی، و گفتن این‌که سرویستان با Dunvex کار می‌کند.
 - نوشتن دربارهٔ آن، آموزش، مقایسه و لینک دادن، و نشان دادن لوگو بدون تغییر در همین کارها.
-- بسته‌بندی یا آینه کردن نسخهٔ دست‌نخورده با نام خودش.
+- بسته‌بندی یا آینه کردن نسخهٔ دست‌نخورده با نام خودش، بیرون از فروشگاه‌های برنامه.
 - نگه داشتن نام‌ها و خط اعتبار، هر جا که لایسنس خواسته است.
 
 ## چه کارهایی اجازهٔ کتبی Pedram را می‌خواهد
 
 - Dunvex نامیدن نسخهٔ تغییریافته، یا هر نامی که خواننده با آن اشتباه بگیرد، و گذاشتن لوگو روی آن.
-- معرفی یک محصول، سرویس، دامنه، کانال یا برنامه در فروشگاه‌ها به نام Dunvex رسمی.
+- گذاشتن برنامهٔ Dunvex در هر فروشگاه برنامه با این نام‌ها یا این لوگو، چه تغییر کرده باشد چه نه.
+- معرفی یک محصول، سرویس، دامنه، کانال یا برنامه در فروشگاه‌ها به نام Dunvex رسمی. رسمی فقط نسخه‌هایی است که در
+  [github.com/pedramrj/Dunvex](https://github.com/pedramrj/Dunvex/releases) منتشر می‌شود و آنچه هر پنل از همان‌جا می‌گیرد.
 - کشیدن دوباره، تغییر رنگ یا ترکیب لوگو.
 - ثبت هر کدام از این نام‌ها، یا نامی شبیه آن‌ها، به شکل علامت تجاری، شرکت یا دامنه.
 

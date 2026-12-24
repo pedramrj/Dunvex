@@ -2,7 +2,7 @@
   "name": "dunvex-panel",
   "private": true,
   "version": "1.44.2",
-  "license": "AGPL-3.0-or-later",
+  "license": "AGPL-3.0-only",
   "author": "Pedram",
   "type": "module",
   "scripts": {

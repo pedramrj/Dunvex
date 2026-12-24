@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "description": "Draws the animated pictures of the README, in every language it has.",
-  "license": "AGPL-3.0-or-later",
+  "license": "AGPL-3.0-only",
   "author": "Pedram",
   "scripts": {
     "build": "node build.mjs",
