@@ -121,8 +121,8 @@ func (m *model) databaseState(p *page) {
 	}
 }
 
-// goHome shows the first page. A search that is being typed ends and keeps its
-// text, as with Enter.
+// goHome shows a phone's first page, or gives the keys to the menu column. A
+// search that is being typed ends and keeps its text, as with Enter.
 func goHome(m *model) tea.Cmd {
 	m.filtering = false
 	m.filter.Blur()
