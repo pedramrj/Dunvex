@@ -3,8 +3,11 @@ package main
 import (
 	"cmp"
 	"fmt"
+	"math"
 	"regexp"
+	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -155,33 +158,55 @@ func thousands(m *model, n int) {
 	})
 }
 
-// A panel can have thousands of users. Putting them in order and measuring their
-// names is done once for a reading, not for every key, turn of the wheel or tick
-// of the spinner: with a hundred times the users a message takes no more memory.
+// memory is how many bytes a step takes, after the first time: the least of a few,
+// as something else can run at the same time.
+func memory(step func()) uint64 {
+	step()
+	least := uint64(math.MaxUint64)
+	for range 4 {
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
+		step()
+		runtime.ReadMemStats(&after)
+		least = min(least, after.TotalAlloc-before.TotalAlloc)
+	}
+	return least
+}
+
+// A panel can have thousands of users. Putting them in order, measuring their names
+// and searching them is done once for a reading or a text, not for every key, turn
+// of the wheel or tick of the spinner: with a hundred times the users a message
+// takes no more memory. A new list of 5400 is one of 40 KB at least.
 func TestUsersAreSortedOnceForAReading(t *testing.T) {
 	m := wideMenus(t)(80, 24)
-	press(m, "2")
-	few, many := map[string]float64{}, map[string]float64{}
+	few, many := map[string]uint64{}, map[string]uint64{}
 	for _, c := range []struct {
 		users int
-		takes map[string]float64
+		takes map[string]uint64
 	}{{54, few}, {5400, many}} {
+		press(m, "2")
 		thousands(m, c.users)
-		press(m, "home")
-		for what, do := range map[string]func(){
-			"a tick of the spinner": func() { m.Update(spinner.TickMsg{}) },
-			"a line of the log":     func() { m.Update(logMsg("2026-12-15T10:00:11+0330 host dunvex[812]: one more")) },
-			"down":                  func() { press(m, "down") },
-			"up":                    func() { press(m, "up") },
-			"page down":             func() { m.Update(tea.KeyMsg{Type: tea.KeyPgDown}) },
-			"a turn of the wheel":   func() { swipe(m, true, 1) },
-		} {
-			c.takes[what] = testing.AllocsPerRun(3, func() { do(); m.View() })
+		for _, text := range []string{"", "guest"} {
+			if text != "" {
+				press(m, "/")
+				write(m, text)
+			}
+			for what, do := range map[string]func(){
+				"a tick of the spinner": func() { m.Update(spinner.TickMsg{}) },
+				"a line of the log":     func() { m.Update(logMsg("2026-12-15T10:00:11+0330 host dunvex[812]: one more")) },
+				"down":                  func() { press(m, "down") },
+				"up":                    func() { press(m, "up") },
+				"page down":             func() { press(m, "pgdown") },
+				"a turn of the wheel":   func() { swipe(m, true, 1) },
+			} {
+				c.takes[what+", searching "+strconv.Quote(text)] = memory(func() { do(); m.View() })
+			}
 		}
+		press(m, "esc")
 	}
 	for what := range few {
-		if many[what] > few[what]+500 {
-			t.Errorf("%s: %.0f allocations with 54 users and %.0f with 5400", what, few[what], many[what])
+		if many[what] > few[what]+25<<10 {
+			t.Errorf("%s: %d bytes with 54 users and %d with 5400", what, few[what], many[what])
 		}
 	}
 
