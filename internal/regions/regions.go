@@ -100,11 +100,18 @@ type Profile struct {
 	LegalFa string `json:"legalFa"`
 }
 
+// LionSun is the flag of Iran in text: no emoji has the Lion and Sun, so a
+// lion and a sun stand for it.
+const LionSun = "\U0001F981\u2600\uFE0F"
+
 // Flag is the country's emoji flag.
 func (p *Profile) Flag() string { return Flag(p.Code) }
 
 // Flag turns a country code into its emoji flag ("" for a bad code).
 func Flag(code string) string {
+	if strings.EqualFold(code, "IR") {
+		return LionSun
+	}
 	if len(code) != 2 {
 		return ""
 	}

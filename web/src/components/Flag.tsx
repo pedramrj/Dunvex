@@ -1,6 +1,8 @@
-// Country flags (flag-icons 4:3, MIT: web/public/flags/LICENSE). A server's
-// country comes from where its address is (the panel's offline geodata), so a
-// new server shows its flag by itself.
+// Country flags (flag-icons 4:3, MIT: web/public/flags/LICENSE; Iran's is the
+// Lion and Sun flag, see NOTICE). A server's country comes from where its
+// address is (the panel's offline geodata), so a new server shows its flag by
+// itself.
+import { flagSrc, splitFlag } from "../lib/flags";
 import { cx, regionName } from "../lib/format";
 import { useI18n } from "../lib/i18n";
 
@@ -13,15 +15,11 @@ export function Flag({ cc, className }: { cc?: string | null; className?: string
   const code = cc?.toLowerCase();
   if (!code || !HAVE.has(code)) return null;
   const name = regionName(code, lang);
-  return <img src={`flags/${code}.svg`} alt={name} title={name} className={cx("flag", className)} width={16} height={12} loading="lazy" decoding="async" draggable={false} />;
+  return <img src={flagSrc(code)} alt={name} title={name} className={cx("flag", className)} width={16} height={12} loading="lazy" decoding="async" draggable={false} />;
 }
-
-const LEAD = /^([\u{1F1E6}-\u{1F1FF}])([\u{1F1E6}-\u{1F1FF}])\s*/u;
 
 /** A config name as the apps show it, its leading flag drawn as an image (Windows has no flag emoji). */
 export function FlagName({ name }: { name: string }) {
-  const m = LEAD.exec(name);
-  if (!m) return <>{name}</>;
-  const cc = String.fromCharCode(65 + m[1].codePointAt(0)! - 0x1f1e6, 65 + m[2].codePointAt(0)! - 0x1f1e6);
-  return <><Flag cc={cc} />{name.slice(m[0].length)}</>;
+  const [cc, rest] = splitFlag(name);
+  return <><Flag cc={cc} />{rest}</>;
 }

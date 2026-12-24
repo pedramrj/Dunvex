@@ -4,6 +4,8 @@ import (
 	"io/fs"
 	"net/http"
 	"strings"
+
+	"github.com/pedramrj/dunvex/internal/regions"
 )
 
 // subFlagsSetting puts each server's flag in front of its configs' names
@@ -11,24 +13,27 @@ import (
 const subFlagsSetting = "sub_flags"
 
 // flagEmoji is a country's flag as client apps draw it: the two regional
-// indicator letters of its code ("" for anything but two letters).
-func flagEmoji(cc string) string {
-	if len(cc) != 2 {
-		return ""
+// indicator letters of its code, a lion and a sun for Iran ("" for anything
+// but two letters).
+func flagEmoji(cc string) string { return regions.Flag(cc) }
+
+// flagFile is the picture of a country's flag. Browsers keep one for a month:
+// Iran's changed, so its address did too.
+func flagFile(cc string) string {
+	if cc = strings.ToLower(cc); cc == "ir" {
+		return "ir.svg?v=2"
 	}
-	var b strings.Builder
-	for _, r := range strings.ToUpper(cc) {
-		if r < 'A' || r > 'Z' {
-			return ""
-		}
-		b.WriteRune(0x1F1E6 + r - 'A')
-	}
-	return b.String()
+	return cc + ".svg"
 }
 
 // splitFlag takes a leading flag off a config name: its country code and the
-// rest ("", name when it has none).
+// rest ("", name when it has none). Iran is the lion and the sun, also without
+// the U+FE0F that some apps drop, and the two letters that people typed and
+// older links carry.
 func splitFlag(name string) (cc, rest string) {
+	if after, ok := strings.CutPrefix(name, strings.TrimSuffix(regions.LionSun, "\uFE0F")); ok {
+		return "IR", strings.TrimLeft(strings.TrimPrefix(after, "\uFE0F"), " ")
+	}
 	rs := []rune(name)
 	if len(rs) < 2 || rs[0] < 0x1F1E6 || rs[0] > 0x1F1FF || rs[1] < 0x1F1E6 || rs[1] > 0x1F1FF {
 		return "", name
