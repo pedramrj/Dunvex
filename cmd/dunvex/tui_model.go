@@ -135,7 +135,8 @@ type modal struct {
 	items  []menuItem
 	title  string
 	msg    string
-	link   string // show: a user's link, shown with its QR code instead of msg
+	token  string // show: of the user whose link it shows, with its QR code, instead of msg
+	link   string // that link; "" until the panel's address is known
 	danger bool
 	choice int // confirm: 0 cancel, 1 ok
 	inputs []textinput.Model
@@ -205,6 +206,7 @@ type model struct {
 	// number of the next one
 	asked                   time.Time
 	leaving                 bool // the menu ends with the answer
+	over                    bool // it was told to quit
 	opening, shaking, shake int
 
 	// what the menu does to the server; a test has its own
@@ -223,7 +225,7 @@ func newModel(home string, st *store.Store) *model {
 	pf.PromptStyle = stSky
 	pf.PlaceholderStyle = stDim
 	sp := spinner.New(spinner.WithSpinner(spinner.MiniDot), spinner.WithStyle(stSky))
-	m := &model{home: home, st: st, navFocus: true, filter: f, pfilter: pf, spin: sp, panel: "…", now: time.Now,
+	m := &model{home: home, st: st, navFocus: true, filter: f, pfilter: pf, spin: sp, now: time.Now,
 		shell: shell, running: procRunning, programs: corePrograms}
 	m.logCh = make(chan string, 256)
 	return m
@@ -657,7 +659,7 @@ func (m *model) commands() []command {
 		}
 		cs = append(cs, command{a.name, key, func(m *model) tea.Cmd { return m.runService(i) }})
 	}
-	cs = append(cs, command{"Quit", "q", func(m *model) tea.Cmd { return tea.Quit }})
+	cs = append(cs, command{"Quit", "q", (*model).quit})
 	return cs
 }
 
@@ -675,12 +677,42 @@ func (m *model) filteredCommands() []command {
 // ---------------------------------------------------------------- update
 
 func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if k, ok := msg.(tea.KeyMsg); ok && k.Type == tea.KeyRunes && len(k.Runes) > 1 && !k.Paste {
+		return m, m.letters(k)
+	}
 	if !slices.IsSortedFunc(m.people.sorted, byUsage) { // somebody was changed in place
 		m.people = people{}
 	}
 	_, cmd := m.update(msg)
 	m.settle()
 	return m, cmd
+}
+
+// letters are those that came in one read: a line that hung delivers at once what
+// was typed in the meantime. Each is a key of its own, and in a field they are a
+// text, even where they spell the name of a key. A question that one of them opens
+// has been read by nobody, so the others do not answer it.
+func (m *model) letters(k tea.KeyMsg) tea.Cmd {
+	cmds := []tea.Cmd{}
+	for i := range k.Runes {
+		one := tea.KeyMsg{Type: tea.KeyRunes, Runes: k.Runes[i : i+1], Alt: k.Alt}
+		text, before := m.typing(), m.modal
+		if text {
+			one.Runes, one.Paste = k.Runes[i:], true
+		}
+		_, cmd := m.Update(one)
+		cmds = append(cmds, cmd)
+		if md := m.modal; text || md != before && md != nil && md.kind == "confirm" {
+			break
+		}
+	}
+	return tea.Batch(cmds...)
+}
+
+// quit ends the menu. What is typed from then on is for the shell.
+func (m *model) quit() tea.Cmd {
+	m.over = true
+	return tea.Quit
 }
 
 func (m *model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -718,6 +750,9 @@ func (m *model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case panelMsg:
 		m.panel = string(msg)
+		if md := m.modal; md != nil && md.token != "" { // the open box can have waited for it
+			md.link = subLink(m.st, m.panel, md.token)
+		}
 		return m, nil
 
 	case logMsg:
@@ -734,7 +769,7 @@ func (m *model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.modal = nil
 		m.say(msg.note, msg.err)
 		if msg.quit && msg.err == nil {
-			return m, tea.Quit
+			return m, m.quit()
 		}
 		// a program that borrowed the terminal (the database page) leaves the mouse off
 		return m, tea.Batch(tea.EnableMouseCellMotion, m.snapCmd(), m.panelCmd(), toastLater(m.toastAt))
@@ -784,7 +819,10 @@ func push(h []float64, v float64) []float64 {
 func (m *model) key(k tea.KeyMsg) tea.Cmd {
 	s := k.String()
 	if s == "ctrl+c" {
-		return tea.Quit
+		return m.quit()
+	}
+	if m.over {
+		return nil
 	}
 	if m.phone() {
 		if m.tiny() && (s != "q" || m.typing()) {
@@ -897,9 +935,11 @@ func (m *model) key(k tea.KeyMsg) tea.Cmd {
 			}
 			return nil
 		}
+		text := m.pfilter.Value()
 		var c tea.Cmd
-		m.pfilter, c = m.pfilter.Update(k)
-		m.psel = 0
+		if m.pfilter, c = m.pfilter.Update(k); m.pfilter.Value() != text { // other commands, from the first one on
+			m.psel = 0
+		}
 		return c
 	}
 	// user filter
@@ -914,20 +954,25 @@ func (m *model) key(k tea.KeyMsg) tea.Cmd {
 			m.filtering = false
 			m.filter.Blur()
 			return nil
-		case "pgup", "pgdown": // the frame names them for the matches
+		// a text has no use for these, and the screen names them all the time
+		case "up", "down", "pgup", "pgdown":
 			return m.contentKey(s)
+		case "tab", "ctrl+p":
+			m.filtering = false
+			m.filter.Blur()
+		default:
+			text := m.filter.Value()
+			var c tea.Cmd
+			if m.filter, c = m.filter.Update(k); m.filter.Value() != text { // other matches, from the first one on
+				m.userSel = 0
+			}
+			return c
 		}
-		text := m.filter.Value()
-		var c tea.Cmd
-		if m.filter, c = m.filter.Update(k); m.filter.Value() != text { // other matches, from the first one on
-			m.userSel = 0
-		}
-		return c
 	}
 	// global keys
 	switch s {
 	case "q":
-		return tea.Quit
+		return m.quit()
 	case "ctrl+p", ":":
 		m.palette, m.psel, m.ptop = true, 0, 0
 		m.pfilter.SetValue("")
@@ -1092,6 +1137,9 @@ func (m *model) contentKey(s string) tea.Cmd {
 }
 
 func (m *model) mouse(e tea.MouseMsg) tea.Cmd {
+	if m.over {
+		return nil
+	}
 	if m.phone() {
 		return m.touch(e)
 	}

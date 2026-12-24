@@ -3,8 +3,11 @@ package main
 import (
 	"cmp"
 	"fmt"
+	"math"
 	"regexp"
+	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -155,33 +158,55 @@ func thousands(m *model, n int) {
 	})
 }
 
-// A panel can have thousands of users. Putting them in order and measuring their
-// names is done once for a reading, not for every key, turn of the wheel or tick
-// of the spinner: with a hundred times the users a message takes no more memory.
+// memory is how many bytes a step takes, after the first time: the least of a few,
+// as something else can run at the same time.
+func memory(step func()) uint64 {
+	step()
+	least := uint64(math.MaxUint64)
+	for range 4 {
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
+		step()
+		runtime.ReadMemStats(&after)
+		least = min(least, after.TotalAlloc-before.TotalAlloc)
+	}
+	return least
+}
+
+// A panel can have thousands of users. Putting them in order, measuring their names
+// and searching them is done once for a reading or a text, not for every key, turn
+// of the wheel or tick of the spinner: with a hundred times the users a message
+// takes no more memory. A new list of 5400 is one of 40 KB at least.
 func TestUsersAreSortedOnceForAReading(t *testing.T) {
 	m := wideMenus(t)(80, 24)
-	press(m, "2")
-	few, many := map[string]float64{}, map[string]float64{}
+	few, many := map[string]uint64{}, map[string]uint64{}
 	for _, c := range []struct {
 		users int
-		takes map[string]float64
+		takes map[string]uint64
 	}{{54, few}, {5400, many}} {
+		press(m, "2")
 		thousands(m, c.users)
-		press(m, "home")
-		for what, do := range map[string]func(){
-			"a tick of the spinner": func() { m.Update(spinner.TickMsg{}) },
-			"a line of the log":     func() { m.Update(logMsg("2026-12-15T10:00:11+0330 host dunvex[812]: one more")) },
-			"down":                  func() { press(m, "down") },
-			"up":                    func() { press(m, "up") },
-			"page down":             func() { m.Update(tea.KeyMsg{Type: tea.KeyPgDown}) },
-			"a turn of the wheel":   func() { swipe(m, true, 1) },
-		} {
-			c.takes[what] = testing.AllocsPerRun(3, func() { do(); m.View() })
+		for _, text := range []string{"", "guest"} {
+			if text != "" {
+				press(m, "/")
+				write(m, text)
+			}
+			for what, do := range map[string]func(){
+				"a tick of the spinner": func() { m.Update(spinner.TickMsg{}) },
+				"a line of the log":     func() { m.Update(logMsg("2026-12-15T10:00:11+0330 host dunvex[812]: one more")) },
+				"down":                  func() { press(m, "down") },
+				"up":                    func() { press(m, "up") },
+				"page down":             func() { press(m, "pgdown") },
+				"a turn of the wheel":   func() { swipe(m, true, 1) },
+			} {
+				c.takes[what+", searching "+strconv.Quote(text)] = memory(func() { do(); m.View() })
+			}
 		}
+		press(m, "esc")
 	}
 	for what := range few {
-		if many[what] > few[what]+500 {
-			t.Errorf("%s: %.0f allocations with 54 users and %.0f with 5400", what, few[what], many[what])
+		if many[what] > few[what]+25<<10 {
+			t.Errorf("%s: %d bytes with 54 users and %d with 5400", what, few[what], many[what])
 		}
 	}
 
@@ -250,6 +275,86 @@ func TestSearchGoesByPages(t *testing.T) {
 	}
 }
 
+// The menu column and the foot go on naming the arrows, tab and ctrl+p while a name
+// is typed, and a text has no use for them: they do what is said there.
+func TestKeysNamedWhileASearchIsTyped(t *testing.T) {
+	menu := wideMenus(t)
+	typing := func() *model {
+		m := menu(110, 30)
+		inOrder(m)
+		press(m, "2", "/")
+		write(m, "guest")
+		return m
+	}
+	m := typing()
+	for _, step := range []struct{ key, lit string }{{"down", "guest-13"}, {"down", "guest-14"}, {"up", "guest-13"}, {"up", "guest-12"}, {"up", "guest-12"}, {"down", "guest-13"}} {
+		if press(m, step.key); litUser(t, m) != step.lit || !m.filtering || m.filter.Value() != "guest" {
+			t.Fatalf("%s lights %q, not %s; the search is %q, still typed: %v", step.key, litUser(t, m), step.lit, m.filter.Value(), m.filtering)
+		}
+	}
+	if write(m, "-2"); litUser(t, m) != "guest-20" {
+		t.Errorf("another text begins with %q", litUser(t, m))
+	}
+	m = typing()
+	if press(m, "tab"); m.filtering || m.filter.Focused() || !m.navFocus || m.sec != secUsers || m.filter.Value() != "guest" {
+		t.Errorf("tab: typed %v, menu column %v, section %d, text %q", m.filtering, m.navFocus, m.sec, m.filter.Value())
+	}
+	if press(m, "down"); m.sec != secAnalytics {
+		t.Errorf("after tab down goes to section %d", m.sec)
+	}
+	m = typing()
+	if press(m, "down", "ctrl+p"); !m.palette || m.filtering || m.filter.Value() != "guest" {
+		t.Fatalf("ctrl+p: commands %v, typed %v, text %q", m.palette, m.filtering, m.filter.Value())
+	}
+	if press(m, "esc"); m.palette || litUser(t, m) != "guest-13" {
+		t.Errorf("after the commands %q is lit", litUser(t, m))
+	}
+	press(m, "/", "ctrl+p", "enter") // "Go to Dashboard" is the first of them
+	if press(m, "3"); m.sec != secAnalytics || m.filter.Value() != "guest" {
+		t.Errorf("after a command the keys lead to section %d, and the text is %q", m.sec, m.filter.Value())
+	}
+
+	// a phone names none of them there, but some have these keys, and they do the same
+	for _, key := range []string{"tab", "ctrl+p"} {
+		m = menu(40, 46)
+		inOrder(m)
+		press(m, "2", "/")
+		write(m, "guest")
+		if press(m, "down", "down", "up"); litUser(t, m) != "guest-13" || m.userSel != 1 || !m.filtering {
+			t.Errorf("on a phone the arrows light %q, still typed: %v", litUser(t, m), m.filtering)
+		}
+		if press(m, key); m.filtering || m.filter.Value() != "guest" || m.userSel != 1 || m.navFocus != (key == "tab") || m.palette != (key == "ctrl+p") {
+			t.Errorf("on a phone %s: typed %v, text %q, row %d, first page %v, commands %v", key, m.filtering, m.filter.Value(), m.userSel, m.navFocus, m.palette)
+		}
+	}
+}
+
+// Only another text begins the commands anew: a key that types nothing leaves the
+// choice where it is.
+func TestCommandsKeepTheirChoice(t *testing.T) {
+	for name, menu := range eitherMenu(t) {
+		m := menu()
+		lit := func() string { return m.filteredCommands()[m.psel].name }
+		press(m, ":")
+		write(m, "re")
+		press(m, "down", "down")
+		for _, k := range []string{"right", "left", "home", "end", "ctrl+r", "delete"} {
+			if press(m, k); lit() != "Reset admin login" || m.pfilter.Value() != "re" {
+				t.Errorf("%s: after %s %q is lit, and the text is %q", name, k, lit(), m.pfilter.Value())
+			}
+		}
+		if write(m, "s"); m.psel != 0 {
+			t.Errorf("%s: with another letter command %d is lit", name, m.psel)
+		}
+		m = menu()
+		press(m, ":", "pgdown")
+		was := lit()
+		if press(m, "end"); m.psel == 0 || lit() != was {
+			t.Errorf("%s: end goes from %q to %q", name, was, lit())
+		}
+	}
+}
+
 // A click on a section while a name is typed ends the typing and keeps the text.
 // The keys then go where they can be seen to go.
 func TestClickEndsTheSearch(t *testing.T) {
@@ -273,6 +378,7 @@ func TestClickEndsTheSearch(t *testing.T) {
 	} else if _, ok := cmd().(tea.QuitMsg); !ok {
 		t.Error("q does something else than to quit")
 	}
+	m = wideMenus(t)(80, 24)
 	press(m, "2", "/")
 	if click(secUsers); m.filtering || !m.navFocus {
 		t.Error("a click on Users goes on with the typing")
@@ -328,6 +434,51 @@ func TestLongTextInASmallWindow(t *testing.T) {
 				t.Errorf("%q, key %v: the field shows %q, without the cursor at %q", keys, move, found, at)
 			}
 		}
+	}
+}
+
+// Beside the menu column too a long text scrolls in its field with the cursor.
+func TestLongSearchBesideTheMenu(t *testing.T) {
+	menu := wideMenus(t)
+	text := "abcdefghijklmnopqrstuvwxyz0123456789ABCD" // no name has more letters
+	field := func(m *model, prompt string) string {
+		for _, row := range screenOf(t, m) {
+			if part := regexp.MustCompile(regexp.QuoteMeta(prompt) + ` ([a-zA-Z0-9]+)…?`).FindStringSubmatch(row); part != nil {
+				return part[1]
+			}
+		}
+		t.Fatalf("no field on the screen:\n%s", strings.Join(screenOf(t, m), "\n"))
+		return ""
+	}
+	for _, w := range []int{64, 66, 70, 80, 120} {
+		m := menu(w, 24)
+		press(m, "2", "/")
+		write(m, text)
+		for _, step := range []struct {
+			key, text string
+			start     bool
+		}{{"", text, false}, {"back", text[:39], false}, {"x", text[:39] + "x", false}, {"home", text[:39] + "x", true}, {"end", text[:39] + "x", false}} {
+			if step.key != "" {
+				press(m, step.key)
+			}
+			shown := field(m, "/")
+			if m.filter.Value() != step.text || len(shown) < min(len(step.text), w-30) || step.start && !strings.HasPrefix(step.text, shown) || !step.start && !strings.HasSuffix(step.text, shown) {
+				t.Errorf("%d columns, %q: the field shows %q of %q", w, step.key, shown, step.text)
+			}
+		}
+		m.Update(tea.WindowSizeMsg{Width: 120, Height: 30})
+		m.Update(tea.WindowSizeMsg{Width: 64, Height: 18})
+		if shown := field(m, "/"); !strings.HasSuffix(text[:39]+"x", shown) {
+			t.Errorf("in a window that got small the field shows %q", shown)
+		}
+	}
+	m := menu(64, 18) // the commands: their box does not grow with the text either
+	press(m, ":")
+	write(m, "zz")
+	high := lipgloss.Height(m.viewPalette())
+	write(m, text+text)
+	if shown := field(m, ">"); !strings.HasSuffix(text, shown[len(shown)-30:]) || lipgloss.Height(m.viewPalette()) != high {
+		t.Errorf("the box of the commands has %d rows, not %d, and its field shows %q", lipgloss.Height(m.viewPalette()), high, shown)
 	}
 }
 

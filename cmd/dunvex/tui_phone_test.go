@@ -18,21 +18,33 @@ import (
 // The menu on a phone's SSH client: a narrow screen, a keyboard without Esc,
 // Tab or arrow keys, and a finger. These tests use nothing else.
 
-// press types on a phone keyboard: text, and the keys every one of them has
-// by name (enter, space, back).
+// noLetters are the keys that type nothing, as press calls them. A phone keyboard
+// has the first two of them.
+var noLetters = map[string]tea.KeyType{
+	"enter": tea.KeyEnter, "back": tea.KeyBackspace, "esc": tea.KeyEsc, "tab": tea.KeyTab, "shift+tab": tea.KeyShiftTab, "delete": tea.KeyDelete,
+	"up": tea.KeyUp, "down": tea.KeyDown, "left": tea.KeyLeft, "right": tea.KeyRight,
+	"home": tea.KeyHome, "end": tea.KeyEnd, "pgup": tea.KeyPgUp, "pgdown": tea.KeyPgDown, "ctrl+p": tea.KeyCtrlP, "ctrl+r": tea.KeyCtrlR,
+}
+
+// press presses keys, one after the other: a letter, space, or one of noLetters.
 func press(m *model, keys ...string) (cmd tea.Cmd) {
 	for _, k := range keys {
 		msg := tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(k)}
-		switch k {
-		case "enter":
-			msg = tea.KeyMsg{Type: tea.KeyEnter}
-		case "space":
+		if key, ok := noLetters[k]; ok {
+			msg = tea.KeyMsg{Type: key}
+		} else if k == "space" {
 			msg = tea.KeyMsg{Type: tea.KeySpace, Runes: []rune{' '}}
-		case "back":
-			msg = tea.KeyMsg{Type: tea.KeyBackspace}
+		} else if len(msg.Runes) != 1 {
+			panic("there is no key " + k)
 		}
 		_, cmd = m.Update(msg)
 	}
+	return cmd
+}
+
+// inOneRead types letters that the terminal hands over together.
+func inOneRead(m *model, letters string) tea.Cmd {
+	_, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(letters)})
 	return cmd
 }
 
@@ -697,6 +709,26 @@ func TestPhoneKeysSayWhatNDoes(t *testing.T) {
 	}
 	if press(m, "2", "n"); m.modal == nil || m.modal.title != "New user" {
 		t.Errorf("in Users n opens %+v", m.modal)
+	}
+}
+
+// And where / finds a user.
+func TestPhoneKeysSayWhereToFind(t *testing.T) {
+	menu := phoneMenus(t)
+	m := menu(40, 46)
+	press(m, "?")
+	if text := strings.Join(strings.Fields(strings.Join(screenOf(t, m), " ")), " "); !strings.Contains(text, "/ on the first page and in Users: find a user :") {
+		t.Errorf("the keys are %q", text)
+	}
+	for i, s := range sections {
+		m = menu(40, 46)
+		if press(m, sectionKey(i), "/"); m.filtering != (section(i) == secUsers) || m.sec != section(i) {
+			t.Errorf("in %s / goes to section %d and types a search: %v", s.name, m.sec, m.filtering)
+		}
+	}
+	m = menu(40, 46)
+	if press(m, "/"); !m.filtering || m.sec != secUsers || m.navFocus {
+		t.Errorf("on the first page / goes to section %d and types a search: %v", m.sec, m.filtering)
 	}
 }
 
