@@ -413,7 +413,7 @@ func TestBoxesInALowWindow(t *testing.T) {
 			loginMenuScript = hook
 			high := menu(w, 39) // here all of them fit
 			open(high)
-			if high.modal == nil {
+			if high.modal == nil || high.modal.link != "" { // that one changes with the window: tui_qr_test.go
 				continue
 			}
 			seen++
@@ -515,30 +515,23 @@ func TestKeysInALowWindow(t *testing.T) {
 	}
 }
 
-// A link with a long address has a high QR code, which is of use only whole.
+// Not even a link that is longer than its box is cut: it scrolls to its end.
 func TestLinkHigherThanTheWindow(t *testing.T) {
-	menu := wideMenus(t)
-	m := menu(100, 40)
-	m.st.SetSetting("sub_base_url", "https://"+strings.Repeat("a-long-name.", 14)+"example.com:8443/and/a/path/before/it")
+	m := wideMenus(t)(64, 18)
+	m.st.SetSetting("sub_base_url", "https://"+strings.Repeat("a-long-name.", 60)+"example.com:8443")
 	defer m.st.SetSetting("sub_base_url", "")
 	press(m, "2", "enter", "l")
 	if m.modal == nil || m.modal.kind != "show" {
 		t.Fatal("no link")
 	}
-	code := qrLines(m.modal.link)
-	inView := func() (n int) { // in black and white all rows of a code look the same
-		for _, row := range boxRows(t, m) {
-			if strings.Contains(row, ansi.Strip(code[0])) {
-				n++
-			}
-		}
-		return n
+	ends := func() bool {
+		return strings.Contains(strings.Join(textsOf(boxRows(t, m)), ""), "example.com:8443/sub/")
 	}
-	if n := inView(); n >= len(code) {
-		t.Fatalf("all %d rows of the QR code are in view: this link is not long enough", n)
+	if ends() {
+		t.Fatal("the end of the link is in view: it is not long enough")
 	}
-	if press(m, "end"); m.modal == nil || inView() != len(code) {
-		t.Errorf("the QR code of %d rows never comes into view", len(code))
+	if press(m, "end"); m.modal == nil || !ends() {
+		t.Error("the end of the link never comes into view")
 	}
 }
 

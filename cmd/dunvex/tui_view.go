@@ -1480,13 +1480,11 @@ func (m *model) viewLogin(w, h int) string {
 			[]string{"account", "not created yet · open the setup link to choose the username and password", "not created yet · open the setup link to create it", "not created yet"})
 		hint = note(w, "scan to finish the setup on your phone")
 	}
-	code, need := qrFor(link, w-1)
-	free := func() int { return h - len(facts) - len(hint) - len(code) } // rows to spare
+	code, needs := m.codeIn(link, w-1, h-len(facts)-len(hint))
 	if code == nil {
-		hint = note(w, fmt.Sprintf("the QR code needs a window %d columns wide", m.w+need-(w-1)))
-	} else if n := free(); n < 0 {
-		hint, code = note(w, fmt.Sprintf("the QR code needs a window %d rows high", m.h-n)), nil
+		hint = note(w, needs)
 	}
+	free := func() int { return h - len(facts) - len(hint) - len(code) } // rows to spare
 	for i := range code {
 		code[i] = " " + code[i]
 	}
@@ -1691,6 +1689,9 @@ func (m *model) boxLines() (w int, lines []string) {
 	case "busy":
 		lines = append(lines, m.spin.View()+" "+stMuted.Render("working… please wait"))
 	case "show":
+		if md.link != "" {
+			return m.linkLines(title)
+		}
 		for _, l := range strings.Split(md.msg, "\n") {
 			lines = append(lines, l)
 		}
@@ -1753,6 +1754,39 @@ func (m *model) boxLines() (w int, lines []string) {
 		lines = append(lines, keyHint("tab", "next field", "enter", "save", "esc", "cancel"))
 	}
 	return w - 4, lines
+}
+
+// linkLines are the lines of the box with a user's link. The QR code is there
+// whole or not at all. In a low window the box has nothing but the name beside the
+// way out, the link and the code, and one that is lower still has a note instead.
+func (m *model) linkLines(title string) (w int, lines []string) {
+	w = min(max(62, lipgloss.Width(m.modal.link)), m.w-8) // the link has one row where it can
+	link, out := stLight.Render(m.modal.link), stDim.Render("press any key to close")
+	gap := strings.Repeat(" ", max(2, w-lipgloss.Width(title)-lipgloss.Width(out)))
+	low := fold(w, append(beside(w, gap, title, out), link)...)
+	code, needs := m.codeIn(m.modal.link, w, m.boxRoom()-len(low))
+	if code == nil {
+		return w, []string{title, "", ss("subscription link"), link, "", stDim.Render(needs), "", out}
+	}
+	lines = slices.Concat([]string{title, "", ss("subscription link"), link, ""}, code, []string{"", out})
+	if len(dense(fold(w, lines...))) > m.boxRoom() {
+		lines = append(low, code...)
+	}
+	return w, lines
+}
+
+// codeIn is the QR code of a text where w columns and h rows are free, whole, or
+// else what it needs.
+func (m *model) codeIn(text string, w, h int) (code []string, needs string) {
+	code, wide, high := qrFor(text, w, h)
+	switch {
+	case code != nil:
+	case wide > w:
+		needs = fmt.Sprintf("the QR code needs a window %d columns wide", m.w+wide-w)
+	default:
+		needs = fmt.Sprintf("the QR code needs a window %d rows high", m.h+high-h)
+	}
+	return code, needs
 }
 
 // coreWord is a core's state in a lamp and a word.

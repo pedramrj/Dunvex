@@ -123,6 +123,10 @@ func TestTUIShots(t *testing.T) {
 	shot("smallest")
 	press(m, "?", "down")
 	shot("smallest-keys")
+	press(m, "x", "2", "enter", "l")
+	shot("smallest-link")
+	m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	shot("smaller-link")
 	for _, size := range [][2]int{{40, 14}, {40, 22}, {40, 46}, {48, 34}, {96, 12}} {
 		for _, p := range phonePages {
 			m = menu(size[0], size[1])

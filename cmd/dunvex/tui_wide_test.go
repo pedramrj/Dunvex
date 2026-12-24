@@ -821,28 +821,25 @@ func TestLoginLinksStandAlone(t *testing.T) {
 // says how large the window has to be.
 func TestLoginCodeIsWholeOrSaysWhatItNeeds(t *testing.T) {
 	menu := wideMenus(t)
-	needs := regexp.MustCompile(`needs a window (\d+) (columns wide|rows high)`)
 	for _, size := range [][2]int{{64, 18}, {64, 60}, {68, 24}, {80, 24}, {100, 30}, {110, 36}, {120, 30}, {120, 36}, {156, 40}} {
 		for _, token := range []string{"", "0123456789abcdef0123456789abcdef"} {
 			m := menu(size[0], size[1])
 			m.panel = "http://203.0.113.140:20530/x7k2p9q4w1ab/"
 			m.st.SetSetting("setup_token", token)
 			m.open(secLogin)
-			asks := func() []string {
-				return needs.FindStringSubmatch(strings.Join(strings.Fields(strings.Join(content(t, m), " ")), " "))
-			}
+			asks := func() (int, string) { return codeNeeds(strings.Join(content(t, m), " ")) }
 			for range 2 { // once for the width, once for the height
-				need := asks()
-				if need == nil {
+				n, what := asks()
+				if n == 0 {
 					break
 				}
-				n, _ := strconv.Atoi(need[1])
 				side := &m.w
-				if need[2] == "rows high" {
+				if what == "rows high" {
 					side = &m.h
 				}
-				if *side = n - 1; asks() == nil {
-					t.Errorf("%v: it asks for %d %s, and one less is enough", size, n, need[2])
+				*side = n - 1
+				if less, _ := asks(); less == 0 {
+					t.Errorf("%v: it asks for %d %s, and one less is enough", size, n, what)
 				}
 				*side = n
 			}
@@ -852,8 +849,11 @@ func TestLoginCodeIsWholeOrSaysWhatItNeeds(t *testing.T) {
 					code, wide = code+1, max(wide, lipgloss.Width(strings.TrimSpace(row)))
 				}
 			}
-			if wide < 25 || code != (wide+1)/2 || asks() != nil {
+			if n, _ := asks(); wide < 25 || code != (wide+1)/2 || n != 0 {
 				t.Errorf("%v, at %dx%d: the code is %d columns wide and %d rows high:\n%s", size, m.w, m.h, wide, code, strings.Join(content(t, m), "\n"))
+			}
+			if link, _ := m.loginLink(); scan(t, m.View()) != link {
+				t.Errorf("%v, at %dx%d: the code says %q, and the link is %q", size, m.w, m.h, scan(t, m.View()), link)
 			}
 		}
 	}
