@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"math"
@@ -182,11 +183,12 @@ func (m *model) showLink(id int64) tea.Cmd {
 		m.say("", err)
 		return toastLater(m.toastAt)
 	}
-	m.modal = &modal{kind: "show", title: u.Name, link: subLink(m.st, m.panel, u.SubToken)}
+	m.modal = &modal{kind: "show", title: u.Name, token: u.SubToken, link: subLink(m.st, m.panel, u.SubToken)}
 	return nil
 }
 
-// subLink is a user's subscription address, as the panel builds it.
+// subLink is a user's subscription address, as the panel builds it, or "" where it
+// takes the panel's address and that is not known yet.
 func subLink(st *store.Store, panel, token string) string {
 	path := "/" + strings.Trim(strings.TrimSpace(st.GetSetting("sub_path", "/sub/")), "/") + "/"
 	if path == "//" {
@@ -209,7 +211,17 @@ func subLink(st *store.Store, panel, token string) string {
 	if u, err := url.Parse(panel); err == nil && u.Host != "" {
 		return u.Scheme + "://" + u.Host + path + token
 	}
-	return path + token
+	return ""
+}
+
+// known is a link, or a word in its place while the panel's address is looked for.
+func known(link string) string { return cmp.Or(link, "reading…") }
+
+// opens says whether a link leads to a server. Where no address was found it has
+// only a port and a path.
+func opens(link string) bool {
+	u, err := url.Parse(link)
+	return err == nil && u.Hostname() != ""
 }
 
 // ---------------------------------------------------------------- analytics
