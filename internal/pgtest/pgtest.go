@@ -6,7 +6,9 @@
 // whose user may create databases, e.g. postgres://postgres:pw@127.0.0.1:5432/postgres),
 // else an embedded PostgreSQL 17 (github.com/fergusstrange/embedded-postgres:
 // its binaries are downloaded once, from Maven Central, into
-// ~/.embedded-postgres-go). Set DUNVEX_TEST_PG_LOG=1 to see the server's log.
+// ~/.embedded-postgres-go). It ends with the tests; one that a killed run left
+// behind is stopped by the next run (leftover.go). Set DUNVEX_TEST_PG_LOG=1 to
+// see the server's log.
 //
 // A package's tests start it with
 //
@@ -59,12 +61,19 @@ func Start() (stop func(), err error) {
 	if v := os.Getenv("DUNVEX_TEST_POSTGRES"); v != "" {
 		return func() {}, connect(v)
 	}
-	dir, err := os.MkdirTemp("", "dunvex-pg-")
+	sweep(os.TempDir())
+	dir, err := os.MkdirTemp("", prefix)
 	if err != nil {
+		return nil, err
+	}
+	owner, err := own(dir)
+	if err != nil {
+		os.RemoveAll(dir)
 		return nil, err
 	}
 	port, err := freePort()
 	if err != nil {
+		remove(dir, owner)
 		return nil, err
 	}
 	var logw io.Writer = io.Discard
@@ -82,18 +91,18 @@ func Start() (stop func(), err error) {
 	err = pg.Start()
 	unlock()
 	if err != nil {
-		os.RemoveAll(dir)
+		remove(dir, owner)
 		return nil, fmt.Errorf("starting an embedded PostgreSQL: %w", err)
 	}
 	if err := connect(fmt.Sprintf("postgres://postgres:postgres@127.0.0.1:%d/postgres?sslmode=disable", port)); err != nil {
 		pg.Stop()
-		os.RemoveAll(dir)
+		remove(dir, owner)
 		return nil, err
 	}
 	return func() {
 		admin.Close()
 		pg.Stop()
-		os.RemoveAll(dir)
+		remove(dir, owner)
 	}, nil
 }
 
