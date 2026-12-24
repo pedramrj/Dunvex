@@ -667,6 +667,47 @@ func TestServerPaneInALowWindow(t *testing.T) {
 	}
 }
 
+// The panel's address is there whole or not at all, as somebody may copy it, and
+// no label stands there without what it names.
+func TestServerPaneShowsNothingInPart(t *testing.T) {
+	menu := wideMenus(t)
+	for _, panel := range []string{"http://203.0.113.140:20530/", "http://203.0.113.140:20530/x7k2p9q4w1ab/", "https://panel.a-long-name.example.com:20530/x7k2p9q4w1ab/and-more/"} {
+		for h := panesH; h <= 45; h++ {
+			m := menu(160, h)
+			inUse(m)
+			m.panel = panel
+			rows := []string{}
+			for _, row := range screenOf(t, m)[headRows+1 : m.h-2] {
+				row = strings.ReplaceAll(row, "┃", "│")
+				rows = append(rows, strings.TrimSpace(strings.Trim(row[strings.LastIndex(row, "││")+len("││"):], "│")))
+			}
+			below := func(label string) (part []string) { // what stands below a label, or nil without the label
+				i := slices.IndexFunc(rows, func(row string) bool { return strings.HasPrefix(row, label) })
+				for k := i + 1; i >= 0 && k < len(rows) && rows[k] != "" && !strings.HasPrefix(rows[k], "C P U"); k++ {
+					part = append(part, rows[k])
+				}
+				if i >= 0 && part == nil {
+					t.Errorf("160x%d: nothing stands below %q", h, label)
+				}
+				return part
+			}
+			address := below("P A N E L")
+			if got := strings.Join(address, ""); address != nil && got != panel {
+				t.Errorf("160x%d: the address is %q, not %q", h, got, panel)
+			}
+			chart := below("C P U   ·   L A S T")
+			for _, fact := range []string{"powered by Pedram", "S E R V I C E", "S I N G - B O X", "M E M O R Y", "B O O T E D"} {
+				if !slices.ContainsFunc(rows, func(row string) bool { return strings.HasPrefix(row, fact) }) {
+					t.Errorf("160x%d: %q is not there", h, fact)
+				}
+			}
+			if room := h - 7 - 11; room >= 1+(len(panel)+33)/34 && address == nil || h >= 24 && chart == nil { // the address goes before the chart
+				t.Errorf("160x%d: the address is %q and the chart %q", h, address, chart)
+			}
+		}
+	}
+}
+
 // The commands show in the same way that there are more of them.
 func TestCommandsGoOn(t *testing.T) {
 	m := wideMenus(t)(80, 24)
