@@ -71,6 +71,7 @@ func panelURL(st *store.Store) string {
 	if host == "" {
 		host = sysinfo.DetectPublicIP()
 	}
+	host = strings.Trim(strings.TrimSpace(host), "[]") // an IPv6 address gets its brackets below
 	scheme := "http"
 	if st.GetSetting("panel_tls", "") == "true" {
 		scheme = "https"

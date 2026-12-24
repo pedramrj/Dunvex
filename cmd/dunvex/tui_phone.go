@@ -198,8 +198,8 @@ func (p *page) qr(link string) {
 		return
 	}
 	p.add("")
-	if !opens(link) {
-		p.say(stDim, "There is no QR code: the address of this server was not found.")
+	if why := nowhere(link); why != "" {
+		p.say(stDim, "There is no QR code: "+why+".")
 		return
 	}
 	code, need, _ := qrFor(link, p.w+2, math.MaxInt) // the page scrolls
