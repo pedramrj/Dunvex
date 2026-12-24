@@ -1517,19 +1517,20 @@ func (m *model) viewServer(w, h int) string {
 		row("kernel", stMuted.Render(trunc(orDash(s.kernel), w-14))),
 		row("cpu", stText.Render(fmt.Sprintf("%d vCPU", s.cores))),
 		row("memory", stText.Render(human(s.memTotal))),
-		row("booted", stMuted.Render(since(time.Now().Add(-time.Duration(s.uptime)*time.Second))+" ago")),
-		"",
-		ss("panel"))
+		row("booted", stMuted.Render(since(time.Now().Add(-time.Duration(s.uptime)*time.Second))+" ago")))
+	panel := []string{"", ss("panel")}
 	for _, l := range strings.Split(ansi.Hardwrap(m.panel, w, true), "\n") {
-		lines = append(lines, stLight.Render(l))
+		panel = append(panel, stLight.Render(l))
 	}
-	lines = append(lines, "",
-		ss(fmt.Sprintf("cpu · last %ds", min(len(m.cpuH), w))),
-		spark(m.cpuH, w, colLeaf),
-	)
-	if len(lines) > h { // it does not scroll, so the facts come before the empty rows and the emblem
+	chart := []string{"", ss(fmt.Sprintf("cpu · last %ds", min(len(m.cpuH), w))), spark(m.cpuH, w, colLeaf)}
+	if len(lines)+len(panel)+len(chart) > h { // it does not scroll: without its empty rows, and with nothing in part
 		lines = dense(lines)
-	} else if len(emblemSmall)+1+len(lines) <= h {
+		for _, part := range [][]string{dense(panel), dense(chart)} {
+			if len(lines)+len(part) <= h {
+				lines = append(lines, part...)
+			}
+		}
+	} else if lines = slices.Concat(lines, panel, chart); len(emblemSmall)+1+len(lines) <= h {
 		emblem := []string{""}
 		for _, e := range emblemSmall {
 			emblem = append(emblem, strings.Repeat(" ", max(0, (w-21)/2))+e)
