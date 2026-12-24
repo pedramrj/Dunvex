@@ -1677,7 +1677,7 @@ func (m *model) boxLines() (w int, lines []string) {
 			"tab", "switch between the menu and the content",
 			"ctrl+p  :", "commands (type to search)",
 			"ctrl+r", "restart the service",
-			"ctrl+b", "back up the database",
+			"ctrl+b", "back up the database · n in Backups",
 			"?  q", "this help · quit to the shell")
 		keys("users (2)",
 			"enter", "actions: link and QR, renew, add data, reset, turn on or off, delete",

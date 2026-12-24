@@ -808,7 +808,7 @@ func (m *model) boxPage(p *page) {
 			{"space", "the next screen; after the last, the first"},
 			{"enter", "open or run what is lit"},
 			{"n", "in Users a new user, in Backups a backup"},
-			{"/", "find a user"},
+			{"/", "on the first page and in Users: find a user"},
 			{":", "all commands: type a part of the name"},
 			{"q", "one step back, as backspace; on the first page: quit to the shell"},
 		} {

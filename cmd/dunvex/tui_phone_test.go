@@ -712,6 +712,26 @@ func TestPhoneKeysSayWhatNDoes(t *testing.T) {
 	}
 }
 
+// And where / finds a user.
+func TestPhoneKeysSayWhereToFind(t *testing.T) {
+	menu := phoneMenus(t)
+	m := menu(40, 46)
+	press(m, "?")
+	if text := strings.Join(strings.Fields(strings.Join(screenOf(t, m), " ")), " "); !strings.Contains(text, "/ on the first page and in Users: find a user :") {
+		t.Errorf("the keys are %q", text)
+	}
+	for i, s := range sections {
+		m = menu(40, 46)
+		if press(m, sectionKey(i), "/"); m.filtering != (section(i) == secUsers) || m.sec != section(i) {
+			t.Errorf("in %s / goes to section %d and types a search: %v", s.name, m.sec, m.filtering)
+		}
+	}
+	m = menu(40, 46)
+	if press(m, "/"); !m.filtering || m.sec != secUsers || m.navFocus {
+		t.Errorf("on the first page / goes to section %d and types a search: %v", m.sec, m.filtering)
+	}
+}
+
 // Phone keyboards start with a capital, and Persian ones have their own digits.
 func TestPhoneKeyboards(t *testing.T) {
 	menu := phoneMenus(t)
