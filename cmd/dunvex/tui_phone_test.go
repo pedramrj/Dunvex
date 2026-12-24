@@ -18,21 +18,33 @@ import (
 // The menu on a phone's SSH client: a narrow screen, a keyboard without Esc,
 // Tab or arrow keys, and a finger. These tests use nothing else.
 
-// press types on a phone keyboard: text, and the keys every one of them has
-// by name (enter, space, back).
+// noLetters are the keys that type nothing, as press calls them. A phone keyboard
+// has the first two of them.
+var noLetters = map[string]tea.KeyType{
+	"enter": tea.KeyEnter, "back": tea.KeyBackspace, "esc": tea.KeyEsc, "tab": tea.KeyTab, "shift+tab": tea.KeyShiftTab, "delete": tea.KeyDelete,
+	"up": tea.KeyUp, "down": tea.KeyDown, "left": tea.KeyLeft, "right": tea.KeyRight,
+	"home": tea.KeyHome, "end": tea.KeyEnd, "pgup": tea.KeyPgUp, "pgdown": tea.KeyPgDown, "ctrl+p": tea.KeyCtrlP, "ctrl+r": tea.KeyCtrlR,
+}
+
+// press presses keys, one after the other: a letter, space, or one of noLetters.
 func press(m *model, keys ...string) (cmd tea.Cmd) {
 	for _, k := range keys {
 		msg := tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(k)}
-		switch k {
-		case "enter":
-			msg = tea.KeyMsg{Type: tea.KeyEnter}
-		case "space":
+		if key, ok := noLetters[k]; ok {
+			msg = tea.KeyMsg{Type: key}
+		} else if k == "space" {
 			msg = tea.KeyMsg{Type: tea.KeySpace, Runes: []rune{' '}}
-		case "back":
-			msg = tea.KeyMsg{Type: tea.KeyBackspace}
+		} else if len(msg.Runes) != 1 {
+			panic("there is no key " + k)
 		}
 		_, cmd = m.Update(msg)
 	}
+	return cmd
+}
+
+// inOneRead types letters that the terminal hands over together.
+func inOneRead(m *model, letters string) tea.Cmd {
+	_, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(letters)})
 	return cmd
 }
 

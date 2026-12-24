@@ -273,6 +273,7 @@ func TestClickEndsTheSearch(t *testing.T) {
 	} else if _, ok := cmd().(tea.QuitMsg); !ok {
 		t.Error("q does something else than to quit")
 	}
+	m = wideMenus(t)(80, 24)
 	press(m, "2", "/")
 	if click(secUsers); m.filtering || !m.navFocus {
 		t.Error("a click on Users goes on with the typing")
