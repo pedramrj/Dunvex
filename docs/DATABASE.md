@@ -385,6 +385,8 @@ at the same time (shared sessions and limits).
   empty database of its own (`internal/pgtest`). `DUNVEX_TEST_POSTGRES=postgres://user:pw@host:5432/postgres` (a user
   that may create databases) uses a real server instead; the embedded server has no `pg_dump`, so the backup round
   trips run only there. A package's tests start it with `func TestMain(m *testing.M) { os.Exit(pgtest.Main(m)) }`.
+  A run that is killed or runs out of its `-timeout` leaves its server running; the next run stops it and removes its
+  folder (`dunvex-pg-*` in the temporary directory).
 - **The dev demo** (`go run -tags devseed ./cmd/dunvex`) starts an embedded PostgreSQL 17 too, keeping its data in
   `<home>/pgdata` between runs.
 - **TimescaleDB in tests**: the embedded server has no TimescaleDB, so the series run on plain tables there. With
