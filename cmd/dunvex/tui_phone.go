@@ -87,7 +87,8 @@ type page struct {
 	items   [][2]int // the lines of each thing to choose from
 	sel     int      // the chosen one; -1 when there is nothing to choose
 	pick    func(m *model, i int)
-	yes     int // the line that says yes to a question; -1 when nothing is asked
+	yes     int    // the line that says yes to a question; -1 when nothing is asked
+	code    [2]int // the lines of the QR code
 	buttons []button
 }
 
@@ -187,16 +188,14 @@ func (p *page) ranks(list []rankRow) {
 }
 
 // qr adds the QR code of a text, or says what it needs.
-func (p *page) qr(text string, rows int) {
+func (p *page) qr(text string) {
 	p.add("")
 	code, need, _ := qrFor(text, p.w+2, math.MaxInt) // the page scrolls
-	switch {
-	case code == nil:
+	if code == nil {
 		p.say(stDim, fmt.Sprintf("Its QR code needs %d columns: make the text smaller, or turn the phone.", need))
 		return
-	case len(code) > rows:
-		p.say(stDim, "Close the keyboard to see all of the QR code.")
 	}
+	p.code = [2]int{len(p.lines), len(p.lines) + len(code)}
 	for _, l := range code {
 		p.lines = append(p.lines, line{text: strings.Repeat(" ", (p.w+2-lipgloss.Width(code[0]))/2) + l})
 	}
@@ -726,7 +725,7 @@ func (m *model) loginPage(p *page) {
 		p.head("sub path")
 		p.link(m.st.GetSetting("sub_path", "/sub/"))
 	}
-	p.qr(link, m.h-2)
+	p.qr(link)
 }
 
 // commandsPage is the command palette.
@@ -798,7 +797,7 @@ func (m *model) boxPage(p *page) {
 		}
 		p.head("subscription link")
 		p.link(md.link)
-		p.qr(md.link, m.h-2)
+		p.qr(md.link)
 	case "help":
 		p.buttons = []button{keyed("q", "close")}
 		for _, k := range [][2]string{
@@ -981,6 +980,11 @@ func (m *model) layout() (p *page, msg []string, bar [][]button, room int) {
 		}
 		p.buttons = append([]button{p.buttons[0], more}, p.buttons[1:]...)
 		fit()
+	}
+	if p.code[1]-p.code[0] > room { // however it scrolls
+		hint := page{w: p.w}
+		hint.say(stDim, "Close the keyboard to see all of the QR code.")
+		p.lines = slices.Insert(p.lines, p.code[0], hint.lines...)
 	}
 	return p, msg, bar, room
 }

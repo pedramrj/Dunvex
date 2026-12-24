@@ -1,6 +1,7 @@
 package main
 
 import (
+	"math"
 	"regexp"
 	"strconv"
 	"strings"
@@ -235,5 +236,49 @@ func TestLinkCodeFollowsTheWindow(t *testing.T) {
 	}
 	if press(m, "x"); m.modal != nil {
 		t.Error("a key does not close the box")
+	}
+}
+
+// On a phone a code can be higher than the room between the heading and the buttons,
+// which take one row or two. The page then says so, and only then.
+func TestPhoneSaysThatTheCodeIsTooHigh(t *testing.T) {
+	once(t)
+	menu := phoneMenus(t)
+	for _, silent := range []bool{false, true} { // a row more says that the database does not answer
+		for _, letters := range []int{0, 38, 50, 58} { // the login, and links of so many letters
+			for w := 33; w < 64; w += 2 {
+				for h := 8; h <= 45; h++ {
+					m := menu(w, h)
+					m.snap.silent = silent
+					link := "http://203.0.113.140:20530/x7k2p9q4w1ab/"
+					if letters == 0 {
+						m.Update(panelMsg(link))
+						press(m, "0")
+					} else {
+						link = linkOf(letters)
+						press(m, "2")
+						showsLink(m, w, h, "taraneh", link)
+					}
+					code, _, _ := qrFor(link, w, math.MaxInt)
+					if code == nil {
+						continue // it is too wide, and the page says that
+					}
+					p, _, _, _ := m.layout()
+					*p.top = len(p.lines) // the code is at the end
+					m.settle()
+					inView, above := len(codeRow.FindAllString(m.View(), -1)), ""
+					for _, l := range p.lines {
+						if codeRow.MatchString(l.text) {
+							break
+						}
+						above += " " + strings.TrimSpace(ansi.Strip(l.text))
+					}
+					said := strings.HasSuffix(above, "Close the keyboard to see all of the QR code.")
+					if said != (inView < len(code)) || strings.Contains(above, "keyboard") != said {
+						t.Fatalf("%dx%d, %d letters, database silent %v: %d of %d rows are in view, and above them stands %q", w, h, letters, silent, inView, len(code), above)
+					}
+				}
+			}
+		}
 	}
 }
