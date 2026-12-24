@@ -419,6 +419,45 @@ func TestLongListOfBackups(t *testing.T) {
 	}
 }
 
+// When backups are gone in another reading, the last one that is left is lit, and
+// the keys go on from there.
+func TestFewerBackups(t *testing.T) {
+	menu := wideMenus(t)
+	fewer := func() *model {
+		m := menu(80, 24)
+		m.snap.backups = nil
+		for i := range 60 {
+			m.snap.backups = append(m.snap.backups, backupFile{fmt.Sprintf("/root/dunvex-backup-202612%02d-1032%02d.dump", 28-i/3, i), 1 << 20, time.Now()})
+		}
+		press(m, "7", "end")
+		s := m.snap
+		s.backups = s.backups[:30]
+		m.Update(snapMsg(s))
+		return m
+	}
+	lit := func(m *model) string {
+		found := regexp.MustCompile(`· ›(\S+)`).FindStringSubmatch(strings.Join(content(t, m), "\n"))
+		if found == nil {
+			return ""
+		}
+		return found[1]
+	}
+	name := func(m *model, i int) string { return strings.TrimPrefix(m.snap.backups[i].path, "/root/") }
+	m := fewer()
+	if got := lit(m); got != name(m, 29) {
+		t.Errorf("%q is lit, not the last one, %s", got, name(m, 29))
+	}
+	if press(m, "up"); lit(m) != name(m, 28) {
+		t.Errorf("up goes to %q, not to %s", lit(m), name(m, 28))
+	}
+	m = fewer()
+	above, _ := outOfSight(paneEdge(t, m))
+	press(m, "pgup")
+	if now, _ := outOfSight(paneEdge(t, m)); now >= above || lit(m) != name(m, 13) {
+		t.Errorf("page up goes from row %d to row %d, and %q is lit, not %s", above, now, lit(m), name(m, 13))
+	}
+}
+
 // boxRows are the rows of the box on the screen, frame and all.
 func boxRows(t *testing.T, m *model) []string {
 	t.Helper()
