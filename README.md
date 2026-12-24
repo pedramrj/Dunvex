@@ -17,7 +17,7 @@
 <p align="center">
   <a href="https://github.com/pedramrj/Dunvex/releases/latest"><img src="https://img.shields.io/github/v/release/pedramrj/Dunvex?style=flat-square&label=release&labelColor=16181c&color=2f6af0" alt="Latest release"></a>
   <a href="https://github.com/pedramrj/Dunvex/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/pedramrj/Dunvex/ci.yml?branch=main&style=flat-square&label=tests&labelColor=16181c&color=2f6af0" alt="Tests"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0--or--later-2f6af0?style=flat-square&labelColor=16181c" alt="License: AGPL-3.0-or-later"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0--only-2f6af0?style=flat-square&labelColor=16181c" alt="License: AGPL-3.0-only"></a>
   <a href="#install"><img src="https://img.shields.io/badge/linux-amd64%20%7C%20arm64-2f6af0?style=flat-square&labelColor=16181c" alt="Linux on amd64 and arm64"></a>
 </p>
 
@@ -361,10 +361,11 @@ problem [privately](.github/SECURITY.md), never in a public issue.
 
 ## License
 
-**GNU AGPL-3.0-or-later**, © 2026 Pedram. You may use, study, change and share Dunvex. Whoever shares a changed version,
+**GNU AGPL-3.0-only**, © 2026 Pedram. You may use, study, change and share Dunvex. Whoever shares a changed version,
 or runs one for other people, must offer them its full source under the same license, keep the author's credit in the
 interface and give it a name of its own. The terms are in [LICENSE](LICENSE) and [NOTICE](NOTICE); the Dunvex name, the
-logo and the names Dunvex Core, Nox, Velox and Lynx are covered by [TRADEMARKS](TRADEMARKS.md), not by the AGPL.
+logo and the names Dunvex Core, Nox, Velox and Lynx are covered by [TRADEMARKS](TRADEMARKS.md), not by the AGPL. Any
+other terms come from Pedram alone, in writing.
 
 <br>
 

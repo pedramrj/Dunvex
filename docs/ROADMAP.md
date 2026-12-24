@@ -38,7 +38,7 @@ Dunvex is built and owned by **Pedram**. One binary, one database file, and one 
 - [x] Network centre (neon topology + world map with the server's real location), Servers, Analytics, Logs, Alerts,
       Security and a full-screen Mission control
 - [x] Presentation mode, intro, Persian event texts, WCAG AA contrast in every theme, phone layouts
-- [x] License changed to GNU AGPL-3.0-or-later (© Pedram)
+- [x] License changed to GNU AGPL-3.0-only (© Pedram)
 
 ## Terminal (v1.3) ✅
 - [x] Installer with the DV logo, matrix intro, live step log, download bar, checksum, access box and panel QR

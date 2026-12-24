@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Pedram
-// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: AGPL-3.0-only
 
 // Package core holds what every Dunvex Core engine shares: the product's name,
 // its version, and the list of engines. The engines themselves live in the
@@ -14,7 +14,7 @@ import "fmt"
 
 // Name is the product name. "Dunvex Core", "Dunvex Nox", "Dunvex Velox" and
 // "Dunvex Lynx" are names belonging to Pedram and are not licensed under the
-// AGPL (see NOTICE); the code is AGPL-3.0-or-later.
+// AGPL (see NOTICE); the code is AGPL-3.0-only.
 const Name = "Dunvex Core"
 
 // Version is the engine version, set at build time with
@@ -25,7 +25,7 @@ var Version = "dev"
 const Copyright = "© 2026 Pedram"
 
 // License is the code's licence.
-const License = "AGPL-3.0-or-later"
+const License = "AGPL-3.0-only"
 
 // Banner is the one line `dunvex-core version` prints.
 func Banner() string {
