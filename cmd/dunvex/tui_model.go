@@ -16,6 +16,7 @@ import (
 	"github.com/charmbracelet/bubbles/spinner"
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
 	"github.com/shirou/gopsutil/v4/cpu"
 	"github.com/shirou/gopsutil/v4/disk"
 	"github.com/shirou/gopsutil/v4/host"
@@ -169,6 +170,7 @@ type model struct {
 	filter    textinput.Model
 	filtering bool
 	userSel   int
+	people    people
 
 	logs   []string
 	logOff int
@@ -673,6 +675,9 @@ func (m *model) filteredCommands() []command {
 // ---------------------------------------------------------------- update
 
 func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if !slices.IsSortedFunc(m.people.sorted, byUsage) { // somebody was changed in place
+		m.people = people{}
+	}
 	_, cmd := m.update(msg)
 	m.settle()
 	return m, cmd
@@ -1104,21 +1109,42 @@ func (m *model) mouse(e tea.MouseMsg) tea.Cmd {
 	return nil
 }
 
+// people are the users as their page lists them. A panel can have thousands, and
+// to put them in order and to measure their names is most of the work there: it is
+// done once for each reading, and the search once for each text.
+type people struct {
+	read       []*store.User // the reading that the rest is from
+	sorted     []*store.User
+	long, most int // how wide the longest name and the longest usage are
+	text       string
+	found      []*store.User // those with that text in their name or note
+}
+
+// visibleUsers are the users in the order of their usage, or those of them whom
+// the search finds.
 func (m *model) visibleUsers() []*store.User {
 	plain := func(s string) string { return strings.ToLower(latinDigits(s)) }
-	q := plain(strings.TrimSpace(m.filter.Value()))
-	list := append([]*store.User(nil), m.snap.users...)
-	slices.SortFunc(list, byUsage)
-	if q == "" {
-		return list
-	}
-	out := list[:0]
-	for _, u := range list {
-		if strings.Contains(plain(u.Name), q) || strings.Contains(plain(u.Note), q) {
-			out = append(out, u)
+	p, all, text := &m.people, m.snap.users, plain(strings.TrimSpace(m.filter.Value()))
+	anew := len(p.read) != len(all) || len(all) > 0 && &p.read[0] != &all[0]
+	if anew {
+		*p = people{read: all, sorted: slices.SortedFunc(slices.Values(all), byUsage)}
+		for _, u := range all {
+			used, _ := usageOf(u)
+			p.long, p.most = max(p.long, lipgloss.Width(u.Name)), max(p.most, lipgloss.Width(used))
 		}
 	}
-	return out
+	if anew || p.text != text {
+		p.text, p.found = text, p.sorted
+		if text != "" {
+			p.found = nil
+			for _, u := range p.sorted {
+				if strings.Contains(plain(u.Name), text) || strings.Contains(plain(u.Note), text) {
+					p.found = append(p.found, u)
+				}
+			}
+		}
+	}
+	return p.found
 }
 
 // byUsage puts who has used most first. Those who have used the same stand in the

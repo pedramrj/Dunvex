@@ -2,10 +2,12 @@ package main
 
 import (
 	"cmp"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/charmbracelet/bubbles/spinner"
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/pedramrj/dunvex/internal/store"
@@ -42,7 +44,7 @@ func uses(m *model, name string, gb int64) {
 func inOrder(m *model) {
 	reading(m, func(users []*store.User) []*store.User {
 		for i, u := range users {
-			u.UsedUp, u.UsedDown = 0, int64(100-i)<<30
+			u.UsedUp, u.UsedDown = 0, int64(len(users)-i)<<30
 		}
 		return users
 	})
@@ -134,6 +136,74 @@ func TestNobodyIsFollowedFromTheMenuColumn(t *testing.T) {
 	names, lit := usersInView(t, m)
 	if above, _ := outOfSight(paneEdge(t, m)); above != 0 || lit != "" || names[0] != m.snap.users[1].Name {
 		t.Errorf("%d rows are above, %q is lit, and the list begins with %q", above, lit, names[0])
+	}
+}
+
+// thousands is a reading with so many users, each with a name and a usage of its own.
+func thousands(m *model, n int) {
+	reading(m, func(users []*store.User) []*store.User {
+		many := []*store.User{}
+		for i := range n {
+			u := *users[i%len(users)]
+			u.ID, u.Name, u.UsedUp, u.UsedDown = int64(i+1), fmt.Sprintf("guest-%d", i), 0, int64(i*7919%n)<<20
+			many = append(many, &u)
+		}
+		return many
+	})
+}
+
+// A panel can have thousands of users. Putting them in order and measuring their
+// names is done once for a reading, not for every key, turn of the wheel or tick
+// of the spinner: with a hundred times the users a message takes no more memory.
+func TestUsersAreSortedOnceForAReading(t *testing.T) {
+	m := wideMenus(t)(80, 24)
+	press(m, "2")
+	few, many := map[string]float64{}, map[string]float64{}
+	for _, c := range []struct {
+		users int
+		takes map[string]float64
+	}{{54, few}, {5400, many}} {
+		thousands(m, c.users)
+		press(m, "home")
+		for what, do := range map[string]func(){
+			"a tick of the spinner": func() { m.Update(spinner.TickMsg{}) },
+			"a line of the log":     func() { m.Update(logMsg("2026-12-15T10:00:11+0330 host dunvex[812]: one more")) },
+			"down":                  func() { press(m, "down") },
+			"up":                    func() { press(m, "up") },
+			"page down":             func() { m.Update(tea.KeyMsg{Type: tea.KeyPgDown}) },
+			"a turn of the wheel":   func() { swipe(m, true, 1) },
+		} {
+			c.takes[what] = testing.AllocsPerRun(3, func() { do(); m.View() })
+		}
+	}
+	for what := range few {
+		if many[what] > few[what]+500 {
+			t.Errorf("%s: %.0f allocations with 54 users and %.0f with 5400", what, few[what], many[what])
+		}
+	}
+
+	// and every change is seen: another reading, another text, a user who is changed in place
+	inOrder(m)
+	first := func(want string) {
+		t.Helper()
+		press(m, "home")
+		if got, _ := usersInView(t, m); len(got) == 0 || got[0] != want {
+			t.Errorf("the list begins with %q, not %s", got, want)
+		}
+	}
+	first("guest-0")
+	uses(m, "guest-5000", 7777)
+	first("guest-5000")
+	m.snap.users[4000].UsedDown = 9999 << 30
+	first("guest-4000")
+	press(m, "/")
+	write(m, "guest-53")
+	if n := len(m.visibleUsers()); n != 1+10+100 {
+		t.Errorf("%d users are found, not 111", n)
+	}
+	m.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	if n := len(m.visibleUsers()); n != 5400 {
+		t.Errorf("%d users are there after the search, not 5400", n)
 	}
 }
 
