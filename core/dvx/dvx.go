@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Pedram
-// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: AGPL-3.0-only
 
 // Package dvx is the session layer Dunvex Nox and Dunvex Velox share (wire
 // version 2). It runs under kcp and smux exactly like the Bridge, and replaces

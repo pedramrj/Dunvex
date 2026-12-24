@@ -17,7 +17,7 @@
 <p align="center">
   <a href="https://github.com/pedramrj/Dunvex/releases/latest"><img src="https://img.shields.io/github/v/release/pedramrj/Dunvex?style=flat-square&label=release&labelColor=16181c&color=2f6af0" alt="Последний релиз"></a>
   <a href="https://github.com/pedramrj/Dunvex/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/pedramrj/Dunvex/ci.yml?branch=main&style=flat-square&label=tests&labelColor=16181c&color=2f6af0" alt="Тесты"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0--or--later-2f6af0?style=flat-square&labelColor=16181c" alt="Лицензия: AGPL-3.0-or-later"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0--only-2f6af0?style=flat-square&labelColor=16181c" alt="Лицензия: AGPL-3.0-only"></a>
   <a href="#установка"><img src="https://img.shields.io/badge/linux-amd64%20%7C%20arm64-2f6af0?style=flat-square&labelColor=16181c" alt="Linux на amd64 и arm64"></a>
 </p>
 
@@ -373,11 +373,11 @@ go build -o dunvex ./cmd/dunvex
 
 ## Лицензия
 
-**GNU AGPL-3.0-or-later**, © 2026 Pedram. Dunvex можно использовать, изучать, изменять и распространять. Тот, кто
+**GNU AGPL-3.0-only**, © 2026 Pedram. Dunvex можно использовать, изучать, изменять и распространять. Тот, кто
 передаёт изменённую версию другим или запускает её для них, должен предоставить им её полный исходный код под той же
 лицензией, сохранить в интерфейсе имя автора и дать этой версии собственное название. Условия изложены в
 [LICENSE](LICENSE) и [NOTICE](NOTICE); на имя Dunvex, логотип и названия Dunvex Core, Nox, Velox и Lynx распространяются
-правила [TRADEMARKS](TRADEMARKS.md), а не AGPL.
+правила [TRADEMARKS](TRADEMARKS.md), а не AGPL. Любые другие условия даёт только Pedram, письменно.
 
 <br>
 

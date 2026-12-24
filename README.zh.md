@@ -16,7 +16,7 @@
 <p align="center">
   <a href="https://github.com/pedramrj/Dunvex/releases/latest"><img src="https://img.shields.io/github/v/release/pedramrj/Dunvex?style=flat-square&label=release&labelColor=16181c&color=2f6af0" alt="最新版本"></a>
   <a href="https://github.com/pedramrj/Dunvex/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/pedramrj/Dunvex/ci.yml?branch=main&style=flat-square&label=tests&labelColor=16181c&color=2f6af0" alt="测试"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0--or--later-2f6af0?style=flat-square&labelColor=16181c" alt="许可证：AGPL-3.0-or-later"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0--only-2f6af0?style=flat-square&labelColor=16181c" alt="许可证：AGPL-3.0-only"></a>
   <a href="#安装"><img src="https://img.shields.io/badge/linux-amd64%20%7C%20arm64-2f6af0?style=flat-square&labelColor=16181c" alt="Linux，amd64 和 arm64"></a>
 </p>
 
@@ -264,7 +264,7 @@ go build -o dunvex ./cmd/dunvex
 
 ## 许可证
 
-**GNU AGPL-3.0-or-later**，© 2026 Pedram。你可以使用、研究、修改和分享 Dunvex。如果你把修改版分享给他人，或者为他人运行修改版，就要以同一许可证向他们提供完整源代码，在界面中保留作者署名，并给它另取一个名字。条款见 [LICENSE](LICENSE) 和 [NOTICE](NOTICE)；Dunvex 的名称和标志，以及 Dunvex Core、Nox、Velox 和 Lynx 这几个名称，以 [TRADEMARKS](TRADEMARKS.md) 为准，不在 AGPL 许可范围内。
+**GNU AGPL-3.0-only**，© 2026 Pedram。你可以使用、研究、修改和分享 Dunvex。如果你把修改版分享给他人，或者为他人运行修改版，就要以同一许可证向他们提供完整源代码，在界面中保留作者署名，并给它另取一个名字。条款见 [LICENSE](LICENSE) 和 [NOTICE](NOTICE)；Dunvex 的名称和标志，以及 Dunvex Core、Nox、Velox 和 Lynx 这几个名称，以 [TRADEMARKS](TRADEMARKS.md) 为准，不在 AGPL 许可范围内。任何其他条款只能由 Pedram 以书面形式给出。
 
 <br>
 

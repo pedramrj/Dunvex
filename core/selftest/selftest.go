@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Pedram
-// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: AGPL-3.0-only
 
 // Package selftest runs the published traffic-detection rules against Dunvex
 // Core's own output, so a change that makes the engines look like a proxy is

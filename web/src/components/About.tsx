@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Pedram
-// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under section 7 of the license: see NOTICE. The author's credit below is one of them.
 
 // Settings › About. The panel's nameplate, as the instrument would carry it on
@@ -137,7 +137,7 @@ function Nameplate({ admin }: { admin: boolean }) {
         </div>
       </div>
       <dl className="np-fields">
-        <div><dt className="ss">License</dt><dd>AGPL-3.0-or-later</dd></div>
+        <div><dt className="ss">License</dt><dd>AGPL-3.0-only</dd></div>
         <div><dt className="ss">Made by</dt><dd>Pedram</dd></div>
         <div>
           <dt className="ss">Source</dt>
@@ -200,8 +200,8 @@ function Colophon() {
         </Row>
         <Row term="abLicense">
           <p className="ab-lead">
-            <span><bdi>GNU Affero General Public License v3.0 or later</bdi></span>
-            <span className="ab-tag mono">AGPL-3.0-or-later</span>
+            <span><bdi>GNU Affero General Public License v3.0 only</bdi></span>
+            <span className="ab-tag mono">AGPL-3.0-only</span>
           </p>
           <dl className="ab-terms">
             <div><dt>{t("abFree")}</dt><dd>{t("abFreeText")}</dd></div>

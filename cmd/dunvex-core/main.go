@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Pedram
-// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: AGPL-3.0-only
 
 // Command dunvex-core is the standalone Dunvex Core program: it runs the Nox
 // and Velox engines without the panel, for testing a link end to end and for
