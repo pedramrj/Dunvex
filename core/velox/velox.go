@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Pedram
-// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: AGPL-3.0-only
 
 // Package velox is Dunvex Velox, the engine for normal days, when Iran→abroad
 // is open. Orientation is the opposite of Nox: the relay inside Iran dials and

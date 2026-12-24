@@ -2,9 +2,11 @@ Dunvex
 Copyright (C) 2026 Pedram. All rights reserved where not granted below.
 
 This program is free software: you can redistribute it and/or modify it under
-the terms of the GNU Affero General Public License as published by the Free
-Software Foundation, either version 3 of the License, or (at your option) any
-later version (SPDX: AGPL-3.0-or-later). See LICENSE.
+the terms of version 3 of the GNU Affero General Public License as published by
+the Free Software Foundation, and of no other version (SPDX: AGPL-3.0-only). See
+LICENSE. Pedram is the proxy that section 14 of the license speaks of: he alone
+can accept a later version for Dunvex, in a public statement. He has accepted
+none.
 
 This program is distributed in the hope that it will be useful, but WITHOUT ANY
 WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A
@@ -15,8 +17,13 @@ version to others, or lets others use one over a network, must offer them the
 complete source of that version under this same license, keep this notice and
 the author's credit, and give it a name of its own.
 
+Copying, changing or passing on Dunvex in any other way is not allowed. Whoever
+does it loses the rights this license gives (section 8) and infringes the
+author's copyright. Terms other than these exist only when Pedram gives them, in
+writing.
+
 Additional terms (AGPL-3.0 section 7)
-Sections 7(b) to 7(e) of the license let a copyright holder add the terms below.
+Sections 7(b) to 7(f) of the license let a copyright holder add the terms below.
 They apply to all of Dunvex that Pedram holds the copyright of, travel with
 every copy, and take away no right that the license itself gives.
 
@@ -24,10 +31,10 @@ every copy, and take away no right that the license itself gives.
      credit wherever Dunvex shows it: the line "Dunvex · Powered by Pedram" with
      its link to https://github.com/pedramrj/Dunvex in the panel, on the page of
      each user, in the shop and on the notice pages, and the name of Pedram
-     beside Dunvex in the installer and the terminal menu. This is the author's
-     attribution in the Appropriate Legal Notices. A modified version keeps it
-     too, readable and in a comparable place, and may add its own credit beside
-     it.
+     beside Dunvex in the installer, in the terminal menu, and in the Dunvex app
+     on its opening screen and its About page. This is the author's attribution
+     in the Appropriate Legal Notices. A modified version keeps it too, readable
+     and in a comparable place, and may add its own credit beside it.
 
   2. Origin, 7(c). Do not misrepresent where Dunvex comes from. A modified
      version says so in its interface and its documentation: that it is based on
@@ -39,8 +46,14 @@ every copy, and take away no right that the license itself gives.
 
   4. Trademarks, 7(e). The license grants no right to the names and the logo of
      Dunvex: the names Dunvex, Dunvex Core, Dunvex Nox, Dunvex Velox and Dunvex
-     Lynx, the DV emblem and the wordmark (assets/branding, web/public/brand)
-     belong to Pedram. TRADEMARKS.md says what anyone may do with them.
+     Lynx, the DV emblem and the wordmark (assets/branding, web/public/brand),
+     also as the icon of the Dunvex app, belong to Pedram. TRADEMARKS.md says
+     what anyone may do with them.
+
+  5. Promises, 7(f). Whoever passes Dunvex on and promises more to others than
+     sections 15 and 16 of the license do, such as a warranty or a liability,
+     answers for that alone, and keeps Pedram and everyone who contributed to
+     Dunvex free of what these promises put on them.
 
 Additional permission (AGPL-3.0 section 7): you may combine Dunvex with the GSAP
 animation library (GreenSock, https://gsap.com/standard-license) under its own

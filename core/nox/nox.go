@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Pedram
-// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: AGPL-3.0-only
 
 // Package nox is Dunvex Nox, the border tunnel for the worst days: the
 // internet cut to an allowlist, to ping, or to DNS. It is the next generation

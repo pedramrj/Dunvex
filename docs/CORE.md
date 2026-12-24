@@ -27,7 +27,7 @@ servers of yours. Phase 3 is for phones: the Dunvex app speaks Velox to a server
 itself.
 
 Dunvex Core, Dunvex Nox, Dunvex Velox and Dunvex Lynx are names belonging to
-Pedram and are not licensed under the AGPL; the code is AGPL-3.0-or-later like the
+Pedram and are not licensed under the AGPL; the code is AGPL-3.0-only like the
 rest of Dunvex (see `NOTICE`).
 
 ## The threat model, tier by tier
@@ -504,7 +504,7 @@ has to fill them from the user's country (`regions.Profile.Probes()`); Lynx itse
 Dunvex خودش با سرور Velox صحبت می‌کند.
 
 نام‌های Dunvex Core، Dunvex Nox، Dunvex Velox و Dunvex Lynx متعلق به Pedram است و
-مشمول مجوز AGPL نیست؛ خود کد مثل بقیهٔ Dunvex تحت AGPL-3.0-or-later است (فایل `NOTICE`).
+مشمول مجوز AGPL نیست؛ خود کد مثل بقیهٔ Dunvex تحت AGPL-3.0-only است (فایل `NOTICE`).
 
 ## مدل تهدید، سطح به سطح
 

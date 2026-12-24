@@ -17,7 +17,7 @@
 <p align="center">
   <a href="https://github.com/pedramrj/Dunvex/releases/latest"><img src="https://img.shields.io/github/v/release/pedramrj/Dunvex?style=flat-square&label=release&labelColor=16181c&color=2f6af0" alt="آخرین نسخه"></a>
   <a href="https://github.com/pedramrj/Dunvex/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/pedramrj/Dunvex/ci.yml?branch=main&style=flat-square&label=tests&labelColor=16181c&color=2f6af0" alt="آزمون‌ها"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0--or--later-2f6af0?style=flat-square&labelColor=16181c" alt="لایسنس: AGPL-3.0-or-later"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0--only-2f6af0?style=flat-square&labelColor=16181c" alt="لایسنس: AGPL-3.0-only"></a>
   <a href="#نصب"><img src="https://img.shields.io/badge/linux-amd64%20%7C%20arm64-2f6af0?style=flat-square&labelColor=16181c" alt="لینوکس روی amd64 و arm64"></a>
 </p>
 
@@ -382,11 +382,11 @@ go build -o dunvex ./cmd/dunvex
 
 ## لایسنس
 
-لایسنس پروژه **GNU AGPL-3.0-or-later** است، ‏© 2026 Pedram. می‌توانید از Dunvex استفاده کنید، کدش را بخوانید، تغییرش دهید
+لایسنس پروژه **GNU AGPL-3.0-only** است، ‏© 2026 Pedram. می‌توانید از Dunvex استفاده کنید، کدش را بخوانید، تغییرش دهید
 و به دیگران بدهید. هر کس نسخهٔ تغییریافته را به دیگران بدهد یا برایشان اجرا کند، باید کد کاملش را با همین لایسنس در
 اختیار آن‌ها بگذارد، نام سازنده را در رابط کاربری نگه دارد و نام دیگری روی آن بگذارد. متن کامل در [LICENSE](LICENSE) و
 [NOTICE](NOTICE) است؛ نام و لوگوی Dunvex و نام‌های Dunvex Core، ‏Nox، ‏Velox و Lynx تابع
-[TRADEMARKS](TRADEMARKS.md#نام‌ها-و-لوگو) هستند، نه AGPL.
+[TRADEMARKS](TRADEMARKS.md#نام‌ها-و-لوگو) هستند، نه AGPL. هر شرط دیگری فقط با اجازهٔ کتبی Pedram ممکن است.
 
 <br>
 

@@ -56,9 +56,10 @@ The front page exists in several languages too, pictures included. To correct on
 
 ## The license of your work
 
-Dunvex is [AGPL-3.0-or-later](LICENSE) with the terms in [NOTICE](NOTICE). You keep the copyright of what you write, and by
-contributing you license it under those same terms. Say so by signing off every commit, which certifies the
-[Developer Certificate of Origin](https://developercertificate.org/):
+Dunvex is [AGPL-3.0-only](LICENSE) with the terms in [NOTICE](NOTICE). You keep the copyright of what you write. By
+contributing you license it under those same terms, and you also allow Pedram to give it out with Dunvex under other
+terms. Say so by signing off every commit, which certifies the
+[Developer Certificate of Origin](https://developercertificate.org/) as well:
 
 ```bash
 git commit -s
@@ -110,9 +111,10 @@ Only send work that is yours to give, and name the source and license of anythin
 
 ## لایسنس کار شما
 
-لایسنس Dunvex همان [AGPL-3.0-or-later](LICENSE) است با شرط‌های [NOTICE](NOTICE). حق آنچه می‌نویسید مال خودتان می‌ماند و با
-مشارکت، آن را با همین شرط‌ها در اختیار پروژه می‌گذارید. برای گفتنش هر commit را با `git commit -s` امضا کنید که یعنی
-[Developer Certificate of Origin](https://developercertificate.org/) را تأیید می‌کنید.
+لایسنس Dunvex همان [AGPL-3.0-only](LICENSE) است با شرط‌های [NOTICE](NOTICE). حق آنچه می‌نویسید مال خودتان می‌ماند. با
+مشارکت، آن را با همین شرط‌ها در اختیار پروژه می‌گذارید و به Pedram هم اجازه می‌دهید آن را همراه Dunvex با شرط‌های دیگری عرضه
+کند. برای گفتنش هر commit را با `git commit -s` امضا کنید که یعنی
+[Developer Certificate of Origin](https://developercertificate.org/) را هم تأیید می‌کنید.
 
 فقط کاری را بفرستید که حق دادنش را دارید، و اگر چیزی از جای دیگری آورده‌اید منبع و لایسنسش را بنویسید.
 
