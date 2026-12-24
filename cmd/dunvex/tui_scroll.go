@@ -175,6 +175,9 @@ func (m *model) settlePanes() {
 	if !m.panes() {
 		return
 	}
+	if m.sec == secBackups { // there can be fewer than before
+		m.itemSel = min(m.itemSel, len(m.snap.backups))
+	}
 	if m.top > 0 || m.sec == secUsers || m.sec == secBackups { // in these it follows what is chosen
 		_, part := m.sheet()
 		m.top = part.top
