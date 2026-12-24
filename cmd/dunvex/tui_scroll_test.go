@@ -561,6 +561,33 @@ func TestKeysInALowWindow(t *testing.T) {
 	}
 }
 
+// The box with the keys names every letter of the Service section, and no other.
+func TestKeysNameEveryAction(t *testing.T) {
+	m := wideMenus(t)(100, 40)
+	press(m, "?")
+	rows := textsOf(boxRows(t, m))
+	i := slices.Index(rows, "S E R V I C E   ( 8 )")
+	if i < 0 {
+		t.Fatalf("no keys of the Service section in %q", rows)
+	}
+	named, runs := []string{}, []string{}
+	for _, row := range rows[i+1:] {
+		letters := strings.Fields(regexp.MustCompile(` {2,}`).Split(row, 2)[0]) // what stands before the names
+		if !slices.ContainsFunc(letters, func(l string) bool { return len(l) != 1 }) {
+			named = append(named, letters...)
+		}
+	}
+	for _, a := range serviceActions {
+		runs = append(runs, a.key)
+	}
+	slices.Sort(named)
+	slices.Sort(runs)
+	if !slices.Equal(named, runs) {
+		t.Errorf("the box names %q, and the section has %q", named, runs)
+	}
+	shows(t, m, "database")
+}
+
 // Not even a link that is longer than its box is cut: it scrolls to its end.
 func TestLinkHigherThanTheWindow(t *testing.T) {
 	m := wideMenus(t)(64, 18)

@@ -1681,7 +1681,7 @@ func (m *model) boxLines() (w int, lines []string) {
 			"n", "new user",
 			"/", "filter")
 		keys("service (8)",
-			"r u c p", "restart · update Dunvex · update cores · panel port",
+			"r u c p d", "restart · update Dunvex · update cores · panel port · database",
 			"a b m x", "admin login · back up · SSH menu · uninstall")
 		lines = append(lines, stDim.Render("press any key to close"))
 	case "busy":
