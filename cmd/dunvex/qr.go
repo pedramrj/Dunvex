@@ -18,20 +18,21 @@ func qrLines(text string) []string {
 	return drawQR(c)
 }
 
-// qrFor is the QR code of a text on a screen w columns wide: the one of
-// qrLines, or else one that repairs less damage and is smaller. Without room
-// for either it is nil, and need says how many columns the smaller one takes.
-func qrFor(text string, w int) (code []string, need int) {
+// qrFor is the QR code of a text where w columns and h rows are free: the one of
+// qrLines, or else one that repairs less damage and is smaller. Without room for
+// either it is nil, and wide and high are what the smaller one takes.
+func qrFor(text string, w, h int) (code []string, wide, high int) {
 	for _, level := range []qr.Level{qr.M, qr.L} {
 		c, err := qr.Encode(text, level)
 		if err != nil {
-			return []string{"(QR: " + err.Error() + ")"}, 0
+			return []string{"(QR: " + err.Error() + ")"}, 0, 1
 		}
-		if need = c.Size + 2*quiet; need <= w {
-			return drawQR(c), need
+		wide = c.Size + 2*quiet
+		if high = (wide + 1) / 2; wide <= w && high <= h {
+			return drawQR(c), wide, high
 		}
 	}
-	return nil, need
+	return nil, wide, high
 }
 
 func drawQR(c *qr.Code) []string {

@@ -2,10 +2,12 @@ package main
 
 import (
 	"bufio"
+	"cmp"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -14,6 +16,7 @@ import (
 	"github.com/charmbracelet/bubbles/spinner"
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
 	"github.com/shirou/gopsutil/v4/cpu"
 	"github.com/shirou/gopsutil/v4/disk"
 	"github.com/shirou/gopsutil/v4/host"
@@ -132,7 +135,7 @@ type modal struct {
 	items  []menuItem
 	title  string
 	msg    string
-	link   string // show: the address in it, for a phone
+	link   string // show: a user's link, shown with its QR code instead of msg
 	danger bool
 	choice int // confirm: 0 cancel, 1 ok
 	inputs []textinput.Model
@@ -167,6 +170,7 @@ type model struct {
 	filter    textinput.Model
 	filtering bool
 	userSel   int
+	people    people
 
 	logs   []string
 	logOff int
@@ -602,10 +606,10 @@ func (m *model) backupNow() tea.Cmd {
 func field(placeholder, value string) textinput.Model {
 	t := textinput.New()
 	t.Placeholder = placeholder
-	t.SetValue(value)
 	t.Prompt = "› "
 	t.PromptStyle = stSky
 	t.Width = 34
+	t.SetValue(value) // after the width, or a long one shows whole
 	return t
 }
 
@@ -671,6 +675,9 @@ func (m *model) filteredCommands() []command {
 // ---------------------------------------------------------------- update
 
 func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if !slices.IsSortedFunc(m.people.sorted, byUsage) { // somebody was changed in place
+		m.people = people{}
+	}
 	_, cmd := m.update(msg)
 	m.settle()
 	return m, cmd
@@ -706,7 +713,7 @@ func (m *model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.silent { // no answer is not an empty panel
 			msg.records = m.snap.records
 		}
-		m.snap = snapshot(msg)
+		m.onUser(func() { m.snap = snapshot(msg) })
 		return m, nil
 
 	case panelMsg:
@@ -718,7 +725,7 @@ func (m *model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if len(m.logs) > 2000 {
 			m.logs = m.logs[len(m.logs)-2000:]
 		}
-		if m.logOff > 0 && m.phone() {
+		if m.logOff > 0 {
 			m.logOff++ // what is being read stays in place
 		}
 		return m, m.waitLog()
@@ -900,17 +907,21 @@ func (m *model) key(k tea.KeyMsg) tea.Cmd {
 		switch s {
 		case "esc":
 			m.filtering = false
-			m.filter.SetValue("")
+			m.onUser(func() { m.filter.SetValue("") })
 			m.filter.Blur()
 			return nil
 		case "enter":
 			m.filtering = false
 			m.filter.Blur()
 			return nil
+		case "pgup", "pgdown": // the frame names them for the matches
+			return m.contentKey(s)
 		}
+		text := m.filter.Value()
 		var c tea.Cmd
-		m.filter, c = m.filter.Update(k)
-		m.userSel = 0
+		if m.filter, c = m.filter.Update(k); m.filter.Value() != text { // other matches, from the first one on
+			m.userSel = 0
+		}
 		return c
 	}
 	// global keys
@@ -938,8 +949,8 @@ func (m *model) key(k tea.KeyMsg) tea.Cmd {
 		return nil
 	case "/":
 		if m.sec == secUsers {
-			m.filtering = true
-			return m.filter.Focus()
+			m.navFocus = false
+			return startFilter(m)
 		}
 	case "?":
 		m.modal = &modal{kind: "help", title: "Keys"}
@@ -1096,27 +1107,73 @@ func (m *model) mouse(e tea.MouseMsg) tea.Cmd {
 		// the sections start below the header, the frame and an empty line
 		row := e.Y - headRows - 2
 		if e.X < navWidth(m.w) && row >= 0 && row < len(sections) {
-			m.navSel, m.sec, m.itemSel, m.navFocus = row, section(row), 0, true
+			m.navSel, m.sec, m.itemSel = row, section(row), 0
+			return goHome(m) // to the menu column, also out of a search
 		}
 	}
 	return nil
 }
 
+// people are the users as their page lists them. A panel can have thousands, and
+// to put them in order and to measure their names is most of the work there: it is
+// done once for each reading, and the search once for each text.
+type people struct {
+	read       []*store.User // the reading that the rest is from
+	sorted     []*store.User
+	long, most int // how wide the longest name and the longest usage are
+	text       string
+	found      []*store.User // those with that text in their name or note
+}
+
+// visibleUsers are the users in the order of their usage, or those of them whom
+// the search finds.
 func (m *model) visibleUsers() []*store.User {
 	plain := func(s string) string { return strings.ToLower(latinDigits(s)) }
-	q := plain(strings.TrimSpace(m.filter.Value()))
-	list := append([]*store.User(nil), m.snap.users...)
-	sort.Slice(list, func(i, j int) bool { return list[i].Used() > list[j].Used() })
-	if q == "" {
-		return list
-	}
-	out := list[:0]
-	for _, u := range list {
-		if strings.Contains(plain(u.Name), q) || strings.Contains(plain(u.Note), q) {
-			out = append(out, u)
+	p, all, text := &m.people, m.snap.users, plain(strings.TrimSpace(m.filter.Value()))
+	anew := len(p.read) != len(all) || len(all) > 0 && &p.read[0] != &all[0]
+	if anew {
+		*p = people{read: all, sorted: slices.SortedFunc(slices.Values(all), byUsage)}
+		for _, u := range all {
+			used, _ := usageOf(u)
+			p.long, p.most = max(p.long, lipgloss.Width(u.Name)), max(p.most, lipgloss.Width(used))
 		}
 	}
-	return out
+	if anew || p.text != text {
+		p.text, p.found = text, p.sorted
+		if text != "" {
+			p.found = nil
+			for _, u := range p.sorted {
+				if strings.Contains(plain(u.Name), text) || strings.Contains(plain(u.Note), text) {
+					p.found = append(p.found, u)
+				}
+			}
+		}
+	}
+	return p.found
+}
+
+// byUsage puts who has used most first. Those who have used the same stand in the
+// order in which they were added, and do not trade places when others change.
+func byUsage(a, b *store.User) int {
+	return cmp.Or(cmp.Compare(b.Used(), a.Used()), cmp.Compare(a.ID, b.ID))
+}
+
+// onUser makes the list of the users another one and leaves the light on the user
+// who has it, or on its row when that user is gone. From the menu column nobody
+// is lit, and the same rows stay in view.
+func (m *model) onUser(change func()) {
+	if m.sec != secUsers || m.navFocus {
+		change()
+		return
+	}
+	lit := int64(-1)
+	if list := m.visibleUsers(); m.userSel < len(list) {
+		lit = list[m.userSel].ID
+	}
+	change()
+	if i := slices.IndexFunc(m.visibleUsers(), func(u *store.User) bool { return u.ID == lit }); i >= 0 {
+		m.userSel = i
+	}
 }
 
 func (m *model) stop() {

@@ -17,8 +17,8 @@ import (
 // A page scrolls in its frame; a box gives up its empty rows first. The frame
 // tells how much is out of sight, and looks different only then.
 
-// panes tells whether the three panes are on the screen: not on a phone, and not
-// before the size of the window is known.
+// panes tells whether the menu and the page stand side by side: not on a phone,
+// and not before the size of the window is known.
 func (m *model) panes() bool { return m.w >= panesW && m.h >= panesH }
 
 // inView is the first row in view of a list: the one before, moved just enough
@@ -175,6 +175,9 @@ func (m *model) settlePanes() {
 	if !m.panes() {
 		return
 	}
+	if m.sec == secBackups { // there can be fewer than before
+		m.itemSel = min(m.itemSel, len(m.snap.backups))
+	}
 	if m.top > 0 || m.sec == secUsers || m.sec == secBackups { // in these it follows what is chosen
 		_, part := m.sheet()
 		m.top = part.top
@@ -192,16 +195,22 @@ func dense(rows []string) []string {
 	return slices.DeleteFunc(rows, func(r string) bool { return strings.TrimSpace(ansi.Strip(r)) == "" })
 }
 
+// fold are lines as they stand in a box, w columns wide.
+func fold(w int, lines ...string) []string {
+	return strings.Split(lipgloss.NewStyle().Width(w).Render(strings.Join(lines, "\n")), "\n")
+}
+
+// boxRoom are the rows that a box can have: the window's without the first one,
+// which stays in view, and the two of its frame.
+func (m *model) boxRoom() int { return m.h - 3 }
+
 // inBox are the rows of a box as they stand in its frame, w columns wide, and how
 // many empty ones the frame has above and below them. The first of its lines is
 // the title and the last one names its keys. A box that is too high for the window
 // gives up its empty rows, and a text that still is scrolls between those two.
 func (m *model) inBox(w int, lines []string) (rows []string, pad int, s span) {
-	fold := func(lines ...string) []string {
-		return strings.Split(lipgloss.NewStyle().Width(w).Render(strings.Join(lines, "\n")), "\n")
-	}
-	rows, pad = fold(lines...), 1
-	room := m.h - 3 // without the first row of the screen and the two of the frame
+	rows, pad = fold(w, lines...), 1
+	room := m.boxRoom()
 	if len(rows)+2 > room {
 		pad = 0
 	}
@@ -211,8 +220,8 @@ func (m *model) inBox(w int, lines []string) (rows []string, pad int, s span) {
 	if len(rows) <= room || m.modal.kind != "help" && m.modal.kind != "show" { // the others have room without their empty rows
 		return rows, pad, s
 	}
-	title, last := len(fold(lines[0])), len(rows)-1
+	title, last := len(fold(w, lines[0])), len(rows)-1
 	s = span{room: room - title - 1, all: last - title}
 	s.top = inView(m.modal.top, 0, 0, s.room, s.all)
-	return slices.Concat(rows[:title], rows[title+s.top:title+s.top+s.room], fold(stDim.Render("any other key closes"))), pad, s
+	return slices.Concat(rows[:title], rows[title+s.top:title+s.top+s.room], fold(w, stDim.Render("any other key closes"))), pad, s
 }

@@ -685,6 +685,21 @@ func TestPhoneLogStaysWhereItIsRead(t *testing.T) {
 	shows(t, m, "line number 44", "following")
 }
 
+// The page with the keys says where n means what: on the first page it opens Network.
+func TestPhoneKeysSayWhatNDoes(t *testing.T) {
+	m := phoneMenus(t)(40, 46)
+	press(m, "?")
+	if text := strings.Join(strings.Fields(strings.Join(screenOf(t, m), " ")), " "); !strings.Contains(text, "n in Users a new user, in Backups a backup") {
+		t.Errorf("the keys are %q", text)
+	}
+	if press(m, "q", "n"); m.modal != nil || m.navFocus || m.sec != secNetwork {
+		t.Errorf("on the first page n opens section %d and %+v", m.sec, m.modal)
+	}
+	if press(m, "2", "n"); m.modal == nil || m.modal.title != "New user" {
+		t.Errorf("in Users n opens %+v", m.modal)
+	}
+}
+
 // Phone keyboards start with a capital, and Persian ones have their own digits.
 func TestPhoneKeyboards(t *testing.T) {
 	menu := phoneMenus(t)
@@ -910,7 +925,7 @@ func TestPhoneTurned(t *testing.T) {
 	}
 }
 
-// The large screen keeps its ways: three panes, its keys, and messages that go
+// The large screen keeps its ways: its panes, its keys, and messages that go
 // by themselves.
 func TestDesktopStaysTheSame(t *testing.T) {
 	menu := phoneMenus(t)
