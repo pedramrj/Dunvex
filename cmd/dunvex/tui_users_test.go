@@ -207,6 +207,97 @@ func TestUsersAreSortedOnceForAReading(t *testing.T) {
 	}
 }
 
+// While a name is typed the frame names the keys for a page, and they show the
+// next or the last page of the matches. A key that types nothing leaves the list where it is.
+func TestSearchGoesByPages(t *testing.T) {
+	m := wideMenus(t)(80, 24)
+	inOrder(m)
+	press(m, "2", "/")
+	write(m, "guest") // 42 matches, and 13 have room
+	at := func(what string, above, below int) {
+		t.Helper()
+		if a, b := outOfSight(paneEdge(t, m)); a != above || b != below || !m.filtering || m.filter.Value() != "guest" {
+			t.Errorf("%s: %d rows above and %d below, not %d and %d; the search is %q", what, a, b, above, below, m.filter.Value())
+		}
+		if litUser(t, m) == "" {
+			t.Errorf("%s: nobody is lit", what)
+		}
+	}
+	key := func(k tea.KeyType) { m.Update(tea.KeyMsg{Type: k}) }
+	at("at first", 0, 29)
+	key(tea.KeyPgDown)
+	at("page down", 12, 17)
+	key(tea.KeyPgDown)
+	at("page down again", 24, 5)
+	key(tea.KeyPgDown)
+	at("at the end", 29, 0)
+	key(tea.KeyPgUp)
+	at("page up", 17, 12)
+	swipe(m, true, 3)
+	at("three turns of the wheel", 20, 9)
+	key(tea.KeyLeft)
+	key(tea.KeyRight)
+	at("the cursor moves", 20, 9)
+	if write(m, "-5"); m.filter.Value() != "guest-5" || litUser(t, m) != "guest-50" {
+		t.Errorf("with another letter the search is %q and %q is lit", m.filter.Value(), litUser(t, m))
+	}
+	press(m, "enter", "enter")
+	if m.modal == nil || m.modal.title != "guest-50" {
+		t.Errorf("Enter opens %+v", m.modal)
+	}
+}
+
+// A click on a section while a name is typed ends the typing and keeps the text.
+// The keys then go where they can be seen to go.
+func TestClickEndsTheSearch(t *testing.T) {
+	m := wideMenus(t)(80, 24)
+	click := func(s section) {
+		m.Update(tea.MouseMsg{X: 4, Y: headRows + 2 + int(s), Action: tea.MouseActionPress, Button: tea.MouseButtonLeft})
+	}
+	press(m, "2", "/")
+	write(m, "gu")
+	if click(secDash); m.sec != secDash || !m.navFocus || m.filtering || m.filter.Focused() || m.filter.Value() != "gu" {
+		t.Fatalf("section %d, menu column %v, typing %v and %v, text %q", m.sec, m.navFocus, m.filtering, m.filter.Focused(), m.filter.Value())
+	}
+	if press(m, "down"); m.sec != secUsers {
+		t.Errorf("down goes to section %d", m.sec)
+	}
+	if press(m, "3"); m.sec != secAnalytics || m.filter.Value() != "gu" {
+		t.Errorf("3 goes to section %d, the text is %q", m.sec, m.filter.Value())
+	}
+	if cmd := press(m, "q"); cmd == nil {
+		t.Error("q does not quit")
+	} else if _, ok := cmd().(tea.QuitMsg); !ok {
+		t.Error("q does something else than to quit")
+	}
+	press(m, "2", "/")
+	if click(secUsers); m.filtering || !m.navFocus {
+		t.Error("a click on Users goes on with the typing")
+	}
+}
+
+// A search that begins in the menu column takes the keyboard to the page, and so
+// it does in a window that gets as small as a phone's.
+func TestSearchFromTheMenuColumn(t *testing.T) {
+	menu := wideMenus(t)
+	m := menu(80, 24)
+	inOrder(m)
+	press(m, "down", "/")
+	write(m, "guest")
+	if press(m, "enter"); m.navFocus || litUser(t, m) != "guest-12" {
+		t.Fatalf("after Enter the keyboard is in the menu column: %v, and %q is lit", m.navFocus, litUser(t, m))
+	}
+	if press(m, "down"); m.sec != secUsers || litUser(t, m) != "guest-13" {
+		t.Errorf("down goes to section %d, and %q is lit", m.sec, litUser(t, m))
+	}
+
+	m = menu(80, 24)
+	press(m, "down", "/")
+	m.Update(tea.WindowSizeMsg{Width: 40, Height: 22})
+	write(m, "guest-3")
+	shows(t, m, "Users", "/ guest-3", "guest-30")
+}
+
 // Whoever was lit among the matches is lit in the whole list when the search ends.
 func TestChoiceStaysWhenTheSearchEnds(t *testing.T) {
 	m := wideMenus(t)(80, 24)

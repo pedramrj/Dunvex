@@ -914,10 +914,14 @@ func (m *model) key(k tea.KeyMsg) tea.Cmd {
 			m.filtering = false
 			m.filter.Blur()
 			return nil
+		case "pgup", "pgdown": // the frame names them for the matches
+			return m.contentKey(s)
 		}
+		text := m.filter.Value()
 		var c tea.Cmd
-		m.filter, c = m.filter.Update(k)
-		m.userSel = 0
+		if m.filter, c = m.filter.Update(k); m.filter.Value() != text { // other matches, from the first one on
+			m.userSel = 0
+		}
 		return c
 	}
 	// global keys
@@ -945,8 +949,8 @@ func (m *model) key(k tea.KeyMsg) tea.Cmd {
 		return nil
 	case "/":
 		if m.sec == secUsers {
-			m.filtering = true
-			return m.filter.Focus()
+			m.navFocus = false
+			return startFilter(m)
 		}
 	case "?":
 		m.modal = &modal{kind: "help", title: "Keys"}
@@ -1103,7 +1107,8 @@ func (m *model) mouse(e tea.MouseMsg) tea.Cmd {
 		// the sections start below the header, the frame and an empty line
 		row := e.Y - headRows - 2
 		if e.X < navWidth(m.w) && row >= 0 && row < len(sections) {
-			m.navSel, m.sec, m.itemSel, m.navFocus = row, section(row), 0, true
+			m.navSel, m.sec, m.itemSel = row, section(row), 0
+			return goHome(m) // to the menu column, also out of a search
 		}
 	}
 	return nil
