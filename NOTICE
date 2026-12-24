@@ -105,7 +105,9 @@ Panel libraries: React (MIT), Motion (MIT), Magic UI components (MIT),
 Lucide icons (ISC), clsx (MIT), tailwind-merge (MIT), GSAP (Standard License,
 see above). World map land shapes: Natural Earth (public domain) via world-atlas.
 Country flags: flag-icons 7.6.0 by Panayiotis Lipiridis (MIT, licence text in
-web/public/flags/LICENSE), the 4:3 set with its two-letter country codes.
+web/public/flags/LICENSE), the 4:3 set with its two-letter country codes. The
+flag of Iran is the state flag of 1964 to 1980 from Wikimedia Commons (public
+domain).
 Go modules keep their own licenses.
 
 Data

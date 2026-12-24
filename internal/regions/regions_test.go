@@ -140,8 +140,9 @@ func TestRank(t *testing.T) {
 }
 
 func TestHelpers(t *testing.T) {
-	if Flag("IR") != "🇮🇷" || Flag("i") != "" || Flag("1R") != "" {
-		t.Fatal("flag")
+	// no emoji has the Lion and Sun: a lion and a sun stand for the flag of Iran
+	if ir := "\U0001F981\u2600\uFE0F"; Flag("IR") != ir || Flag("ir") != ir || Get("IR").Flag() != ir || Flag("DE") != "🇩🇪" || Flag("i") != "" || Flag("1R") != "" {
+		t.Fatalf("flags: %q %q", Flag("IR"), Flag("DE"))
 	}
 	if got := CleanList([]string{"ru", "XX", "IR", "ir", " cn "}); strings.Join(got, ",") != "IR,CN,RU" {
 		t.Fatalf("CleanList = %v", got)

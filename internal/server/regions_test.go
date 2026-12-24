@@ -63,7 +63,7 @@ func TestRegionsSettings(t *testing.T) {
 	if code != 200 || fmt.Sprint(out["served"]) != "[IR]" || out["default"] != "IR" || len(countries) != len(regions.All()) {
 		t.Fatalf("defaults: %d %v", code, out)
 	}
-	if c := countries[0].(map[string]any); c["code"] != "IR" || c["served"] != true || c["flag"] != "🇮🇷" || c["nameFa"] != "ایران" {
+	if c := countries[0].(map[string]any); c["code"] != "IR" || c["served"] != true || c["flag"] != lionSun || c["nameFa"] != "ایران" {
 		t.Fatalf("Iran first: %v", c)
 	}
 
