@@ -673,10 +673,11 @@ func endOf(u *store.User, now int64) string {
 	case u.ExpireAt > 0 && u.ExpireAt <= now:
 		return "ended"
 	case u.ExpireAt > 0:
-		if d := (u.ExpireAt - now) / 86400; d > 0 {
-			return fmt.Sprintf("in %d days", d)
+		d := (u.ExpireAt - now + 86399) / 86400 // as the panel counts them, with the day that has begun
+		if d == 1 {
+			return "in 1 day"
 		}
-		return "today"
+		return fmt.Sprintf("in %d days", d)
 	case u.DurationDays > 0:
 		return strconv.Itoa(u.DurationDays) + "d from use"
 	}

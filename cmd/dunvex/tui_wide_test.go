@@ -817,6 +817,29 @@ func TestLoginLinksStandAlone(t *testing.T) {
 	}
 }
 
+// The menu counts the days that a user has left as the panel's page does (view in
+// internal/server/api.go): the day that has begun is one of them.
+func TestDaysLeftAsOnThePanel(t *testing.T) {
+	const now, day = 1_798_000_000, 86400
+	for _, c := range []struct {
+		left int64
+		want string
+	}{
+		{30 * day, "in 30 days"}, {30*day - 1, "in 30 days"}, {29*day + 1, "in 30 days"}, {29 * day, "in 29 days"},
+		{2 * day, "in 2 days"}, {day + 1, "in 2 days"}, {day, "in 1 day"}, {1, "in 1 day"}, {0, "ended"}, {-day, "ended"},
+	} {
+		if got := endOf(&store.User{ExpireAt: now + c.left}, now); got != c.want {
+			t.Errorf("with %d seconds left it says %q, not %q", c.left, got, c.want)
+		}
+	}
+	if got := endOf(&store.User{DurationDays: 30}, now); got != "30d from use" {
+		t.Errorf("before the first use it says %q", got)
+	}
+	if got := endOf(&store.User{}, now); got != "never" {
+		t.Errorf("without an end it says %q", got)
+	}
+}
+
 // Nobody can scan a QR code with a piece missing: the page shows all of it, or
 // says how large the window has to be.
 func TestLoginCodeIsWholeOrSaysWhatItNeeds(t *testing.T) {
