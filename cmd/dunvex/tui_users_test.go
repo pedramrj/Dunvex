@@ -250,6 +250,86 @@ func TestSearchGoesByPages(t *testing.T) {
 	}
 }
 
+// The menu column and the foot go on naming the arrows, tab and ctrl+p while a name
+// is typed, and a text has no use for them: they do what is said there.
+func TestKeysNamedWhileASearchIsTyped(t *testing.T) {
+	menu := wideMenus(t)
+	typing := func() *model {
+		m := menu(110, 30)
+		inOrder(m)
+		press(m, "2", "/")
+		write(m, "guest")
+		return m
+	}
+	m := typing()
+	for _, step := range []struct{ key, lit string }{{"down", "guest-13"}, {"down", "guest-14"}, {"up", "guest-13"}, {"up", "guest-12"}, {"up", "guest-12"}, {"down", "guest-13"}} {
+		if press(m, step.key); litUser(t, m) != step.lit || !m.filtering || m.filter.Value() != "guest" {
+			t.Fatalf("%s lights %q, not %s; the search is %q, still typed: %v", step.key, litUser(t, m), step.lit, m.filter.Value(), m.filtering)
+		}
+	}
+	if write(m, "-2"); litUser(t, m) != "guest-20" {
+		t.Errorf("another text begins with %q", litUser(t, m))
+	}
+	m = typing()
+	if press(m, "tab"); m.filtering || m.filter.Focused() || !m.navFocus || m.sec != secUsers || m.filter.Value() != "guest" {
+		t.Errorf("tab: typed %v, menu column %v, section %d, text %q", m.filtering, m.navFocus, m.sec, m.filter.Value())
+	}
+	if press(m, "down"); m.sec != secAnalytics {
+		t.Errorf("after tab down goes to section %d", m.sec)
+	}
+	m = typing()
+	if press(m, "down", "ctrl+p"); !m.palette || m.filtering || m.filter.Value() != "guest" {
+		t.Fatalf("ctrl+p: commands %v, typed %v, text %q", m.palette, m.filtering, m.filter.Value())
+	}
+	if press(m, "esc"); m.palette || litUser(t, m) != "guest-13" {
+		t.Errorf("after the commands %q is lit", litUser(t, m))
+	}
+	press(m, "/", "ctrl+p", "enter") // "Go to Dashboard" is the first of them
+	if press(m, "3"); m.sec != secAnalytics || m.filter.Value() != "guest" {
+		t.Errorf("after a command the keys lead to section %d, and the text is %q", m.sec, m.filter.Value())
+	}
+
+	// a phone names none of them there, but some have these keys, and they do the same
+	for _, key := range []string{"tab", "ctrl+p"} {
+		m = menu(40, 46)
+		inOrder(m)
+		press(m, "2", "/")
+		write(m, "guest")
+		if press(m, "down", "down", "up"); litUser(t, m) != "guest-13" || m.userSel != 1 || !m.filtering {
+			t.Errorf("on a phone the arrows light %q, still typed: %v", litUser(t, m), m.filtering)
+		}
+		if press(m, key); m.filtering || m.filter.Value() != "guest" || m.userSel != 1 || m.navFocus != (key == "tab") || m.palette != (key == "ctrl+p") {
+			t.Errorf("on a phone %s: typed %v, text %q, row %d, first page %v, commands %v", key, m.filtering, m.filter.Value(), m.userSel, m.navFocus, m.palette)
+		}
+	}
+}
+
+// Only another text begins the commands anew: a key that types nothing leaves the
+// choice where it is.
+func TestCommandsKeepTheirChoice(t *testing.T) {
+	for name, menu := range eitherMenu(t) {
+		m := menu()
+		lit := func() string { return m.filteredCommands()[m.psel].name }
+		press(m, ":")
+		write(m, "re")
+		press(m, "down", "down")
+		for _, k := range []string{"right", "left", "home", "end", "ctrl+r", "delete"} {
+			if press(m, k); lit() != "Reset admin login" || m.pfilter.Value() != "re" {
+				t.Errorf("%s: after %s %q is lit, and the text is %q", name, k, lit(), m.pfilter.Value())
+			}
+		}
+		if write(m, "s"); m.psel != 0 {
+			t.Errorf("%s: with another letter command %d is lit", name, m.psel)
+		}
+		m = menu()
+		press(m, ":", "pgdown")
+		was := lit()
+		if press(m, "end"); m.psel == 0 || lit() != was {
+			t.Errorf("%s: end goes from %q to %q", name, was, lit())
+		}
+	}
+}
+
 // A click on a section while a name is typed ends the typing and keeps the text.
 // The keys then go where they can be seen to go.
 func TestClickEndsTheSearch(t *testing.T) {
