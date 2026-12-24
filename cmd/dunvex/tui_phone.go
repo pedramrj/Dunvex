@@ -198,8 +198,8 @@ func (p *page) qr(link string) {
 		return
 	}
 	p.add("")
-	if !opens(link) {
-		p.say(stDim, "There is no QR code: the address of this server was not found.")
+	if why := nowhere(link); why != "" {
+		p.say(stDim, "There is no QR code: "+why+".")
 		return
 	}
 	code, need, _ := qrFor(link, p.w+2, math.MaxInt) // the page scrolls
@@ -1339,6 +1339,7 @@ type place struct {
 const (
 	sameHand = 2 * time.Second        // a tap this soon after another may be meant for the page before
 	toRead   = 300 * time.Millisecond // nobody has read "tap again" sooner than this
+	sameRead = 50 * time.Millisecond  // no hand presses a key this soon after the last one
 )
 
 // touch is a finger on a page: a tap, or a swipe, which comes as the wheel.

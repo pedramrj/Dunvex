@@ -331,6 +331,62 @@ func TestNoCodeWhereNoAddressWasFound(t *testing.T) {
 	}
 }
 
+// An address that was typed wrong is said to be wrong. Nobody waits for one that
+// came long ago, and nobody looks for one that only lacks its https://.
+func TestAnAddressThatCannotBeUsed(t *testing.T) {
+	const wrong, short, none = "the address in the settings cannot be used", "the Base URL in the settings has no https://", "was not found"
+	says := func(m *model, what string) bool {
+		text := ""
+		for _, row := range screenOf(t, m) {
+			if _, pane, ok := strings.Cut(row, "││"); ok { // beside the menu
+				row = pane
+			}
+			text += squeeze(row)
+		}
+		return strings.Contains(text, squeeze(what))
+	}
+	wide, phone := wideMenus(t), phoneMenus(t)
+	for name, menu := range map[string]func() *model{
+		"beside the menu": func() *model { return wide(100, 40) },
+		"in 24 rows":      func() *model { return wide(80, 24) },
+		"on a phone":      func() *model { return phone(40, 46) },
+	} {
+		linkOf := func(setting, value string) *model {
+			m := menu()
+			m.st.SetSetting(setting, value)
+			t.Cleanup(func() { m.st.SetSetting(setting, "") })
+			m.Update(panelMsg(panelURL(m.st)))
+			press(m, "2", "enter", "l")
+			return m
+		}
+		for _, host := range []string{"https://vpn.example.com", "vpn.example.com:2096", "my server"} {
+			m := linkOf("host", host)
+			if !says(m, "/sub/"+m.modal.token) || !says(m, wrong) || says(m, none) || says(m, "reading…") || scan(t, m.View()) != "" {
+				t.Errorf("%s, %q: the link:\n%s", name, host, strings.Join(screenOf(t, m), "\n"))
+			}
+			press(m, "x", "0")
+			if !says(m, wrong) || says(m, none) || scan(t, m.View()) != "" {
+				t.Errorf("%s, %q: the login:\n%s", name, host, strings.Join(screenOf(t, m), "\n"))
+			}
+			m.st.SetSetting("host", "")
+		}
+		for host, want := range map[string]string{"[2001:db8::1]": "http://[2001:db8::1]:", "2001:db8::1": "http://[2001:db8::1]:", " 203.0.113.140 ": "http://203.0.113.140:"} {
+			m := linkOf("host", host)
+			if got := scan(t, m.View()); !strings.HasPrefix(got, want) || got != m.modal.link {
+				t.Errorf("%s, %q: the code says %q", name, host, got)
+			}
+			m.st.SetSetting("host", "")
+		}
+		for _, base := range []string{"sub.example.com", "sub.example.com:2096", "sub.example.com:2096/vpn/", "//sub.example.com"} {
+			m := linkOf("sub_base_url", base)
+			if !says(m, short) || says(m, wrong) || says(m, none) || says(m, "reading…") || scan(t, m.View()) != "" {
+				t.Errorf("%s, %q: the link:\n%s", name, base, strings.Join(screenOf(t, m), "\n"))
+			}
+			m.st.SetSetting("sub_base_url", "")
+		}
+	}
+}
+
 // On a phone a code can be higher than the room between the heading and the buttons,
 // which take one row or two. The page then says so, and only then.
 func TestPhoneSaysThatTheCodeIsTooHigh(t *testing.T) {

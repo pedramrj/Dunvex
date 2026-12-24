@@ -37,6 +37,7 @@ func (m *model) View() string {
 	if m.w == 0 {
 		return ""
 	}
+	defer m.drawn()
 	view := m.picture()
 	if m.opening > 1 {
 		view = tear(view, m.w, m.shake, m.opening-1)
@@ -1785,8 +1786,8 @@ func (m *model) linkLines(title string) (w int, lines []string) {
 // codeIn is the QR code of a link where w columns and h rows are free, whole, or
 // else what it needs.
 func (m *model) codeIn(link string, w, h int) (code []string, needs string) {
-	if !opens(link) {
-		return nil, "no QR code: this server's address was not found"
+	if why := nowhere(link); why != "" {
+		return nil, "no QR code: " + why
 	}
 	code, wide, high := qrFor(link, w, h)
 	switch {
