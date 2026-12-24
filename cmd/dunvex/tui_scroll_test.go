@@ -714,6 +714,18 @@ func TestMenuColumnNamesItsKeys(t *testing.T) {
 	}
 }
 
+// The menu and the page stand side by side from 64 columns, and "this server"
+// beside them from 156, as DESIGN.md says.
+func TestPanesSideBySide(t *testing.T) {
+	menu := wideMenus(t)
+	for w, want := range map[int]int{64: 2, 120: 2, 155: 2, 156: 3, 200: 3} {
+		frames := screenOf(t, menu(w, 40))[headRows]
+		if n := strings.Count(frames, "┌"); n != want || strings.Contains(frames, "this server") != (want == 3) {
+			t.Errorf("%d columns: %d panes, not %d: %q", w, n, want, frames)
+		}
+	}
+}
+
 // The facts about this server come before its emblem.
 func TestServerPaneInALowWindow(t *testing.T) {
 	menu := wideMenus(t)

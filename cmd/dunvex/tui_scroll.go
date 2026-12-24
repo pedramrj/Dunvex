@@ -17,8 +17,8 @@ import (
 // A page scrolls in its frame; a box gives up its empty rows first. The frame
 // tells how much is out of sight, and looks different only then.
 
-// panes tells whether the three panes are on the screen: not on a phone, and not
-// before the size of the window is known.
+// panes tells whether the menu and the page stand side by side: not on a phone,
+// and not before the size of the window is known.
 func (m *model) panes() bool { return m.w >= panesW && m.h >= panesH }
 
 // inView is the first row in view of a list: the one before, moved just enough

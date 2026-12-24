@@ -925,7 +925,7 @@ func TestPhoneTurned(t *testing.T) {
 	}
 }
 
-// The large screen keeps its ways: three panes, its keys, and messages that go
+// The large screen keeps its ways: its panes, its keys, and messages that go
 // by themselves.
 func TestDesktopStaysTheSame(t *testing.T) {
 	menu := phoneMenus(t)

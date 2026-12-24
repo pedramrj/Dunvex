@@ -22,12 +22,12 @@ import (
 	"github.com/pedramrj/dunvex/internal/store"
 )
 
-// The menu on a phone. The three panes need 64 columns and 18 rows; a smaller
-// screen shows one page at a time instead: the list of sections, then the
-// section that is opened, and every question as a page of its own. Phone
-// keyboards often have no Esc, Tab or arrow keys, so each page works with
-// letters, digits, Enter, Space and Backspace alone, and with a finger: a tap
-// on a line or on a button in the last rows.
+// The menu on a phone. The panes need 64 columns and 18 rows; a smaller screen
+// shows one page at a time instead: the list of sections, then the section that
+// is opened, and every question as a page of its own. Phone keyboards often have
+// no Esc, Tab or arrow keys, so each page works with letters, digits, Enter,
+// Space and Backspace alone, and with a finger: a tap on a line or on a button
+// in the last rows.
 
 const (
 	panesW, panesH = 64, 18 // the smallest screen for the panes
