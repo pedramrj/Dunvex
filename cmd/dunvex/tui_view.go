@@ -37,6 +37,7 @@ func (m *model) View() string {
 	if m.w == 0 {
 		return ""
 	}
+	defer m.drawn()
 	view := m.picture()
 	if m.opening > 1 {
 		view = tear(view, m.w, m.shake, m.opening-1)
