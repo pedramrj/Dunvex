@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"sort"
 	"strconv"
@@ -209,6 +210,12 @@ type model struct {
 	over                    bool // it was told to quit
 	opening, shaking, shake int
 
+	// when the screen last answered a key, and showed the open box for the first time: see tooSoon
+	keyed        bool // what the last key did is not drawn yet
+	shown        *modal
+	keyAt, boxAt time.Time
+	cut          rune // the first key of a sequence that a full read has cut, [ or ]
+
 	// what the menu does to the server; a test has its own
 	shell    func(name string, args ...string) (string, error)
 	running  func(bin string) bool
@@ -216,19 +223,27 @@ type model struct {
 }
 
 func newModel(home string, st *store.Store) *model {
-	f := textinput.New()
+	f := newField()
 	f.Prompt = "/ "
 	f.Placeholder = "filter users"
-	pf := textinput.New()
+	pf := newField()
 	pf.Prompt = "> "
 	pf.Placeholder = "Type to filter"
 	pf.PromptStyle = stSky
 	pf.PlaceholderStyle = stDim
 	sp := spinner.New(spinner.WithSpinner(spinner.MiniDot), spinner.WithStyle(stSky))
-	m := &model{home: home, st: st, navFocus: true, filter: f, pfilter: pf, spin: sp, now: time.Now,
+	m := &model{home: home, st: st, navFocus: true, filter: f, pfilter: pf, spin: sp, now: time.Now, keyed: true,
 		shell: shell, running: procRunning, programs: corePrograms}
 	m.logCh = make(chan string, 256)
 	return m
+}
+
+// newField is a text field without Alt+D, over which its library (bubbles v1.0.0)
+// falls when the cursor is before the last letter.
+func newField() textinput.Model {
+	f := textinput.New()
+	f.KeyMap.DeleteWordForward.SetEnabled(false)
+	return f
 }
 
 func (m *model) Init() tea.Cmd {
@@ -606,7 +621,7 @@ func (m *model) backupNow() tea.Cmd {
 }
 
 func field(placeholder, value string) textinput.Model {
-	t := textinput.New()
+	t := newField()
 	t.Placeholder = placeholder
 	t.Prompt = "› "
 	t.PromptStyle = stSky
@@ -677,8 +692,16 @@ func (m *model) filteredCommands() []command {
 // ---------------------------------------------------------------- update
 
 func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
-	if k, ok := msg.(tea.KeyMsg); ok && k.Type == tea.KeyRunes && len(k.Runes) > 1 && !k.Paste {
-		return m, m.letters(k)
+	if k, ok := msg.(tea.KeyMsg); ok {
+		k, ok = m.whole(k)
+		switch several := k.Type == tea.KeyRunes && len(k.Runes) > 1 && !k.Paste; {
+		case !ok || !several && m.tooSoon(k):
+			m.keyed, m.shown = true, nil // more is on its way: the open box has to stand still before it is read
+			return m, nil
+		case several:
+			return m, m.letters(k)
+		}
+		m.keyed, msg = true, k
 	}
 	if !slices.IsSortedFunc(m.people.sorted, byUsage) { // somebody was changed in place
 		m.people = people{}
@@ -688,25 +711,85 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, cmd
 }
 
-// letters are those that came in one read: a line that hung delivers at once what
-// was typed in the meantime. Each is a key of its own, and in a field they are a
-// text, even where they spell the name of a key. A question that one of them opens
-// has been read by nobody, so the others do not answer it.
+// drawn notes when a person can have seen what the last key did, and the open box.
+func (m *model) drawn() {
+	if m.keyed {
+		m.keyed, m.keyAt = false, m.now()
+	}
+	if m.shown != m.modal {
+		m.shown, m.boxAt = m.modal, m.now()
+	}
+}
+
+// tooSoon tells whether a key was on its way before anybody can have seen what
+// the one before it did. A line that hung and a pasted text bring many keys at
+// once, and not every terminal marks what is pasted. Such a key may move about,
+// open a page, be typed and say no. It starts nothing and answers nothing, and a
+// box that nobody has read stays: it may show a new password, and only once.
+func (m *model) tooSoon(k tea.KeyMsg) bool {
+	s, md := k.String(), m.modal
+	behind := m.keyed || m.now().Sub(m.keyAt) < sameRead
+	unread := md != nil && (md.kind == "confirm" || md.kind == "show") && (md != m.shown || m.now().Sub(m.boxAt) < toRead)
+	is := func(keys string) bool { return strings.Contains(" "+keys+" ", " "+s+" ") }
+	switch moves := is("up down left right pgup pgdown home end tab shift+tab j k"); {
+	case s == "ctrl+c" || !behind && !unread:
+		return false
+	case m.typing():
+		return s == "enter" && !m.filtering
+	case md != nil && md.kind == "confirm":
+		return !is("n q esc backspace")
+	case md != nil:
+		return unread || !moves && s != "esc"
+	case s == "enter": // these two open what is lit
+		return !m.navFocus && m.sec != secUsers
+	case s == "n":
+		return m.sec != secUsers
+	default:
+		return !moves && !is("1 2 3 4 5 6 7 8 9 0 / : ? esc ctrl+p")
+	}
+}
+
+// letters are those that came in one read. In a field they are a text, even where
+// they spell the name of a key. Elsewhere each is a key of its own, up to the
+// first one that would do more than move about: then they are a word, and no keys.
 func (m *model) letters(k tea.KeyMsg) tea.Cmd {
 	cmds := []tea.Cmd{}
+	m.keyed = true // no hand presses two keys in one read
 	for i := range k.Runes {
-		one := tea.KeyMsg{Type: tea.KeyRunes, Runes: k.Runes[i : i+1], Alt: k.Alt}
-		text, before := m.typing(), m.modal
+		one, text := tea.KeyMsg{Type: tea.KeyRunes, Runes: k.Runes[i : i+1], Alt: k.Alt}, m.typing()
 		if text {
 			one.Runes, one.Paste = k.Runes[i:], true
 		}
+		over := !text && m.tooSoon(one)
 		_, cmd := m.Update(one)
 		cmds = append(cmds, cmd)
-		if md := m.modal; text || md != before && md != nil && md.kind == "confirm" {
+		if text || over {
 			break
 		}
 	}
 	return tea.Batch(cmds...)
+}
+
+// restOf is what follows Alt+[ and Alt+] when they are the start of a sequence.
+var restOf = map[rune]*regexp.Regexp{'[': regexp.MustCompile("^[0-?]+[ -/]*[@-~]"), ']': regexp.MustCompile("^[0-9]+;.*")}
+
+// whole takes away what is left of a sequence; the menu has no key like it. The
+// end of a full read can cut a turn of the wheel in two, and the terminal's answer
+// about its colours can come late: Bubble Tea makes Alt+[ and Alt+] of the start of
+// these, and letters of the rest, which come next however long the line hangs.
+func (m *model) whole(k tea.KeyMsg) (tea.KeyMsg, bool) {
+	rest := restOf[m.cut]
+	m.cut = 0
+	switch s := string(k.Runes); {
+	case k.Type != tea.KeyRunes || k.Paste:
+	case k.Alt && (s == "[" || s == "]" || s == "\\"): // the last one ends an answer
+		m.cut = k.Runes[0]
+		return k, false
+	case !k.Alt && rest != nil:
+		k.Runes = []rune(strings.TrimPrefix(s, rest.FindString(s)))
+		return k, len(k.Runes) > 0
+	}
+	return k, true
 }
 
 // quit ends the menu. What is typed from then on is for the shell.
