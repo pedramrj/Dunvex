@@ -931,9 +931,11 @@ func (m *model) key(k tea.KeyMsg) tea.Cmd {
 			}
 			return nil
 		}
+		text := m.pfilter.Value()
 		var c tea.Cmd
-		m.pfilter, c = m.pfilter.Update(k)
-		m.psel = 0
+		if m.pfilter, c = m.pfilter.Update(k); m.pfilter.Value() != text { // other commands, from the first one on
+			m.psel = 0
+		}
 		return c
 	}
 	// user filter
@@ -948,15 +950,20 @@ func (m *model) key(k tea.KeyMsg) tea.Cmd {
 			m.filtering = false
 			m.filter.Blur()
 			return nil
-		case "pgup", "pgdown": // the frame names them for the matches
+		// a text has no use for these, and the screen names them all the time
+		case "up", "down", "pgup", "pgdown":
 			return m.contentKey(s)
+		case "tab", "ctrl+p":
+			m.filtering = false
+			m.filter.Blur()
+		default:
+			text := m.filter.Value()
+			var c tea.Cmd
+			if m.filter, c = m.filter.Update(k); m.filter.Value() != text { // other matches, from the first one on
+				m.userSel = 0
+			}
+			return c
 		}
-		text := m.filter.Value()
-		var c tea.Cmd
-		if m.filter, c = m.filter.Update(k); m.filter.Value() != text { // other matches, from the first one on
-			m.userSel = 0
-		}
-		return c
 	}
 	// global keys
 	switch s {
