@@ -600,31 +600,42 @@ func TestKeysInALowWindow(t *testing.T) {
 	}
 }
 
-// The box with the keys names every letter of the Service section, and no other.
+// The box with the keys has every letter of the Service section, no other, and for
+// each of them its name. The one letter of Backups stands with ctrl+b.
 func TestKeysNameEveryAction(t *testing.T) {
 	m := wideMenus(t)(100, 40)
 	press(m, "?")
 	rows := textsOf(boxRows(t, m))
-	i := slices.Index(rows, "S E R V I C E   ( 8 )")
-	if i < 0 {
+	i, end := slices.Index(rows, "S E R V I C E   ( 8 )"), len(rows)-1
+	if i < 0 || rows[end] != "press any key to close" {
 		t.Fatalf("no keys of the Service section in %q", rows)
 	}
-	named, runs := []string{}, []string{}
-	for _, row := range rows[i+1:] {
-		letters := strings.Fields(regexp.MustCompile(` {2,}`).Split(row, 2)[0]) // what stands before the names
-		if !slices.ContainsFunc(letters, func(l string) bool { return len(l) != 1 }) {
-			named = append(named, letters...)
+	letters, names := []string{}, []string{}
+	for _, row := range rows[i+1 : end] {
+		if part := regexp.MustCompile(` {2,}`).Split(row, 2); len(part) == 2 { // or it goes on with the names of the row before
+			letters, row = append(letters, strings.Fields(part[0])...), part[1]
 		}
+		names = append(names, strings.Split(row, " · ")...)
+	}
+	if len(letters) != len(serviceActions) || len(names) != len(letters) {
+		t.Fatalf("the box has the letters %q and the names %q for %d actions", letters, names, len(serviceActions))
 	}
 	for _, a := range serviceActions {
-		runs = append(runs, a.key)
+		k := slices.Index(letters, a.key)
+		if k < 0 {
+			t.Errorf("%s, %s, is not in the box", a.key, a.name)
+		} else if word, _, _ := strings.Cut(names[k], " "); !strings.Contains(strings.ToLower(a.name), strings.ToLower(word)) {
+			t.Errorf("%s is %q in the box, and it does %q", a.key, names[k], a.name)
+		}
 	}
-	slices.Sort(named)
-	slices.Sort(runs)
-	if !slices.Equal(named, runs) {
-		t.Errorf("the box names %q, and the section has %q", named, runs)
+	for _, size := range [][2]int{{100, 40}, {80, 24}, {64, 40}} {
+		m = wideMenus(t)(size[0], size[1])
+		press(m, "?")
+		shows(t, m, "back up the database · n in Backups")
 	}
-	shows(t, m, "database")
+	if press(m, "esc", "7", "n"); m.modal == nil || m.modal.title != "Backing up the database" {
+		t.Errorf("n in Backups opens %+v", m.modal)
+	}
 }
 
 // Not even a link that is longer than its box is cut: it scrolls to its end.
