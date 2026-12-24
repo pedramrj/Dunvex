@@ -3,12 +3,15 @@ package main
 import (
 	"cmp"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/charmbracelet/bubbles/spinner"
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/pedramrj/dunvex/internal/store"
 )
@@ -296,6 +299,36 @@ func TestSearchFromTheMenuColumn(t *testing.T) {
 	m.Update(tea.WindowSizeMsg{Width: 40, Height: 22})
 	write(m, "guest-3")
 	shows(t, m, "Users", "/ guest-3", "guest-30")
+}
+
+// A text that is longer than its field shows the part around the cursor, also when
+// the window gets small while the cursor is not at its end.
+func TestLongTextInASmallWindow(t *testing.T) {
+	menu := wideMenus(t)
+	text := "abcdefghijklmnopqrstuvwxyz0123456789ABCD"
+	given := field("username", text) // a form can open with one, as the one for a new login
+	if shown := ansi.Strip(given.View()); lipgloss.Width(shown) > given.Width+3 || !strings.Contains(shown, "D") {
+		t.Errorf("a field of %d columns shows %q", given.Width, shown)
+	}
+	for _, keys := range [][]string{{":"}, {"2", "/"}, {"2", "n"}} { // the commands, the search and a form
+		for _, move := range []tea.KeyType{tea.KeyLeft, tea.KeyHome, tea.KeyEnd} {
+			m := menu(120, 30)
+			press(m, keys...)
+			write(m, text)
+			m.Update(tea.KeyMsg{Type: move})
+			m.Update(tea.WindowSizeMsg{Width: 33, Height: 20})
+			at := map[tea.KeyType]string{tea.KeyLeft: "D", tea.KeyHome: "a", tea.KeyEnd: "D"}[move]
+			found := ""
+			for _, row := range screenOf(t, m) { // it ends the test when a row is too wide
+				if part := regexp.MustCompile(`[a-zA-Z0-9]{12,}`).FindString(row); strings.Contains(text, part) && part != "" {
+					found = part
+				}
+			}
+			if !strings.Contains(found, at) {
+				t.Errorf("%q, key %v: the field shows %q, without the cursor at %q", keys, move, found, at)
+			}
+		}
+	}
 }
 
 // Whoever was lit among the matches is lit in the whole list when the search ends.

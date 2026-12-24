@@ -1077,8 +1077,10 @@ func (m *model) settle() {
 	}
 	width := func(f *textinput.Model, w int) {
 		if f.Width != w {
+			at := f.Position()
 			f.Width = w
-			f.SetCursor(f.Position())
+			f.CursorEnd() // or it goes on showing all that had room before
+			f.SetCursor(at)
 		}
 	}
 	width(&m.filter, filterW)

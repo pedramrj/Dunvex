@@ -606,10 +606,10 @@ func (m *model) backupNow() tea.Cmd {
 func field(placeholder, value string) textinput.Model {
 	t := textinput.New()
 	t.Placeholder = placeholder
-	t.SetValue(value)
 	t.Prompt = "› "
 	t.PromptStyle = stSky
 	t.Width = 34
+	t.SetValue(value) // after the width, or a long one shows whole
 	return t
 }
 
