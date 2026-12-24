@@ -197,7 +197,10 @@ func phoneShots(t *testing.T, m *model, dir string, shot func(string), second fu
 		Wide int    `json:"wide"` // how much of the row answers
 	}
 	taps := []tap{}
+	clock := time.Now()
+	m.now = func() time.Time { return clock }
 	touch := func(page, text string) { // a tap on the row (or the button) that says text
+		clock = clock.Add(3 * time.Second) // by someone who has read the page: quicker taps run nothing
 		for y, row := range strings.Split(ansi.Strip(m.View()), "\n") {
 			i := strings.Index(row, text)
 			if i < 0 {
