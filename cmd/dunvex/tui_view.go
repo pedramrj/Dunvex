@@ -692,11 +692,7 @@ func (m *model) viewUsers(w, h int) string {
 	} else {
 		lines = append(lines, keysIn(w, "enter", "actions", "n", "new user", "/", "filter", "↑↓", "move", "tab", "menu"), "")
 	}
-	long, most := 16, 0 // the longest name, and the longest usage
-	for _, u := range m.snap.users {
-		used, _ := usageOf(u)
-		long, most = max(long, lipgloss.Width(u.Name)), max(most, lipgloss.Width(used))
-	}
+	long, most := max(16, m.people.long), m.people.most
 	bw := max(6, w-79)     // what the other columns and their headings leave
 	narrow := w < 80       // small terminals: name, state and usage only
 	nw := min(long, 10+bw) // a long name has some of the bar's room
