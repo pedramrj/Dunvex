@@ -27,6 +27,7 @@ var noLetters = map[string]tea.KeyType{
 }
 
 // press presses keys, one after the other: a letter, space, or one of noLetters.
+// Who presses them looks at the screen before each.
 func press(m *model, keys ...string) (cmd tea.Cmd) {
 	for _, k := range keys {
 		msg := tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(k)}
@@ -37,9 +38,15 @@ func press(m *model, keys ...string) (cmd tea.Cmd) {
 		} else if len(msg.Runes) != 1 {
 			panic("there is no key " + k)
 		}
+		looked(m)
 		_, cmd = m.Update(msg)
 	}
 	return cmd
+}
+
+// looked is somebody who has seen what is on the screen now.
+func looked(m *model) {
+	m.keyed, m.keyAt, m.boxAt, m.shown = false, time.Time{}, time.Time{}, m.modal
 }
 
 // inOneRead types letters that the terminal hands over together.

@@ -1339,6 +1339,7 @@ type place struct {
 const (
 	sameHand = 2 * time.Second        // a tap this soon after another may be meant for the page before
 	toRead   = 300 * time.Millisecond // nobody has read "tap again" sooner than this
+	sameRead = 50 * time.Millisecond  // no hand presses a key this soon after the last one
 )
 
 // touch is a finger on a page: a tap, or a swipe, which comes as the wheel.
