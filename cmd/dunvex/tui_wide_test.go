@@ -51,7 +51,7 @@ func wideMenus(t *testing.T) func(w, h int) *model {
 	}
 	for i := len(s.users); i < 54; i++ {
 		u := *s.users[i%12]
-		u.Name = fmt.Sprintf("guest-%d", i)
+		u.ID, u.Name = int64(i+1), fmt.Sprintf("guest-%d", i)
 		s.users = append(s.users, &u)
 	}
 	s.hostname, s.cores, s.memTotal, s.online = "ubuntu-4gb-hel1-2", 4, 8<<30, 32 // not those of the computer that runs the test
@@ -730,7 +730,7 @@ func TestWideBoxesKeepTheirColumns(t *testing.T) {
 	menu := wideMenus(t)
 	for _, box := range []struct{ keys, edge []string }{
 		{[]string{"?"}, []string{"Keys", "A N Y W H E R E", "U S E R S   ( 2 )", "S E R V I C E   ( 8 )", "press any key to close"}},
-		{[]string{"2", "enter"}, []string{"guest-47", "▌  l  Link & QR  the subscription link to send", "letter run  ·  ↑↓ choose  ·  enter run  ·  esc close"}},
+		{[]string{"2", "enter"}, []string{"family-pack", "▌  l  Link & QR  the subscription link to send", "letter run  ·  ↑↓ choose  ·  enter run  ·  esc close"}},
 	} {
 		for _, w := range wideWidths {
 			m := menu(w, 60)
@@ -817,32 +817,52 @@ func TestLoginLinksStandAlone(t *testing.T) {
 	}
 }
 
+// The menu counts the days that a user has left as the panel's page does (view in
+// internal/server/api.go): the day that has begun is one of them.
+func TestDaysLeftAsOnThePanel(t *testing.T) {
+	const now, day = 1_798_000_000, 86400
+	for _, c := range []struct {
+		left int64
+		want string
+	}{
+		{30 * day, "in 30 days"}, {30*day - 1, "in 30 days"}, {29*day + 1, "in 30 days"}, {29 * day, "in 29 days"},
+		{2 * day, "in 2 days"}, {day + 1, "in 2 days"}, {day, "in 1 day"}, {1, "in 1 day"}, {0, "ended"}, {-day, "ended"},
+	} {
+		if got := endOf(&store.User{ExpireAt: now + c.left}, now); got != c.want {
+			t.Errorf("with %d seconds left it says %q, not %q", c.left, got, c.want)
+		}
+	}
+	if got := endOf(&store.User{DurationDays: 30}, now); got != "30d from use" {
+		t.Errorf("before the first use it says %q", got)
+	}
+	if got := endOf(&store.User{}, now); got != "never" {
+		t.Errorf("without an end it says %q", got)
+	}
+}
+
 // Nobody can scan a QR code with a piece missing: the page shows all of it, or
 // says how large the window has to be.
 func TestLoginCodeIsWholeOrSaysWhatItNeeds(t *testing.T) {
 	menu := wideMenus(t)
-	needs := regexp.MustCompile(`needs a window (\d+) (columns wide|rows high)`)
 	for _, size := range [][2]int{{64, 18}, {64, 60}, {68, 24}, {80, 24}, {100, 30}, {110, 36}, {120, 30}, {120, 36}, {156, 40}} {
 		for _, token := range []string{"", "0123456789abcdef0123456789abcdef"} {
 			m := menu(size[0], size[1])
 			m.panel = "http://203.0.113.140:20530/x7k2p9q4w1ab/"
 			m.st.SetSetting("setup_token", token)
 			m.open(secLogin)
-			asks := func() []string {
-				return needs.FindStringSubmatch(strings.Join(strings.Fields(strings.Join(content(t, m), " ")), " "))
-			}
+			asks := func() (int, string) { return codeNeeds(strings.Join(content(t, m), " ")) }
 			for range 2 { // once for the width, once for the height
-				need := asks()
-				if need == nil {
+				n, what := asks()
+				if n == 0 {
 					break
 				}
-				n, _ := strconv.Atoi(need[1])
 				side := &m.w
-				if need[2] == "rows high" {
+				if what == "rows high" {
 					side = &m.h
 				}
-				if *side = n - 1; asks() == nil {
-					t.Errorf("%v: it asks for %d %s, and one less is enough", size, n, need[2])
+				*side = n - 1
+				if less, _ := asks(); less == 0 {
+					t.Errorf("%v: it asks for %d %s, and one less is enough", size, n, what)
 				}
 				*side = n
 			}
@@ -852,8 +872,11 @@ func TestLoginCodeIsWholeOrSaysWhatItNeeds(t *testing.T) {
 					code, wide = code+1, max(wide, lipgloss.Width(strings.TrimSpace(row)))
 				}
 			}
-			if wide < 25 || code != (wide+1)/2 || asks() != nil {
+			if n, _ := asks(); wide < 25 || code != (wide+1)/2 || n != 0 {
 				t.Errorf("%v, at %dx%d: the code is %d columns wide and %d rows high:\n%s", size, m.w, m.h, wide, code, strings.Join(content(t, m), "\n"))
+			}
+			if link, _ := m.loginLink(); scan(t, m.View()) != link {
+				t.Errorf("%v, at %dx%d: the code says %q, and the link is %q", size, m.w, m.h, scan(t, m.View()), link)
 			}
 		}
 	}

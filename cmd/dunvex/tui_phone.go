@@ -8,6 +8,7 @@ import (
 	"bufio"
 	"fmt"
 	"io"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -21,12 +22,12 @@ import (
 	"github.com/pedramrj/dunvex/internal/store"
 )
 
-// The menu on a phone. The three panes need 64 columns and 18 rows; a smaller
-// screen shows one page at a time instead: the list of sections, then the
-// section that is opened, and every question as a page of its own. Phone
-// keyboards often have no Esc, Tab or arrow keys, so each page works with
-// letters, digits, Enter, Space and Backspace alone, and with a finger: a tap
-// on a line or on a button in the last rows.
+// The menu on a phone. The panes need 64 columns and 18 rows; a smaller screen
+// shows one page at a time instead: the list of sections, then the section that
+// is opened, and every question as a page of its own. Phone keyboards often have
+// no Esc, Tab or arrow keys, so each page works with letters, digits, Enter,
+// Space and Backspace alone, and with a finger: a tap on a line or on a button
+// in the last rows.
 
 const (
 	panesW, panesH = 64, 18 // the smallest screen for the panes
@@ -120,8 +121,8 @@ func (m *model) databaseState(p *page) {
 	}
 }
 
-// goHome shows the first page. A search that is being typed ends and keeps its
-// text, as with Enter.
+// goHome shows a phone's first page, or gives the keys to the menu column. A
+// search that is being typed ends and keeps its text, as with Enter.
 func goHome(m *model) tea.Cmd {
 	m.filtering = false
 	m.filter.Blur()
@@ -188,7 +189,7 @@ func (p *page) ranks(list []rankRow) {
 // qr adds the QR code of a text, or says what it needs.
 func (p *page) qr(text string, rows int) {
 	p.add("")
-	code, need := qrFor(text, p.w+2)
+	code, need, _ := qrFor(text, p.w+2, math.MaxInt) // the page scrolls
 	switch {
 	case code == nil:
 		p.say(stDim, fmt.Sprintf("Its QR code needs %d columns: make the text smaller, or turn the phone.", need))
@@ -806,7 +807,7 @@ func (m *model) boxPage(p *page) {
 			{"j  k", "down and up"},
 			{"space", "the next screen; after the last, the first"},
 			{"enter", "open or run what is lit"},
-			{"n", "a new user, or a backup in Backups"},
+			{"n", "in Users a new user, in Backups a backup"},
 			{"/", "find a user"},
 			{":", "all commands: type a part of the name"},
 			{"q", "one step back, as backspace; on the first page: quit to the shell"},
@@ -1076,8 +1077,10 @@ func (m *model) settle() {
 	}
 	width := func(f *textinput.Model, w int) {
 		if f.Width != w {
+			at := f.Position()
 			f.Width = w
-			f.SetCursor(f.Position())
+			f.CursorEnd() // or it goes on showing all that had room before
+			f.SetCursor(at)
 		}
 	}
 	width(&m.filter, filterW)

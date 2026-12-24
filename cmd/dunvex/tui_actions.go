@@ -175,23 +175,14 @@ func (m *model) newUser() tea.Cmd {
 	return m.modal.inputs[0].Focus()
 }
 
-// showLink shows a user's subscription link and its QR code.
+// showLink shows a user's subscription link and, where it has room, its QR code.
 func (m *model) showLink(id int64) tea.Cmd {
 	u, err := m.st.UserByID(id)
 	if err != nil {
 		m.say("", err)
 		return toastLater(m.toastAt)
 	}
-	link := subLink(m.st, m.panel, u.SubToken)
-	lines := []string{ss("subscription link"), stLight.Render(link), ""}
-	if m.h >= 40 {
-		for _, l := range qrLines(link) {
-			lines = append(lines, l)
-		}
-	} else {
-		lines = append(lines, stDim.Render("make the terminal taller (40 rows) to see the QR code"))
-	}
-	m.modal = &modal{kind: "show", title: u.Name, msg: strings.Join(lines, "\n"), link: link}
+	m.modal = &modal{kind: "show", title: u.Name, link: subLink(m.st, m.panel, u.SubToken)}
 	return nil
 }
 

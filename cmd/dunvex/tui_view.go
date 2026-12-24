@@ -673,10 +673,11 @@ func endOf(u *store.User, now int64) string {
 	case u.ExpireAt > 0 && u.ExpireAt <= now:
 		return "ended"
 	case u.ExpireAt > 0:
-		if d := (u.ExpireAt - now) / 86400; d > 0 {
-			return fmt.Sprintf("in %d days", d)
+		d := (u.ExpireAt - now + 86399) / 86400 // as the panel counts them, with the day that has begun
+		if d == 1 {
+			return "in 1 day"
 		}
-		return "today"
+		return fmt.Sprintf("in %d days", d)
 	case u.DurationDays > 0:
 		return strconv.Itoa(u.DurationDays) + "d from use"
 	}
@@ -691,11 +692,7 @@ func (m *model) viewUsers(w, h int) string {
 	} else {
 		lines = append(lines, keysIn(w, "enter", "actions", "n", "new user", "/", "filter", "↑↓", "move", "tab", "menu"), "")
 	}
-	long, most := 16, 0 // the longest name, and the longest usage
-	for _, u := range m.snap.users {
-		used, _ := usageOf(u)
-		long, most = max(long, lipgloss.Width(u.Name)), max(most, lipgloss.Width(used))
-	}
+	long, most := max(16, m.people.long), m.people.most
 	bw := max(6, w-79)     // what the other columns and their headings leave
 	narrow := w < 80       // small terminals: name, state and usage only
 	nw := min(long, 10+bw) // a long name has some of the bar's room
@@ -1480,13 +1477,11 @@ func (m *model) viewLogin(w, h int) string {
 			[]string{"account", "not created yet · open the setup link to choose the username and password", "not created yet · open the setup link to create it", "not created yet"})
 		hint = note(w, "scan to finish the setup on your phone")
 	}
-	code, need := qrFor(link, w-1)
-	free := func() int { return h - len(facts) - len(hint) - len(code) } // rows to spare
+	code, needs := m.codeIn(link, w-1, h-len(facts)-len(hint))
 	if code == nil {
-		hint = note(w, fmt.Sprintf("the QR code needs a window %d columns wide", m.w+need-(w-1)))
-	} else if n := free(); n < 0 {
-		hint, code = note(w, fmt.Sprintf("the QR code needs a window %d rows high", m.h-n)), nil
+		hint = note(w, needs)
 	}
+	free := func() int { return h - len(facts) - len(hint) - len(code) } // rows to spare
 	for i := range code {
 		code[i] = " " + code[i]
 	}
@@ -1522,19 +1517,20 @@ func (m *model) viewServer(w, h int) string {
 		row("kernel", stMuted.Render(trunc(orDash(s.kernel), w-14))),
 		row("cpu", stText.Render(fmt.Sprintf("%d vCPU", s.cores))),
 		row("memory", stText.Render(human(s.memTotal))),
-		row("booted", stMuted.Render(since(time.Now().Add(-time.Duration(s.uptime)*time.Second))+" ago")),
-		"",
-		ss("panel"))
+		row("booted", stMuted.Render(since(time.Now().Add(-time.Duration(s.uptime)*time.Second))+" ago")))
+	panel := []string{"", ss("panel")}
 	for _, l := range strings.Split(ansi.Hardwrap(m.panel, w, true), "\n") {
-		lines = append(lines, stLight.Render(l))
+		panel = append(panel, stLight.Render(l))
 	}
-	lines = append(lines, "",
-		ss(fmt.Sprintf("cpu · last %ds", min(len(m.cpuH), w))),
-		spark(m.cpuH, w, colLeaf),
-	)
-	if len(lines) > h { // it does not scroll, so the facts come before the empty rows and the emblem
+	chart := []string{"", ss(fmt.Sprintf("cpu · last %ds", min(len(m.cpuH), w))), spark(m.cpuH, w, colLeaf)}
+	if len(lines)+len(panel)+len(chart) > h { // it does not scroll: without its empty rows, and with nothing in part
 		lines = dense(lines)
-	} else if len(emblemSmall)+1+len(lines) <= h {
+		for _, part := range [][]string{dense(panel), dense(chart)} {
+			if len(lines)+len(part) <= h {
+				lines = append(lines, part...)
+			}
+		}
+	} else if lines = slices.Concat(lines, panel, chart); len(emblemSmall)+1+len(lines) <= h {
 		emblem := []string{""}
 		for _, e := range emblemSmall {
 			emblem = append(emblem, strings.Repeat(" ", max(0, (w-21)/2))+e)
@@ -1685,12 +1681,15 @@ func (m *model) boxLines() (w int, lines []string) {
 			"n", "new user",
 			"/", "filter")
 		keys("service (8)",
-			"r u c p", "restart · update Dunvex · update cores · panel port",
+			"r u c p d", "restart · update Dunvex · update cores · panel port · database",
 			"a b m x", "admin login · back up · SSH menu · uninstall")
 		lines = append(lines, stDim.Render("press any key to close"))
 	case "busy":
 		lines = append(lines, m.spin.View()+" "+stMuted.Render("working… please wait"))
 	case "show":
+		if md.link != "" {
+			return m.linkLines(title)
+		}
 		for _, l := range strings.Split(md.msg, "\n") {
 			lines = append(lines, l)
 		}
@@ -1753,6 +1752,39 @@ func (m *model) boxLines() (w int, lines []string) {
 		lines = append(lines, keyHint("tab", "next field", "enter", "save", "esc", "cancel"))
 	}
 	return w - 4, lines
+}
+
+// linkLines are the lines of the box with a user's link. The QR code is there
+// whole or not at all. In a low window the box has nothing but the name beside the
+// way out, the link and the code, and one that is lower still has a note instead.
+func (m *model) linkLines(title string) (w int, lines []string) {
+	w = min(max(62, lipgloss.Width(m.modal.link)), m.w-8) // the link has one row where it can
+	link, out := stLight.Render(m.modal.link), stDim.Render("press any key to close")
+	gap := strings.Repeat(" ", max(2, w-lipgloss.Width(title)-lipgloss.Width(out)))
+	low := fold(w, append(beside(w, gap, title, out), link)...)
+	code, needs := m.codeIn(m.modal.link, w, m.boxRoom()-len(low))
+	if code == nil {
+		return w, []string{title, "", ss("subscription link"), link, "", stDim.Render(needs), "", out}
+	}
+	lines = slices.Concat([]string{title, "", ss("subscription link"), link, ""}, code, []string{"", out})
+	if len(dense(fold(w, lines...))) > m.boxRoom() {
+		lines = append(low, code...)
+	}
+	return w, lines
+}
+
+// codeIn is the QR code of a text where w columns and h rows are free, whole, or
+// else what it needs.
+func (m *model) codeIn(text string, w, h int) (code []string, needs string) {
+	code, wide, high := qrFor(text, w, h)
+	switch {
+	case code != nil:
+	case wide > w:
+		needs = fmt.Sprintf("the QR code needs a window %d columns wide", m.w+wide-w)
+	default:
+		needs = fmt.Sprintf("the QR code needs a window %d rows high", m.h+high-h)
+	}
+	return code, needs
 }
 
 // coreWord is a core's state in a lamp and a word.

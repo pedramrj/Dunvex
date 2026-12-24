@@ -263,6 +263,52 @@ func TestWheelInThePanes(t *testing.T) {
 	shows(t, m, "paused")
 }
 
+// Beside the menu column too the lines that are being read stay where they are
+// when new ones come. A log that is followed goes on.
+func TestPausedLogStaysInPlace(t *testing.T) {
+	menu := wideMenus(t)
+	line := regexp.MustCompile(`line \d+$`)
+	for _, size := range [][2]int{{64, 18}, {80, 24}, {120, 36}} {
+		m := menu(size[0], size[1])
+		add := func(from, to int) {
+			for i := from; i < to; i++ {
+				m.Update(logMsg(fmt.Sprintf("2026-12-15T10:00:11+0330 host dunvex[812]: line %d", i)))
+			}
+		}
+		lines := func() (found []string) {
+			for _, row := range content(t, m) {
+				if l := line.FindString(strings.TrimSpace(row)); l != "" {
+					found = append(found, l)
+				}
+			}
+			return found
+		}
+		add(0, 90)
+		press(m, "6")
+		for _, pause := range []func(){func() { press(m, "pgup") }, func() { swipe(m, false, 3) }, func() { press(m, "home") }} {
+			press(m, "end")
+			add(len(m.logs), len(m.logs)+1)
+			if got := lines(); len(got) < 5 || got[len(got)-1] != fmt.Sprintf("line %d", len(m.logs)-1) {
+				t.Fatalf("%v: the log does not follow: %q", size, got)
+			}
+			pause()
+			reading, up := lines(), m.logOff
+			add(len(m.logs), len(m.logs)+7)
+			if got := lines(); !slices.Equal(got, reading) {
+				t.Errorf("%v: %q was being read, and after seven new lines it is %q", size, reading, got)
+			}
+			shows(t, m, fmt.Sprintf("paused · %d", up+7))
+		}
+		// the oldest lines go when there are too many, also those that are being read
+		add(len(m.logs), 2000)
+		press(m, "home")
+		add(2000, 2003)
+		if got := lines(); len(got) < 5 || got[0] != "line 3" {
+			t.Errorf("%v: the log begins with %q", size, got)
+		}
+	}
+}
+
 // usersInView are the names on the page of the users, and the one that is chosen.
 func usersInView(t *testing.T, m *model) (names []string, chosen string) {
 	t.Helper()
@@ -373,6 +419,45 @@ func TestLongListOfBackups(t *testing.T) {
 	}
 }
 
+// When backups are gone in another reading, the last one that is left is lit, and
+// the keys go on from there.
+func TestFewerBackups(t *testing.T) {
+	menu := wideMenus(t)
+	fewer := func() *model {
+		m := menu(80, 24)
+		m.snap.backups = nil
+		for i := range 60 {
+			m.snap.backups = append(m.snap.backups, backupFile{fmt.Sprintf("/root/dunvex-backup-202612%02d-1032%02d.dump", 28-i/3, i), 1 << 20, time.Now()})
+		}
+		press(m, "7", "end")
+		s := m.snap
+		s.backups = s.backups[:30]
+		m.Update(snapMsg(s))
+		return m
+	}
+	lit := func(m *model) string {
+		found := regexp.MustCompile(`· ›(\S+)`).FindStringSubmatch(strings.Join(content(t, m), "\n"))
+		if found == nil {
+			return ""
+		}
+		return found[1]
+	}
+	name := func(m *model, i int) string { return strings.TrimPrefix(m.snap.backups[i].path, "/root/") }
+	m := fewer()
+	if got := lit(m); got != name(m, 29) {
+		t.Errorf("%q is lit, not the last one, %s", got, name(m, 29))
+	}
+	if press(m, "up"); lit(m) != name(m, 28) {
+		t.Errorf("up goes to %q, not to %s", lit(m), name(m, 28))
+	}
+	m = fewer()
+	above, _ := outOfSight(paneEdge(t, m))
+	press(m, "pgup")
+	if now, _ := outOfSight(paneEdge(t, m)); now >= above || lit(m) != name(m, 13) {
+		t.Errorf("page up goes from row %d to row %d, and %q is lit, not %s", above, now, lit(m), name(m, 13))
+	}
+}
+
 // boxRows are the rows of the box on the screen, frame and all.
 func boxRows(t *testing.T, m *model) []string {
 	t.Helper()
@@ -413,7 +498,7 @@ func TestBoxesInALowWindow(t *testing.T) {
 			loginMenuScript = hook
 			high := menu(w, 39) // here all of them fit
 			open(high)
-			if high.modal == nil {
+			if high.modal == nil || high.modal.link != "" { // that one changes with the window: tui_qr_test.go
 				continue
 			}
 			seen++
@@ -515,30 +600,50 @@ func TestKeysInALowWindow(t *testing.T) {
 	}
 }
 
-// A link with a long address has a high QR code, which is of use only whole.
+// The box with the keys names every letter of the Service section, and no other.
+func TestKeysNameEveryAction(t *testing.T) {
+	m := wideMenus(t)(100, 40)
+	press(m, "?")
+	rows := textsOf(boxRows(t, m))
+	i := slices.Index(rows, "S E R V I C E   ( 8 )")
+	if i < 0 {
+		t.Fatalf("no keys of the Service section in %q", rows)
+	}
+	named, runs := []string{}, []string{}
+	for _, row := range rows[i+1:] {
+		letters := strings.Fields(regexp.MustCompile(` {2,}`).Split(row, 2)[0]) // what stands before the names
+		if !slices.ContainsFunc(letters, func(l string) bool { return len(l) != 1 }) {
+			named = append(named, letters...)
+		}
+	}
+	for _, a := range serviceActions {
+		runs = append(runs, a.key)
+	}
+	slices.Sort(named)
+	slices.Sort(runs)
+	if !slices.Equal(named, runs) {
+		t.Errorf("the box names %q, and the section has %q", named, runs)
+	}
+	shows(t, m, "database")
+}
+
+// Not even a link that is longer than its box is cut: it scrolls to its end.
 func TestLinkHigherThanTheWindow(t *testing.T) {
-	menu := wideMenus(t)
-	m := menu(100, 40)
-	m.st.SetSetting("sub_base_url", "https://"+strings.Repeat("a-long-name.", 14)+"example.com:8443/and/a/path/before/it")
+	m := wideMenus(t)(64, 18)
+	m.st.SetSetting("sub_base_url", "https://"+strings.Repeat("a-long-name.", 60)+"example.com:8443")
 	defer m.st.SetSetting("sub_base_url", "")
 	press(m, "2", "enter", "l")
 	if m.modal == nil || m.modal.kind != "show" {
 		t.Fatal("no link")
 	}
-	code := qrLines(m.modal.link)
-	inView := func() (n int) { // in black and white all rows of a code look the same
-		for _, row := range boxRows(t, m) {
-			if strings.Contains(row, ansi.Strip(code[0])) {
-				n++
-			}
-		}
-		return n
+	ends := func() bool {
+		return strings.Contains(strings.Join(textsOf(boxRows(t, m)), ""), "example.com:8443/sub/")
 	}
-	if n := inView(); n >= len(code) {
-		t.Fatalf("all %d rows of the QR code are in view: this link is not long enough", n)
+	if ends() {
+		t.Fatal("the end of the link is in view: it is not long enough")
 	}
-	if press(m, "end"); m.modal == nil || inView() != len(code) {
-		t.Errorf("the QR code of %d rows never comes into view", len(code))
+	if press(m, "end"); m.modal == nil || !ends() {
+		t.Error("the end of the link never comes into view")
 	}
 }
 
@@ -609,6 +714,18 @@ func TestMenuColumnNamesItsKeys(t *testing.T) {
 	}
 }
 
+// The menu and the page stand side by side from 64 columns, and "this server"
+// beside them from 156, as DESIGN.md says.
+func TestPanesSideBySide(t *testing.T) {
+	menu := wideMenus(t)
+	for w, want := range map[int]int{64: 2, 120: 2, 155: 2, 156: 3, 200: 3} {
+		frames := screenOf(t, menu(w, 40))[headRows]
+		if n := strings.Count(frames, "┌"); n != want || strings.Contains(frames, "this server") != (want == 3) {
+			t.Errorf("%d columns: %d panes, not %d: %q", w, n, want, frames)
+		}
+	}
+}
+
 // The facts about this server come before its emblem.
 func TestServerPaneInALowWindow(t *testing.T) {
 	menu := wideMenus(t)
@@ -624,6 +741,47 @@ func TestServerPaneInALowWindow(t *testing.T) {
 		}
 		if h == 45 && !strings.Contains(screen, emblem) {
 			t.Error("the emblem is gone from a high window")
+		}
+	}
+}
+
+// The panel's address is there whole or not at all, as somebody may copy it, and
+// no label stands there without what it names.
+func TestServerPaneShowsNothingInPart(t *testing.T) {
+	menu := wideMenus(t)
+	for _, panel := range []string{"http://203.0.113.140:20530/", "http://203.0.113.140:20530/x7k2p9q4w1ab/", "https://panel.a-long-name.example.com:20530/x7k2p9q4w1ab/and-more/"} {
+		for h := panesH; h <= 45; h++ {
+			m := menu(160, h)
+			inUse(m)
+			m.panel = panel
+			rows := []string{}
+			for _, row := range screenOf(t, m)[headRows+1 : m.h-2] {
+				row = strings.ReplaceAll(row, "┃", "│")
+				rows = append(rows, strings.TrimSpace(strings.Trim(row[strings.LastIndex(row, "││")+len("││"):], "│")))
+			}
+			below := func(label string) (part []string) { // what stands below a label, or nil without the label
+				i := slices.IndexFunc(rows, func(row string) bool { return strings.HasPrefix(row, label) })
+				for k := i + 1; i >= 0 && k < len(rows) && rows[k] != "" && !strings.HasPrefix(rows[k], "C P U"); k++ {
+					part = append(part, rows[k])
+				}
+				if i >= 0 && part == nil {
+					t.Errorf("160x%d: nothing stands below %q", h, label)
+				}
+				return part
+			}
+			address := below("P A N E L")
+			if got := strings.Join(address, ""); address != nil && got != panel {
+				t.Errorf("160x%d: the address is %q, not %q", h, got, panel)
+			}
+			chart := below("C P U   ·   L A S T")
+			for _, fact := range []string{"powered by Pedram", "S E R V I C E", "S I N G - B O X", "M E M O R Y", "B O O T E D"} {
+				if !slices.ContainsFunc(rows, func(row string) bool { return strings.HasPrefix(row, fact) }) {
+					t.Errorf("160x%d: %q is not there", h, fact)
+				}
+			}
+			if room := h - 7 - 11; room >= 1+(len(panel)+33)/34 && address == nil || h >= 24 && chart == nil { // the address goes before the chart
+				t.Errorf("160x%d: the address is %q and the chart %q", h, address, chart)
+			}
 		}
 	}
 }
