@@ -188,7 +188,8 @@ func (m *model) showLink(id int64) tea.Cmd {
 }
 
 // subLink is a user's subscription address, as the panel builds it, or "" where it
-// takes the panel's address and that is not known yet.
+// takes the panel's address and that is not known yet. Where that address cannot be
+// used, it is only what follows the address.
 func subLink(st *store.Store, panel, token string) string {
 	path := "/" + strings.Trim(strings.TrimSpace(st.GetSetting("sub_path", "/sub/")), "/") + "/"
 	if path == "//" {
@@ -208,20 +209,34 @@ func subLink(st *store.Store, panel, token string) string {
 		}
 		return scheme + "://" + net.JoinHostPort(sub, port) + path + token
 	}
+	if panel == "" {
+		return ""
+	}
 	if u, err := url.Parse(panel); err == nil && u.Host != "" {
 		return u.Scheme + "://" + u.Host + path + token
 	}
-	return ""
+	return path + token
 }
 
 // known is a link, or a word in its place while the panel's address is looked for.
 func known(link string) string { return cmp.Or(link, "reading…") }
 
-// opens says whether a link leads to a server. Where no address was found it has
-// only a port and a path.
-func opens(link string) bool {
+// nowhere says why a link leads to no server, or "" where it leads to one. Without
+// http:// or https:// it comes from the Base URL, and with only a port and a path
+// from a server whose address was not found.
+func nowhere(link string) string {
 	u, err := url.Parse(link)
-	return err == nil && u.Hostname() != ""
+	switch low := strings.ToLower(link); {
+	case strings.HasPrefix(link, "/") && !strings.HasPrefix(link, "//"):
+		return "the address in the settings cannot be used"
+	case !strings.HasPrefix(low, "http://") && !strings.HasPrefix(low, "https://"):
+		return "the Base URL in the settings has no https://"
+	case err != nil:
+		return "the address in the settings cannot be used"
+	case u.Hostname() == "":
+		return "this server's address was not found"
+	}
+	return ""
 }
 
 // ---------------------------------------------------------------- analytics
