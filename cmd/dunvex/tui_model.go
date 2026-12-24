@@ -718,7 +718,7 @@ func (m *model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if len(m.logs) > 2000 {
 			m.logs = m.logs[len(m.logs)-2000:]
 		}
-		if m.logOff > 0 && m.phone() {
+		if m.logOff > 0 {
 			m.logOff++ // what is being read stays in place
 		}
 		return m, m.waitLog()
