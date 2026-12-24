@@ -144,10 +144,15 @@ func (p *page) say(st lipgloss.Style, text string) {
 	}
 }
 
-// link adds an address, all of it: it is broken at the edge, not shortened.
+// link adds an address, all of it: it is broken at the edge, not shortened. Until
+// it is known a word stands there.
 func (p *page) link(text string) {
-	for _, r := range strings.Split(ansi.Hardwrap(text, p.w, true), "\n") {
-		p.add(stLight.Render(r))
+	st := stLight
+	if text == "" {
+		st = stDim
+	}
+	for _, r := range strings.Split(ansi.Hardwrap(known(text), p.w, true), "\n") {
+		p.add(st.Render(r))
 	}
 }
 
@@ -187,10 +192,17 @@ func (p *page) ranks(list []rankRow) {
 	}
 }
 
-// qr adds the QR code of a text, or says what it needs.
-func (p *page) qr(text string) {
+// qr adds the QR code of a link, or says what it needs.
+func (p *page) qr(link string) {
+	if link == "" {
+		return
+	}
 	p.add("")
-	code, need, _ := qrFor(text, p.w+2, math.MaxInt) // the page scrolls
+	if !opens(link) {
+		p.say(stDim, "There is no QR code: the address of this server was not found.")
+		return
+	}
+	code, need, _ := qrFor(link, p.w+2, math.MaxInt) // the page scrolls
 	if code == nil {
 		p.say(stDim, fmt.Sprintf("Its QR code needs %d columns: make the text smaller, or turn the phone.", need))
 		return
@@ -710,7 +722,9 @@ func (m *model) networkPage(p *page) {
 
 func (m *model) loginPage(p *page) {
 	link, setup := m.loginLink()
-	p.buttons = append(p.buttons, keyed("c", "copy link"))
+	if link != "" {
+		p.buttons = append(p.buttons, keyed("c", "copy link"))
+	}
 	p.head("panel")
 	p.link(m.panel)
 	if setup {
@@ -789,11 +803,14 @@ func (m *model) boxPage(p *page) {
 		m.formPage(p)
 	case "show":
 		p.buttons = []button{keyed("q", "close"), keyed("c", "copy")}
-		if md.link == "" {
+		if md.token == "" {
 			for _, r := range strings.Split(md.msg, "\n") {
 				p.say(stText, r)
 			}
 			break
+		}
+		if md.link == "" {
+			p.buttons = p.buttons[:1]
 		}
 		p.head("subscription link")
 		p.link(md.link)
@@ -1165,7 +1182,7 @@ func (m *model) phoneKey(k tea.KeyMsg) (_ tea.KeyMsg, cmd tea.Cmd, done bool) {
 		case md.kind == "confirm" && (s == "j" || s == "k" || s == " "):
 			md.choice = 1 - md.choice
 		case md.kind == "show" && s == "c":
-			if md.link != "" {
+			if md.token != "" {
 				return k, plainScreen(md.link), true
 			}
 			return k, plainScreen(md.msg), true
@@ -1472,5 +1489,8 @@ func (t *plainText) Run() error {
 }
 
 func plainScreen(text string) tea.Cmd {
+	if text == "" { // a link that is not known yet
+		return nil
+	}
 	return tea.Exec(&plainText{text: text}, func(error) tea.Msg { return tea.EnableMouseCellMotion() })
 }

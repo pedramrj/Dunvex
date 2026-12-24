@@ -135,7 +135,8 @@ type modal struct {
 	items  []menuItem
 	title  string
 	msg    string
-	link   string // show: a user's link, shown with its QR code instead of msg
+	token  string // show: of the user whose link it shows, with its QR code, instead of msg
+	link   string // that link; "" until the panel's address is known
 	danger bool
 	choice int // confirm: 0 cancel, 1 ok
 	inputs []textinput.Model
@@ -224,7 +225,7 @@ func newModel(home string, st *store.Store) *model {
 	pf.PromptStyle = stSky
 	pf.PlaceholderStyle = stDim
 	sp := spinner.New(spinner.WithSpinner(spinner.MiniDot), spinner.WithStyle(stSky))
-	m := &model{home: home, st: st, navFocus: true, filter: f, pfilter: pf, spin: sp, panel: "…", now: time.Now,
+	m := &model{home: home, st: st, navFocus: true, filter: f, pfilter: pf, spin: sp, now: time.Now,
 		shell: shell, running: procRunning, programs: corePrograms}
 	m.logCh = make(chan string, 256)
 	return m
@@ -749,6 +750,9 @@ func (m *model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case panelMsg:
 		m.panel = string(msg)
+		if md := m.modal; md != nil && md.token != "" { // the open box can have waited for it
+			md.link = subLink(m.st, m.panel, md.token)
+		}
 		return m, nil
 
 	case logMsg:

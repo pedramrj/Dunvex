@@ -1456,12 +1456,13 @@ func (m *model) viewNetwork(w int) string {
 }
 
 // loginLink is the address to open on the login card: the panel's, or the setup
-// link while there is no account yet.
+// link while there is no account yet. It is "" until the panel's address is known.
 func (m *model) loginLink() (link string, setup bool) {
-	if link := setupLink(m.st, m.panel); link != "" && m.panel != "…" {
-		return link, true
+	link = setupLink(m.st, m.panel)
+	if setup = link != ""; !setup || m.panel == "" {
+		link = m.panel
 	}
-	return m.panel, false
+	return link, setup
 }
 
 // viewLogin is the way into the panel: its address, who signs in, and a QR code
@@ -1469,16 +1470,18 @@ func (m *model) loginLink() (link string, setup bool) {
 // is cut and nothing touches them. The code is whole too, or not there.
 func (m *model) viewLogin(w, h int) string {
 	link, setup := m.loginLink()
-	facts := pairs(w, []string{"panel", m.panel}, []string{"admins", strings.Join(m.snap.admins, ", ")},
+	facts := pairs(w, []string{"panel", known(m.panel)}, []string{"admins", strings.Join(m.snap.admins, ", ")},
 		[]string{"password", "hidden · reset it in Service"}, []string{"sub path", m.st.GetSetting("sub_path", "/sub/")})
 	hint := note(w, "scan to open the panel on your phone")
 	if setup {
-		facts = pairs(w, []string{"panel", m.panel}, []string{"setup link", link},
+		facts = pairs(w, []string{"panel", known(m.panel)}, []string{"setup link", known(link)},
 			[]string{"account", "not created yet · open the setup link to choose the username and password", "not created yet · open the setup link to create it", "not created yet"})
 		hint = note(w, "scan to finish the setup on your phone")
 	}
 	code, needs := m.codeIn(link, w-1, h-len(facts)-len(hint))
-	if code == nil {
+	if link == "" {
+		hint = nil
+	} else if code == nil {
 		hint = note(w, needs)
 	}
 	free := func() int { return h - len(facts) - len(hint) - len(code) } // rows to spare
@@ -1519,7 +1522,7 @@ func (m *model) viewServer(w, h int) string {
 		row("memory", stText.Render(human(s.memTotal))),
 		row("booted", stMuted.Render(since(time.Now().Add(-time.Duration(s.uptime)*time.Second))+" ago")))
 	panel := []string{"", ss("panel")}
-	for _, l := range strings.Split(ansi.Hardwrap(m.panel, w, true), "\n") {
+	for _, l := range strings.Split(ansi.Hardwrap(known(m.panel), w, true), "\n") {
 		panel = append(panel, stLight.Render(l))
 	}
 	chart := []string{"", ss(fmt.Sprintf("cpu · last %ds", min(len(m.cpuH), w))), spark(m.cpuH, w, colLeaf)}
@@ -1690,7 +1693,7 @@ func (m *model) boxLines() (w int, lines []string) {
 	case "busy":
 		lines = append(lines, m.spin.View()+" "+stMuted.Render("working… please wait"))
 	case "show":
-		if md.link != "" {
+		if md.token != "" {
 			return m.linkLines(title)
 		}
 		for _, l := range strings.Split(md.msg, "\n") {
@@ -1763,6 +1766,9 @@ func (m *model) boxLines() (w int, lines []string) {
 func (m *model) linkLines(title string) (w int, lines []string) {
 	w = min(max(62, lipgloss.Width(m.modal.link)), m.w-8) // the link has one row where it can
 	link, out := stLight.Render(m.modal.link), stDim.Render("press any key to close")
+	if m.modal.link == "" {
+		return w, []string{title, "", ss("subscription link"), stDim.Render("reading…"), "", out}
+	}
 	gap := strings.Repeat(" ", max(2, w-lipgloss.Width(title)-lipgloss.Width(out)))
 	low := fold(w, append(beside(w, gap, title, out), link)...)
 	code, needs := m.codeIn(m.modal.link, w, m.boxRoom()-len(low))
@@ -1776,10 +1782,13 @@ func (m *model) linkLines(title string) (w int, lines []string) {
 	return w, lines
 }
 
-// codeIn is the QR code of a text where w columns and h rows are free, whole, or
+// codeIn is the QR code of a link where w columns and h rows are free, whole, or
 // else what it needs.
-func (m *model) codeIn(text string, w, h int) (code []string, needs string) {
-	code, wide, high := qrFor(text, w, h)
+func (m *model) codeIn(link string, w, h int) (code []string, needs string) {
+	if !opens(link) {
+		return nil, "no QR code: this server's address was not found"
+	}
+	code, wide, high := qrFor(link, w, h)
 	switch {
 	case code != nil:
 	case wide > w:
