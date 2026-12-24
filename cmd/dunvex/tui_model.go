@@ -132,7 +132,7 @@ type modal struct {
 	items  []menuItem
 	title  string
 	msg    string
-	link   string // show: the address in it, for a phone
+	link   string // show: a user's link, shown with its QR code instead of msg
 	danger bool
 	choice int // confirm: 0 cancel, 1 ok
 	inputs []textinput.Model

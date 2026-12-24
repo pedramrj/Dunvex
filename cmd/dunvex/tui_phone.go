@@ -8,6 +8,7 @@ import (
 	"bufio"
 	"fmt"
 	"io"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -188,7 +189,7 @@ func (p *page) ranks(list []rankRow) {
 // qr adds the QR code of a text, or says what it needs.
 func (p *page) qr(text string, rows int) {
 	p.add("")
-	code, need := qrFor(text, p.w+2)
+	code, need, _ := qrFor(text, p.w+2, math.MaxInt) // the page scrolls
 	switch {
 	case code == nil:
 		p.say(stDim, fmt.Sprintf("Its QR code needs %d columns: make the text smaller, or turn the phone.", need))

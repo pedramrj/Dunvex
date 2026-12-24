@@ -383,8 +383,9 @@ and whatever changes something takes a second tap. From 64 columns up no width c
 words: with less room a text has a shorter form or goes on in a second row. A page that is higher than
 its pane scrolls: a heavier part of the frame's right edge shows where the rows in view stand, and the
 lower edge how many are out of sight and which keys bring them. A box gives up its empty rows before it
-scrolls, and a frame with nothing out of sight stays plain. `DUNVEX_TUI_SHOTS=<folder> go test
-./cmd/dunvex -run TestTUIShots` writes every screen for a visual check.
+scrolls, and a frame with nothing out of sight stays plain. A QR code is there whole or not at all, and
+a note then says how large the window has to be. `DUNVEX_TUI_SHOTS=<folder> go test ./cmd/dunvex -run
+TestTUIShots` writes every screen for a visual check.
 
 ## Do's and Don'ts
 
