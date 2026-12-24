@@ -239,7 +239,7 @@ func (s *Server) pageLines(r *http.Request, u *store.User, entries []ConfigEntry
 		nid := node[c.InboundID]
 		ln.Server, ln.CC = names[nid], ccs[nid]
 		if flagEmoji(ln.CC) != "" {
-			ln.Flag = flagBase + strings.ToLower(ln.CC) + ".svg"
+			ln.Flag = flagBase + flagFile(ln.CC)
 		}
 		if j, ok := srvIdx[nid]; ok {
 			ln.Srv = j
@@ -274,7 +274,7 @@ func nameParts(name, flagBase string) template.HTML {
 		}
 		b.WriteString(`<span class="np">`)
 		if i == 0 && cc != "" {
-			b.WriteString(`<img class="fl" src="` + template.HTMLEscapeString(flagBase+strings.ToLower(cc)) + `.svg" alt="" width="16" height="12">`)
+			b.WriteString(`<img class="fl" src="` + template.HTMLEscapeString(flagBase+flagFile(cc)) + `" alt="" width="16" height="12">`)
 		}
 		if i > 0 {
 			b.WriteString("·\u00a0")
