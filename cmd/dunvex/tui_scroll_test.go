@@ -263,6 +263,52 @@ func TestWheelInThePanes(t *testing.T) {
 	shows(t, m, "paused")
 }
 
+// Beside the menu column too the lines that are being read stay where they are
+// when new ones come. A log that is followed goes on.
+func TestPausedLogStaysInPlace(t *testing.T) {
+	menu := wideMenus(t)
+	line := regexp.MustCompile(`line \d+$`)
+	for _, size := range [][2]int{{64, 18}, {80, 24}, {120, 36}} {
+		m := menu(size[0], size[1])
+		add := func(from, to int) {
+			for i := from; i < to; i++ {
+				m.Update(logMsg(fmt.Sprintf("2026-12-15T10:00:11+0330 host dunvex[812]: line %d", i)))
+			}
+		}
+		lines := func() (found []string) {
+			for _, row := range content(t, m) {
+				if l := line.FindString(strings.TrimSpace(row)); l != "" {
+					found = append(found, l)
+				}
+			}
+			return found
+		}
+		add(0, 90)
+		press(m, "6")
+		for _, pause := range []func(){func() { press(m, "pgup") }, func() { swipe(m, false, 3) }, func() { press(m, "home") }} {
+			press(m, "end")
+			add(len(m.logs), len(m.logs)+1)
+			if got := lines(); len(got) < 5 || got[len(got)-1] != fmt.Sprintf("line %d", len(m.logs)-1) {
+				t.Fatalf("%v: the log does not follow: %q", size, got)
+			}
+			pause()
+			reading, up := lines(), m.logOff
+			add(len(m.logs), len(m.logs)+7)
+			if got := lines(); !slices.Equal(got, reading) {
+				t.Errorf("%v: %q was being read, and after seven new lines it is %q", size, reading, got)
+			}
+			shows(t, m, fmt.Sprintf("paused · %d", up+7))
+		}
+		// the oldest lines go when there are too many, also those that are being read
+		add(len(m.logs), 2000)
+		press(m, "home")
+		add(2000, 2003)
+		if got := lines(); len(got) < 5 || got[0] != "line 3" {
+			t.Errorf("%v: the log begins with %q", size, got)
+		}
+	}
+}
+
 // usersInView are the names on the page of the users, and the one that is chosen.
 func usersInView(t *testing.T, m *model) (names []string, chosen string) {
 	t.Helper()
