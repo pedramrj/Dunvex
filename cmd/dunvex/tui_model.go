@@ -2,10 +2,12 @@ package main
 
 import (
 	"bufio"
+	"cmp"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -706,7 +708,7 @@ func (m *model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.silent { // no answer is not an empty panel
 			msg.records = m.snap.records
 		}
-		m.snap = snapshot(msg)
+		m.onUser(func() { m.snap = snapshot(msg) })
 		return m, nil
 
 	case panelMsg:
@@ -900,7 +902,7 @@ func (m *model) key(k tea.KeyMsg) tea.Cmd {
 		switch s {
 		case "esc":
 			m.filtering = false
-			m.filter.SetValue("")
+			m.onUser(func() { m.filter.SetValue("") })
 			m.filter.Blur()
 			return nil
 		case "enter":
@@ -1106,7 +1108,7 @@ func (m *model) visibleUsers() []*store.User {
 	plain := func(s string) string { return strings.ToLower(latinDigits(s)) }
 	q := plain(strings.TrimSpace(m.filter.Value()))
 	list := append([]*store.User(nil), m.snap.users...)
-	sort.Slice(list, func(i, j int) bool { return list[i].Used() > list[j].Used() })
+	slices.SortFunc(list, byUsage)
 	if q == "" {
 		return list
 	}
@@ -1117,6 +1119,30 @@ func (m *model) visibleUsers() []*store.User {
 		}
 	}
 	return out
+}
+
+// byUsage puts who has used most first. Those who have used the same stand in the
+// order in which they were added, and do not trade places when others change.
+func byUsage(a, b *store.User) int {
+	return cmp.Or(cmp.Compare(b.Used(), a.Used()), cmp.Compare(a.ID, b.ID))
+}
+
+// onUser makes the list of the users another one and leaves the light on the user
+// who has it, or on its row when that user is gone. From the menu column nobody
+// is lit, and the same rows stay in view.
+func (m *model) onUser(change func()) {
+	if m.sec != secUsers || m.navFocus {
+		change()
+		return
+	}
+	lit := int64(-1)
+	if list := m.visibleUsers(); m.userSel < len(list) {
+		lit = list[m.userSel].ID
+	}
+	change()
+	if i := slices.IndexFunc(m.visibleUsers(), func(u *store.User) bool { return u.ID == lit }); i >= 0 {
+		m.userSel = i
+	}
 }
 
 func (m *model) stop() {

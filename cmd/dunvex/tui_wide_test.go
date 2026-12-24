@@ -51,7 +51,7 @@ func wideMenus(t *testing.T) func(w, h int) *model {
 	}
 	for i := len(s.users); i < 54; i++ {
 		u := *s.users[i%12]
-		u.Name = fmt.Sprintf("guest-%d", i)
+		u.ID, u.Name = int64(i+1), fmt.Sprintf("guest-%d", i)
 		s.users = append(s.users, &u)
 	}
 	s.hostname, s.cores, s.memTotal, s.online = "ubuntu-4gb-hel1-2", 4, 8<<30, 32 // not those of the computer that runs the test
@@ -730,7 +730,7 @@ func TestWideBoxesKeepTheirColumns(t *testing.T) {
 	menu := wideMenus(t)
 	for _, box := range []struct{ keys, edge []string }{
 		{[]string{"?"}, []string{"Keys", "A N Y W H E R E", "U S E R S   ( 2 )", "S E R V I C E   ( 8 )", "press any key to close"}},
-		{[]string{"2", "enter"}, []string{"guest-47", "▌  l  Link & QR  the subscription link to send", "letter run  ·  ↑↓ choose  ·  enter run  ·  esc close"}},
+		{[]string{"2", "enter"}, []string{"family-pack", "▌  l  Link & QR  the subscription link to send", "letter run  ·  ↑↓ choose  ·  enter run  ·  esc close"}},
 	} {
 		for _, w := range wideWidths {
 			m := menu(w, 60)
