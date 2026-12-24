@@ -412,6 +412,51 @@ func TestLongTextInASmallWindow(t *testing.T) {
 	}
 }
 
+// Beside the menu column too a long text scrolls in its field with the cursor.
+func TestLongSearchBesideTheMenu(t *testing.T) {
+	menu := wideMenus(t)
+	text := "abcdefghijklmnopqrstuvwxyz0123456789ABCD" // no name has more letters
+	field := func(m *model, prompt string) string {
+		for _, row := range screenOf(t, m) {
+			if part := regexp.MustCompile(regexp.QuoteMeta(prompt) + ` ([a-zA-Z0-9]+)…?`).FindStringSubmatch(row); part != nil {
+				return part[1]
+			}
+		}
+		t.Fatalf("no field on the screen:\n%s", strings.Join(screenOf(t, m), "\n"))
+		return ""
+	}
+	for _, w := range []int{64, 66, 70, 80, 120} {
+		m := menu(w, 24)
+		press(m, "2", "/")
+		write(m, text)
+		for _, step := range []struct {
+			key, text string
+			start     bool
+		}{{"", text, false}, {"back", text[:39], false}, {"x", text[:39] + "x", false}, {"home", text[:39] + "x", true}, {"end", text[:39] + "x", false}} {
+			if step.key != "" {
+				press(m, step.key)
+			}
+			shown := field(m, "/")
+			if m.filter.Value() != step.text || len(shown) < min(len(step.text), w-30) || step.start && !strings.HasPrefix(step.text, shown) || !step.start && !strings.HasSuffix(step.text, shown) {
+				t.Errorf("%d columns, %q: the field shows %q of %q", w, step.key, shown, step.text)
+			}
+		}
+		m.Update(tea.WindowSizeMsg{Width: 120, Height: 30})
+		m.Update(tea.WindowSizeMsg{Width: 64, Height: 18})
+		if shown := field(m, "/"); !strings.HasSuffix(text[:39]+"x", shown) {
+			t.Errorf("in a window that got small the field shows %q", shown)
+		}
+	}
+	m := menu(64, 18) // the commands: their box does not grow with the text either
+	press(m, ":")
+	write(m, "zz")
+	high := lipgloss.Height(m.viewPalette())
+	write(m, text+text)
+	if shown := field(m, ">"); !strings.HasSuffix(text, shown[len(shown)-30:]) || lipgloss.Height(m.viewPalette()) != high {
+		t.Errorf("the box of the commands has %d rows, not %d, and its field shows %q", lipgloss.Height(m.viewPalette()), high, shown)
+	}
+}
+
 // Whoever was lit among the matches is lit in the whole list when the search ends.
 func TestChoiceStaysWhenTheSearchEnds(t *testing.T) {
 	m := wideMenus(t)(80, 24)

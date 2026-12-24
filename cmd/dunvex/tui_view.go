@@ -1606,8 +1606,11 @@ func (m *model) drawToast(screen string) string {
 	return overlay(screen, box, m.w-lipgloss.Width(box)-2, m.h-1-lipgloss.Height(box))
 }
 
+// paletteWidth is the width of the box with the commands, without its frame.
+func (m *model) paletteWidth() int { return min(66, m.w-6) }
+
 func (m *model) viewPalette() string {
-	w := min(66, m.w-6)
+	w := m.paletteWidth()
 	inner := w - 4
 	list := m.filteredCommands()
 	title := ss("commands") + " " + stripes(inner-lipgloss.Width(ss("commands"))-1, 0, 0)

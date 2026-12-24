@@ -1070,10 +1070,13 @@ func (m *model) viewPhone() string {
 // settle brings the menu in line with the screen after each change: the fields
 // as wide as it is, and what is chosen in view.
 func (m *model) settle() {
-	fieldW, filterW := 34, 0
+	fieldW, filterW, commandW := 34, 0, 0
 	if m.phone() {
 		filterW = max(pageW, m.w) - 6
-		fieldW = min(fieldW, filterW)
+		fieldW, commandW = min(fieldW, filterW), filterW
+	} else if m.panes() { // their rows without the sign before the text and the cursor behind it
+		w, _ := m.inner()
+		filterW, commandW = w-3, m.paletteWidth()-7
 	}
 	width := func(f *textinput.Model, w int) {
 		if f.Width != w {
@@ -1084,7 +1087,7 @@ func (m *model) settle() {
 		}
 	}
 	width(&m.filter, filterW)
-	width(&m.pfilter, filterW)
+	width(&m.pfilter, commandW)
 	if m.modal != nil {
 		for i := range m.modal.inputs {
 			width(&m.modal.inputs[i], fieldW)
