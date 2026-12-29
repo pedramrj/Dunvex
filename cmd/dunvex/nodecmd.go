@@ -242,6 +242,7 @@ func nodeServe(home string) error {
 	env := func() protocol.Env { return node.EnvFor(st, certDir, nodeHost(st), os.Getenv("DUNVEX_LISTEN")) }
 	mgr := engine.NewManager(st, binDir, runDir, env)
 	mgr.InstallUsque = func() error { _, err := coremgr.InstallUsque(binDir); return err }
+	mgr.Names = lookupPort()
 	rl := relay.New(map[int]string{nodePort(st): "the Dunvex agent"})
 	defer rl.Close()
 	rl.SetCert(cert) // a reverse tunnel serves the agent's certificate, which the panel pins

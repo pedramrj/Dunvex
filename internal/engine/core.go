@@ -355,6 +355,9 @@ func (c *Core) readLogs(r io.Reader) {
 		if c.OnLine != nil && c.OnLine(line) {
 			continue
 		}
+		if line = quiet(line); line == "" {
+			continue
+		}
 		c.mu.Lock()
 		c.logs = append(c.logs, line)
 		if len(c.logs) > 400 {

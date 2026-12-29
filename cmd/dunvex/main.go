@@ -278,6 +278,7 @@ func serve(home string) error {
 	srv.Clock = clockkeeper.New(clockkeeper.Options{Config: srv.ClockConfig}) // started by RunClock
 	mgr := engine.NewManager(st, binDir, runDir, func() protocol.Env { return srv.Env() })
 	mgr.InstallUsque = func() error { _, err := coremgr.InstallUsque(binDir); return err }
+	mgr.Names = lookupPort()
 	srv.Mgr = mgr
 	if ui, err := fs.Sub(web.Dist, "dist"); err == nil {
 		srv.UI = ui

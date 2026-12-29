@@ -77,6 +77,28 @@ other servers keep theirs. **Remove WARP** turns WARP off on this server only an
 From SSH: `dunvex warp` shows the device, `dunvex warp on` registers it, `dunvex warp check` shows the address seen
 through WARP, `dunvex warp license <key>` adds a WARP+ key and `dunvex warp off` removes it.
 
+## How the server looks names up
+
+The server opens the sites for its users, so it has to find their addresses. Xray and sing-box ask a small resolver
+inside Dunvex, on loopback, and it asks 1.1.1.1 and 8.8.8.8 over HTTPS. The company the server is rented from sees no
+names in its own DNS any more. It still sees which addresses the server connects to.
+
+- **Where both cannot be reached** (a server inside a filtered country) the system's own resolver answers, without
+  encryption, as before. The service's log says so once, and HTTPS is tried again every five minutes.
+- **Names of the server itself** (those in `/etc/hosts`, a name without a dot, `.local`, `.lan`, `.internal`) always
+  go to the system.
+- **A resolver of your own on the server** (`nameserver 127.0.0.1` in `/etc/resolv.conf`, AdGuard Home for example)
+  stays in use.
+- **To keep the system's resolver in every case**, put `DUNVEX_DNS=system` in the service's environment
+  (`systemctl edit dunvex`, then `[Service]` and `Environment=DUNVEX_DNS=system`).
+
+Not covered: Mieru and TrustTunnel while no routing rule is on, and the questions that a user's own device sends to
+1.1.1.1 or another resolver through the VPN on port 53 (AmneziaWG, OpenVPN and many apps that only take links). Those
+are hidden from the user's internet provider, and leave the server in the clear.
+
+**The cores' logs name no visited site.** Lines that only say that a name was looked up are not kept, and an error
+stands there without the name. The logs are the last 400 lines, in memory only.
+
 ## Where the lists come from
 
 The site and country lists are Xray's own `geosite.dat` and `geoip.dat`, installed and updated with Xray. sing-box
