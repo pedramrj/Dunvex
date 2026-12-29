@@ -51,7 +51,7 @@ func TestEmergencyPackButton(t *testing.T) {
 
 	b.onButton(77, 1, "em")
 	m := fake.waitFor(t, "the pack", func(m map[string]any) bool { return m["_method"] == "sendDocument" && chatOf(m) == "77" })
-	if !strings.Contains(text(m), "بستهٔ اضطراری") {
+	if !strings.Contains(text(m), "بسته اضطراری") {
 		t.Fatalf("caption: %v", m)
 	}
 	if len(langs) != 1 || langs[0] {
@@ -59,7 +59,7 @@ func TestEmergencyPackButton(t *testing.T) {
 	}
 	b.onButton(77, 1, "em") // again at once: not built twice
 	fake.waitFor(t, "wait", func(m map[string]any) bool {
-		return m["_method"] == "sendMessage" && chatOf(m) == "77" && strings.Contains(text(m), "یک دقیقهٔ دیگر")
+		return m["_method"] == "sendMessage" && chatOf(m) == "77" && strings.Contains(text(m), "یک دقیقه دیگر")
 	})
 	if len(langs) != 1 {
 		t.Fatalf("built %d times within a minute", len(langs))

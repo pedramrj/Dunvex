@@ -69,11 +69,11 @@ var (
 	fTarget = Field{Key: "target", Label: "Reality target", LabelFa: "مقصد Reality", Type: "text"}
 	fHop    = Field{Key: HopParam, Type: "text",
 		Label:   "Port hopping: a UDP port range, e.g. 20000-50000 (empty: off). The apps change port every half minute, so a filter that slows down or cuts one UDP flow keeps losing it; the server sends the whole range to this port (Linux, nft or iptables)",
-		LabelFa: "پرش پورت: یک بازهٔ پورت UDP، مثلاً 20000-50000 (خالی: خاموش). برنامه‌ها هر نیم دقیقه پورت را عوض می‌کنند، پس فیلتری که یک جریان UDP را کند یا قطع می‌کند مدام ردش را گم می‌کند؛ سرور همهٔ بازه را به همین پورت می‌فرستد (لینوکس، با nft یا iptables)"}
+		LabelFa: "پرش پورت: یک بازه پورت UDP، مثلاً 20000-50000 (خالی: خاموش). برنامه‌ها هر نیم دقیقه پورت را عوض می‌کنند، پس فیلتری که یک جریان UDP را کند یا قطع می‌کند مدام ردش را گم می‌کند؛ سرور همه بازه را به همین پورت می‌فرستد (لینوکس، با nft یا iptables)"}
 	fRecord   = Field{Key: "recordType", Label: "DNS record type of the answers (the apps must use the same; try another when a network's resolvers drop TXT)", LabelFa: "نوع رکورد DNS پاسخ‌ها (برنامه‌ها هم باید همین را بزنند؛ وقتی DNSهای یک شبکه TXT را رد می‌کنند نوع دیگری را امتحان کنید)", Type: "select", Options: VaydnsRecordTypes}
 	fSelfSite = Field{Key: SelfSiteParam, Type: "bool",
 		Label:   "Steal oneself: the SNI is this server's own domain (its DNS must point here and its certificate cover it), and probes see a real HTTPS site on this server. Passes checks that the name's DNS matches the server, which borrowing another site fails",
-		LabelFa: "دزدیدن از خود: SNI دامنهٔ خود همین سرور است (DNS آن باید به این سرور اشاره کند و گواهی آن را پوشش دهد) و کاوشگرها یک سایت HTTPS واقعی روی همین سرور می‌بینند. از بررسی «یکی بودن DNS نام با سرور» رد می‌شود؛ قرض گرفتن سایت دیگران در این بررسی گیر می‌افتد"}
+		LabelFa: "دزدیدن از خود: SNI دامنه خود همین سرور است (DNS آن باید به این سرور اشاره کند و گواهی آن را پوشش دهد) و کاوشگرها یک سایت HTTPS واقعی روی همین سرور می‌بینند. از بررسی «یکی بودن DNS نام با سرور» رد می‌شود؛ قرض گرفتن سایت دیگران در این بررسی گیر می‌افتد"}
 	fShortID  = Field{Key: "shortId", Label: "Short ID", LabelFa: "Short ID", Type: "text", Advanced: true}
 	fPriv     = Field{Key: "privateKey", Label: "Private key", LabelFa: "کلید خصوصی", Type: "secret", Advanced: true}
 	fPub      = Field{Key: "publicKey", Label: "Public key", LabelFa: "کلید عمومی", Type: "text", Advanced: true}
@@ -93,12 +93,12 @@ var (
 	fSSMethod  = Field{Key: "method", Label: "Cipher", LabelFa: "رمزنگاری", Type: "select", Options: []string{"2022-blake3-aes-128-gcm", "2022-blake3-aes-256-gcm", "2022-blake3-chacha20-poly1305"}}
 	fSSClassic = Field{Key: "method", Label: "Cipher", LabelFa: "رمزنگاری", Type: "select", Options: []string{"chacha20-ietf-poly1305", "aes-256-gcm", "aes-128-gcm"}}
 	fMTU       = Field{Key: "mtu", Label: "MTU", LabelFa: "MTU", Type: "number", Advanced: true}
-	fTTHost    = Field{Key: "sni", Label: "Hostname (the site it looks like; your domain uses its real certificate)", LabelFa: "نام میزبان (سایتی که شبیهش دیده می‌شود؛ دامنهٔ خودتان با گواهی واقعی‌اش)", Type: "text"}
+	fTTHost    = Field{Key: "sni", Label: "Hostname (the site it looks like; your domain uses its real certificate)", LabelFa: "نام میزبان (سایتی که شبیهش دیده می‌شود؛ دامنه خودتان با گواهی واقعی‌اش)", Type: "text"}
 	fTTProto   = Field{Key: "protocol", Label: "Transport in the apps (HTTP/2 over TCP, HTTP/3 over QUIC)", LabelFa: "انتقال در برنامه‌ها (HTTP/2 روی TCP، HTTP/3 روی QUIC)", Type: "select", Options: TTProtocols}
-	fTTHide    = Field{Key: "ttHide", Label: "Hide from probes: only the apps with this server's key reach it, anyone else sees the hostname's real site (TrustTunnel apps 1.3 or newer)", LabelFa: "پنهان از کاوشگرها: فقط برنامه‌هایی که کلید این سرور را دارند به آن می‌رسند و بقیه سایت واقعی همان نام را می‌بینند (برنامه‌های TrustTunnel نسخهٔ ۱٫۳ یا جدیدتر)", Type: "bool"}
+	fTTHide    = Field{Key: "ttHide", Label: "Hide from probes: only the apps with this server's key reach it, anyone else sees the hostname's real site (TrustTunnel apps 1.3 or newer)", LabelFa: "پنهان از کاوشگرها: فقط برنامه‌هایی که کلید این سرور را دارند به آن می‌رسند و بقیه سایت واقعی همان نام را می‌بینند (برنامه‌های TrustTunnel نسخه ۱٫۳ یا جدیدتر)", Type: "bool"}
 	fTTAntiDPI = Field{Key: "antiDpi", Label: "Anti-DPI in the apps (splits the first packets)", LabelFa: "ضد DPI در برنامه‌ها (بسته‌های اول را تکه می‌کند)", Type: "bool", Advanced: true}
 	fTTDNS     = Field{Key: "dns", Label: "DNS for the apps, asked through the tunnel (empty: tls://1.1.1.1)", LabelFa: "DNS برای برنامه‌ها که از داخل تونل پرسیده می‌شود (خالی: tls://1.1.1.1)", Type: "text", Advanced: true}
-	fMQProto   = Field{Key: "protocol", Label: "HTTP version in the apps (the server takes both on its port)", LabelFa: "نسخهٔ HTTP در برنامه‌ها (سرور هر دو را روی پورتش می‌پذیرد)", Type: "select", Options: MasqueProtocols,
+	fMQProto   = Field{Key: "protocol", Label: "HTTP version in the apps (the server takes both on its port)", LabelFa: "نسخه HTTP در برنامه‌ها (سرور هر دو را روی پورتش می‌پذیرد)", Type: "select", Options: MasqueProtocols,
 		OptionLabels:   []string{"HTTP/3 over QUIC (UDP)", "HTTP/2 over TCP, for networks that drop UDP"},
 		OptionLabelsFa: []string{"HTTP/3 روی QUIC (UDP)", "HTTP/2 روی TCP، برای شبکه‌هایی که UDP را می‌بندند"}}
 	fMQPath    = Field{Key: "path", Label: "Path (the apps ask for it; any other path gets 404)", LabelFa: "مسیر (برنامه‌ها همین را می‌خواهند؛ هر مسیر دیگری ۴۰۴ می‌گیرد)", Type: "text", Advanced: true}
@@ -106,7 +106,7 @@ var (
 	fCC        = Field{Key: "congestion", Label: "Congestion control", LabelFa: "کنترل ازدحام", Type: "select", Options: []string{"bbr", "cubic", "new_reno"}}
 	fHandshake = Field{Key: "handshake", Label: "Handshake server", LabelFa: "سرور دست‌دهی", Type: "text"}
 	fMasq      = Field{Key: "masquerade", Label: "Masquerade site", LabelFa: "سایت پوششی", Type: "text", Advanced: true}
-	fXDNS      = Field{Key: "xdnsDomain", Label: "Tunnel domain (its NS record points to this server)", LabelFa: "دامنهٔ تونل (رکورد NS آن به این سرور اشاره می‌کند)", Type: "text", Required: true, Placeholder: "t.example.com"}
+	fXDNS      = Field{Key: "xdnsDomain", Label: "Tunnel domain (its NS record points to this server)", LabelFa: "دامنه تونل (رکورد NS آن به این سرور اشاره می‌کند)", Type: "text", Required: true, Placeholder: "t.example.com"}
 	fResolver  = Field{Key: "resolver", Label: "DNS resolver in links (direct = straight to this server)", LabelFa: "DNS در لینک‌ها (direct = مستقیم به همین سرور)", Type: "select", Options: []string{DefaultResolver, "1.1.1.1", "9.9.9.9", "direct"},
 		Custom: true, Placeholder: "185.51.200.2",
 		Hint:   "Any plain DNS server (UDP), as an IPv4 address or a name; when its port is not 53, add it after a colon",
@@ -116,12 +116,12 @@ var (
 		OptionLabelsFa: []string{"نام و رمز هر کاربر (SlipNet؛ مصرف هر کاربر جدا)", "باز، بدون رمز (هر برنامه‌ای، مثل DNSTT.XYZ؛ مصرف کاربران جدا نیست)"}}
 	fICMPDgram = Field{Key: "icmpDgram", Label: "Apps use the system's ping sockets (phones, macOS, Linux); off: raw pings, for Windows apps", LabelFa: "برنامه‌ها از سوکت پینگ سیستم استفاده کنند (گوشی، macOS، لینوکس)؛ خاموش: پینگ خام، برای برنامه‌های ویندوز", Type: "bool"}
 	fTunnelPub = Field{Key: "publicKey", Label: "Public key (the apps need it)", LabelFa: "کلید عمومی (برنامه‌ها لازمش دارند)", Type: "text"}
-	fFakeTLS   = Field{Key: "sni", Label: "Fake TLS domain (the proxy looks like this site)", LabelFa: "دامنهٔ پوششی TLS (پراکسی شبیه این سایت دیده می‌شود)", Type: "text"}
+	fFakeTLS   = Field{Key: "sni", Label: "Fake TLS domain (the proxy looks like this site)", LabelFa: "دامنه پوششی TLS (پراکسی شبیه این سایت دیده می‌شود)", Type: "text"}
 	fAWGVer    = Field{Key: "version", Label: "Version (3.1: newest apps · 2.0: older apps)", LabelFa: "نسخه (۳٫۱: برنامه‌های جدید · ۲٫۰: برنامه‌های قدیمی‌تر)", Type: "select", Options: []string{"3.1", "2.0"}}
 	fAWGDNS    = Field{Key: "dns", Label: "DNS for clients", LabelFa: "DNS برای کاربران", Type: "text", Advanced: true}
 	fOvpnDNS   = Field{Key: "dns", Label: "DNS for clients (IP addresses, separated by commas)", LabelFa: "DNS برای کاربران (آدرس‌های IP، جدا با ویرگول)", Type: "text", Advanced: true}
 	fOvpnIPv6  = Field{Key: OvpnIPv6, Label: "Keep IPv6 inside the VPN (without it, a device that has IPv6 opens IPv6 sites outside the VPN; a router or Linux device whose IPv6 is switched off cannot connect while this is on)", LabelFa: "IPv6 هم داخل VPN بماند (بدون آن، دستگاهی که IPv6 دارد سایت‌های IPv6 را بیرون از VPN باز می‌کند؛ روتر یا لینوکسی که IPv6 آن خاموش است، تا وقتی این روشن است وصل نمی‌شود)", Type: "bool", On: true}
-	fAWGI1     = Field{Key: "i1", Label: "I1 signature packet (client side, optional)", LabelFa: "بستهٔ امضای I1 (سمت کاربر، اختیاری)", Type: "text", Advanced: true}
+	fAWGI1     = Field{Key: "i1", Label: "I1 signature packet (client side, optional)", LabelFa: "بسته امضای I1 (سمت کاربر، اختیاری)", Type: "text", Advanced: true}
 	fHeld      = Field{Key: PlainHeld, Label: "Keep it to yourself: users do not get it (nothing on it is encrypted, so everyone on the way reads the name, the password and the sites)", LabelFa: "فقط برای خودتان بماند و به کاربران داده نشود (چیزی در آن رمز نمی‌شود، پس هر کسی سر راه نام، رمز و سایت‌ها را می‌خواند)", Type: "bool", On: true}
 	fSSHPub    = Field{Key: "hostKeyPub", Label: "Host key (apps pin it; it is made once, from the private key below)", LabelFa: "کلید میزبان (برنامه‌ها آن را ثابت نگه می‌دارند؛ یک بار از کلید خصوصی زیر ساخته می‌شود)", Type: "text", Advanced: true}
 	fSSHKey    = Field{Key: "hostKey", Label: "Host private key (clear it to make a new one; users then update their links)", LabelFa: "کلید خصوصی میزبان (برای ساخت کلید تازه خالی‌اش کنید؛ آن‌وقت کاربران لینکشان را به‌روز کنند)", Type: "secret", Advanced: true}
@@ -137,7 +137,7 @@ var presets = []*Preset{
 	{ID: "vless-reality-universal", Name: "VLESS · Reality · Vision (universal)", Engine: "singbox", Group: "reality", Network: "tcp", DefaultPort: 443,
 		Security: "reality", Status: "ready", Recommended: true, Looks: LooksWeb, proto: "vless", transport: "raw", flow: "xtls-rprx-vision",
 		Desc:   "Reality on the sing-box engine: works with Xray apps (v2rayNG, Happ, Streisand) and sing-box apps (Hiddify, NekoBox, Karing).",
-		DescFa: "Reality روی هستهٔ sing-box: هم با برنامه‌های Xray (v2rayNG، Happ، Streisand) کار می‌کند هم با برنامه‌های sing-box (Hiddify، NekoBox، Karing).",
+		DescFa: "Reality روی هسته sing-box: هم با برنامه‌های Xray (v2rayNG، Happ، Streisand) کار می‌کند هم با برنامه‌های sing-box (Hiddify، NekoBox، Karing).",
 		Fields: []Field{fSelfSite, fSNI, fTarget, fFP, fShortID, fPub, fPriv}},
 	{ID: "vless-reality-xhttp", Name: "VLESS · Reality · XHTTP", Engine: "xray", Group: "reality", Network: "tcp", DefaultPort: 8443,
 		Security: "reality", Status: "ready", Recommended: true, Looks: LooksWeb, proto: "vless", transport: "xhttp",
@@ -157,16 +157,16 @@ var presets = []*Preset{
 	{ID: "vless-xhttp-tls", Name: "VLESS · XHTTP · TLS", Engine: "xray", Group: "cdn", Network: "tcp", DefaultPort: 2053,
 		Security: "tls", NeedsDomain: true, Status: "ready", Recommended: true, Looks: LooksWeb, proto: "vless", transport: "xhttp", Content: ReadByCDN,
 		Desc:   "Works behind Cloudflare and other CDNs. Best CDN option.",
-		DescFa: "پشت Cloudflare و CDNها کار می‌کند. بهترین گزینهٔ CDN.",
+		DescFa: "پشت Cloudflare و CDNها کار می‌کند. بهترین گزینه CDN.",
 		Fields: []Field{fSNI, fPath, fXMode, fHost, fAddress, fFP}},
 	{ID: SealedCDN, Name: "VLESS Encryption · XHTTP · TLS", Engine: "xray", Group: "cdn", Network: "tcp", DefaultPort: 2053,
 		Security: "tls", NeedsDomain: true, Status: "ready", Looks: LooksWeb, proto: "vless", transport: "xhttp",
 		Desc:   "XHTTP behind a CDN that cannot read it: also encrypted from the app to your server (ML-KEM-768 with X25519). For v2rayNG, v2rayN, Happ and Hiddify 5.6 or newer; other apps do not get it.",
-		DescFa: "XHTTP پشت CDN، طوری که خود CDN هم نمی‌تواند آن را بخواند: از برنامه تا سرور شما جداگانه رمز می‌شود (ML-KEM-768 با X25519). برای v2rayNG، v2rayN، Happ و Hiddify نسخهٔ 5.6 به بعد؛ به برنامه‌های دیگر داده نمی‌شود.",
+		DescFa: "XHTTP پشت CDN، طوری که خود CDN هم نمی‌تواند آن را بخواند: از برنامه تا سرور شما جداگانه رمز می‌شود (ML-KEM-768 با X25519). برای v2rayNG، v2rayN، Happ و Hiddify نسخه 5.6 به بعد؛ به برنامه‌های دیگر داده نمی‌شود.",
 		Fields: []Field{fSNI, fPath, fXMode, fHost, fAddress, fFP}},
 	{ID: "vless-ws-tls", Name: "VLESS · WebSocket · TLS", Engine: "xray", Group: "cdn", Network: "tcp", DefaultPort: 2087,
 		Security: "tls", NeedsDomain: true, Status: "ready", Looks: LooksWeb, proto: "vless", transport: "ws", Content: ReadByCDN,
-		Desc: "Classic CDN setup supported by every client.", DescFa: "چیدمان کلاسیک CDN، سازگار با همهٔ کلاینت‌ها.",
+		Desc: "Classic CDN setup supported by every client.", DescFa: "چیدمان کلاسیک CDN، سازگار با همه کلاینت‌ها.",
 		Fields: []Field{fSNI, fPath, fHost, fAddress, fFP}},
 	{ID: "vless-httpupgrade-tls", Name: "VLESS · HTTPUpgrade · TLS", Engine: "xray", Group: "cdn", Network: "tcp", DefaultPort: 2083,
 		Security: "tls", NeedsDomain: true, Status: "ready", Looks: LooksWeb, proto: "vless", transport: "httpupgrade", Content: ReadByCDN,
@@ -231,7 +231,7 @@ var presets = []*Preset{
 		Fields: []Field{fHandshake}},
 	{ID: "naive", Name: "NaiveProxy", Engine: "singbox", Group: "classic", Network: "tcp", DefaultPort: 4448,
 		Security: "tls", NeedsDomain: true, Status: "ready", Looks: LooksWeb, proto: "naive",
-		Desc: "Chrome's own network stack; needs a real domain.", DescFa: "پشتهٔ شبکهٔ خود Chrome؛ دامنهٔ واقعی لازم دارد.",
+		Desc: "Chrome's own network stack; needs a real domain.", DescFa: "پشته شبکه خود Chrome؛ دامنه واقعی لازم دارد.",
 		Fields: []Field{fSNI}},
 
 	// ------------------------------------------------------------ classic
@@ -252,27 +252,27 @@ var presets = []*Preset{
 	{ID: "vless-xicmp", Name: "VLESS · xICMP (ping tunnel)", Engine: "xray", Group: "udp", Network: "udp", DefaultPort: 0,
 		Security: "none", Status: "beta", Looks: LooksOdd, proto: "vless", transport: "xicmp",
 		Desc:   "For networks where only ping still works: traffic hidden in ordinary ICMP echo (ping) packets to this server. No domain and no port; slow. One per server; Xray-based apps with Xray 26.3 or newer.",
-		DescFa: "برای شبکه‌هایی که فقط پینگ هنوز کار می‌کند: ترافیک داخل بسته‌های معمولی پینگ (ICMP echo) به این سرور پنهان می‌شود. دامنه و پورت لازم ندارد؛ کند است. هر سرور یکی؛ برای برنامه‌های مبتنی بر Xray با هستهٔ ۲۶٫۳ یا جدیدتر.",
+		DescFa: "برای شبکه‌هایی که فقط پینگ هنوز کار می‌کند: ترافیک داخل بسته‌های معمولی پینگ (ICMP echo) به این سرور پنهان می‌شود. دامنه و پورت لازم ندارد؛ کند است. هر سرور یکی؛ برای برنامه‌های مبتنی بر Xray با هسته ۲۶٫۳ یا جدیدتر.",
 		Fields: []Field{fICMPDgram}},
 	{ID: "dnstt", Name: "dnstt (DNS tunnel)", Engine: "dnstt", Group: "udp", Network: "udp", DefaultPort: 53,
 		Security: "none", Status: "beta", Looks: LooksOdd, proto: "dnstt",
 		Desc:   "The best-known DNS tunnel, for internet shutdowns: traffic hidden in DNS queries through public resolvers, encrypted to this server's key. For SlipNet (Android) and DNSTT.XYZ (Android, desktop) and other dnstt apps. Needs its own tunnel domain whose NS record points to this server; it can share port 53 with XDNS and Slipstream.",
-		DescFa: "شناخته‌شده‌ترین تونل DNS، برای قطعی اینترنت: ترافیک داخل درخواست‌های DNS پنهان می‌شود و از DNSهای عمومی رد می‌شود، با رمزنگاری روی کلید همین سرور. برای SlipNet (اندروید)، DNSTT.XYZ (اندروید و دسکتاپ) و برنامه‌های دیگر dnstt. یک دامنهٔ تونل جدا لازم دارد که رکورد NS آن به این سرور اشاره کند؛ می‌تواند پورت ۵۳ را با XDNS و Slipstream شریک شود.",
+		DescFa: "شناخته‌شده‌ترین تونل DNS، برای قطعی اینترنت: ترافیک داخل درخواست‌های DNS پنهان می‌شود و از DNSهای عمومی رد می‌شود، با رمزنگاری روی کلید همین سرور. برای SlipNet (اندروید)، DNSTT.XYZ (اندروید و دسکتاپ) و برنامه‌های دیگر dnstt. یک دامنه تونل جدا لازم دارد که رکورد NS آن به این سرور اشاره کند؛ می‌تواند پورت ۵۳ را با XDNS و Slipstream شریک شود.",
 		Fields: []Field{fXDNS, fResolver, fSignIn, fTunnelPub, fPriv}},
 	{ID: "slipstream", Name: "Slipstream (DNS tunnel · QUIC)", Engine: "slipstream", Group: "udp", Network: "udp", DefaultPort: 53,
 		Security: "none", Status: "beta", Content: ReadByPoser, Looks: LooksOdd, proto: "slipstream",
 		Desc:   "A faster DNS tunnel for shutdowns: QUIC inside DNS queries, often several times faster than dnstt. For SlipNet and DNSTT.XYZ. Needs its own tunnel domain whose NS record points to this server; it can share port 53 with XDNS and dnstt. One per server; the apps do not verify the server's certificate.",
-		DescFa: "تونل DNS سریع‌تر برای قطعی: QUIC داخل درخواست‌های DNS، اغلب چند برابر سریع‌تر از dnstt. برای SlipNet و DNSTT.XYZ. یک دامنهٔ تونل جدا لازم دارد که رکورد NS آن به این سرور اشاره کند؛ می‌تواند پورت ۵۳ را با XDNS و dnstt شریک شود. هر سرور یکی؛ برنامه‌ها گواهی سرور را بررسی نمی‌کنند.",
+		DescFa: "تونل DNS سریع‌تر برای قطعی: QUIC داخل درخواست‌های DNS، اغلب چند برابر سریع‌تر از dnstt. برای SlipNet و DNSTT.XYZ. یک دامنه تونل جدا لازم دارد که رکورد NS آن به این سرور اشاره کند؛ می‌تواند پورت ۵۳ را با XDNS و dnstt شریک شود. هر سرور یکی؛ برنامه‌ها گواهی سرور را بررسی نمی‌کنند.",
 		Fields: []Field{fXDNS, fResolver, fSignIn}},
 	{ID: "vaydns", Name: "VayDNS (DNS tunnel)", Engine: "vaydns", Group: "udp", Network: "udp", DefaultPort: 53,
 		Security: "none", Status: "beta", Looks: LooksOdd, proto: "vaydns",
 		Desc:   "A newer dnstt: smaller queries (more data in each), answers in a record type of your choice, the same key and sign-in. For SlipNet (Android). Needs its own tunnel domain (an NS record that points to this server); one per server.",
-		DescFa: "نسخهٔ تازه‌تر dnstt: درخواست‌های کوچک‌تر (دادهٔ بیشتر در هر کدام)، پاسخ با نوع رکوردی که انتخاب می‌کنید، همان کلید و ورود. برای SlipNet (اندروید). دامنهٔ تونل خودش را لازم دارد (رکورد NS که به این سرور اشاره کند)؛ یکی در هر سرور.",
+		DescFa: "نسخه تازه‌تر dnstt: درخواست‌های کوچک‌تر (داده بیشتر در هر کدام)، پاسخ با نوع رکوردی که انتخاب می‌کنید، همان کلید و ورود. برای SlipNet (اندروید). دامنه تونل خودش را لازم دارد (رکورد NS که به این سرور اشاره کند)؛ یکی در هر سرور.",
 		Fields: []Field{fXDNS, fResolver, fSignIn, fRecord, fTunnelPub, fPriv}},
 	{ID: "mtproto", Name: "MTProto · Telegram proxy", Engine: "mtg", Group: "classic", Network: "tcp", DefaultPort: 443,
 		Security: "faketls", Status: "ready", Looks: LooksWeb, proto: "mtproto",
 		Desc:   "A proxy inside Telegram itself: users add it with one tap, no VPN app needed. It looks like an HTTPS visit to the site you choose, and can share port 443. One per server; one link for everyone, so usage is not counted per user.",
-		DescFa: "پراکسی داخل خود تلگرام: کاربر با یک لمس اضافه‌اش می‌کند و برنامهٔ VPN لازم نیست. شبیه بازدید HTTPS از سایتی است که انتخاب می‌کنید و می‌تواند پورت ۴۴۳ را شریک شود. هر سرور یکی؛ یک لینک برای همه، پس مصرف هر کاربر جدا شمرده نمی‌شود.",
+		DescFa: "پراکسی داخل خود تلگرام: کاربر با یک لمس اضافه‌اش می‌کند و برنامه VPN لازم نیست. شبیه بازدید HTTPS از سایتی است که انتخاب می‌کنید و می‌تواند پورت ۴۴۳ را شریک شود. هر سرور یکی؛ یک لینک برای همه، پس مصرف هر کاربر جدا شمرده نمی‌شود.",
 		Fields: []Field{fFakeTLS}},
 	{ID: "trusttunnel", Name: "TrustTunnel", Engine: "trusttunnel", Group: "classic", Network: "tcp", DefaultPort: 8443,
 		Security: "tls", Status: "ready", Looks: LooksWeb, proto: "trusttunnel", alsoUDP: true,
@@ -282,12 +282,12 @@ var presets = []*Preset{
 	{ID: "masque", Name: "MASQUE · CONNECT-IP", Engine: "xray", Group: "classic", Network: "tcp", DefaultPort: 9443,
 		Security: "tls", Status: "beta", Looks: LooksWeb, proto: "masque", transport: "masque", alsoUDP: true,
 		Desc:   "The IETF standard for a VPN inside HTTP (RFC 9484), served by Xray 26.9.30 or newer: an IP tunnel in HTTP/3 (QUIC) or HTTP/2 that looks like an ordinary HTTPS site. Each user signs in with their own name and password; usage per user. Experimental, and few apps have it yet: v2rayNG 2.4 (link) and v2rayN 8.0 (details typed in, or the Xray JSON subscription). TCP and UDP on its port; not in Clash or sing-box profiles. For users to connect to: the WARP exit over MASQUE (Routing) is a separate thing.",
-		DescFa: "استاندارد IETF برای VPN داخل HTTP (RFC 9484) که Xray از نسخهٔ ۲۶٫۹٫۳۰ آن را دارد: تونل IP داخل HTTP/3 (QUIC) یا HTTP/2 که شبیه یک سایت HTTPS معمولی است. هر کاربر با نام و رمز خودش وارد می‌شود و مصرفش جدا شمرده می‌شود. آزمایشی است و هنوز برنامه‌های کمی آن را دارند: v2rayNG از ۲٫۴ (با لینک) و v2rayN از ۸٫۰ (با واردکردن دستی مشخصات، یا اشتراک Xray JSON). روی پورتش هم TCP و هم UDP دارد؛ در پروفایل‌های Clash و sing-box نیست. این برای اتصال کاربران است و با خروجی WARP روی MASQUE (در مسیریابی) فرق دارد.",
+		DescFa: "استاندارد IETF برای VPN داخل HTTP (RFC 9484) که Xray از نسخه ۲۶٫۹٫۳۰ آن را دارد: تونل IP داخل HTTP/3 (QUIC) یا HTTP/2 که شبیه یک سایت HTTPS معمولی است. هر کاربر با نام و رمز خودش وارد می‌شود و مصرفش جدا شمرده می‌شود. آزمایشی است و هنوز برنامه‌های کمی آن را دارند: v2rayNG از ۲٫۴ (با لینک) و v2rayN از ۸٫۰ (با واردکردن دستی مشخصات، یا اشتراک Xray JSON). روی پورتش هم TCP و هم UDP دارد؛ در پروفایل‌های Clash و sing-box نیست. این برای اتصال کاربران است و با خروجی WARP روی MASQUE (در مسیریابی) فرق دارد.",
 		Fields: []Field{fSNI, fMQProto, fMQPath, fFP}},
 	{ID: "ssh", Name: "SSH", Engine: "ssh", Group: "classic", Network: "tcp", DefaultPort: 2222,
 		Security: "none", Status: "ready", Looks: LooksVPN, proto: "ssh",
 		Desc:   "Port forwarding over SSH, built into Dunvex. It looks like an ordinary server login and often keeps its speed where TLS-based protocols are slowed down. Each user signs in with their name and password; the links pin the server's host key. For the Hiddify app (ssh:// link or the subscription; UDP too), SlipNet (its own link), Clash.Meta and sing-box apps, and NetMod, HTTP Injector or any SSH tunnel app with the details typed in. One per server, on its own port (22 is the server's own SSH).",
-		DescFa: "فوروارد پورت روی SSH، داخل خود Dunvex. شبیه ورود معمولی به یک سرور است و اغلب جایی که پروتکل‌های مبتنی بر TLS کند می‌شوند سرعتش را نگه می‌دارد. هر کاربر با نام و رمز خودش وارد می‌شود و کلید میزبان سرور در لینک‌ها ثابت است. برای برنامهٔ Hiddify (لینک ssh:// یا لینک اشتراک؛ UDP هم)، SlipNet (لینک خودش)، برنامه‌های Clash.Meta و sing-box، و NetMod، HTTP Injector یا هر برنامهٔ تونل SSH با واردکردن دستی مشخصات. هر سرور یکی، روی پورت خودش (پورت ۲۲ مال SSH خود سرور است).",
+		DescFa: "فوروارد پورت روی SSH، داخل خود Dunvex. شبیه ورود معمولی به یک سرور است و اغلب جایی که پروتکل‌های مبتنی بر TLS کند می‌شوند سرعتش را نگه می‌دارد. هر کاربر با نام و رمز خودش وارد می‌شود و کلید میزبان سرور در لینک‌ها ثابت است. برای برنامه Hiddify (لینک ssh:// یا لینک اشتراک؛ UDP هم)، SlipNet (لینک خودش)، برنامه‌های Clash.Meta و sing-box، و NetMod، HTTP Injector یا هر برنامه تونل SSH با واردکردن دستی مشخصات. هر سرور یکی، روی پورت خودش (پورت ۲۲ مال SSH خود سرور است).",
 		Fields: []Field{fSSHPub, fSSHKey}},
 	{ID: "mieru", Name: "Mieru", Engine: "mita", Group: "classic", Network: "tcp", DefaultPort: 0,
 		Security: "none", Status: "ready", Looks: LooksOdd, proto: "mieru",

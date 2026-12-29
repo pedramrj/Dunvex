@@ -276,7 +276,7 @@ var subApps = []*subApp{
 			"android": "https://sing-box.sagernet.org/clients/android/"},
 		Kinds: opensKinds("reality vless trojan vmess hy2 hy2gecko@1.14.0 tuic wg anytls shadowtls naive ss2022 ss ssh socks http ovpn@1.14.0",
 			"reality-xray xhttp vlessenc kcp mieru tt"),
-		Note: [2]string{"نسخهٔ رسمی آیفون فعلاً فقط از TestFlight به‌روز می‌شود.", "On iPhone the official app updates only through TestFlight for now."}},
+		Note: [2]string{"نسخه رسمی آیفون فعلاً فقط از TestFlight به‌روز می‌شود.", "On iPhone the official app updates only through TestFlight for now."}},
 	{ID: "v2rayng", Name: "v2rayNG", Mark: "vN", Tint: "#4361d6", Format: "links",
 		Scheme: func(sub, n string) string { return "v2rayng://install-config?url=" + qv(sub) + "#" + url.PathEscape(n) },
 		Get:    map[string]string{"android": "https://github.com/2dust/v2rayNG/releases/latest"},

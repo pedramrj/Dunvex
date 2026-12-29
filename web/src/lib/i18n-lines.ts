@@ -11,8 +11,8 @@ export const linesFa = {
   pcOnOffAria: "روشن یا خاموش کردن \u2068{name}\u2069",
   pcAdded: "\u2068{name}\u2069 روی پورت {port} اضافه شد",
   pcAddedNoPort: "\u2068{name}\u2069 اضافه شد",
-  pcNeedsTunnel: "دامنهٔ تونل لازم دارد",
-  pcDomainFirst: "اول دامنهٔ سرور را بدهید",
+  pcNeedsTunnel: "دامنه تونل لازم دارد",
+  pcDomainFirst: "اول دامنه سرور را بدهید",
   // the Add protocol sheet: what each line is for, in a sentence
   lineWhy_reality: "دامنه لازم ندارد و برای سانسور شبیه بازدید از یک سایت واقعی است؛ برای بیشتر کاربران اولین انتخاب.",
   lineWhy_cdn: "از پشت Cloudflare یا CDN دیگری به سرور می‌رسد، پس آی‌پی سرور پنهان می‌ماند و وقتی آی‌پی بسته شود هم کار می‌کند. دامنه لازم دارد.",
@@ -27,7 +27,7 @@ export const linesFa = {
   asNameHint: "نامی که کاربران در برنامه‌هایشان می‌بینند؛ خالی: نام پروتکل.",
   asRequired: "لازم",
   asFillFirst: "اول «{field}» را بنویسید",
-  asNoDomain: "این پروتکل دامنهٔ سرور را لازم دارد و این سرور هنوز دامنه ندارد.",
+  asNoDomain: "این پروتکل دامنه سرور را لازم دارد و این سرور هنوز دامنه ندارد.",
 };
 
 export const linesEn: Record<keyof typeof linesFa, string> = {

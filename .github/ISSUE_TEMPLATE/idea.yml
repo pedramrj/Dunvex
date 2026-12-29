@@ -11,7 +11,7 @@ body:
   - type: textarea
     id: idea
     attributes:
-      label: Your idea / ایدهٔ شما
+      label: Your idea / ایده شما
       description: What Dunvex should do. / Dunvex چه کاری بکند.
     validations:
       required: true
@@ -27,5 +27,5 @@ body:
   - type: input
     id: version
     attributes:
-      label: Dunvex version / نسخهٔ Dunvex
+      label: Dunvex version / نسخه Dunvex
       placeholder: v1.44.2

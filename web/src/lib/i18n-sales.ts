@@ -2,8 +2,8 @@
 // spreads them into both dictionaries); English must have every Persian key.
 
 export const salesFa = {
-  shSearch: "کد سفارش، خریدار، پلن یا شمارهٔ پیگیری",
-  shPeriodAll: "همهٔ زمان‌ها",
+  shSearch: "کد سفارش، خریدار، پلن یا شماره پیگیری",
+  shPeriodAll: "همه زمان‌ها",
   shPeriodToday: "امروز",
   shPeriod7: "۷ روز",
   shPeriod30: "۳۰ روز",
@@ -16,7 +16,7 @@ export const salesFa = {
   shFromWallets: "از کیف پول نماینده‌ها",
   shUndelivered: "{n} پرداخت‌شده هنوز اعمال نشده",
   shExportPage: "خروجی همین صفحه ({n})",
-  shExportAll: "خروجی همهٔ {n} مورد",
+  shExportAll: "خروجی همه {n} مورد",
   shExportHint: "«همین صفحه» فقط ردیف‌های بازشده را می‌دهد؛ «همه» تمام سفارش‌های این فیلتر را از سرور می‌گیرد.",
   shStale: "به‌روز نشد ({err})؛ آنچه می‌بینید آخرین داده‌ای است که رسید.",
   shRetry: "دوباره",

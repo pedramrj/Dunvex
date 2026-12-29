@@ -79,7 +79,7 @@ var noticeDefaults = map[string]noticeWording{
 		}},
 	"update": {Priority: store.NoticeNormal, Fields: []string{"{version}"},
 		Title: store.Texts{
-			"fa": "نسخهٔ تازهٔ Dunvex آمده است",
+			"fa": "نسخه تازه Dunvex آمده است",
 			"en": "A new version of Dunvex is out",
 			"zh": "Dunvex 新版本已发布",
 			"ru": "Вышла новая версия Dunvex",
@@ -90,7 +90,7 @@ var noticeDefaults = map[string]noticeWording{
 			"tk": "Dunvex-iň täze wersiýasy çykdy",
 		},
 		Body: store.Texts{
-			"fa": "نسخهٔ {version} آمادهٔ نصب است.",
+			"fa": "نسخه {version} آماده نصب است.",
 			"en": "Version {version} is ready to install.",
 			"zh": "{version} 版现可安装。",
 			"ru": "Версия {version} готова к установке.",
@@ -113,7 +113,7 @@ var noticeDefaults = map[string]noticeWording{
 			"tk": "Internet öçürildi: 🆘 konfigurasiýalary taýýar",
 		},
 		Body: store.Texts{
-			"fa": "رلهٔ {relay} به حالت قطعی رفت. اگر وصل نمی‌شوید، کانفیگ‌های 🆘 را بزنید.",
+			"fa": "رله {relay} به حالت قطعی رفت. اگر وصل نمی‌شوید، کانفیگ‌های 🆘 را بزنید.",
 			"en": "The {relay} relay switched to shutdown mode. If you cannot connect, use the 🆘 configs.",
 			"zh": "中继 {relay} 已切换到断网模式。如果无法连接，请使用 🆘 配置。",
 			"ru": "Ретранслятор {relay} перешёл в режим отключения. Если не удаётся подключиться, используйте конфигурации 🆘.",

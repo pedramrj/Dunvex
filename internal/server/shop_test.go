@@ -179,7 +179,7 @@ func TestShopEndToEnd(t *testing.T) {
 	}
 	_, _, page = shopGet(t, orderPage)
 	u, _ := st.UserByName("sara")
-	if u == nil || !strings.Contains(page, "/sub/"+u.SubToken) || !strings.Contains(page, "پرداخت تأیید شد") {
+	if u == nil || !strings.Contains(page, "/sub/"+u.SubToken) || !strings.Contains(page, "پرداخت تایید شد") {
 		t.Fatal("the paid order page has no subscription link")
 	}
 

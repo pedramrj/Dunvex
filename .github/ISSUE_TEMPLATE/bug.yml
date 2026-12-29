@@ -11,7 +11,7 @@ body:
 
         ممنون که وقت گذاشتید. این گزارش به سازندگان Dunvex می‌رسد. فارسی یا انگلیسی، هر کدام برایتان راحت‌تر است بنویسید.
 
-        **این صفحه عمومی است.** رمزها، لینک‌های اشتراک، توکن‌ها، آی‌پی‌ها، دامنه‌ها و نام کاربرانتان را ننویسید. مشکل امنیتی را اینجا ننویسید؛ آن را محرمانه از صفحهٔ [Security](https://github.com/pedramrj/Dunvex/security) گزارش کنید.
+        **این صفحه عمومی است.** رمزها، لینک‌های اشتراک، توکن‌ها، آی‌پی‌ها، دامنه‌ها و نام کاربرانتان را ننویسید. مشکل امنیتی را اینجا ننویسید؛ آن را محرمانه از صفحه [Security](https://github.com/pedramrj/Dunvex/security) گزارش کنید.
   - type: textarea
     id: what
     attributes:
@@ -38,7 +38,7 @@ body:
       label: Where is the problem? / مشکل کجاست؟
       options:
         - The admin panel / پنل مدیریت
-        - The users' subscription page / صفحهٔ اشتراک کاربران
+        - The users' subscription page / صفحه اشتراک کاربران
         - Connecting from an app / وصل شدن از یک برنامه
         - The Telegram bot / ربات تلگرام
         - Install, update or backup / نصب، به‌روزرسانی یا پشتیبان
@@ -48,8 +48,8 @@ body:
   - type: input
     id: version
     attributes:
-      label: Dunvex version / نسخهٔ Dunvex
-      description: At the foot of every page of the panel. / پایین هر صفحهٔ پنل.
+      label: Dunvex version / نسخه Dunvex
+      description: At the foot of every page of the panel. / پایین هر صفحه پنل.
       placeholder: v1.44.2
     validations:
       required: true
