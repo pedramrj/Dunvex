@@ -7,6 +7,7 @@ package server
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"strings"
 	"sync"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/pedramrj/dunvex/internal/backup"
 	"github.com/pedramrj/dunvex/internal/coremgr"
+	"github.com/pedramrj/dunvex/internal/release"
 	"github.com/pedramrj/dunvex/internal/store"
 )
 
@@ -48,11 +50,14 @@ func (s *Server) latestRelease(wait bool) (tag string, checked int64, errMsg str
 			c.mu.Lock()
 			defer c.mu.Unlock()
 			c.busy, c.checked = false, time.Now()
-			if err != nil {
+			switch {
+			case errors.Is(err, release.ErrUnsigned): // not there yet, or taken back
+				c.tag, c.err = s.Version, ""
+			case err != nil:
 				c.err = err.Error()
-				return
+			default:
+				c.tag, c.err = t, ""
 			}
-			c.tag, c.err = t, ""
 		}()
 		if wait {
 			c.mu.Unlock()

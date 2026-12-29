@@ -1,8 +1,8 @@
 package node
 
 import (
-	"context"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -11,48 +11,29 @@ import (
 	"log"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"strings"
 	"time"
 
 	"github.com/pedramrj/dunvex/internal/coremgr"
+	"github.com/pedramrj/dunvex/internal/release"
 	"github.com/pedramrj/dunvex/internal/selfupdate"
 )
 
 // MaxBinary caps an uploaded Dunvex binary.
 const MaxBinary = 200 << 20
 
-var versionRe = regexp.MustCompile(`Dunvex (v?[0-9][0-9A-Za-z.\-+]*|dev)`)
-
-// binaryVersion runs a candidate binary's "version" command and reads the
-// version it prints: a file that does not run on this server never replaces
-// the running one.
-func binaryVersion(path string) (string, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-	defer cancel()
-	out, err := exec.CommandContext(ctx, path, "version").CombinedOutput()
-	if err != nil {
-		return "", fmt.Errorf("the new binary does not run on this server: %v %s", err, strings.TrimSpace(string(out)))
-	}
-	m := versionRe.FindStringSubmatch(string(out))
-	if m == nil {
-		return "", fmt.Errorf("the new binary is not Dunvex (%q)", strings.TrimSpace(string(out)))
-	}
-	return m[1], nil
-}
-
 // update replaces this node's Dunvex with the panel's: either the binary the
 // panel sends (when it runs on the same system), or the release the panel
-// names, from GitHub. The node checks that the new binary runs and is the
-// version asked for, swaps it in, and restarts.
+// names, from GitHub. The node checks that it is a signed release (genuine),
+// that it runs and is the version asked for, swaps it in, and restarts.
 func (a *Agent) update(w http.ResponseWriter, r *http.Request) {
 	a.upd.Lock()
 	defer a.upd.Unlock()
 	want := strings.TrimSpace(r.Header.Get("X-Dunvex-Version"))
 	var data []byte
+	var list *release.List
 	if strings.HasPrefix(r.Header.Get("Content-Type"), "application/octet-stream") {
 		b, err := io.ReadAll(io.LimitReader(r.Body, MaxBinary+1))
 		if err != nil {
@@ -69,6 +50,14 @@ func (a *Agent) update(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		data = b
+		if h := r.Header.Get("X-Dunvex-List"); h != "" {
+			raw, _ := base64.StdEncoding.DecodeString(h)
+			sig, _ := base64.StdEncoding.DecodeString(r.Header.Get("X-Dunvex-Signature"))
+			if list, err = release.Open(raw, sig); err != nil {
+				reply(w, http.StatusUnprocessableEntity, map[string]string{"error": err.Error()})
+				return
+			}
+		}
 	} else {
 		var in struct {
 			Version string `json:"version"`
@@ -83,12 +72,16 @@ func (a *Agent) update(w http.ResponseWriter, r *http.Request) {
 		if download == nil {
 			download = coremgr.DunvexBinary
 		}
-		b, err := download(want)
+		b, l, err := download(want)
 		if err != nil {
 			reply(w, http.StatusBadGateway, map[string]string{"error": "could not download Dunvex " + want + ": " + err.Error()})
 			return
 		}
-		data = b
+		data, list = b, l
+	}
+	if err := a.genuine(list, want, data); err != nil {
+		reply(w, http.StatusUnprocessableEntity, map[string]string{"error": err.Error()})
+		return
 	}
 	got, err := a.install(data, want)
 	if err != nil {
@@ -101,6 +94,24 @@ func (a *Agent) update(w http.ResponseWriter, r *http.Request) {
 	if a.Restart != nil {
 		go func() { time.Sleep(time.Second); a.Restart() }()
 	}
+}
+
+// genuine says whether this server may install a program: a signed release of
+// the version asked for, and never one older than it runs. A development build
+// takes what its panel sends.
+func (a *Agent) genuine(l *release.List, want string, bin []byte) error {
+	switch {
+	case !release.IsRelease(a.Version):
+		return nil
+	case l == nil:
+		return errors.New("no signed list came with " + want + ": this server installs signed releases only")
+	case l.Version != want:
+		return fmt.Errorf("the signed list is that of %s, not of %s", l.Version, want)
+	}
+	if err := l.Follows(a.Version); err != nil {
+		return err
+	}
+	return l.Check(release.Program(runtime.GOOS, runtime.GOARCH), bin)
 }
 
 // install writes the binary next to the running one, checks it and swaps it in.
@@ -122,7 +133,7 @@ func (a *Agent) install(data []byte, want string) (string, error) {
 	}
 	check := a.CheckBinary
 	if check == nil {
-		check = binaryVersion
+		check = coremgr.ProgramVersion
 	}
 	got, err := check(tmp)
 	if err != nil {

@@ -83,7 +83,8 @@ func main() {
 		cmd, args = args[0], args[1:]
 	}
 	var err error
-	coremgr.Running = Version      // the rollback marker names the version an update came from
+	coremgr.Running = Version // no update brings an older one
+	coremgr.Lists = filepath.Join(home, "releases")
 	notice.Version = Version       // the blocked, plan-ended and warning pages sign with it
 	engine.SetCoreVersion(Version) // Dunvex Core's engines report the app version
 	store.Release = Version        // a backup says which version made it

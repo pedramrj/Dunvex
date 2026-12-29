@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,6 +14,8 @@ import (
 	"net/http"
 	"strconv"
 	"time"
+
+	"github.com/pedramrj/dunvex/internal/release"
 )
 
 func hostPort(host string, port int) string { return net.JoinHostPort(host, strconv.Itoa(port)) }
@@ -116,8 +119,9 @@ func (c *Client) Push(ctx context.Context, s State) (Status, error) {
 }
 
 // Update sends the node a Dunvex binary (bin, with its SHA-256) or, with bin
-// nil, the release version it downloads itself. The node restarts afterwards.
-func (c *Client) Update(ctx context.Context, bin []byte, sum, version string) (string, error) {
+// nil, the release version it downloads itself. The signed list of the release
+// goes along: the node looks at the signature itself. It restarts afterwards.
+func (c *Client) Update(ctx context.Context, bin []byte, sum, version string, l *release.List) (string, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://"+c.Addr+"/update", nil)
 	if err != nil {
 		return "", err
@@ -128,6 +132,11 @@ func (c *Client) Update(ctx context.Context, bin []byte, sum, version string) (s
 		req.Header.Set("Content-Type", "application/octet-stream")
 		req.Header.Set("X-Dunvex-SHA256", sum)
 		req.Header.Set("X-Dunvex-Version", version)
+		if l != nil {
+			list, sig := l.Raw()
+			req.Header.Set("X-Dunvex-List", base64.StdEncoding.EncodeToString(list))
+			req.Header.Set("X-Dunvex-Signature", base64.StdEncoding.EncodeToString(sig))
+		}
 	} else {
 		b, _ := json.Marshal(map[string]string{"version": version})
 		req.Body = io.NopCloser(bytes.NewReader(b))

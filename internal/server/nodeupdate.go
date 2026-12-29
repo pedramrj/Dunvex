@@ -9,13 +9,14 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"strconv"
 	"strings"
 	"time"
 
 	"github.com/pedramrj/dunvex/internal/cdn"
+	"github.com/pedramrj/dunvex/internal/coremgr"
 	"github.com/pedramrj/dunvex/internal/node"
 	"github.com/pedramrj/dunvex/internal/protocol"
+	"github.com/pedramrj/dunvex/internal/release"
 	"github.com/pedramrj/dunvex/internal/store"
 )
 
@@ -96,47 +97,7 @@ var updateReasons = map[string]string{
 
 // compareVersions compares "v1.17.0"-style versions (-1, 0, 1); anything
 // else (a development build) counts as older than a release.
-func compareVersions(a, b string) int {
-	pa, oka := parseVersion(a)
-	pb, okb := parseVersion(b)
-	switch {
-	case !oka && !okb:
-		return 0
-	case !oka:
-		return -1
-	case !okb:
-		return 1
-	}
-	for i := 0; i < 3; i++ {
-		if pa[i] != pb[i] {
-			if pa[i] < pb[i] {
-				return -1
-			}
-			return 1
-		}
-	}
-	return 0
-}
-
-func parseVersion(v string) ([3]int, bool) {
-	var out [3]int
-	v = strings.TrimPrefix(v, "v")
-	if i := strings.IndexAny(v, "-+"); i >= 0 {
-		v = v[:i]
-	}
-	parts := strings.Split(v, ".")
-	if len(parts) != 3 {
-		return out, false
-	}
-	for i, p := range parts {
-		n, err := strconv.Atoi(p)
-		if err != nil {
-			return out, false
-		}
-		out[i] = n
-	}
-	return out, true
-}
+func compareVersions(a, b string) int { return release.Compare(a, b) }
 
 // selfBinary is the panel's own executable and its SHA-256.
 func (s *Server) selfBinary() ([]byte, string, error) {
@@ -157,6 +118,19 @@ func (s *Server) selfBinary() ([]byte, string, error) {
 	}
 	sum := sha256.Sum256(b)
 	return b, hex.EncodeToString(sum[:]), nil
+}
+
+// signedList is the signed list of the version this panel runs, kept since its
+// own update or fetched now. A development build has none.
+func (s *Server) signedList() (*release.List, error) {
+	if !release.IsRelease(s.Version) {
+		return nil, nil
+	}
+	r, err := coremgr.Tagged(s.Version)
+	if err != nil {
+		return nil, fmt.Errorf("the signed list of %s could not be fetched: %w", s.Version, err)
+	}
+	return r.List, nil
 }
 
 type nodeUpdateResult struct {
@@ -199,11 +173,17 @@ func (s *Server) updateOne(ctx context.Context, n *store.Node, who string) nodeU
 			res.Error = "cannot read this panel's binary: " + err.Error()
 			return res
 		}
-		res.Version, err = c.Update(ctx, bin, sum, s.Version)
+		// the server looks at the signature itself; one from before the signed
+		// releases takes the program without
+		list, unsigned := s.signedList()
+		res.Version, err = c.Update(ctx, bin, sum, s.Version, list)
 		if err != nil {
 			res.Error = err.Error()
+			if unsigned != nil {
+				res.Error += " (" + unsigned.Error() + ")"
+			}
 		}
-	} else if res.Version, err = c.Update(ctx, nil, "", s.Version); err != nil {
+	} else if res.Version, err = c.Update(ctx, nil, "", s.Version, nil); err != nil {
 		res.Error = err.Error()
 	}
 	if res.Error == "" {

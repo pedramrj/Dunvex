@@ -1,0 +1,264 @@
+package coremgr
+
+import (
+	"crypto/ed25519"
+	"errors"
+	"os"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/pedramrj/dunvex/internal/ghtest"
+	"github.com/pedramrj/dunvex/internal/release"
+)
+
+// here is this system, for which the test's releases are made.
+var here = runtime.GOOS + "/" + runtime.GOARCH
+
+// github is a GitHub of the test's own, for a program of the version given.
+// It returns the path of a running program that the test may replace.
+func github(t *testing.T, running string) (*ghtest.Hub, string) {
+	t.Helper()
+	hub := ghtest.New(t)
+	was, wasRunning, wasLists := Direct, Running, Lists
+	Direct, Running, Lists = hub, running, filepath.Join(t.TempDir(), "releases")
+	t.Cleanup(func() { Direct, Running, Lists = was, wasRunning, wasLists })
+	exe := filepath.Join(t.TempDir(), exe("dunvex"))
+	if err := os.WriteFile(exe, []byte("the running one"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return hub, exe
+}
+
+// program is the test's own program, which says what DUNVEX_TEST_SAYS has.
+func program(t *testing.T) []byte {
+	t.Helper()
+	b, err := os.ReadFile(os.Args[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+func read(t *testing.T, path string) string {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+func TestSignedReleaseTakesThePlace(t *testing.T) {
+	hub, exe := github(t, "v1.47.0")
+	bin := program(t)
+	hub.Publish("v1.48.0", bin, []string{here}, nil)
+	hub.Sign("v1.48.0")
+	t.Setenv("DUNVEX_TEST_SAYS", "Dunvex v1.48.0 by Pedram\n")
+
+	r, err := Newest()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.fetch(exe); err != nil {
+		t.Fatal(err)
+	}
+	if read(t, exe) != "the running one" {
+		t.Fatal("the running program was replaced while the new one was only being fetched")
+	}
+	if err := r.swap(exe); err != nil {
+		t.Fatal(err)
+	}
+	if read(t, exe) != string(bin) || read(t, exe+".previous") != "the running one" {
+		t.Error("the new program is not in its place, or the old one was not kept")
+	}
+	if l, err := release.Kept(Lists, "v1.48.0"); err != nil || l.Version != "v1.48.0" {
+		t.Errorf("the signed list was not kept for the other servers: %v", err)
+	}
+}
+
+// What was fetched in the evening is not fetched again at night.
+func TestFetchedOnce(t *testing.T) {
+	hub, exe := github(t, "v1.47.0")
+	hub.Publish("v1.48.0", program(t), []string{here}, nil)
+	hub.Sign("v1.48.0")
+	t.Setenv("DUNVEX_TEST_SAYS", "Dunvex v1.48.0 by Pedram\n")
+	for i, want := range []bool{true, false} {
+		r, err := Newest()
+		if err != nil {
+			t.Fatal(err)
+		}
+		hub.Asked()
+		if err := r.fetch(exe); err != nil {
+			t.Fatal(err)
+		}
+		if got := slices.ContainsFunc(hub.Asked(), func(u string) bool { return strings.HasSuffix(u, ".tar.gz") }); got != want {
+			t.Errorf("time %d: the archive was fetched: %v, want %v", i+1, got, want)
+		}
+	}
+}
+
+// Nobody can switch the nightly update off, so nothing but a signed release
+// may come in through it.
+func TestNothingUnsignedComesIn(t *testing.T) {
+	_, foreign, _ := ed25519.GenerateKey(nil)
+	for name, c := range map[string]struct {
+		do   func(*ghtest.Hub)
+		want error // nil: any
+	}{
+		"not signed yet": {func(h *ghtest.Hub) {}, release.ErrUnsigned},
+		"signature gone": {func(h *ghtest.Hub) { h.Sign("v1.48.0"); h.Unsign("v1.48.0") }, release.ErrUnsigned},
+		"a foreign key":  {func(h *ghtest.Hub) { l := h.List("v1.48.0"); h.Put("v1.48.0", l, ed25519.Sign(foreign, l)) }, release.ErrForged},
+		"another version's": {func(h *ghtest.Hub) {
+			h.Publish("v1.40.0", []byte("old"), []string{here}, nil)
+			l := h.List("v1.40.0")
+			h.Publish("v1.48.0", []byte("x"), []string{here}, nil)
+			h.Put("v1.48.0", l, nil)
+		}, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			hub, _ := github(t, "v1.47.0")
+			hub.Publish("v1.48.0", []byte("x"), []string{here}, nil)
+			c.do(hub)
+			r, err := Newest()
+			if err == nil || c.want != nil && !errors.Is(err, c.want) {
+				t.Errorf("offered %v, %v; want %v", r, err, c.want)
+			}
+			if tag, err := LatestDunvex(); err == nil {
+				t.Errorf("%s was announced", tag)
+			}
+		})
+	}
+}
+
+// Whoever holds the GitHub account can change the archive, its digest and its
+// .sha256 together. The signed list still knows better.
+func TestReplacedFileIsRefused(t *testing.T) {
+	hub, exe := github(t, "v1.47.0")
+	hub.Publish("v1.48.0", program(t), []string{here}, nil)
+	hub.Sign("v1.48.0")
+	name := release.Archive(runtime.GOOS, runtime.GOARCH)
+	forged := ghtest.Archive("dunvex", append(program(t), " and more"...))
+	hub.Replace("v1.48.0", name, forged)
+	hub.Replace("v1.48.0", name+".sha256", []byte(ghtest.Sum(forged)+"  "+name+"\n"))
+	t.Setenv("DUNVEX_TEST_SAYS", "Dunvex v1.48.0 by Pedram\n")
+	r, err := Newest()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.fetch(exe); err == nil || !strings.Contains(err.Error(), "signed") {
+		t.Errorf("a replaced archive: %v", err)
+	}
+	if _, err := os.Stat(nextTo(exe)); err == nil {
+		t.Error("the replaced program lies ready")
+	}
+}
+
+// What lay beside the running program for hours is looked at again before it
+// takes its place.
+func TestSwapLooksAgain(t *testing.T) {
+	hub, exe := github(t, "v1.47.0")
+	hub.Publish("v1.48.0", program(t), []string{here}, nil)
+	hub.Sign("v1.48.0")
+	t.Setenv("DUNVEX_TEST_SAYS", "Dunvex v1.48.0 by Pedram\n")
+	r, err := Newest()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.fetch(exe); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(nextTo(exe), []byte("something else"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.swap(exe); err == nil {
+		t.Error("a program that changed on the disk took the place")
+	}
+	if read(t, exe) != "the running one" {
+		t.Error("the running program is gone")
+	}
+}
+
+func TestNeverOlderThanTheRunningOne(t *testing.T) {
+	hub, exe := github(t, "v1.49.0")
+	hub.Publish("v1.48.0", program(t), []string{here}, nil)
+	hub.Sign("v1.48.0")
+	t.Setenv("DUNVEX_TEST_SAYS", "Dunvex v1.48.0 by Pedram\n")
+	r, err := Newest()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.fetch(exe); err == nil || !strings.Contains(err.Error(), "older") {
+		t.Errorf("fetch: %v", err)
+	}
+	if err := r.swap(exe); err == nil || !strings.Contains(err.Error(), "older") {
+		t.Errorf("swap: %v", err)
+	}
+}
+
+// A program that is signed and does not run here, or says another version,
+// stays out as well.
+func TestProgramMustSayItsVersion(t *testing.T) {
+	hub, exe := github(t, "v1.47.0")
+	hub.Publish("v1.48.0", program(t), []string{here}, nil)
+	hub.Sign("v1.48.0")
+	for _, says := range []string{"Dunvex v1.48.01 by Pedram\n", "Dunvex dev\n", ""} {
+		t.Setenv("DUNVEX_TEST_SAYS", says)
+		r, err := Newest()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := r.fetch(exe); err == nil {
+			t.Errorf("a program that says %q lies ready", says)
+		}
+		if _, err := os.Stat(nextTo(exe)); err == nil {
+			t.Errorf("a program that says %q was left there", says)
+		}
+	}
+}
+
+// A development build takes what it took before: any release with a digest.
+func TestDevelopmentBuildNeedsNoSignature(t *testing.T) {
+	hub, exe := github(t, "dev")
+	hub.Publish("v1.40.0", program(t), []string{here}, nil)
+	t.Setenv("DUNVEX_TEST_SAYS", "Dunvex v1.40.0 by Pedram\n")
+	r, err := Newest()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.fetch(exe); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.swap(exe); err != nil {
+		t.Fatal(err)
+	}
+	if tag, err := LatestDunvex(); err != nil || tag != "v1.40.0" {
+		t.Errorf("announced %q, %v", tag, err)
+	}
+}
+
+// The panel also fetches the program for servers of another system, and the
+// list of the version it runs itself.
+func TestProgramForAnotherSystem(t *testing.T) {
+	hub, _ := github(t, "v1.48.0")
+	hub.Publish("v1.48.0", []byte("the program"), []string{"linux/amd64", "linux/arm64"}, nil)
+	hub.Sign("v1.48.0")
+	hub.Publish("v1.49.0", []byte("the next one"), []string{"linux/amd64"}, nil)
+	r, err := Tagged("v1.48.0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := r.Program("linux", "arm64")
+	if err != nil || string(b) != "the program" {
+		t.Errorf("for arm64: %q %v", b, err)
+	}
+	if _, err := r.Program("linux", "riscv64"); err == nil {
+		t.Error("a system without a file has a program")
+	}
+	hub.Down(true)
+	if r, err := Tagged("v1.48.0"); err != nil || r.List == nil {
+		t.Errorf("the list was here already, and GitHub is asked again: %v", err)
+	}
+}

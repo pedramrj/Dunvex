@@ -22,7 +22,6 @@ import (
 	"time"
 
 	"github.com/pedramrj/dunvex/internal/geoip"
-	"github.com/pedramrj/dunvex/internal/selfupdate"
 	"github.com/pedramrj/dunvex/internal/show"
 )
 
@@ -32,7 +31,13 @@ var source string // for the installer's screen
 // Repo of Dunvex itself (its releases also carry a sing-box build with per-user stats).
 const Repo = "pedramrj/Dunvex"
 
-var client = &http.Client{Timeout: 10 * time.Minute}
+// Direct is how GitHub is reached (nil: as usual). Tests put a GitHub of their
+// own here.
+var Direct http.RoundTripper
+
+func do(req *http.Request) (*http.Response, error) {
+	return (&http.Client{Timeout: 10 * time.Minute, Transport: Direct}).Do(req)
+}
 
 // proxyURL lets servers with poor GitHub access use a mirror prefix, e.g. https://ghfast.top/
 func proxyURL(u string) string {
@@ -49,26 +54,40 @@ type asset struct {
 	Size   int64  `json:"size"`
 }
 
-type release struct {
+// published is what GitHub says about a release.
+type published struct {
 	Tag    string  `json:"tag_name"`
 	Assets []asset `json:"assets"`
 }
 
-func latest(repo string) (*release, error) {
-	req, _ := http.NewRequest("GET", "https://api.github.com/repos/"+repo+"/releases/latest", nil)
+// asset is the file of that name.
+func (r *published) asset(name string) (asset, bool) {
+	for _, a := range r.Assets {
+		if a.Name == name {
+			return a, true
+		}
+	}
+	return asset{}, false
+}
+
+func latest(repo string) (*published, error) { return about(repo, "latest") }
+
+// about asks GitHub about a release: "latest" or "tags/<tag>".
+func about(repo, which string) (*published, error) {
+	req, _ := http.NewRequest("GET", "https://api.github.com/repos/"+repo+"/releases/"+which, nil)
 	req.Header.Set("Accept", "application/vnd.github+json")
 	if t := os.Getenv("GITHUB_TOKEN"); t != "" {
 		req.Header.Set("Authorization", "Bearer "+t)
 	}
-	resp, err := client.Do(req)
+	resp, err := do(req)
 	if err != nil {
 		return nil, err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != 200 {
-		return nil, fmt.Errorf("GitHub API %s: %s", repo, resp.Status)
+		return nil, fmt.Errorf("GitHub API %s %s: %s", repo, which, resp.Status)
 	}
-	var r release
+	var r published
 	if err := json.NewDecoder(resp.Body).Decode(&r); err != nil {
 		return nil, err
 	}
@@ -90,7 +109,11 @@ func LatestVersion(core string) (string, error) {
 
 func download(a asset) ([]byte, error) {
 	show.Get(proxyURL(a.URL))
-	resp, err := client.Get(proxyURL(a.URL))
+	req, err := http.NewRequest("GET", proxyURL(a.URL), nil)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := do(req)
 	if err != nil {
 		return nil, err
 	}
@@ -320,91 +343,6 @@ func extractTarGz(data []byte, dir string, names map[string]string) error {
 	return nil
 }
 
-// LatestDunvex returns the newest Dunvex release tag.
-func LatestDunvex() (string, error) {
-	r, err := latest(Repo)
-	if err != nil {
-		return "", err
-	}
-	return r.Tag, nil
-}
-
-// Running is the version of this Dunvex (set by main), for the rollback marker.
-var Running = ""
-
-// verified downloads a release asset and checks it against GitHub's digest
-// or, without one, the release's own <name>.sha256: an asset with neither is
-// refused rather than installed unchecked.
-func verified(r *release, a asset) ([]byte, error) {
-	if !strings.HasPrefix(a.Digest, "sha256:") {
-		for _, s := range r.Assets {
-			if s.Name != a.Name+".sha256" {
-				continue
-			}
-			sum, err := download(s)
-			if err != nil {
-				return nil, fmt.Errorf("the checksum of %s: %v", a.Name, err)
-			}
-			if f := strings.Fields(string(sum)); len(f) > 0 && len(f[0]) == 64 {
-				a.Digest = "sha256:" + strings.ToLower(f[0])
-			}
-		}
-	}
-	if !strings.HasPrefix(a.Digest, "sha256:") {
-		return nil, fmt.Errorf("%s in %s has no published checksum: not installing it", a.Name, r.Tag)
-	}
-	return download(a)
-}
-
-// UpdateSelf downloads the latest Dunvex binary over the running executable.
-// The current one is kept and can come back on its own (internal/selfupdate):
-// a new version that fails to come up a few times is replaced by it.
-func UpdateSelf() (string, error) {
-	r, err := latest(Repo)
-	if err != nil {
-		return "", err
-	}
-	want := fmt.Sprintf("dunvex-%s-%s.tar.gz", runtime.GOOS, goarch())
-	for _, a := range r.Assets {
-		if a.Name != want {
-			continue
-		}
-		data, err := verified(r, a)
-		if err != nil {
-			return "", err
-		}
-		self, err := selfupdate.Exe()
-		if err != nil {
-			return "", err
-		}
-		// beside the running one first: it must run and be the version asked for
-		next := filepath.Base(self) + ".next"
-		if err := extractTarGz(data, filepath.Dir(self), map[string]string{"dunvex": next}); err != nil {
-			return "", err
-		}
-		nextPath := filepath.Join(filepath.Dir(self), next)
-		out, err := exec.Command(nextPath, "version").CombinedOutput()
-		if err != nil || !strings.Contains(string(out), r.Tag) {
-			os.Remove(nextPath)
-			return "", fmt.Errorf("the new binary does not run as Dunvex %s (%v %s)", r.Tag, err, strings.TrimSpace(string(out)))
-		}
-		if err := selfupdate.Prepare(self, Running, r.Tag); err != nil {
-			os.Remove(nextPath)
-			return "", err
-		}
-		if runtime.GOOS == "windows" {
-			os.Remove(self + ".old")
-			os.Rename(self, self+".old") // a running program cannot be replaced there, but it can be moved aside
-		}
-		if err := os.Rename(nextPath, self); err != nil {
-			os.Remove(nextPath)
-			return "", err
-		}
-		return r.Tag, nil
-	}
-	return "", fmt.Errorf("asset %s not found in %s", want, r.Tag)
-}
-
 // GeoIPFile is the offline country data, kept in the Dunvex home folder.
 const GeoIPFile = "geoip-country.bin.gz"
 
@@ -450,7 +388,7 @@ const GeoCityFile = "geoip-city.bin.gz"
 
 // installGeoCity downloads the city data when the release publishes it. It is
 // optional: older releases do not have it and the map then shows countries.
-func installGeoCity(r *release, dir string) (string, error) {
+func installGeoCity(r *published, dir string) (string, error) {
 	for _, a := range r.Assets {
 		if a.Name != GeoCityFile {
 			continue
@@ -705,52 +643,4 @@ func InstallUsque(binDir string) (string, error) {
 		return "", err
 	}
 	return ver, nil
-}
-
-// DunvexBinary downloads the Dunvex executable of release tag for this
-// server's system and returns it (checked against the release's digest).
-func DunvexBinary(tag string) ([]byte, error) {
-	req, _ := http.NewRequest("GET", "https://api.github.com/repos/"+Repo+"/releases/tags/"+tag, nil)
-	req.Header.Set("Accept", "application/vnd.github+json")
-	if t := os.Getenv("GITHUB_TOKEN"); t != "" {
-		req.Header.Set("Authorization", "Bearer "+t)
-	}
-	resp, err := client.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != 200 {
-		return nil, fmt.Errorf("Dunvex %s on GitHub: %s", tag, resp.Status)
-	}
-	var r release
-	if err := json.NewDecoder(resp.Body).Decode(&r); err != nil {
-		return nil, err
-	}
-	want := fmt.Sprintf("dunvex-%s-%s.tar.gz", runtime.GOOS, goarch())
-	for _, a := range r.Assets {
-		if a.Name != want {
-			continue
-		}
-		data, err := verified(&r, a)
-		if err != nil {
-			return nil, err
-		}
-		gz, err := gzip.NewReader(bytes.NewReader(data))
-		if err != nil {
-			return nil, err
-		}
-		tr := tar.NewReader(gz)
-		for {
-			h, err := tr.Next()
-			if err != nil {
-				break
-			}
-			if filepath.Base(h.Name) == "dunvex" && h.Typeflag == tar.TypeReg {
-				return io.ReadAll(io.LimitReader(tr, 256<<20))
-			}
-		}
-		return nil, fmt.Errorf("%s has no dunvex binary", want)
-	}
-	return nil, fmt.Errorf("%s is not in Dunvex %s", want, tag)
 }

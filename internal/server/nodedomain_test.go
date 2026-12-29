@@ -15,6 +15,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -175,7 +176,16 @@ func TestNodeDomainAndUpdate(t *testing.T) {
 		t.Fatalf("domain removed under a TLS protocol: %d %v", code, out)
 	}
 
-	// one-click update: the panel sends its own binary, the node restarts
+	// one-click update: the panel sends its own binary, the node restarts. The
+	// node runs a release, so it takes nothing without the signed list.
+	hub := github(t, "v1.1.0")
+	hub.Down(true)
+	if code, out := owner.do("POST", "/nodes/"+id+"/update", nil); code != 400 || !strings.Contains(out["error"].(string), "signed") {
+		t.Fatalf("update without the signed list: %d %v", code, out)
+	}
+	hub.Down(false)
+	hub.Publish("v1.1.0", []byte("Dunvex v1.1.0"), []string{runtime.GOOS + "/" + runtime.GOARCH}, nil)
+	hub.Sign("v1.1.0")
 	code, out = owner.do("POST", "/nodes/"+id+"/update", nil)
 	if code != 200 || out["version"] != "v1.1.0" || out["from"] != "v1.0.0" {
 		t.Fatalf("update: %d %v", code, out)

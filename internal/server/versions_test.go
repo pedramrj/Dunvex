@@ -4,7 +4,9 @@ import (
 	"errors"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/pedramrj/dunvex/internal/engine"
 	"github.com/pedramrj/dunvex/internal/pgtest"
@@ -95,5 +97,37 @@ func TestVersions(t *testing.T) {
 	<-done
 	if st.GetSetting(pendingNodesSetting, "") != "" {
 		t.Error("the follow-up was not cleared")
+	}
+}
+
+// A release stands on GitHub for a while before it is signed, and a bad one
+// loses its signature again. Neither is a new version for anybody, and neither
+// is something that went wrong.
+func TestUnsignedReleaseIsNotAnnounced(t *testing.T) {
+	st, err := store.Open(pgtest.DSN(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	srv := &Server{Home: t.TempDir(), Version: "v1.47.0", St: st, Sys: sysinfo.NewOfflineSampler()}
+	hub := github(t, "v1.47.0")
+	look := func() versionsView { srv.rel.checked = time.Time{}; return srv.versionsState(true) }
+
+	hub.Publish("v1.48.0", []byte("x"), []string{"linux/amd64"}, nil)
+	if v := look(); v.Error != "" || v.Latest != "v1.47.0" || v.Behind != 0 {
+		t.Errorf("not signed yet: %+v", v)
+	}
+	hub.Sign("v1.48.0")
+	if v := look(); v.Error != "" || v.Latest != "v1.48.0" || v.Behind != 1 {
+		t.Errorf("signed: %+v", v)
+	}
+	hub.Unsign("v1.48.0")
+	if v := look(); v.Error != "" || v.Latest != "v1.47.0" || v.Behind != 0 {
+		t.Errorf("taken back: %+v", v)
+	}
+	// a forged signature is not passed over in silence
+	hub.Put("v1.48.0", hub.List("v1.48.0"), make([]byte, 64))
+	if v := look(); !strings.Contains(v.Error, "signature") || v.Behind != 0 {
+		t.Errorf("forged: %+v", v)
 	}
 }

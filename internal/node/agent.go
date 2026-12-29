@@ -21,6 +21,7 @@ import (
 	"github.com/pedramrj/dunvex/internal/protocol"
 	"github.com/pedramrj/dunvex/internal/regions"
 	"github.com/pedramrj/dunvex/internal/relay"
+	"github.com/pedramrj/dunvex/internal/release"
 	"github.com/pedramrj/dunvex/internal/routing"
 	"github.com/pedramrj/dunvex/internal/store"
 	"github.com/pedramrj/dunvex/internal/sysinfo"
@@ -68,7 +69,7 @@ type Agent struct {
 	Restart     func()
 	Executable  string
 	CheckBinary func(path string) (string, error)
-	Download    func(version string) ([]byte, error)
+	Download    func(version string) ([]byte, *release.List, error)
 
 	mu    sync.Mutex // one state push or stats batch at a time
 	upd   sync.Mutex // one update at a time

@@ -15,6 +15,7 @@ import (
 	"github.com/pedramrj/dunvex/internal/engine"
 	"github.com/pedramrj/dunvex/internal/pgtest"
 	"github.com/pedramrj/dunvex/internal/protocol"
+	"github.com/pedramrj/dunvex/internal/release"
 	"github.com/pedramrj/dunvex/internal/store"
 	"github.com/pedramrj/dunvex/internal/sysinfo"
 	"github.com/pedramrj/dunvex/internal/util"
@@ -98,7 +99,7 @@ func TestAppCatalog(t *testing.T) {
 				t.Errorf("%s answers an unknown kind %q", a.ID, k)
 			}
 			if v != "y" && v != "n" {
-				if _, ok := parseVersion(v); !ok {
+				if !release.IsRelease(v) {
 					t.Errorf("%s: %s opened from %q, not a version", a.ID, k, v)
 				}
 			}

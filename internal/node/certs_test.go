@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/pedramrj/dunvex/internal/protocol"
+	"github.com/pedramrj/dunvex/internal/release"
 	"github.com/pedramrj/dunvex/internal/tlsmgr"
 	"github.com/pedramrj/dunvex/internal/util"
 )
@@ -223,6 +224,7 @@ func TestANodesOldCertificateBesideThePublicOne(t *testing.T) {
 	}
 }
 
+// A development build takes any program that its panel sends.
 func TestNodeUpdate(t *testing.T) {
 	a, tok, dir := startNode(t)
 	ctx := context.Background()
@@ -233,12 +235,12 @@ func TestNodeUpdate(t *testing.T) {
 	}
 	exe := filepath.Join(dir, "dunvex")
 	os.WriteFile(exe, []byte("Dunvex v1.0.0"), 0o755)
-	a.Version, a.Executable = "v1.0.0", exe
+	a.Version, a.Executable = "dev", exe
 	// the stand-in "runs" a binary by reading the version written in it
 	a.CheckBinary = func(p string) (string, error) {
 		b, _ := os.ReadFile(p)
-		if m := versionRe.FindStringSubmatch(string(b)); m != nil {
-			return m[1], nil
+		if v, ok := strings.CutPrefix(string(b), "Dunvex "); ok {
+			return v, nil
 		}
 		return "", errors.New("the new binary does not run on this server")
 	}
@@ -248,19 +250,19 @@ func TestNodeUpdate(t *testing.T) {
 	content := func() string { b, _ := os.ReadFile(exe); return string(b) }
 
 	bin := []byte("Dunvex v1.2.0")
-	if _, err := c.Update(ctx, bin, sum([]byte("something else")), "v1.2.0"); err == nil || !strings.Contains(err.Error(), "damaged") {
+	if _, err := c.Update(ctx, bin, sum([]byte("something else")), "v1.2.0", nil); err == nil || !strings.Contains(err.Error(), "damaged") {
 		t.Fatalf("a damaged binary: %v", err)
 	}
-	if _, err := c.Update(ctx, []byte("ELF junk"), sum([]byte("ELF junk")), "v1.2.0"); err == nil || !strings.Contains(err.Error(), "does not run") {
+	if _, err := c.Update(ctx, []byte("ELF junk"), sum([]byte("ELF junk")), "v1.2.0", nil); err == nil || !strings.Contains(err.Error(), "does not run") {
 		t.Fatalf("a binary that does not run: %v", err)
 	}
-	if _, err := c.Update(ctx, bin, sum(bin), "v1.3.0"); err == nil || !strings.Contains(err.Error(), "not v1.3.0") {
+	if _, err := c.Update(ctx, bin, sum(bin), "v1.3.0", nil); err == nil || !strings.Contains(err.Error(), "not v1.3.0") {
 		t.Fatalf("another version: %v", err)
 	}
 	if content() != "Dunvex v1.0.0" || restarts.Load() != 0 {
 		t.Fatal("a refused update changed the node")
 	}
-	got, err := c.Update(ctx, bin, sum(bin), "v1.2.0")
+	got, err := c.Update(ctx, bin, sum(bin), "v1.2.0", nil)
 	if err != nil || got != "v1.2.0" || content() != "Dunvex v1.2.0" {
 		t.Fatalf("update: %q %v %q", got, err, content())
 	}
@@ -270,21 +272,21 @@ func TestNodeUpdate(t *testing.T) {
 	}
 
 	// from GitHub: the node downloads the release the panel names
-	a.Download = func(v string) ([]byte, error) {
+	a.Download = func(v string) ([]byte, *release.List, error) {
 		if v != "v1.4.0" {
-			return nil, errors.New("no such release")
+			return nil, nil, errors.New("no such release")
 		}
-		return []byte("Dunvex v1.4.0"), nil
+		return []byte("Dunvex v1.4.0"), nil, nil
 	}
-	if _, err := c.Update(ctx, nil, "", "v9.9.9"); err == nil || !strings.Contains(err.Error(), "no such release") {
+	if _, err := c.Update(ctx, nil, "", "v9.9.9", nil); err == nil || !strings.Contains(err.Error(), "no such release") {
 		t.Fatalf("a missing release: %v", err)
 	}
-	if got, err := c.Update(ctx, nil, "", "v1.4.0"); err != nil || got != "v1.4.0" || content() != "Dunvex v1.4.0" {
+	if got, err := c.Update(ctx, nil, "", "v1.4.0", nil); err != nil || got != "v1.4.0" || content() != "Dunvex v1.4.0" {
 		t.Fatalf("from GitHub: %q %v", got, err)
 	}
 	// another panel cannot update this node
 	other, _, _ := LoadOrCreateCert(filepath.Join(dir, "other"), "panel-client", "dunvex-panel")
-	if _, err := NewClient(tok.Addr, tok.Fingerprint, other).Update(ctx, bin, sum(bin), "v1.2.0"); err == nil {
+	if _, err := NewClient(tok.Addr, tok.Fingerprint, other).Update(ctx, bin, sum(bin), "v1.2.0", nil); err == nil {
 		t.Fatal("an unpaired panel updated the node")
 	}
 }

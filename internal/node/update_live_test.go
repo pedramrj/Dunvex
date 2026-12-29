@@ -12,6 +12,8 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+
+	"github.com/pedramrj/dunvex/internal/coremgr"
 )
 
 // TestUpdateWithRealBinaries updates a node with a real Dunvex binary (it is
@@ -40,7 +42,7 @@ func TestUpdateWithRealBinaries(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want, err := binaryVersion(newBin)
+	want, err := coremgr.ProgramVersion(newBin)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -48,10 +50,10 @@ func TestUpdateWithRealBinaries(t *testing.T) {
 	// junk that does not run is refused, and the old binary stays
 	junk := []byte("\x7fELF this is not a program")
 	js := sha256.Sum256(junk)
-	if _, err := c.Update(ctx, junk, hex.EncodeToString(js[:]), want); err == nil || !strings.Contains(err.Error(), "does not run") {
+	if _, err := c.Update(ctx, junk, hex.EncodeToString(js[:]), want, nil); err == nil || !strings.Contains(err.Error(), "does not run") {
 		t.Fatalf("junk: %v", err)
 	}
-	got, err := c.Update(ctx, bin, hex.EncodeToString(sum[:]), want)
+	got, err := c.Update(ctx, bin, hex.EncodeToString(sum[:]), want, nil)
 	if err != nil || got != want {
 		t.Fatalf("update: %q %v", got, err)
 	}
@@ -60,17 +62,17 @@ func TestUpdateWithRealBinaries(t *testing.T) {
 	if !bytes.Equal(now, bin) || fi.Mode()&0o111 == 0 {
 		t.Fatal("the binary was not swapped in, or is not executable")
 	}
-	if v, err := binaryVersion(exe); err != nil || v != want {
+	if v, err := coremgr.ProgramVersion(exe); err != nil || v != want {
 		t.Fatalf("the new binary: %q %v", v, err)
 	}
 	t.Logf("updated to %s (%d MB) from the panel", want, len(bin)>>20)
 
 	// from GitHub
-	got, err = c.Update(ctx, nil, "", tag)
+	got, err = c.Update(ctx, nil, "", tag, nil)
 	if err != nil || got != tag {
 		t.Fatalf("from GitHub: %q %v", got, err)
 	}
-	if v, _ := binaryVersion(exe); v != tag {
+	if v, _ := coremgr.ProgramVersion(exe); v != tag {
 		t.Fatalf("after the download: %q", v)
 	}
 	t.Logf("downloaded %s from GitHub and swapped it in", tag)
