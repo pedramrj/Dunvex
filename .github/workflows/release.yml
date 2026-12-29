@@ -42,3 +42,5 @@ jobs:
         run: |
           gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "Dunvex $TAG" --notes "Dunvex $TAG by Pedram"
           gh release upload "$TAG" dist/* --clobber
+          # servers install nothing that is not signed, and the key is not here: the maker signs on his own computer
+          echo "$TAG is published and not signed yet. No server installs it before: node scripts/sign-release.mjs $TAG" >> "$GITHUB_STEP_SUMMARY"

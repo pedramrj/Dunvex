@@ -1317,6 +1317,32 @@ keep_previous() {
   chmod 600 "$BIN.rollback"
 }
 
+# A release carries a list of its files and the signature of that list, made with a key that GitHub never sees. These
+# are the public halves (internal/release/keys): the key in use and the reserve.
+SIGNERS=("MCowBQYDK2VwAyEAQ1WJijtAz51Uig3Jr95jpFpQO9+GnhQxw6bVBO/AfBI=" "MCowBQYDK2VwAyEA3UD1hDsTfCSdd0rPpz9wYYTmnyAwWCdWArwq1TYbs7k=")
+is_signed() { # every release after v1.46.2 is
+  [ "$1" != v1.46.2 ] && [ "$(printf '%s\n' v1.46.2 "$1" | sort -V | tail -n1)" = "$1" ]
+}
+reads_signatures() { openssl pkeyutl -help 2>&1 | grep -q -e -rawin; } # from OpenSSL 3.0 on
+fetch_small() { # fetch_small name folder: a small file of the release
+  local url
+  url=$(gh_url "https://github.com/$REPO/releases/download/$TAG/$1")
+  if [ "$CON" = 1 ]; then con_hear _ curl -fsSL --max-time 20 -o "$2/$1" "$url"
+  else curl -fsSL --max-time 20 -o "$2/$1" "$url" 2>>"$LOG"; fi
+}
+check_files() { # check_files folder name [signed]: the checksum and, for a signed release, that its list names this very file
+  local d=$1 list="$1/RELEASE-LIST.txt" k ok=""
+  (cd "$d" && sha256sum -c "$2.sha256") || return 1
+  [ "${3:-}" = signed ] || return 0
+  for k in "${SIGNERS[@]}"; do
+    printf -- '-----BEGIN PUBLIC KEY-----\n%s\n-----END PUBLIC KEY-----\n' "$k" >"$d/signer.pem"
+    openssl pkeyutl -verify -pubin -inkey "$d/signer.pem" -rawin -in "$list" -sigfile "$list.sig" >/dev/null 2>&1 && ok=1 && break
+  done
+  [ -n "$ok" ] || { echo "The signature of $TAG is not Dunvex's. Nothing of it is installed."; return 1; }
+  grep -qxF "version $TAG" "$list" && grep -qxF "$(sha256sum "$d/$2" | cut -d' ' -f1)  $2" "$list" ||
+    { echo "$2 is not on the signed list of $TAG. It is not installed."; return 1; }
+}
+
 fetch_binary() { # download, verify and install the dunvex binary for $TAG ("stage": leave it as $BIN.new)
   local place="&& mv -f '$BIN.new' '$BIN'"
   [ "${1:-}" = stage ] && place=""
@@ -1328,15 +1354,19 @@ fetch_binary() { # download, verify and install the dunvex binary for $TAG ("sta
     return
   fi
   TMP=$(mktemp -d)
-  local name="dunvex-linux-$ARCH.tar.gz" url sum
+  local name="dunvex-linux-$ARCH.tar.gz" url note="sha256 match" signed=""
   url=$(gh_url "https://github.com/$REPO/releases/download/$TAG/$name")
   download "$url" "$TMP/$name" FETCH "dunvex $TAG ($ARCH)"
-  sum=$(gh_url "https://github.com/$REPO/releases/download/$TAG/$name.sha256")
   # a release without its checksum is not installed: a damaged or altered file would go unseen
-  if [ "$CON" = 1 ]; then con_begin VERIFY "checksum"; con_hear _ curl -fsSL --max-time 20 -o "$TMP/$name.sha256" "$sum"
-  else curl -fsSL --max-time 20 -o "$TMP/$name.sha256" "$sum" 2>>"$LOG"; fi ||
-    step_fail VERIFY "checksum" "No checksum is published for $name in $TAG; not installing it."
-  TASK_NOTE="sha256 match" task VERIFY "checksum" bash -c "cd '$TMP' && sha256sum -c '$name.sha256'"
+  [ "$CON" = 0 ] || con_begin VERIFY "checksum"
+  fetch_small "$name.sha256" "$TMP" || step_fail VERIFY "checksum" "No checksum is published for $name in $TAG; not installing it."
+  # nor is one without its signature, wherever the openssl of this server can read one
+  if is_signed "$TAG" && reads_signatures; then
+    fetch_small RELEASE-LIST.txt "$TMP" && fetch_small RELEASE-LIST.txt.sig "$TMP" ||
+      step_fail VERIFY "checksum" "$TAG is not signed yet, so it is not installed. Run this again in a few minutes."
+    signed=signed note="signed, sha256 match"
+  elif is_signed "$TAG"; then note="sha256 match (openssl is missing or too old to read the signature)"; fi
+  TASK_NOTE=$note task VERIFY "checksum" check_files "$TMP" "$name" $signed
   [ "${1:-}" = stage ] || keep_previous
   task UNPACK "install binary" bash -c "tar -xzf '$TMP/$name' -C '$TMP' && install -m 0755 '$TMP/dunvex' '$BIN.new' $place"
   rm -rf "$TMP"; TMP=""
