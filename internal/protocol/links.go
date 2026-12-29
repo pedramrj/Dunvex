@@ -163,8 +163,9 @@ func Link(p *Preset, in *store.Inbound, u *store.User, env Env, remark string) s
 		addFragment()
 		return "trojan://" + url.PathEscape(u.Password) + "@" + hostPort(host, in.Port) + "?" + q.Encode() + frag
 	case "vmess":
+		// the cipher by name: "auto" is none at all over TLS in the apps built on sing-box
 		v := obj{"v": "2", "ps": remark, "add": host, "port": strconv.Itoa(in.Port), "id": u.UUID, "aid": "0",
-			"scy": "auto", "net": p.transport, "type": "none", "path": in.Str("path"), "host": in.Str("host"), "tls": ""}
+			"scy": vmessCipher, "net": p.transport, "type": "none", "path": in.Str("path"), "host": in.Str("host"), "tls": ""}
 		if p.transport == "ws" && in.Str("host") == "" && env.Domain != "" {
 			v["host"] = env.Domain
 		}
@@ -259,6 +260,9 @@ func Link(p *Preset, in *store.Inbound, u *store.User, env Env, remark string) s
 
 // --------------------------------------------------------------------------- Clash Meta (mihomo)
 
+// vmessCipher is the one cipher every VMess client and this server share.
+const vmessCipher = "aes-128-gcm"
+
 // clashPin has a self-signed certificate checked by its hash: mihomo does that
 // whatever skip-cert-verify says, and an app that knows no fingerprint goes on
 // as before.
@@ -342,7 +346,7 @@ func Clash(p *Preset, in *store.Inbound, u *store.User, env Env, name string) ob
 			c["smux"] = env.Mux.clash()
 		}
 	case "vmess":
-		c["type"], c["uuid"], c["alterId"], c["cipher"] = "vmess", u.UUID, 0, "aes-128-gcm"
+		c["type"], c["uuid"], c["alterId"], c["cipher"] = "vmess", u.UUID, 0, vmessCipher
 		if !netOpts() {
 			return nil
 		}
@@ -486,7 +490,7 @@ func SingboxOutbound(p *Preset, in *store.Inbound, u *store.User, env Env, tag s
 			}
 		case "vmess":
 			// "auto" lets sing-box pick a mode Xray 26 refuses over TLS
-			o["uuid"], o["security"], o["alter_id"] = u.UUID, "aes-128-gcm", 0
+			o["uuid"], o["security"], o["alter_id"] = u.UUID, vmessCipher, 0
 		case "trojan":
 			o["password"] = u.Password
 		}
