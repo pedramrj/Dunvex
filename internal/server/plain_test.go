@@ -98,6 +98,111 @@ func TestPlainProxiesStayWithTheOwner(t *testing.T) {
 	}
 }
 
+// "Only for me" holds in the panel too: the owner and the admins, who run the
+// lines, see those that users do not get. A reseller, who hands links to users
+// of his own, and the support staff, who send people theirs again, see what the
+// user has.
+func TestHeldLinesAreOnlyForWhoRunsThem(t *testing.T) {
+	t.Setenv("DUNVEX_LISTEN", "127.0.0.1")
+	srv, owner, base, _ := privacyPanel(t)
+	for id, params := range map[string]map[string]any{"socks": {}, "http": {protocol.PlainHeld: true}} {
+		if err := srv.St.CreateInbound(&store.Inbound{Preset: id, Port: testPort(t), Enabled: true, Params: params}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	staff := map[string]*client{store.RoleOwner: owner}
+	for _, role := range []string{store.RoleAdmin, store.RoleReseller, store.RoleSupport} {
+		if code, out := owner.do("POST", "/admins", map[string]any{"username": "the-" + role, "password": "long-pass-" + role, "role": role, "maxUsers": 5}); code != 200 {
+			t.Fatalf("%s: %d %v", role, code, out)
+		}
+		staff[role] = newClient(t, base)
+		if code, _ := staff[role].do("POST", "/login", map[string]string{"username": "the-" + role, "password": "long-pass-" + role}); code != 200 {
+			t.Fatalf("%s: login %d", role, code)
+		}
+	}
+	if code, out := staff[store.RoleReseller].do("POST", "/users", map[string]any{"name": "his-user"}); code != 200 {
+		t.Fatalf("%d %v", code, out)
+	}
+	u, err := srv.St.UserByName("his-user")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for role, held := range map[string]bool{store.RoleOwner: true, store.RoleAdmin: true, store.RoleReseller: false, store.RoleSupport: false} {
+		code, out := staff[role].do("GET", fmt.Sprintf("/users/%d/configs", u.ID), nil)
+		if code != 200 {
+			t.Fatalf("%s: %d %v", role, code, out)
+		}
+		sees := map[string]bool{}
+		for _, c := range out["configs"].([]any) {
+			sees[c.(map[string]any)["preset"].(string)] = true
+		}
+		if !sees["socks"] || sees["http"] != held {
+			t.Errorf("%s sees %v, want the line users have, and the held one: %v", role, sees, held)
+		}
+	}
+}
+
+// A line without encryption that also runs on other servers is one line to its
+// owner: its copies are given out or held as it is, from the start and with the
+// answer.
+func TestPlainCopiesFollowTheOwnersAnswer(t *testing.T) {
+	t.Setenv("DUNVEX_LISTEN", "127.0.0.1")
+	for _, keep := range []bool{true, false} {
+		srv, owner, _, u := privacyPanel(t)
+		var servers []int64
+		for i, name := range []string{"Frankfurt", "Paris"} {
+			n := &store.Node{Name: name, Address: fmt.Sprintf("198.51.100.%d", 7+i), AgentPort: 62050, Enabled: true, Role: store.RoleServer}
+			if err := srv.St.CreateNode(n); err != nil {
+				t.Fatal(err)
+			}
+			servers = append(servers, n.ID)
+		}
+		line := func(preset string, params map[string]any) *store.Inbound {
+			in := &store.Inbound{Preset: preset, Port: testPort(t), Enabled: true, Params: params}
+			if err := srv.St.CreateInbound(in); err != nil {
+				t.Fatal(err)
+			}
+			return in
+		}
+		// users have the first one from before; the second is the owner's
+		old, mine := line("socks", map[string]any{}), line("http", map[string]any{protocol.PlainHeld: true})
+		// from an earlier version it has a copy as undecided as itself
+		before := &store.Inbound{Preset: "socks", Port: old.Port, Enabled: true, NodeID: servers[1], Params: map[string]any{store.CopyOfParam: old.ID}}
+		if err := srv.St.CreateInbound(before); err != nil {
+			t.Fatal(err)
+		}
+		for in, on := range map[*store.Inbound][]int64{old: servers, mine: servers[:1]} {
+			if code, out := owner.do("PUT", fmt.Sprintf("/inbounds/%d", in.ID), map[string]any{"servers": on}); code != 200 || len(srv.copiesOf(in.ID)) != len(on) {
+				t.Fatalf("%d %v", code, out)
+			}
+		}
+		given := func() (names []string) {
+			for _, c := range srv.configsFor(u) {
+				names = append(names, c.Preset+"@"+c.Link[strings.LastIndex(c.Link, "@")+1:strings.LastIndex(c.Link, ":")])
+			}
+			slices.Sort(names)
+			return names
+		}
+		all := []string{"socks@198.51.100.7", "socks@198.51.100.8", "socks@203.0.113.7"}
+		if got := given(); !slices.Equal(got, all) {
+			t.Errorf("before the answer users get %v, want %v", got, all)
+		}
+		if k := asks(t, owner); !slices.Equal(k, []string{"plain"}) {
+			t.Fatalf("questions %v", k)
+		}
+		if code, out := owner.do("POST", "/privacy", map[string]any{"key": "plain", "yes": keep}); code != 200 {
+			t.Fatalf("%d %v", code, out)
+		}
+		want := map[bool][]string{true: all}[keep]
+		if got := given(); !slices.Equal(got, want) {
+			t.Errorf("answered %v, users get %v, want %v", keep, got, want)
+		}
+		if k := asks(t, owner); len(k) != 0 {
+			t.Errorf("asked again: %v", k)
+		}
+	}
+}
+
 // A user sees which of their lines others can read, on their page and in the
 // emergency pack, in every language: a line without encryption, and one whose
 // app does not check that the server is the right one. In the pack such a

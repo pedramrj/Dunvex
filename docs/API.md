@@ -60,7 +60,7 @@ Role: **R** any admin (resellers see only their own users), **A** admin or owner
 | POST | `/users/{id}/reset` | R | Reset the user's usage |
 | POST | `/users/{id}/regenerate` | R | New keys for every protocol and a new subscription link. All from before ends, also the links of an old panel, but not what has one link for everybody (see [USERS.md](USERS.md#new-keys)) |
 | GET | `/users/{id}/usage` | R | Hourly usage history |
-| GET | `/users/{id}/configs` | R | Share links and subscription address. `held`: only the owner gets this line (SOCKS, HTTP), it is in nothing users get. `content`: who else can read it (`relay` the server inside the country, `app`, `open`) |
+| GET | `/users/{id}/configs` | R | Share links and subscription address. `held`: a line that users do not get (SOCKS, HTTP); only the owner and the admins see it here, resellers and support do not. `content`: who else can read it (`relay` the server inside the country, `app`, `open`) |
 | GET | `/presets` | A | Every protocol preset and its fields, and what it hides: `content` (who else can read it: `cdn`, `app` whoever poses as the server, `open` everyone on the way, none: nobody) and `looks` (`web`, `odd`, `vpn`) |
 | GET | `/presets/ready` | A | What the server has for the protocols that depend on it: `{"domain":true}` once it has its own domain (the CDN protocols need it) |
 | GET | `/inbounds` | A | Inbounds with their errors |

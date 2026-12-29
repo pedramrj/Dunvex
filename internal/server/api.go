@@ -951,7 +951,7 @@ type ConfigEntry struct {
 	// server inside the country that ends an emergency config; protocol.ReadByAll
 	// or protocol.ReadByPoser; "" nobody, or a CDN on the way (the panel says so)
 	Content string `json:"content,omitempty"`
-	// only the owner gets it (protocol.PlainHeld); never in what users get
+	// users do not get it (protocol.PlainHeld): only the owner and the admins see it
 	Held bool `json:"held,omitempty"`
 }
 
@@ -1097,7 +1097,11 @@ func (s *Server) userConfigs(w http.ResponseWriter, r *http.Request) {
 	if u == nil {
 		return
 	}
-	writeJSON(w, 200, map[string]any{"subUrl": s.SubURL(r, u), "configs": append(s.orderedConfigs(nil, u), s.linesFor(u, true)...)})
+	list := s.orderedConfigs(nil, u)
+	if a := adminOf(r); a.Role == store.RoleOwner || a.Role == store.RoleAdmin {
+		list = append(list, s.linesFor(u, true)...) // who runs the lines; resellers and support send people their links
+	}
+	writeJSON(w, 200, map[string]any{"subUrl": s.SubURL(r, u), "configs": list})
 }
 
 // ---------------------------------------------------------------- inbounds

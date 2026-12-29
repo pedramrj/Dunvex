@@ -97,6 +97,9 @@ func (s *Server) addCopy(in *store.Inbound, nodeID int64) (*store.Inbound, strin
 	}
 	params := protocol.CopyParams(p, in.Params)
 	params[store.CopyOfParam] = in.ID
+	if protocol.IsPlain(p) {
+		params[protocol.PlainHeld] = protocol.Held(in) // users who have its original get the copy too
+	}
 	c, _, msg := s.addInbound(inboundRequest{Preset: in.Preset, Remark: in.Remark, Params: params, NodeID: nodeID, prefer: in.Port})
 	if msg != "" {
 		return nil, msg

@@ -31,9 +31,10 @@ No protocol hides which address a device connects to, when and how much. "A visi
 filter that studies the traffic for long, or that knows the server's address, may still tell.
 
 **SOCKS5 and HTTP stay with the owner.** A new one is not given to users: it is in no subscription, on no user page and in
-no emergency pack, and only the owner sees it, in the user's window. The switch *Keep it to yourself* in the protocol's own
-window changes that. For the ones from before an update nothing changes until the owner answers one question on the
-Protocols page: users go on getting them, or they stay with the owner.
+no emergency pack. Only the owner and the admins see it, in the user's window; resellers and support do not. The switch
+*Keep it to yourself* in the protocol's own window changes that. For the ones from before an update nothing changes until
+the owner answers one question on the Protocols page: users go on getting them, or they stay with the owner. The answer
+counts for the same protocol on other servers too.
 
 ## Xray-core
 | Protocol | Transport / security | Status | Notes |
@@ -160,9 +161,10 @@ MASQUE is the IETF's VPN inside HTTP: CONNECT-IP ([RFC 9484](https://www.rfc-edi
 هیچ پروتکلی پنهان نمی‌کند که دستگاه به کدام آدرس، کی و چقدر وصل می‌شود. «باز کردن یک سایت» یعنی بسته‌ها این شکل را دارند؛ فیلتری که
 ترافیک را مدت زیادی بررسی کند یا آدرس سرور را بشناسد شاید باز هم بفهمد.
 
-**SOCKS5 و HTTP پیش صاحب پنل می‌مانند.** خط تازه آن‌ها به کاربران داده نمی‌شود: در هیچ اشتراک، صفحه کاربر یا بسته اضطراری نیست و فقط
-صاحب پنل آن را در پنجره کاربر می‌بیند. کلید «فقط برای خودتان بماند» در پنجره خود پروتکل این را عوض می‌کند. برای خط‌هایی که از پیش از
-به‌روزرسانی مانده‌اند چیزی عوض نمی‌شود تا صاحب پنل در صفحه پروتکل‌ها به یک سوال جواب بدهد: باز هم به کاربران داده شوند، یا فقط پیش خودش بمانند.
+**SOCKS5 و HTTP پیش صاحب پنل می‌مانند.** خط تازه آن‌ها به کاربران داده نمی‌شود: در هیچ اشتراک، صفحه کاربر یا بسته اضطراری نیست. فقط
+صاحب پنل و مدیرها آن را در پنجره کاربر می‌بینند؛ نماینده‌ها و پشتیبانی نمی‌بینند. کلید «فقط برای خودتان بماند» در پنجره خود پروتکل این
+را عوض می‌کند. برای خط‌هایی که از پیش از به‌روزرسانی مانده‌اند چیزی عوض نمی‌شود تا صاحب پنل در صفحه پروتکل‌ها به یک سوال جواب بدهد: باز
+هم به کاربران داده شوند، یا فقط پیش خودش بمانند. این جواب برای همان پروتکل روی سرورهای دیگر هم حساب می‌شود.
 
 ## Xray-core
 | پروتکل | انتقال / امنیت | وضعیت | توضیح |

@@ -261,6 +261,7 @@ func (s *Server) settle(key string, yes bool) (int, string) {
 			if err := s.St.UpdateInbound(in); err != nil {
 				return 500, err.Error()
 			}
+			s.syncCopies(in) // the same line on other servers
 		}
 	case askCDNSeal:
 		if !yes {
