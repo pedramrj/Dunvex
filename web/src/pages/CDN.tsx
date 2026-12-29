@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Activity, CircleCheck, CircleX, Cloud, Globe, KeyRound, Plus, Radar, Server, TriangleAlert } from "lucide-react";
 import { api } from "../lib/api";
 import { useI18n, type Key } from "../lib/i18n";
+import { listComma } from "../lib/langs";
 import { Badge, Button, Empty, ErrorState, Input, Label, SectionTitle, Skeleton, Toggle, useToast } from "../components/ui";
 import { navigate } from "../App";
 
@@ -27,7 +28,7 @@ const transportName: { [k: string]: string } = { ws: "WebSocket", httpupgrade: "
  * protocols and their ports, a check of every leg, and the Cloudflare setup.
  * The name's own settings (links through it, clean addresses) are the sheet's. */
 export function CDNAssistant({ name, tokenKept, onChanged }: { name: string; tokenKept: boolean; onChanged: () => void }) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const toast = useToast();
   const [st, setSt] = useState<CDNState | null>(null);
   const [err, setErr] = useState("");
@@ -71,7 +72,7 @@ export function CDNAssistant({ name, tokenKept, onChanged }: { name: string; tok
         ) : (
           <div className="flex flex-col gap-2">
             {st.inbounds.some((i) => i.read) && (
-              <Note soft>{t("pvCdnReadsPage").replace("{names}", st.inbounds.filter((i) => i.read).map((i) => i.name).join(t("comma")))}</Note>
+              <Note soft>{t("pvCdnReadsPage").replace("{names}", st.inbounds.filter((i) => i.read).map((i) => i.name).join(listComma(lang)))}</Note>
             )}
             {st.inbounds.map((i) => (
               <div key={i.id} className="rounded-2xl border border-hair px-4 py-3">
