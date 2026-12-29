@@ -511,7 +511,7 @@ func (s *Server) userKinds(u *store.User) []string {
 	seen := map[string]bool{}
 	var out []string
 	for _, in := range inbounds {
-		if !in.Enabled || !u.AllowsIn(in) {
+		if !in.Enabled || !u.AllowsIn(in) || protocol.Held(in) {
 			continue
 		}
 		p := protocol.Get(in.Preset)

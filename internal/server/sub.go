@@ -240,7 +240,7 @@ func (s *Server) items(u *store.User) []profileItem {
 	var out []profileItem
 	seen := map[string]int{}
 	for _, in := range inbounds {
-		if !in.Enabled || !u.AllowsIn(in) {
+		if !in.Enabled || !u.AllowsIn(in) || protocol.Held(in) {
 			continue
 		}
 		p := protocol.Get(in.Preset)
@@ -641,10 +641,15 @@ func (s *Server) subPage(w http.ResponseWriter, r *http.Request, u *store.User) 
 					ln.Hint += l.t("slipByHand")
 				}
 			}
-			if c.Content == "relay" {
+			switch c.Content {
+			case "relay":
 				if ln.Read = []string{l.t("relayReads")}; sealed[c.RelayID] {
 					ln.Read = append(ln.Read, l.t("relaySealed"))
 				}
+			case protocol.ReadByAll:
+				ln.Read = []string{l.t("openReads")}
+			case protocol.ReadByPoser:
+				ln.Read = []string{l.t("appReads")}
 			}
 		}
 	}

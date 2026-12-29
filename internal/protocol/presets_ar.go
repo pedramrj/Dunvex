@@ -22,6 +22,7 @@ func init() {
 		"Congestion control":                           "التحكم في الازدحام",
 		"DNS for clients":                              "DNS للعملاء",
 		"Keep IPv6 inside the VPN (without it, a device that has IPv6 opens IPv6 sites outside the VPN; a router or Linux device whose IPv6 is switched off cannot connect while this is on)": "إبقاء IPv6 داخل VPN (بدونه يفتح الجهاز الذي لديه IPv6 مواقع IPv6 خارج VPN؛ والموجّه أو جهاز Linux الذي أُطفئ فيه IPv6 لا يستطيع الاتصال ما دام هذا مفعّلًا)",
+		"Keep it to yourself: users do not get it (nothing on it is encrypted, so everyone on the way reads the name, the password and the sites)":                                            "احتفظ به لنفسك: لا يحصل عليه المستخدمون (لا شيء فيه مشفّر، فكل من على الطريق يقرأ الاسم وكلمة المرور والمواقع)",
 		"DNS for clients (IP addresses, separated by commas)":                                                          "DNS للعملاء (عناوين IP مفصولة بفواصل)",
 		"DNS for the apps, asked through the tunnel (empty: tls://1.1.1.1)":                                            "DNS للتطبيقات، يُسأل عبر النفق (فارغ: tls://1.1.1.1)",
 		"DNS record type of the answers (the apps must use the same; try another when a network's resolvers drop TXT)": "نوع سجل DNS للإجابات (يجب أن تستخدم التطبيقات النوع نفسه؛ جرّب نوعًا آخر إن كانت محلّلات الشبكة تُسقط TXT)",

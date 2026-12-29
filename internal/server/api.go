@@ -948,8 +948,11 @@ type ConfigEntry struct {
 	// what an app without this link type needs typed in (an open DNS tunnel)
 	Note string `json:"note,omitempty"`
 	// who else than the server it leads to can read what passes: "relay", the
-	// server inside the country that ends an emergency config; "" as the preset
+	// server inside the country that ends an emergency config; protocol.ReadByAll
+	// or protocol.ReadByPoser; "" nobody, or a CDN on the way (the panel says so)
 	Content string `json:"content,omitempty"`
+	// only the owner gets it (protocol.PlainHeld); never in what users get
+	Held bool `json:"held,omitempty"`
 }
 
 // confName is a .conf file name that is also a valid interface name in the
@@ -978,7 +981,11 @@ func confNameSuffix(title, suffix string) string {
 	return base + suffix + ".conf"
 }
 
-func (s *Server) configsFor(u *store.User) []ConfigEntry {
+func (s *Server) configsFor(u *store.User) []ConfigEntry { return s.linesFor(u, false) }
+
+// linesFor are the lines users get, or with held those that stay with the
+// owner (protocol.Held).
+func (s *Server) linesFor(u *store.User, held bool) []ConfigEntry {
 	inbounds, _ := s.St.Inbounds()
 	local, nodes := s.Env(), s.nodeMap()
 	title := s.St.GetSetting("sub_title", "Dunvex")
@@ -987,7 +994,7 @@ func (s *Server) configsFor(u *store.User) []ConfigEntry {
 	out := []ConfigEntry{}
 	restricted := s.restricted(u)
 	for _, in := range inbounds {
-		if !in.Enabled || !u.AllowsIn(in) {
+		if !in.Enabled || !u.AllowsIn(in) || protocol.Held(in) != held {
 			continue
 		}
 		p := protocol.Get(in.Preset)
@@ -1061,7 +1068,16 @@ func (s *Server) configsFor(u *store.User) []ConfigEntry {
 			}
 		}
 	}
-	return s.entryConfigs(u, out) // entries.go
+	if !held {
+		out = s.entryConfigs(u, out) // entries.go
+	}
+	for i, c := range out {
+		if p := protocol.Get(c.Preset); p != nil && (p.Content == protocol.ReadByAll || p.Content == protocol.ReadByPoser) {
+			out[i].Content = p.Content
+		}
+		out[i].Held = held
+	}
+	return out
 }
 
 // sshExtras is what an SSH config has besides its ssh:// link (the Hiddify
@@ -1073,7 +1089,7 @@ func sshExtras(c ConfigEntry, p *protocol.Preset, in *store.Inbound, u *store.Us
 		return nil
 	}
 	return []ConfigEntry{{InboundID: c.InboundID, Preset: c.Preset, Name: c.Name + " · SlipNet", RelayID: c.RelayID,
-		Link: protocol.SSHSlipNetLink(in, u, env, c.Name)}}
+		Link: protocol.SSHSlipNetLink(in, u, env, c.Name), Content: protocol.ReadByPoser}} // SlipNet checks no host key
 }
 
 func (s *Server) userConfigs(w http.ResponseWriter, r *http.Request) {
@@ -1081,7 +1097,7 @@ func (s *Server) userConfigs(w http.ResponseWriter, r *http.Request) {
 	if u == nil {
 		return
 	}
-	writeJSON(w, 200, map[string]any{"subUrl": s.SubURL(r, u), "configs": s.orderedConfigs(nil, u)})
+	writeJSON(w, 200, map[string]any{"subUrl": s.SubURL(r, u), "configs": append(s.orderedConfigs(nil, u), s.linesFor(u, true)...)})
 }
 
 // ---------------------------------------------------------------- inbounds
@@ -1304,6 +1320,9 @@ func (s *Server) addInbound(in inboundRequest) (*store.Inbound, int, string) {
 	// read before the defaults fill it in: did the owner choose the hostname?
 	given := in.Params["sni"] != nil && strings.TrimSpace(fmt.Sprint(in.Params["sni"])) != ""
 	params := protocol.Defaults(p, in.Params, s.domainOf(in.NodeID))
+	if _, said := params[protocol.PlainHeld]; protocol.IsPlain(p) && !said {
+		params[protocol.PlainHeld] = true // nobody has it yet: users get it only when the owner says so
+	}
 	if err := protocol.CheckParams(p, params); err != nil {
 		return nil, 400, err.Error()
 	}

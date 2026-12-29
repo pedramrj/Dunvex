@@ -5,6 +5,36 @@
 Versions checked: Xray-core **v26.11.9**, sing-box **v1.14.4**, mtg **v2.3.0**, amneziawg-go **v3.1.20261116**, Hysteria **v2.14.0**, Mieru (mita) **v3.39.0**, TrustTunnel **v1.3.1**, dnstt **v1.20260501.0**, Slipstream **v0.1.1**; the SSH server is built in (golang.org/x/crypto/ssh **v0.59.0**).
 Status: ✅ = built into Dunvex (passes the core config test) · 🧪 = experimental · 🗺 = on the roadmap
 
+## What each protocol hides
+
+The panel shows two marks at every protocol. The user's page and the emergency pack mark the lines whose content others can
+read.
+
+**Content: who else than your server can read what passes**
+
+| Mark | Protocols |
+|---|---|
+| nobody | every protocol that is not named below |
+| a CDN in front of it | VLESS and Trojan over TLS behind a CDN ([CDN.md](CDN.md#what-the-cdn-itself-can-read)); `VLESS Encryption · XHTTP · TLS` and VMess stay closed to it |
+| someone who poses as the server | Slipstream: its apps do not check the server's certificate. SSH in SlipNet, which does not check the host key; Hiddify, Clash and sing-box check it |
+| everyone on the way | SOCKS5 and HTTP: they have no encryption |
+
+**From outside: what somebody on the way takes it for**
+
+| Mark | Protocols |
+|---|---|
+| a visit to a website | Reality, everything over TLS or QUIC (Hysteria2 without obfuscation), ShadowTLS, MTProto, Velox |
+| unusual, with no known name | Shadowsocks, Mieru, VMess without TLS, VLESS Encryption without TLS, AmneziaWG, Hysteria2 with obfuscation, the DNS and ping tunnels |
+| what it is | WireGuard, OpenVPN, SSH, SOCKS5, HTTP |
+
+No protocol hides which address a device connects to, when and how much. "A visit to a website" is how the packets look; a
+filter that studies the traffic for long, or that knows the server's address, may still tell.
+
+**SOCKS5 and HTTP stay with the owner.** A new one is not given to users: it is in no subscription, on no user page and in
+no emergency pack, and only the owner sees it, in the user's window. The switch *Keep it to yourself* in the protocol's own
+window changes that. For the ones from before an update nothing changes until the owner answers one question on the
+Protocols page: users go on getting them, or they stay with the owner.
+
 ## Xray-core
 | Protocol | Transport / security | Status | Notes |
 |---|---|---|---|
@@ -24,7 +54,7 @@ Status: ✅ = built into Dunvex (passes the core config test) · 🧪 = experime
 | Shadowsocks | aes-256-gcm / chacha20 | ✅ | Compatible with Outline |
 | Hysteria2 | QUIC + Salamander or Gecko | ✅ | Hysteria2 inbound is new in Xray 26.3. Gecko (experimental: Salamander that also splits the QUIC handshake into padded pieces of random size) needs Xray 26.6.1 on the server and in Xray apps; see the sing-box row for where it is offered |
 | WireGuard | Userspace, per-user peers | ✅ | Per-user stats via email |
-| SOCKS5 / HTTP | With authentication | ✅ | |
+| SOCKS5 / HTTP | With authentication, no encryption | ✅ | A new one stays with the owner ([above](#what-each-protocol-hides)) |
 | MASQUE | CONNECT-IP (RFC 9484) over HTTP/3 or HTTP/2, TLS | 🧪 | Xray 26.9.30 and newer. Each user signs in with their own name and password; usage per user. Links for v2rayNG 2.4 (`masque://`), details typed into v2rayN 8.0, the Xray JSON subscription; both apps are still pre-releases. See [MASQUE](#masque-connect-ip) below |
 | XDNS | DNS tunnel (FinalMask + mKCP) | ✅ | For shutdowns: VLESS over mKCP inside DNS queries (EDNS0 1232, server MTU 900). Needs a domain whose NS record points to the server; links dial a public resolver (8.8.8.8 by default, or one of your own) or the server directly, with the mask in the `fm` parameter. On port 53 Dunvex binds the outward address, beside systemd-resolved. Tested end to end with real Xray (direct mode) |
 | XICMP | Ping tunnel (FinalMask + mKCP) | ✅ | For networks where only ping works: VLESS over mKCP inside ICMP echo packets. No domain and no port (the server reads pings with a raw socket, so one per server). Links carry the mask in `fm`, with the apps' system ping sockets on by default (phones, macOS, Linux; off means raw pings, for Windows apps). Dunvex checks raw ICMP sockets before Xray starts, so a server without them only parks this protocol. Tested with real Xray in both ping modes (v1.22). See [XICMP.md](XICMP.md) |
@@ -106,6 +136,34 @@ MASQUE is the IETF's VPN inside HTTP: CONNECT-IP ([RFC 9484](https://www.rfc-edi
 تحقیق تا آبان ۱۴۰۵. نسخه‌های بررسی‌شده: Xray-core **۲۶٫۱۱٫۹**، sing-box **۱٫۱۴٫۴**، mtg **۲٫۳٫۰**، amneziawg-go **۳٫۱٫۲۰۲۶۱۱۱۶**، Hysteria **۲٫۱۴٫۰**، Mieru (mita) **۳٫۳۹٫۰**، TrustTunnel **۱٫۳٫۱**، dnstt **۱٫۲۰۲۶۰۵۰۱٫۰** و Slipstream **۰٫۱٫۱**؛ سرور SSH داخل خود Dunvex است (golang.org/x/crypto/ssh نسخهٔ **۰٫۵۹٫۰**).
 وضعیت: ✅ = داخل Dunvex (آزمون کانفیگ هسته را می‌گذراند) · 🧪 = آزمایشی · 🗺 = در نقشهٔ راه
 
+## هر پروتکل چه چیزی را پنهان می‌کند
+
+پنل کنار هر پروتکل دو نشان می‌گذارد. صفحه کاربر و بسته اضطراری هم خط‌هایی را که دیگران می‌توانند محتوایشان را بخوانند علامت می‌زنند.
+
+**محتوا: جز سرور شما چه کسی می‌تواند بخواند**
+
+| نشان | پروتکل‌ها |
+|---|---|
+| هیچ‌کس | هر پروتکلی که پایین نامش نیامده |
+| CDN جلوی آن | VLESS و Trojan روی TLS پشت CDN ([DOMAINS.md](DOMAINS.md))؛ `VLESS Encryption · XHTTP · TLS` و VMess برای آن بسته می‌مانند |
+| کسی که خود را جای سرور بزند | Slipstream: برنامه‌هایش گواهی سرور را بررسی نمی‌کنند. SSH در SlipNet که کلید میزبان را بررسی نمی‌کند؛ Hiddify، Clash و sing-box بررسی می‌کنند |
+| همه سر راه | SOCKS5 و HTTP: رمزنگاری ندارند |
+
+**از بیرون: کسی که سر راه است آن را چه می‌بیند**
+
+| نشان | پروتکل‌ها |
+|---|---|
+| باز کردن یک سایت | Reality، هر چه روی TLS یا QUIC است (Hysteria2 بدون مبهم‌سازی)، ShadowTLS، MTProto و Velox |
+| غیرعادی ولی بی‌نام | Shadowsocks، Mieru، VMess بدون TLS، VLESS Encryption بدون TLS، AmneziaWG، Hysteria2 با مبهم‌سازی، تونل‌های DNS و پینگ |
+| همان چیزی که هست | WireGuard، OpenVPN، SSH، SOCKS5، HTTP |
+
+هیچ پروتکلی پنهان نمی‌کند که دستگاه به کدام آدرس، کی و چقدر وصل می‌شود. «باز کردن یک سایت» یعنی بسته‌ها این شکل را دارند؛ فیلتری که
+ترافیک را مدت زیادی بررسی کند یا آدرس سرور را بشناسد شاید باز هم بفهمد.
+
+**SOCKS5 و HTTP پیش صاحب پنل می‌مانند.** خط تازه آن‌ها به کاربران داده نمی‌شود: در هیچ اشتراک، صفحه کاربر یا بسته اضطراری نیست و فقط
+صاحب پنل آن را در پنجره کاربر می‌بیند. کلید «فقط برای خودتان بماند» در پنجره خود پروتکل این را عوض می‌کند. برای خط‌هایی که از پیش از
+به‌روزرسانی مانده‌اند چیزی عوض نمی‌شود تا صاحب پنل در صفحه پروتکل‌ها به یک سوال جواب بدهد: باز هم به کاربران داده شوند، یا فقط پیش خودش بمانند.
+
 ## Xray-core
 | پروتکل | انتقال / امنیت | وضعیت | توضیح |
 |---|---|---|---|
@@ -125,7 +183,7 @@ MASQUE is the IETF's VPN inside HTTP: CONNECT-IP ([RFC 9484](https://www.rfc-edi
 | Shadowsocks | aes-256-gcm / chacha20 | ✅ | سازگار با Outline |
 | Hysteria2 | QUIC + Salamander یا Gecko | ✅ | ورودی Hysteria2 در Xray نسخهٔ ۲۶٫۳ اضافه شده است. Gecko (آزمایشی: Salamander که دست‌دهی QUIC را هم به تکه‌هایی با اندازهٔ تصادفی می‌شکند و به هر تکه padding می‌افزاید) روی سرور و در برنامه‌های Xray به Xray نسخهٔ ۲۶٫۶٫۱ نیاز دارد؛ اینکه کجا ارائه می‌شود در ردیف sing-box آمده است |
 | WireGuard | در فضای کاربر، یک peer برای هر کاربر | ✅ | آمار هر کاربر از راه فیلد email |
-| SOCKS5 / HTTP | با احراز هویت | ✅ | |
+| SOCKS5 / HTTP | با احراز هویت، بدون رمزنگاری | ✅ | خط تازه آن پیش صاحب پنل می‌ماند ([بالا](#هر-پروتکل-چه-چیزی-را-پنهان-می‌کند)) |
 | MASQUE | CONNECT-IP (RFC 9484) روی HTTP/3 یا HTTP/2، با TLS | 🧪 | Xray نسخهٔ ۲۶٫۹٫۳۰ و جدیدتر. هر کاربر با نام و رمز خودش وارد می‌شود؛ مصرف هر کاربر جدا شمرده می‌شود. لینک برای v2rayNG نسخهٔ ۲٫۴ (`masque://`)، مشخصاتی که در v2rayN نسخهٔ ۸٫۰ دستی وارد می‌شود، و اشتراک Xray JSON؛ هر دو برنامه هنوز پیش‌انتشارند. بخش [MASQUE](#masque-connect-ip-1) را در پایین ببینید |
 | XDNS | تونل DNS (FinalMask + mKCP) | ✅ | برای قطعی‌ها: VLESS روی mKCP داخل پرس‌وجوهای DNS (EDNS0 با اندازهٔ ۱۲۳۲، MTU سرور ۹۰۰). دامنه‌ای لازم دارد که رکورد NS آن به سرور اشاره کند؛ لینک‌ها از راه یک resolver عمومی (پیش‌فرض 8.8.8.8، یا resolver خودتان) یا مستقیم به سرور وصل می‌شوند و ماسک در پارامتر `fm` می‌آید. Dunvex پورت ۵۳ را روی نشانی بیرونی سرور می‌گیرد تا کنار systemd-resolved کار کند. سرتاسری با Xray واقعی (حالت مستقیم) آزمایش شده است |
 | XICMP | تونل پینگ (FinalMask + mKCP) | ✅ | برای شبکه‌هایی که فقط پینگ در آن‌ها کار می‌کند: VLESS روی mKCP داخل بسته‌های ICMP echo. نه دامنه می‌خواهد و نه پورت (سرور پینگ‌ها را با یک سوکت خام می‌خواند، پس روی هر سرور یکی). لینک‌ها ماسک را در `fm` دارند و سوکت پینگ سیستمی برنامه‌ها به‌طور پیش‌فرض روشن است (گوشی‌ها، macOS، لینوکس؛ خاموش یعنی پینگ خام، برای برنامه‌های ویندوز). Dunvex پیش از بالا آمدن Xray سوکت‌های خام ICMP را بررسی می‌کند، پس روی سروری که آن‌ها را ندارد فقط همین پروتکل منتظر می‌ماند. با Xray واقعی در هر دو حالت پینگ آزمایش شده است (v1.22). [XICMP.md](XICMP.md) را ببینید |

@@ -22,6 +22,7 @@ func init() {
 		"Congestion control":                           "Tıkanıklık denetimi",
 		"DNS for clients":                              "İstemciler için DNS",
 		"Keep IPv6 inside the VPN (without it, a device that has IPv6 opens IPv6 sites outside the VPN; a router or Linux device whose IPv6 is switched off cannot connect while this is on)": "IPv6'yı VPN'in içinde tut (bu olmadan IPv6'sı olan bir cihaz IPv6 sitelerini VPN dışından açar; IPv6'sı kapalı bir yönlendirici veya Linux cihazı bu açıkken bağlanamaz)",
+		"Keep it to yourself: users do not get it (nothing on it is encrypted, so everyone on the way reads the name, the password and the sites)":                                            "Kendinize saklayın: kullanıcılar almaz (üzerinde hiçbir şey şifrelenmez, yoldaki herkes adı, parolayı ve siteleri okur)",
 		"DNS for clients (IP addresses, separated by commas)":                                                          "İstemciler için DNS (IP adresleri, virgülle ayrılmış)",
 		"DNS for the apps, asked through the tunnel (empty: tls://1.1.1.1)":                                            "Uygulamalar için DNS, tünelin içinden sorulur (boş: tls://1.1.1.1)",
 		"DNS record type of the answers (the apps must use the same; try another when a network's resolvers drop TXT)": "Yanıtların DNS kayıt türü (uygulamalar aynısını kullanmalı; bir ağın çözümleyicileri TXT'yi düşürüyorsa başkasını deneyin)",

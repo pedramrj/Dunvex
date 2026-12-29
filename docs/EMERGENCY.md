@@ -131,7 +131,10 @@ panel serves several countries, the group holds only the relays in the user's ow
 its lines names the apps that open it, as every line does: the HTTPS one the VPN apps the pack lists for it, the DNS
 one SlipNet. If they do not answer, they are not on yet, and the group says to try the other groups and come back.
 
-Where the servers know them, each has a second one marked 🔒, and these come first: they stay encrypted up to the server
+A line others can read says so in its own card: one without encryption (SOCKS, HTTP, when the owner gives them out) and one
+whose app does not check the server (Slipstream). Among the DNS tunnels those whose app checks it come first.
+
+Where the servers know them, each emergency config has a second one marked 🔒, and these come first: they stay encrypted up to the server
 abroad. The group says so, and every line without 🔒 says that the server inside the country can read what passes on it.
 The ones users have in an older pack are the readable ones and keep working; the 🔒 ones need a fresh download of the
 pack.
@@ -367,7 +370,10 @@ VLESS · Reality · Vision (universal) را اضافه کنید.
 اگر جواب ندادند هنوز روشن نشده‌اند، و دسته می‌گوید دسته‌های دیگر را امتحان کنند و بعد برگردند. وقتی بسته آن‌ها را دارد،
 قاعدهٔ «وقتی هیچ سایت خارجی باز نمی‌شود» کاربر را مستقیم به همین‌ها و تونل‌های DNS می‌فرستد.
 
-جایی که سرورها آن را بشناسند، هر کدام یک نسخه دوم با نشان 🔒 دارد و این‌ها اول می‌آیند: تا سرور خارج رمز می‌مانند. توضیح دسته
+خطی که دیگران می‌توانند بخوانند همین را در کارت خودش می‌گوید: خط بدون رمزنگاری (SOCKS و HTTP، وقتی صاحب پنل آن‌ها را به کاربران
+می‌دهد) و خطی که برنامه‌اش سرور را بررسی نمی‌کند (Slipstream). بین تونل‌های DNS آن‌هایی که برنامه‌شان سرور را بررسی می‌کند اول می‌آیند.
+
+جایی که سرورها آن را بشناسند، هر کانفیگ اضطراری یک نسخه دوم با نشان 🔒 دارد و این‌ها اول می‌آیند: تا سرور خارج رمز می‌مانند. توضیح دسته
 همین را می‌گوید و هر خط بدون 🔒 می‌گوید سرور داخل کشور می‌تواند محتوایش را بخواند. کانفیگ‌های بسته‌های قدیمی همان‌هایی‌اند که
 رله می‌تواند بخواند و همچنان کار می‌کنند؛ برای 🔒 ها باید بسته را دوباره گرفت.
 

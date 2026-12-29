@@ -19,6 +19,8 @@ func init() {
 		"pack.aIn":          "在 {apps} 中：导入链接或扫描二维码。",
 		"pack.aLink":        "在能读取这类链接的应用中：导入链接或扫描二维码。",
 		"pack.aMasqueHand":  "如果 v2rayNG 在 GitHub 上的最新正式版低于 2.4，请使用它最新的预发布版。在 v2rayN 8.0 或更新版本中，添加一个 MASQUE 服务器，并手动输入下面的信息。",
+		"pack.aOpenReads":   "这条线路没有加密：途中的任何人都可以读取其中传输的内容。",
+		"pack.aAppReads":    "这条线路的应用不会验证服务器是否真的是我们的：冒充服务器的人可以读取其中传输的内容。",
 		"pack.aRelayReads":  "我们在{country}境内的服务器可以读取这条线路上传输的内容。",
 		"pack.aSshHand":     "在 NetMod、HTTP Injector 和其他 SSH 应用中，手动输入下面的信息。",
 		"pack.aTg":          "Telegram 代理：在装有 Telegram 的设备上打开该链接。",

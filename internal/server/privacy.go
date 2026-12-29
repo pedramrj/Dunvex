@@ -18,6 +18,7 @@ import (
 const (
 	askOvpnIPv6 = "ovpn6"   // OpenVPN lines from before let IPv6 past the VPN
 	askCDNSeal  = "cdnseal" // a CDN reads the VLESS and Trojan lines behind it
+	askPlain    = "plain"   // users get SOCKS or HTTP lines, which have no encryption
 )
 
 // CDNSealKey is where the choice about the CDN line that the CDN cannot read
@@ -37,6 +38,9 @@ func (s *Server) privacyAsks() []privacyAsk {
 	ins, _ := s.St.Inbounds()
 	if l := ovpnUndecided(ins); len(l) > 0 {
 		out = append(out, privacyAsk{askOvpnIPv6, inboundNames(l)})
+	}
+	if l := plainUndecided(ins); len(l) > 0 {
+		out = append(out, privacyAsk{askPlain, inboundNames(l)})
 	}
 	if s.St.GetSetting(CDNSealKey, "") == "" {
 		if l := s.cdnReads(ins); len(l) > 0 {
@@ -136,6 +140,17 @@ func ovpnUndecided(ins []*store.Inbound) (out []*store.Inbound) {
 	return out
 }
 
+// plainUndecided are the lines without encryption from before PlainHeld, which
+// users get, and whose owner has not said yet whether they should.
+func plainUndecided(ins []*store.Inbound) (out []*store.Inbound) {
+	for _, in := range ins {
+		if _, decided := in.Params[protocol.PlainHeld]; in.Enabled && protocol.IsPlain(protocol.Get(in.Preset)) && !decided {
+			out = append(out, in)
+		}
+	}
+	return out
+}
+
 func (s *Server) getPrivacy(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"asks": s.privacyAsks()})
 }
@@ -160,6 +175,17 @@ func (s *Server) answerPrivacy(w http.ResponseWriter, r *http.Request) {
 		for _, in := range ovpnUndecided(ins) {
 			protocol.MarkOvpnFiles(in)
 			in.Params[protocol.OvpnIPv6] = a.Yes
+			if err := s.St.UpdateInbound(in); err != nil {
+				fail(w, 500, err.Error())
+				return
+			}
+		}
+	case askPlain: // yes: users go on getting them
+		for _, in := range plainUndecided(ins) {
+			if in.Params == nil {
+				in.Params = map[string]any{}
+			}
+			in.Params[protocol.PlainHeld] = !a.Yes
 			if err := s.St.UpdateInbound(in); err != nil {
 				fail(w, 500, err.Error())
 				return

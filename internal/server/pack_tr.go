@@ -19,6 +19,8 @@ func init() {
 		"pack.aIn":          "{apps} içinde: bağlantıyı içe aktarın veya QR kodunu tarayın.",
 		"pack.aLink":        "Bu tür bağlantıları okuyan bir uygulamada: bağlantıyı içe aktarın veya QR kodunu tarayın.",
 		"pack.aMasqueHand":  "v2rayNG'nin GitHub'daki en yeni sürümü 2.4'ten eskiyse en yeni ön sürümünü alın. v2rayN 8.0 veya daha yenisinde bir MASQUE sunucusu ekleyip aşağıdaki bilgileri elle girin.",
+		"pack.aOpenReads":   "Bu hat şifreli değildir: yol üzerindeki herkes geçenleri okuyabilir.",
+		"pack.aAppReads":    "Bu hattın uygulaması sunucunun gerçekten bizim olduğunu denetlemez: onun yerine geçen biri geçenleri okuyabilir.",
 		"pack.aRelayReads":  "{country} içindeki sunucumuz bu hattan geçenleri okuyabilir.",
 		"pack.aSshHand":     "NetMod, HTTP Injector ve diğer SSH uygulamalarında aşağıdaki bilgileri elle girin.",
 		"pack.aTg":          "Bir Telegram proxy'si: bağlantıyı Telegram yüklü bir cihazda açın.",

@@ -130,6 +130,7 @@ type packLine struct {
 	kind   string // its kind as the apps tell them apart (apps.go), "" when not known
 	ssh    bool   // an SSH link, whose details other SSH apps take typed in
 	masque bool   // a MASQUE link: the app may still be a pre-release, and v2rayN takes it typed in
+	unsure bool   // its app does not check that the server is the right one
 	net    string // the entry network of a "cf" or "via" line
 }
 
@@ -456,8 +457,13 @@ func (s *Server) renderPack(r *http.Request, u *store.User, l pageLang, now time
 		if rk, ok := ranks[pathKey{c.InboundID, c.RelayID}]; ok && net == "" { // an entry copy's rank is its protocol's straight line
 			ln.Why = why(rk)
 		}
-		if c.Content == "relay" {
+		switch c.Content {
+		case "relay":
 			ln.Read = T["aRelayReads"]
+		case protocol.ReadByAll:
+			ln.Read = T["aOpenReads"]
+		case protocol.ReadByPoser:
+			ln.Read, ln.unsure = T["aAppReads"], true
 		}
 		need.sealed = need.sealed || kind == "sos" && c.Content == ""
 		byKind[kind] = append(byKind[kind], ln)
@@ -472,6 +478,19 @@ func (s *Server) renderPack(r *http.Request, u *store.User, l pageLang, now time
 		for i := range lines {
 			lines[i].Num = l.num(i + 1)
 		}
+	}
+
+	// a tunnel whose app checks the server comes before one whose app does not
+	slices.SortStableFunc(byKind["dns"], func(a, b packLine) int {
+		if a.unsure == b.unsure {
+			return 0
+		} else if a.unsure {
+			return 1
+		}
+		return -1
+	})
+	for i := range byKind["dns"] {
+		byKind["dns"][i].Num = l.num(i + 1)
 	}
 
 	// the apps to install, and on each link the ones of them that open it
@@ -1212,6 +1231,8 @@ var packText = map[string][2]string{
 	// after d_sos when the group has lines the relay cannot read, and on the others
 	"d_sosSeal": {"خط‌های 🔒 تا سرور ما در خارج رمز می‌مانند و سرور داخل {country} نمی‌تواند آن‌ها را بخواند. اول همین‌ها را امتحان کنید.",
 		"The lines marked 🔒 stay encrypted up to our server abroad, and the server inside {country} cannot read them. Try these first."},
+	"aOpenReads":  {"این خط رمزنگاری ندارد: هر کسی سر راه می‌تواند محتوایش را بخواند.", "This line is not encrypted: everyone on the way can read what passes on it."},
+	"aAppReads":   {"برنامه این خط بررسی نمی‌کند که سرور واقعا سرور ماست: کسی که خود را جای آن بزند می‌تواند محتوایش را بخواند.", "The app of this line does not check that the server is really ours: someone who poses as it can read what passes."},
 	"aRelayReads": {"سرور ما در داخل {country} می‌تواند محتوای این خط را بخواند.", "Our server inside {country} can read what passes on this line."},
 
 	"aIn":      {"در {apps}: لینک را وارد کنید یا کد QR را اسکن کنید.", "In {apps}: import the link or scan the QR code."},

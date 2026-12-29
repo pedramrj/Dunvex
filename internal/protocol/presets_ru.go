@@ -22,6 +22,7 @@ func init() {
 		"Congestion control":                           "Управление перегрузкой",
 		"DNS for clients":                              "DNS для клиентов",
 		"Keep IPv6 inside the VPN (without it, a device that has IPv6 opens IPv6 sites outside the VPN; a router or Linux device whose IPv6 is switched off cannot connect while this is on)": "Держать IPv6 внутри VPN (без этого устройство с IPv6 открывает сайты IPv6 в обход VPN; роутер или устройство с Linux, где IPv6 отключён, не сможет подключиться, пока это включено)",
+		"Keep it to yourself: users do not get it (nothing on it is encrypted, so everyone on the way reads the name, the password and the sites)":                                            "Оставить себе: пользователи её не получат (на ней ничего не шифруется, и любой на пути читает имя, пароль и сайты)",
 		"DNS for clients (IP addresses, separated by commas)":                                                          "DNS для клиентов (IP-адреса через запятую)",
 		"DNS for the apps, asked through the tunnel (empty: tls://1.1.1.1)":                                            "DNS для приложений, запросы идут через туннель (пусто: tls://1.1.1.1)",
 		"DNS record type of the answers (the apps must use the same; try another when a network's resolvers drop TXT)": "Тип DNS-записи ответов (приложения должны использовать тот же; попробуйте другой, если резолверы сети отбрасывают TXT)",

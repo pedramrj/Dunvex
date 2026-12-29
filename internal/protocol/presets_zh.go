@@ -22,6 +22,7 @@ func init() {
 		"Congestion control":                           "拥塞控制",
 		"DNS for clients":                              "客户端 DNS",
 		"Keep IPv6 inside the VPN (without it, a device that has IPv6 opens IPv6 sites outside the VPN; a router or Linux device whose IPv6 is switched off cannot connect while this is on)": "让 IPv6 也留在 VPN 内（否则有 IPv6 的设备会绕过 VPN 打开 IPv6 网站；关闭了 IPv6 的路由器或 Linux 设备在开启此项时无法连接）",
+		"Keep it to yourself: users do not get it (nothing on it is encrypted, so everyone on the way reads the name, the password and the sites)":                                            "只留给自己：用户不会得到它（其中没有任何加密，途中的任何人都能读取用户名、密码和访问的网站）",
 		"DNS for clients (IP addresses, separated by commas)":                                                          "客户端 DNS（IP 地址，用逗号分隔）",
 		"DNS for the apps, asked through the tunnel (empty: tls://1.1.1.1)":                                            "应用使用的 DNS，经隧道查询（留空：tls://1.1.1.1）",
 		"DNS record type of the answers (the apps must use the same; try another when a network's resolvers drop TXT)": "应答的 DNS 记录类型（应用必须使用相同类型；如果某个网络的解析器丢弃 TXT，就换一种）",

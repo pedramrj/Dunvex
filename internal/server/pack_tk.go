@@ -19,6 +19,8 @@ func init() {
 		"pack.aIn":          "{apps}: salgyny goşuň ýa-da QR kody skanirläň.",
 		"pack.aLink":        "Bu görnüşli salgyny okaýan programmada: salgyny goşuň ýa-da QR kody skanirläň.",
 		"pack.aMasqueHand":  "GitHub sahypasynda v2rayNG programmasynyň iň täze wersiýasy 2.4-den köne bolsa, onuň iň täze synag wersiýasyny (pre-release) alyň. v2rayN 8.0 ýa-da has täze wersiýasynda MASQUE serwerini goşuň we aşakdaky maglumatlary el bilen giriziň.",
+		"pack.aOpenReads":   "Bu liniýa şifrlenmeýär: ýoluň ugrundaky her kim ondan geçýän zatlary okap bilýär.",
+		"pack.aAppReads":    "Bu liniýanyň programmasy serweriň hakykatdan hem biziňkidigini barlamaýar: özüni onuň ýerine goýan adam geçýän zatlary okap bilýär.",
 		"pack.aRelayReads":  "Ýurduň ({country}) içindäki serwerimiz bu liniýadan geçýän zatlary okap bilýär.",
 		"pack.aSshHand":     "NetMod, HTTP Injector we beýleki SSH programmalarynda aşakdaky maglumatlary el bilen giriziň.",
 		"pack.aTg":          "Telegram proksisi: salgyny Telegram gurnalan enjamda açyň.",
