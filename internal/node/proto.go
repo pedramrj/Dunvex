@@ -179,6 +179,7 @@ type Status struct {
 	PublicIP      string                   `json:"publicIp"`
 	CertSHA256    string                   `json:"certSha256"` // of the protocols' TLS certificate
 	CertKeySHA256 string                   `json:"certKeySha256,omitempty"`
+	Seals         bool                     `json:"seals,omitempty"` // it knows the emergency configs a relay cannot read
 	Cores         []engine.Status          `json:"cores"`
 	CoreErrors    map[string]string        `json:"coreErrors"`
 	InboundErrors map[int64]string         `json:"inboundErrors"`

@@ -29,6 +29,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -75,6 +76,12 @@ type shutdownKeys struct {
 	DNSPriv  string `json:"dnsPriv"`  // the emergency DNS tunnel (dnstt, hex)
 	WSPath   string `json:"wsPath"`   // the emergency HTTPS config's WebSocket path
 	RDNSPriv string `json:"rdnsPriv"` // the reverse DNS carrier's zone, which the target answers (dnstt, hex)
+	// the sealed emergency configs, which the relay cannot read: these go to the
+	// target and never to the relay
+	SealedPath string `json:"sealedPath,omitempty"` // the HTTPS one's WebSocket path
+	Decryption string `json:"decryption,omitempty"` // its VLESS Encryption, the target's side
+	Encryption string `json:"encryption,omitempty"` // and the links'
+	SealedDNS  string `json:"sealedDns,omitempty"`  // the DNS one (dnstt, hex)
 }
 
 var shutdownKeysMu sync.Mutex
@@ -101,11 +108,55 @@ func (s *Server) shutdownKeys(id int64) shutdownKeys {
 	if k.WSPath == "" {
 		k.WSPath, changed = "/ws/"+strings.ToLower(util.RandomString(12)), true
 	}
+	if k.SealedPath == "" {
+		k.SealedPath, changed = "/ws/"+strings.ToLower(util.RandomString(12)), true
+	}
+	if k.Decryption == "" {
+		k.Decryption, k.Encryption = protocol.VLESSEncKeys()
+		changed = true
+	}
+	if k.SealedDNS == "" {
+		if priv, _, err := dnstt.NewKey(); err == nil {
+			k.SealedDNS, changed = priv, true
+		}
+	}
 	if changed {
 		b, _ := json.Marshal(k)
 		s.St.SetSetting(shutdownKeysSetting(id), string(b))
 	}
 	return k
+}
+
+// sealedZone is the zone of a relay's sealed DNS config, under the one the
+// relay answers for: the records that lead to it are there already.
+func sealedZone(zone string) string { return "s." + zone }
+
+// sealedNodesKey lists the servers whose Dunvex knows the sealed emergency
+// configs: a relay passes the DNS one on unopened, a server abroad ends both.
+// It is kept, so users keep the configs when a shutdown cuts a relay off from
+// the panel.
+const sealedNodesKey = "sealed_nodes"
+
+var sealedNodesMu sync.Mutex
+
+// seals reports whether server node (0 = this one) knows them.
+func (s *Server) seals(node int64) bool {
+	return node == 0 || slices.Contains(strings.Fields(s.St.GetSetting(sealedNodesKey, "")), strconv.FormatInt(node, 10))
+}
+
+// noteSeals keeps what a server says about that (node.Status.Seals).
+func (s *Server) noteSeals(node int64, can bool) {
+	sealedNodesMu.Lock()
+	defer sealedNodesMu.Unlock()
+	if node == 0 || s.seals(node) == can {
+		return
+	}
+	id := strconv.FormatInt(node, 10)
+	list := slices.DeleteFunc(strings.Fields(s.St.GetSetting(sealedNodesKey, "")), func(x string) bool { return x == id })
+	if can {
+		list = append(list, id)
+	}
+	s.St.SetSetting(sealedNodesKey, strings.Join(list, " "))
 }
 
 // emergencyTargetPorts are the target's loopback ports one relay's emergency
@@ -470,6 +521,9 @@ func (s *Server) netConfig(n *store.Node) *relay.NetConfig {
 			From: sd.EmergencyFrom, Force: sd.EmergencyForce, Email: s.St.GetSetting("acme_email", "")}
 		if z := sd.EmergencyZone(); z != "" {
 			e.DNSZone, e.DNSPriv, e.DNSPort, e.SocksPort = z, keys.DNSPriv, 53, socks
+			if s.seals(n.RelayTarget) { // else nobody there answers
+				e.SealedZone, e.SealedPort = sealedZone(z), ws
+			}
 		}
 		cfg.Emergency = e
 	}
@@ -490,9 +544,10 @@ func (s *Server) emergencyInbounds(target int64) []engine.EmergencyInbound {
 			continue
 		}
 		ws, socks := emergencyTargetPorts(n.ID)
-		e := engine.EmergencyInbound{Relay: n.ID, WSPort: ws, WSPath: s.shutdownKeys(n.ID).WSPath}
-		if sd.EmergencyZone() != "" {
-			e.SocksPort = socks
+		keys := s.shutdownKeys(n.ID)
+		e := engine.EmergencyInbound{Relay: n.ID, WSPort: ws, WSPath: keys.WSPath, SealedPath: keys.SealedPath, Decryption: keys.Decryption}
+		if z := sd.EmergencyZone(); z != "" {
+			e.SocksPort, e.SealedZone, e.SealedKey = socks, sealedZone(z), keys.SealedDNS
 		}
 		out = append(out, e)
 	}
@@ -529,13 +584,18 @@ func (s *Server) noteNetState(n *store.Node, prev, now *relay.NetReport) {
 
 // emergencyConfigs are a user's emergency configs: for each bridge relay that
 // has them and leads to a server the user may use, HTTPS to the relay's own
-// name and (when set) the DNS tunnel under it. They come last.
+// name and (when set) the DNS tunnel under it. They come last, the sealed ones
+// before those the relay can read.
 func (s *Server) emergencyConfigs(u *store.User) []ConfigEntry {
 	var out []ConfigEntry
 	for _, e := range s.emergencyFor(u) {
 		if l := protocol.Link(e.p, e.in, u, e.env, e.name); l != "" {
-			out = append(out, ConfigEntry{Preset: e.in.Preset, Name: e.name, Link: l, RelayID: e.relay, Via: "emergency",
-				Note: protocol.Details(e.p, e.in, u, e.env)})
+			c := ConfigEntry{Preset: e.in.Preset, Name: e.name, Link: l, RelayID: e.relay, Via: "emergency",
+				Note: protocol.Details(e.p, e.in, u, e.env)}
+			if !e.sealed {
+				c.Content = "relay"
+			}
+			out = append(out, c)
 		}
 	}
 	return out
@@ -554,11 +614,12 @@ func (s *Server) emergencyItems(u *store.User) []profileItem {
 }
 
 type emergencyConfig struct {
-	p     *protocol.Preset
-	in    *store.Inbound
-	env   protocol.Env
-	name  string
-	relay int64
+	p      *protocol.Preset
+	in     *store.Inbound
+	env    protocol.Env
+	name   string
+	relay  int64
+	sealed bool // the relay cannot read it
 }
 
 func (s *Server) emergencyFor(u *store.User) []emergencyConfig {
@@ -567,7 +628,7 @@ func (s *Server) emergencyFor(u *store.User) []emergencyConfig {
 	}
 	list, _ := s.St.Nodes()
 	var inbounds []*store.Inbound
-	var out []emergencyConfig
+	var sealed, open []emergencyConfig
 	// a relay's emergency configs answer inside its own country only: a panel
 	// that serves several gives each user those of the user's country
 	several := len(s.regionsServed()) > 1
@@ -595,20 +656,37 @@ func (s *Server) emergencyFor(u *store.User) []emergencyConfig {
 		}
 		keys := s.shutdownKeys(n.ID)
 		domain := sd.EmergencyDomain
-		in := &store.Inbound{Preset: "vless-ws-tls", Port: emergencyPort(sd), Enabled: true, NodeID: n.RelayTarget,
-			Params: map[string]any{"path": keys.WSPath, "host": domain, "sni": domain, "fp": "chrome"}}
-		out = append(out, emergencyConfig{protocol.Get(in.Preset), in, protocol.Env{Host: domain, Domain: domain},
-			sosPrefix(where) + n.Name + " · HTTPS", n.ID})
+		name := sosPrefix(where) + n.Name
+		https := func(name, path, key string) emergencyConfig {
+			in := &store.Inbound{Preset: "vless-ws-tls", Port: emergencyPort(sd), Enabled: true, NodeID: n.RelayTarget,
+				Params: map[string]any{"path": path, "host": domain, "sni": domain, "fp": "chrome"}}
+			if key != "" {
+				in.Params["encryption"] = key
+			}
+			return emergencyConfig{protocol.Get(in.Preset), in, protocol.Env{Host: domain, Domain: domain}, name, n.ID, key != ""}
+		}
+		dns := func(name, zone, priv string, seal bool) emergencyConfig {
+			in := &store.Inbound{Preset: "dnstt", Port: 53, Enabled: true, NodeID: n.RelayTarget,
+				Params: map[string]any{"xdnsDomain": zone, "resolver": strings.TrimSpace(sd.EmergencyResolver), "publicKey": dnstt.PublicKey(priv)}}
+			return emergencyConfig{protocol.Get(in.Preset), in, protocol.Env{Host: n.Address}, name, n.ID, seal}
+		}
+		ends := s.seals(n.RelayTarget)
+		if ends {
+			sealed = append(sealed, https(name+" · HTTPS "+sealMark, keys.SealedPath, keys.Encryption))
+		}
+		open = append(open, https(name+" · HTTPS", keys.WSPath, ""))
 		if z := sd.EmergencyZone(); z != "" {
-			resolver := strings.TrimSpace(sd.EmergencyResolver)
-			dns := &store.Inbound{Preset: "dnstt", Port: 53, Enabled: true, NodeID: n.RelayTarget,
-				Params: map[string]any{"xdnsDomain": z, "resolver": resolver, "publicKey": dnstt.PublicKey(keys.DNSPriv)}}
-			out = append(out, emergencyConfig{protocol.Get(dns.Preset), dns, protocol.Env{Host: n.Address},
-				sosPrefix(where) + n.Name + " · DNS", n.ID})
+			if ends && s.seals(n.ID) && keys.SealedDNS != "" {
+				sealed = append(sealed, dns(name+" · DNS "+sealMark, sealedZone(z), keys.SealedDNS, true))
+			}
+			open = append(open, dns(name+" · DNS", z, keys.DNSPriv, false))
 		}
 	}
-	return out
+	return append(sealed, open...)
 }
+
+// sealMark ends the name of an emergency config the relay cannot read.
+const sealMark = "🔒"
 
 // mayUseServer reports whether u may use a protocol of server target (0 =
 // this one): its emergency configs end there.

@@ -350,6 +350,7 @@ func (h *nodeHub) sync(n *store.Node) {
 	// links pin a self-signed certificate, never a real one (it changes at each renewal)
 	n.CertSHA256, n.RealCert = status.CertSHA256, status.RealCert && n.Domain != "" && status.Domain == n.Domain
 	n.CertKeySHA256 = status.CertKeySHA256
+	s.noteSeals(n.ID, status.Seals)
 	n.LastSeen = now
 	s.St.UpdateNode(n)
 

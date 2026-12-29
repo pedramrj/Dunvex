@@ -11,4 +11,10 @@ export default {
   pvNo_cdnseal: "不用，这些足够了",
   pvCdnReads: "前面有 CDN 时，CDN 本身能读到这条线路：谁在连接、连到哪里，以及所有本身不是 HTTPS 的内容。VLESS Encryption · XHTTP · TLS 对 CDN 也是封闭的。",
   pvCdnReadsPage: "CDN 本身能读到这些线路：{names}。也就是谁在连接、连到哪里，以及所有本身不是 HTTPS 的内容。只要订阅链接不经过同一个 CDN，VLESS Encryption 和 VMess 线路对它就是封闭的。",
+  pvSosSeal: "带 🔒 的线路",
+  pvSosSealV: "此中转无法读取",
+  pvSosOpen: "其他线路",
+  pvSosOpenV: "此中转可以读取",
+  pvSosWhen: "此中转和境外服务器都运行当前版本后，用户就会得到带 🔒 的线路。",
+  pvSosPack: "以前保存过应急包的用户需要重新下载一次。",
 } satisfies Partial<Dict>;

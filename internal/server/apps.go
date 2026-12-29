@@ -101,7 +101,7 @@ func configKind(p *protocol.Preset, in *store.Inbound) string {
 		switch {
 		case p.Transport() == "xdns":
 			return "xdns"
-		case protocol.VLESSEncrypted(p.ID):
+		case protocol.Encrypted(p, in):
 			return "vlessenc"
 		case p.Transport() == "xhttp":
 			return "xhttp"
@@ -398,17 +398,22 @@ func readsSealed(r *http.Request) bool {
 	return r != nil && containsAny(strings.ToLower(r.UserAgent()), "dunvex/", "v2rayng/", "v2rayn/", "happ/")
 }
 
-// appSkips tells which of the user's configs a request leaves out, by their
-// inbound: what its app does not open (appLeavesOut, readsSealed).
-func (s *Server) appSkips(r *http.Request) func(inbound int64) bool {
+// appSkips tells which of the user's configs a request leaves out: what its
+// app does not open (appLeavesOut, readsSealed).
+func (s *Server) appSkips(r *http.Request) func(c ConfigEntry) bool {
 	skip := map[int64]bool{}
+	sealed := readsSealed(r)
 	if ins, err := s.St.Inbounds(); err == nil {
-		sealed := readsSealed(r)
 		for _, in := range ins {
 			skip[in.ID] = in.Preset == protocol.SealedCDN && !sealed || appLeavesOut(r, configKind(protocol.Get(in.Preset), in))
 		}
 	}
-	return func(id int64) bool { return skip[id] }
+	return func(c ConfigEntry) bool {
+		if c.Via == "emergency" { // a relay's own, no inbound here
+			return c.Content == "" && c.Preset == "vless-ws-tls" && !sealed
+		}
+		return skip[c.InboundID]
+	}
 }
 
 // isHiddify reports whether a lower-cased User-Agent is the Hiddify app's.

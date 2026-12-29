@@ -84,15 +84,30 @@ For each relay with an emergency domain, every user gets configs that sleep unti
 - **DNS** (optional): a dnstt tunnel whose zone is `t.<domain>`, so the path from the user to the relay never leaves
   the country. Opens in SlipNet.
 
-The relay ends the TLS (or the DNS tunnel) itself and hands each stream over the Bridge to the server abroad, where
-loopback inbounds serve it; users sign in as always (their UUID, or their name and password for the DNS one). Before a
+Each comes twice, and the two differ in one thing: who can read what passes.
+
+| Config | Ends on | The relay can read it | Opens in |
+|---|---|---|---|
+| HTTPS 🔒 | the server abroad: VLESS Encryption (ML-KEM-768 with X25519) inside the TLS | no | v2rayNG, v2rayN, Happ, Hiddify from 5.6.0 |
+| DNS 🔒 | the server abroad: the relay passes the queries of the zone `s.t.<domain>` on unopened | no | SlipNet |
+| HTTPS | the relay | yes | every app that opens VLESS |
+| DNS | the relay | yes | SlipNet |
+
+The relay is never sent the keys of the 🔒 ones, and an app refuses a relay that pretends to be the server abroad. The
+other two are the configs of earlier versions: links and packs that users saved keep working. The HTTPS 🔒 one needs the
+current version of Dunvex on the server abroad, the DNS 🔒 one on the relay too; until then users get only the others. No
+new DNS record is needed. The DNS 🔒 one is slower than the other, since each query goes on to the server abroad.
+The relay still sees who connects to it, when and how much.
+
+For the configs without 🔒 the relay ends the TLS (or the DNS tunnel) itself and hands each stream over the Bridge to the
+server abroad. Loopback inbounds serve all of them there; users sign in as always (their UUID, or their name and password for the DNS ones). Before a
 shutdown the relay listens on nothing for them, so there is nothing to scan and block early. They wake when the network
 reaches the level set (default *Whitelist or worse*) or when the admin wakes them, and sleep again once it is better.
-Their keys (the WebSocket path and the dnstt key) are made once per relay and never rotate, so configs saved months
+Their keys (the WebSocket paths, the VLESS Encryption key and the dnstt keys) are made once per relay and never rotate, so configs saved months
 earlier still work when the subscription cannot be refreshed.
 
 In the subscription they come last, named «🆘 قطعی · ‹relay› · HTTPS» and «🆘 قطعی · ‹relay› · DNS» for a relay in Iran
-and «🆘 SOS · ‹relay› · HTTPS» and «🆘 SOS · ‹relay› · DNS» elsewhere. When the panel serves several countries, each
+and «🆘 SOS · ‹relay› · HTTPS» and «🆘 SOS · ‹relay› · DNS» elsewhere, the 🔒 ones first. When the panel serves several countries, each
 user gets only those of the relays in the user's own country. The plain subscription carries the HTTPS one; the DNS one is a SlipNet profile on the user page and in the emergency pack, like
 every `slipnet://` profile. The emergency pack shows them as a group of their own, last ([EMERGENCY.md](EMERGENCY.md)).
 Only users whose subscription is live and who may use the server abroad get them.
@@ -163,7 +178,9 @@ Tests: `internal/relay/netstate_test.go` (the states, the hold, the admin's over
 configs asleep and awake), `internal/bridge/shutdown_carriers_test.go` (polling, reverse DNS, address lanes, budgets),
 `internal/server/shutdown_test.go` (what the panel sends each end, the hop, the configs last in the subscription and in
 the pack, refused settings), `internal/node/shutdown_test.go` (the relay keeps all of it across a restart),
-`internal/engine/shutdown_test.go` (the target's inbounds for them) and `internal/bridge/carrier_webrtc_test.go` (the
+`internal/engine/shutdown_test.go` (the target's inbounds for them), `internal/relay/sealed_test.go` and
+`internal/server/sealed_relay_test.go` (the 🔒 configs: with a real Xray at both ends, a relay that keeps what it passes
+on finds the site in the plain config and not in the 🔒 one) and `internal/bridge/carrier_webrtc_test.go` (the
 WebRTC transport carrier over an in-process stand-in).
 
 ---
@@ -247,15 +264,29 @@ DNS معکوس زون خودش را لازم دارد که رکورد NS آن ب
 - **DNS** (اختیاری): تونل dnstt با زون ‎`t.<domain>`‎، پس راه کاربر تا رله هیچ‌وقت از کشور بیرون نمی‌رود. با SlipNet باز
   می‌شود.
 
-رله خودش TLS (یا تونل DNS) را باز می‌کند و هر جریان را از راه پل به سرور خارج می‌دهد و آن‌جا ورودی‌های محلی
-(loopback) سرویسش می‌دهند؛ کاربر مثل همیشه وارد می‌شود (با UUID، یا برای DNS با نام و رمزش). پیش از قطعی، رله برای
+هر کدام دو بار می‌آید و فرقشان یک چیز است: چه کسی می‌تواند محتوا را بخواند.
+
+| کانفیگ | کجا باز می‌شود | رله می‌تواند بخواند | با چه برنامه‌ای |
+|---|---|---|---|
+| HTTPS 🔒 | سرور خارج: VLESS Encryption (ML-KEM-768 با X25519) داخل TLS | نه | v2rayNG، v2rayN، Happ، Hiddify از نسخه ۵٫۶٫۰ |
+| DNS 🔒 | سرور خارج: رله پرس‌وجوهای زون ‎`s.t.<domain>`‎ را باز نکرده رد می‌کند | نه | SlipNet |
+| HTTPS | رله | بله | هر برنامه‌ای که VLESS را باز می‌کند |
+| DNS | رله | بله | SlipNet |
+
+کلید کانفیگ‌های 🔒 هیچ‌وقت به رله فرستاده نمی‌شود و برنامه رله‌ای را که خودش را جای سرور خارج جا بزند نمی‌پذیرد. دو کانفیگ
+دیگر همان‌های نسخه‌های قبل‌اند: لینک‌ها و بسته‌هایی که کاربران ذخیره کرده‌اند کار می‌کنند. HTTPS 🔒 نسخه فعلی Dunvex را روی سرور
+خارج می‌خواهد و DNS 🔒 روی رله هم؛ تا آن وقت کاربران فقط دو تای دیگر را می‌گیرند. رکورد DNS تازه‌ای لازم نیست. DNS 🔒 از آن
+یکی کندتر است، چون هر پرس‌وجو تا سرور خارج می‌رود. رله باز هم می‌بیند چه کسی، کی و چقدر به آن وصل می‌شود.
+
+برای کانفیگ‌های بدون 🔒، رله خودش TLS (یا تونل DNS) را باز می‌کند و هر جریان را از راه پل به سرور خارج می‌دهد. آن‌جا
+ورودی‌های محلی (loopback) به همه سرویس می‌دهند؛ کاربر مثل همیشه وارد می‌شود (با UUID، یا برای DNS با نام و رمزش). پیش از قطعی، رله برای
 آن‌ها روی هیچ پورتی گوش نمی‌دهد، پس چیزی برای اسکن و بستن زودهنگام نیست. وقتی شبکه به حد تعیین‌شده برسد (پیش‌فرض
-*لیست سفید و بدتر*) یا مدیر بیدارشان کند بیدار می‌شوند و وقتی شبکه بهتر شد دوباره می‌خوابند. کلیدهایشان (مسیر
-WebSocket و کلید dnstt) برای هر رله یک بار ساخته می‌شود و هیچ‌وقت عوض نمی‌شود، پس کانفیگی که ماه‌ها پیش ذخیره شده
+*لیست سفید و بدتر*) یا مدیر بیدارشان کند بیدار می‌شوند و وقتی شبکه بهتر شد دوباره می‌خوابند. کلیدهایشان (مسیرهای
+WebSocket، کلید VLESS Encryption و کلیدهای dnstt) برای هر رله یک بار ساخته می‌شود و هیچ‌وقت عوض نمی‌شود، پس کانفیگی که ماه‌ها پیش ذخیره شده
 وقتی اشتراک به‌روز نمی‌شود هم کار می‌کند.
 
 در اشتراک آخر از همه می‌آیند، با نام «🆘 قطعی · ‹رله› · HTTPS» و «🆘 قطعی · ‹رله› · DNS» برای رله‌ای در ایران و
-«🆘 SOS · ‹رله› · HTTPS» و «🆘 SOS · ‹رله› · DNS» در جاهای دیگر. وقتی پنل چند کشور را پوشش می‌دهد، هر کاربر فقط
+«🆘 SOS · ‹رله› · HTTPS» و «🆘 SOS · ‹رله› · DNS» در جاهای دیگر، اول 🔒 ها. وقتی پنل چند کشور را پوشش می‌دهد، هر کاربر فقط
 کانفیگ‌های رله‌های کشور خودش را می‌گیرد. اشتراک ساده کانفیگ HTTPS را دارد؛ کانفیگ DNS پروفایل SlipNet است و مثل همهٔ پروفایل‌های ‎`slipnet://`‎ در صفحهٔ کاربر و بستهٔ اضطراری می‌آید.
 بستهٔ اضطراری آن‌ها را در دستهٔ جدای خودشان، آخر از همه، نشان می‌دهد ([EMERGENCY.md](EMERGENCY.md)). فقط کاربرانی
 که اشتراکشان فعال است و اجازهٔ استفاده از سرور خارج را دارند آن‌ها را می‌گیرند.

@@ -51,7 +51,7 @@ var packOrder = []string{"", "relay", "cdn", "cf", "via", "dns", "ping", "sos"}
 
 // packCaps is the most lines of each kind the pack carries, best for the
 // user's network first: a second and a third try, in a file that stays small.
-var packCaps = map[string]int{"": 2, "relay": 4, "cdn": 4, "cf": 3, "via": 5, "dns": 6, "ping": 2, "sos": 4}
+var packCaps = map[string]int{"": 2, "relay": 4, "cdn": 4, "cf": 3, "via": 5, "dns": 6, "ping": 2, "sos": 8}
 
 // packSpeed is how fast each kind of route is, as five cells.
 var packSpeed = map[string]int{"day": 5, "relay": 4, "cdn": 4, "cf": 4, "via": 3, "dns": 2, "ping": 1, "sos": 3}
@@ -123,7 +123,8 @@ type packLine struct {
 	File                 string        // a file config's name (.conf, .ovpn)
 	Download             template.URL  // that file as a data: address, which its link saves
 	QR                   template.HTML
-	Why                  string // how it did on the user's network this week
+	Why                  string        // how it did on the user's network this week
+	Read                 template.HTML // who else can read what passes on it, "" nobody
 
 	link   bool   // a link the VPN apps import: its Apps are known once they are chosen (packDevices)
 	kind   string // its kind as the apps tell them apart (apps.go), "" when not known
@@ -136,6 +137,7 @@ type packLine struct {
 type packGroup struct {
 	ID, Num, Count   string // its anchor, its place in the order to try, how many lines
 	Title, Tag, Desc template.HTML
+	Seal             template.HTML // what 🔒 on its lines means, "" when none has it
 	Warn             bool
 	Lines            []packLine
 }
@@ -166,13 +168,14 @@ type packNeeds struct {
 	conf  bool     // AmneziaWG .conf files
 	ovpn  bool     // OpenVPN .ovpn files
 
-	via   bool   // lines that first connect to another network: Hiddify only
-	warm  bool   // a WARP or Psiphon line, which Hiddify must connect once beforehand
-	subs  bool   // a WARP or local line: Clash, sing-box and Xray get those only through the subscription
-	other bool   // a "via" line other than the local one
-	local int    // the port of the app a local line goes through (0: none)
-	label string // that line's name for the app
-	left  bool   // a quick tunnel's or Tor's line was left out
+	via    bool   // lines that first connect to another network: Hiddify only
+	warm   bool   // a WARP or Psiphon line, which Hiddify must connect once beforehand
+	subs   bool   // a WARP or local line: Clash, sing-box and Xray get those only through the subscription
+	other  bool   // a "via" line other than the local one
+	sealed bool   // an emergency line the relay cannot read
+	local  int    // the port of the app a local line goes through (0: none)
+	label  string // that line's name for the app
+	left   bool   // a quick tunnel's or Tor's line was left out
 }
 
 //go:embed emergency.html
@@ -441,7 +444,9 @@ func (s *Server) renderPack(r *http.Request, u *store.User, l pageLang, now time
 			if in := inbounds[c.InboundID]; in != nil {
 				ln.kind = configKind(p, in)
 			} else if kind == "sos" {
-				ln.kind = configKind(p, &store.Inbound{Preset: c.Preset}) // a relay's own inbound, never stored
+				if ln.kind = configKind(p, &store.Inbound{Preset: c.Preset}); c.Content == "" { // a relay's own inbound, never stored
+					ln.kind = "vlessenc"
+				}
 			}
 			if ln.kind != "" && !slices.Contains(need.kinds, ln.kind) {
 				need.kinds = append(need.kinds, ln.kind)
@@ -451,6 +456,10 @@ func (s *Server) renderPack(r *http.Request, u *store.User, l pageLang, now time
 		if rk, ok := ranks[pathKey{c.InboundID, c.RelayID}]; ok && net == "" { // an entry copy's rank is its protocol's straight line
 			ln.Why = why(rk)
 		}
+		if c.Content == "relay" {
+			ln.Read = T["aRelayReads"]
+		}
+		need.sealed = need.sealed || kind == "sos" && c.Content == ""
 		byKind[kind] = append(byKind[kind], ln)
 	}
 	// the lines of the tunnel, the Worker and the other networks go by
@@ -509,6 +518,10 @@ func (s *Server) renderPack(r *http.Request, u *store.User, l pageLang, now time
 			}
 		case "via":
 			g.Tag, g.Warn = T["t_via"], true
+		case "sos":
+			if need.sealed {
+				g.Seal = T["d_sosSeal"]
+			}
 		case "cf":
 			if region != nil && region.Code == "IR" {
 				g.Desc += " " + T["d_cfIR"]
@@ -1196,6 +1209,10 @@ var packText = map[string][2]string{
 	"g_sos": {"کانفیگ‌های اضطراری", "Emergency configs"},
 	"d_sos": {"فقط برای قطعی ساخته شده‌اند و تا آن روز خاموش‌اند و جواب نمی‌دهند؛ وقتی سرور ما در داخل {country} قطعی را تشخیص دهد، خودش روشنشان می‌کند. روی دامنهٔ {tld} همان سرور کار می‌کنند، پس راهشان تا آن‌جا از {country} بیرون نمی‌رود. کلیدشان هیچ‌وقت عوض نمی‌شود، پس همین که حالا دارید روز قطعی هم کار می‌کند. اگر جواب ندادند، هنوز روشن نشده‌اند: دسته‌های دیگر را امتحان کنید و بعد دوباره سراغشان بیایید.",
 		"Made only for a shutdown: until then they are off and do not answer. When our server inside {country} detects a shutdown, it turns them on by itself. They run on that server's own {tld} domain, so the way to it never leaves {country}. Their keys never change, so what you have now still works on the day of a shutdown. If they do not answer, they are not on yet: try the other groups and come back to them later."},
+	// after d_sos when the group has lines the relay cannot read, and on the others
+	"d_sosSeal": {"خط‌های 🔒 تا سرور ما در خارج رمز می‌مانند و سرور داخل {country} نمی‌تواند آن‌ها را بخواند. اول همین‌ها را امتحان کنید.",
+		"The lines marked 🔒 stay encrypted up to our server abroad, and the server inside {country} cannot read them. Try these first."},
+	"aRelayReads": {"سرور ما در داخل {country} می‌تواند محتوای این خط را بخواند.", "Our server inside {country} can read what passes on this line."},
 
 	"aIn":      {"در {apps}: لینک را وارد کنید یا کد QR را اسکن کنید.", "In {apps}: import the link or scan the QR code."},
 	"aSshHand": {"در NetMod، HTTP Injector و برنامه‌های دیگر SSH، مشخصات زیر را دستی وارد کنید.", "In NetMod, HTTP Injector and other SSH apps, type the details below in by hand."},

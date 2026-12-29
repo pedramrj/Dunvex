@@ -62,7 +62,7 @@ file is the key to the subscription, and a table of contents for its six parts:
    | Through another network | one line per network, its best protocol for the user among those Hiddify opens (never Reality on Xray): WARP, WARP MASQUE, Psiphon, a local app's port, the service's own proxy; marked "Hiddify only" | 5 |
    | DNS tunnels | XDNS, dnstt, Slipstream, VayDNS | 6 |
    | Ping tunnel | xICMP | 2 |
-   | Emergency configs | a relay's own shutdown-only configs, HTTPS on its domain in its country (`.ir` in Iran) and a DNS tunnel under it, named «🆘 قطعی · …» for a relay in Iran and «🆘 SOS · …» elsewhere; only the relays in the user's country; they answer only once the relay wakes them | 4 |
+   | Emergency configs | a relay's own shutdown-only configs, HTTPS on its domain in its country (`.ir` in Iran) and a DNS tunnel under it, named «🆘 قطعی · …» for a relay in Iran and «🆘 SOS · …» elsewhere; only the relays in the user's country; they answer only once the relay wakes them; the ones the relay cannot read come first, marked 🔒 | 8 |
 
    Each line opens from its name and has its app, its link in a text box (selectable without JavaScript), a copy
    button, a QR code when the link fits in one, the details an app without links needs typed in (for an open DNS
@@ -130,6 +130,12 @@ change, so the copy in the pack still works on the day. The texts name the user'
 panel serves several countries, the group holds only the relays in the user's own country. Each of
 its lines names the apps that open it, as every line does: the HTTPS one the VPN apps the pack lists for it, the DNS
 one SlipNet. If they do not answer, they are not on yet, and the group says to try the other groups and come back.
+
+Where the servers know them, each has a second one marked 🔒, and these come first: they stay encrypted up to the server
+abroad. The group says so, and every line without 🔒 says that the server inside the country can read what passes on it.
+The ones users have in an older pack are the readable ones and keep working; the 🔒 ones need a fresh download of the
+pack.
+
 When the pack has them, the rule for a cut-off internet sends the user straight to them and to the DNS tunnels.
 
 ## The user's country
@@ -220,7 +226,8 @@ the ones each line names, with Hiddify on every device for the lines through ano
 right before Psiphon; with entry networks on, the tunnel's two lines and then the Worker's, each naming its apps, one
 line per other network on a protocol Hiddify opens, with what each needs, no quick-tunnel or Tor
 line, the CDN's own lines kept, and nothing of them when they are off), `internal/server/shutdown_test.go` (the
-relays' emergency configs, a group of their own, last, each line naming its apps), `internal/server/texts_lang_test.go`
+relays' emergency configs, a group of their own, last, each line naming its apps), `internal/server/sealed_relay_test.go`
+(the 🔒 ones first, the readable ones marked, in every language), `internal/server/texts_lang_test.go`
 (every sentence of the pack in all nine languages, with the same values and markup, in each language's own script),
 `internal/server/regions_test.go` (the tips of Russia, Iran and China, no placeholder left, and each user getting only
 the emergency configs of the relays in their country) and `internal/bot/pack_test.go`. The
@@ -289,7 +296,7 @@ Psiphon ویندوز یادداشتی برایش می‌آید. روی همهٔ 
 | از راه شبکهٔ دیگر | یک خط برای هر شبکه، با بهترین پروتکلش برای کاربر از میان آن‌هایی که Hiddify باز می‌کند (هرگز Reality روی Xray): WARP، WARP MASQUE، Psiphon، پورت یک برنامهٔ محلی، پروکسی خود سرویس؛ با برچسب «فقط Hiddify» | ۵ |
 | تونل‌های DNS | XDNS، dnstt، Slipstream و VayDNS | ۶ |
 | تونل پینگ | xICMP | ۲ |
-| کانفیگ‌های اضطراری | کانفیگ‌های مخصوص قطعی هر رله: HTTPS روی دامنهٔ خودش در کشورش (‎`.ir`‎ در ایران) و تونل DNS زیر آن، با نام «🆘 قطعی · …» برای رله‌ای در ایران و «🆘 SOS · …» در جاهای دیگر؛ فقط رله‌های کشور کاربر؛ فقط وقتی رله بیدارشان کند جواب می‌دهند | ۴ |
+| کانفیگ‌های اضطراری | کانفیگ‌های مخصوص قطعی هر رله: HTTPS روی دامنهٔ خودش در کشورش (‎`.ir`‎ در ایران) و تونل DNS زیر آن، با نام «🆘 قطعی · …» برای رله‌ای در ایران و «🆘 SOS · …» در جاهای دیگر؛ فقط رله‌های کشور کاربر؛ فقط وقتی رله بیدارشان کند جواب می‌دهند؛ آن‌هایی که رله نمی‌تواند بخواند اول می‌آیند، با نشان 🔒 | ۸ |
 
 هر خط با نامش باز می‌شود و این‌ها را دارد: برنامه‌اش، لینکش در یک کادر متنی (بدون جاوااسکریپت هم قابل انتخاب)، دکمهٔ
 کپی، کد QR اگر لینک در یک کد جا شود، مشخصاتی که برنامهٔ بدون لینک باید دستی بگیرد (برای تونل DNS باز، SSH،
@@ -359,6 +366,10 @@ VLESS · Reality · Vision (universal) را اضافه کنید.
 هر خط، مثل همهٔ خط‌ها، می‌گوید با کدام اپ‌ها باز می‌شود: HTTPS با اپ‌های VPN که بسته برایش نام می‌برد، و DNS با SlipNet.
 اگر جواب ندادند هنوز روشن نشده‌اند، و دسته می‌گوید دسته‌های دیگر را امتحان کنند و بعد برگردند. وقتی بسته آن‌ها را دارد،
 قاعدهٔ «وقتی هیچ سایت خارجی باز نمی‌شود» کاربر را مستقیم به همین‌ها و تونل‌های DNS می‌فرستد.
+
+جایی که سرورها آن را بشناسند، هر کدام یک نسخه دوم با نشان 🔒 دارد و این‌ها اول می‌آیند: تا سرور خارج رمز می‌مانند. توضیح دسته
+همین را می‌گوید و هر خط بدون 🔒 می‌گوید سرور داخل کشور می‌تواند محتوایش را بخواند. کانفیگ‌های بسته‌های قدیمی همان‌هایی‌اند که
+رله می‌تواند بخواند و همچنان کار می‌کنند؛ برای 🔒 ها باید بسته را دوباره گرفت.
 
 ## کشور کاربر
 
@@ -441,6 +452,7 @@ policy، فقط یک استایل و یک اسکریپت، فونت‌های ه�
 با Hiddify روی همهٔ دستگاه‌ها برای خط‌های شبکهٔ دیگر و برنامهٔ خط پورت محلی درست پیش از Psiphon؛ با شبکه‌های ورودی
 روشن: دو خط تونل و بعد خط Worker، هر کدام با نام برنامه‌هایش، یک خط برای هر شبکهٔ دیگر روی پروتکلی که Hiddify باز می‌کند، با آنچه لازم دارد، بدون خط تونل سریع و Tor، خط‌های خود CDN سر جایشان، و هیچ‌کدام وقتی خاموش‌اند)،
 `internal/server/shutdown_test.go` (کانفیگ‌های اضطراری رله‌ها در دستهٔ خودشان، آخر از همه، و هر خط با نام اپ‌هایش)،
+`internal/server/sealed_relay_test.go` (اول 🔒 ها و نشان روی بقیه، به همه زبان‌ها)،
 `internal/server/texts_lang_test.go` (همهٔ جمله‌های بسته به هر نُه زبان، با همان مقدارها و نشانه‌گذاری، به خط خود هر
 زبان)، `internal/server/regions_test.go` (نکته‌های روسیه، ایران و چین، هیچ جای‌خالی پرنشده، و هر کاربر فقط با
 کانفیگ‌های اضطراری رله‌های کشور خودش) و `internal/bot/pack_test.go`. بسته در Chromium با شبکهٔ خاموش، روی صفحهٔ

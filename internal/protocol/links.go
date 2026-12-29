@@ -117,7 +117,7 @@ func Link(p *Preset, in *store.Inbound, u *store.User, env Env, remark string) s
 	switch p.proto {
 	case "vless":
 		q.Set("encryption", "none")
-		if VLESSEncrypted(p.ID) && in.Str("encryption") != "" {
+		if Encrypted(p, in) && in.Str("encryption") != "" {
 			q.Set("encryption", in.Str("encryption"))
 		}
 		if p.flow != "" {
@@ -288,6 +288,13 @@ func singboxPin(tls obj, env Env) {
 	}
 }
 
+// Encrypted says whether a line is encrypted from the app to its server with
+// VLESS Encryption, whatever carries it: by its preset, or, for a relay's
+// emergency line (made for each user and never stored), by the key it has.
+func Encrypted(p *Preset, in *store.Inbound) bool {
+	return VLESSEncrypted(p.ID) || p.proto == "vless" && in != nil && in.ID == 0 && in.Str("encryption") != ""
+}
+
 // Clash returns a mihomo proxy entry, or nil when unsupported.
 func Clash(p *Preset, in *store.Inbound, u *store.User, env Env, name string) obj {
 	host := LinkHost(in, env)
@@ -334,6 +341,9 @@ func Clash(p *Preset, in *store.Inbound, u *store.User, env Env, name string) ob
 	}
 	switch p.proto {
 	case "vless":
+		if Encrypted(p, in) { // the ordinary line beside it is for these apps
+			return nil
+		}
 		c["type"], c["uuid"] = "vless", u.UUID
 		if p.flow != "" {
 			c["flow"] = p.flow
@@ -468,7 +478,7 @@ func SingboxOutbound(p *Preset, in *store.Inbound, u *store.User, env Env, tag s
 	}
 	switch p.proto {
 	case "vless", "vmess", "trojan":
-		if VLESSEncrypted(p.ID) { // sing-box has no VLESS Encryption
+		if Encrypted(p, in) { // sing-box has no VLESS Encryption
 			return "", nil
 		}
 		// Xray ≥ 26.9.8 REALITY servers require an X25519MLKEM768 key share that

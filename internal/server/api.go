@@ -947,6 +947,9 @@ type ConfigEntry struct {
 	Via string `json:"via,omitempty"`
 	// what an app without this link type needs typed in (an open DNS tunnel)
 	Note string `json:"note,omitempty"`
+	// who else than the server it leads to can read what passes: "relay", the
+	// server inside the country that ends an emergency config; "" as the preset
+	Content string `json:"content,omitempty"`
 }
 
 // confName is a .conf file name that is also a valid interface name in the

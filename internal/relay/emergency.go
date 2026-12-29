@@ -9,6 +9,11 @@ package relay
 // to a protocol of the target's that only listens on loopback: VLESS over
 // WebSocket for the HTTPS one, a SOCKS port that signs users in for the DNS one.
 //
+// Whoever holds the relay can read what passes on those two. Beside each stands
+// a sealed one it cannot open: inside the same HTTPS, VLESS that is encrypted up
+// to the target (nothing to do here, the target tells the two apart by their
+// path), and a second DNS zone whose queries go to the target as they come.
+//
 // They sleep, listening on nothing, until the network gets bad enough (From)
 // or the admin wakes them (Force); their keys never change, so the configs
 // users saved months ago still open on the day they are needed.
@@ -23,6 +28,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/pedramrj/dunvex/internal/dnsmux"
 	"github.com/pedramrj/dunvex/internal/dnstt"
 	"github.com/pedramrj/dunvex/internal/util"
 )
@@ -36,9 +42,13 @@ type EmergencyConfig struct {
 	DNSPriv   string `json:"dnsPriv,omitempty"`   // its dnstt private key (hex), never rotated
 	DNSPort   int    `json:"dnsPort,omitempty"`   // UDP, 53
 	SocksPort int    `json:"socksPort,omitempty"` // the target's loopback SOCKS port that signs users in
-	From      int    `json:"from,omitempty"`      // the least NetState they wake at (0: whitelist)
-	Force     bool   `json:"force,omitempty"`     // awake whatever the state
-	Email     string `json:"email,omitempty"`     // for Let's Encrypt: the relay gets Domain's certificate itself
+	// the sealed DNS one: its zone (under DNSZone) and the target's UDP port that
+	// answers for it, with a key only the target has
+	SealedZone string `json:"sealedZone,omitempty"`
+	SealedPort int    `json:"sealedPort,omitempty"`
+	From       int    `json:"from,omitempty"`  // the least NetState they wake at (0: whitelist)
+	Force      bool   `json:"force,omitempty"` // awake whatever the state
+	Email      string `json:"email,omitempty"` // for Let's Encrypt: the relay gets Domain's certificate itself
 }
 
 func (c *EmergencyConfig) from() NetState {
@@ -65,7 +75,9 @@ type emergencyRun struct {
 	open    func(kind byte, port int, src net.IP) (net.Conn, error)
 	tls     net.Listener
 	udp     net.PacketConn
-	up      net.Listener // loopback: the dnstt server's streams come in here
+	up      net.Listener     // loopback: the dnstt server's streams come in here
+	mux     *dnsmux.Mux      // port 53 between the two zones (nil without a sealed one)
+	loop    []net.PacketConn // loopback: the queries of each zone
 	streams atomic.Int64
 	bytes   atomic.Int64
 	httpsE  string
@@ -161,8 +173,16 @@ func (e *emergencyRun) startDNS() error {
 		return err
 	}
 	e.up, e.udp = up, udp
+	mine := udp
+	if e.cfg.SealedZone != "" && e.cfg.SealedPort > 0 {
+		if mine, err = e.splitDNS(udp); err != nil {
+			up.Close()
+			udp.Close()
+			return err
+		}
+	}
 	go func() {
-		if err := dnstt.Run(key, e.cfg.DNSZone, up.Addr().String(), udp); err != nil && !errors.Is(err, net.ErrClosed) {
+		if err := dnstt.Run(key, e.cfg.DNSZone, up.Addr().String(), mine); err != nil && !errors.Is(err, net.ErrClosed) {
 			log.Printf("relay: emergency DNS: %v", err)
 		}
 	}()
@@ -183,6 +203,102 @@ func (e *emergencyRun) startDNS() error {
 	return nil
 }
 
+// splitDNS shares port 53 between the zone this relay answers for, whose
+// queries come out of the socket it returns, and the sealed one, whose queries
+// go to the target.
+func (e *emergencyRun) splitDNS(udp net.PacketConn) (net.PacketConn, error) {
+	mine, err := net.ListenPacket("udp", "127.0.0.1:0")
+	if err != nil {
+		return nil, err
+	}
+	far, err := net.ListenPacket("udp", "127.0.0.1:0")
+	if err != nil {
+		mine.Close()
+		return nil, err
+	}
+	e.loop = []net.PacketConn{mine, far}
+	e.mux = dnsmux.New(udp)
+	if err := e.mux.SetZones(map[string]string{e.cfg.DNSZone: mine.LocalAddr().String(), e.cfg.SealedZone: far.LocalAddr().String()}); err != nil {
+		mine.Close()
+		far.Close()
+		return nil, err
+	}
+	go e.mux.Serve()
+	e.wg.Add(1)
+	go e.passDNS(far)
+	return mine, nil
+}
+
+// passDNS sends the sealed zone's queries through the tunnel as they come and
+// brings the answers back. One stream carries them all (they come from one
+// socket, the mux's); a stream that broke is opened again by the next query.
+func (e *emergencyRun) passDNS(far net.PacketConn) {
+	defer e.wg.Done()
+	var st net.Conn
+	gone := make(chan net.Conn, 1) // the stream whose answers ended
+	defer func() {
+		if st != nil {
+			st.Close()
+		}
+	}()
+	buf := make([]byte, 64<<10)
+	var tried time.Time
+	for {
+		n, from, err := far.ReadFrom(buf)
+		if errors.Is(err, net.ErrClosed) {
+			return
+		}
+		if err != nil { // e.g. Windows reports an earlier answer's ICMP "port unreachable" here
+			time.Sleep(time.Millisecond)
+			continue
+		}
+		select {
+		case c := <-gone:
+			if c == st {
+				st = nil
+			}
+		default:
+		}
+		if st == nil {
+			if time.Since(tried) < 200*time.Millisecond {
+				continue // the tunnel is down: the tunnel's client asks again
+			}
+			tried = time.Now()
+			c, err := e.open('u', e.cfg.SealedPort, nil)
+			if err != nil {
+				continue
+			}
+			st = c
+			e.streams.Add(1)
+			e.wg.Add(1)
+			go func() {
+				defer e.wg.Done()
+				back := make([]byte, 64<<10)
+				for {
+					k, err := readFrame(c, back)
+					if err != nil {
+						c.Close()
+						select {
+						case gone <- c:
+						default:
+						}
+						return
+					}
+					e.bytes.Add(int64(k))
+					far.WriteTo(back[:k], from)
+				}
+			}()
+		}
+		st.SetWriteDeadline(time.Now().Add(5 * time.Second))
+		if writeFrame(st, buf[:n]) != nil {
+			st.Close()
+			st = nil
+			continue
+		}
+		e.bytes.Add(int64(n))
+	}
+}
+
 // hand pipes one user's stream to the target's loopback port over the tunnel.
 func (e *emergencyRun) hand(c net.Conn, port int, src net.IP) {
 	t, err := e.open('t', port, src)
@@ -201,8 +317,14 @@ func (e *emergencyRun) stop() {
 	if e.tls != nil {
 		e.tls.Close()
 	}
+	if e.mux != nil {
+		e.mux.Close()
+	}
 	if e.udp != nil {
 		e.udp.Close()
+	}
+	for _, c := range e.loop {
+		c.Close()
 	}
 	if e.up != nil {
 		e.up.Close()

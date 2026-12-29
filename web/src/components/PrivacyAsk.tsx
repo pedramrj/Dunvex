@@ -1,10 +1,25 @@
 import { useEffect, useState } from "react";
 import { ShieldQuestion } from "lucide-react";
 import { api } from "../lib/api";
+import { cx } from "../lib/format";
 import { useI18n, type Key } from "../lib/i18n";
 import { Button, useToast } from "./ui";
 
 type Ask = { key: string; names: string[] };
+
+/** Facts under each other: what is meant at the start of the line, how it is at its end. */
+export function Facts({ rows }: { rows: { label: string; value: string; ok: boolean }[] }) {
+  return (
+    <dl className="rounded-xl border border-hair bg-fg/[.03] divide-y divide-hair text-[12.5px] leading-6">
+      {rows.map((r) => (
+        <div key={r.label} className="flex items-baseline justify-between gap-5 px-3.5 py-2">
+          <dt className="text-ink3">{r.label}</dt>
+          <dd className={cx("text-end font-medium", r.ok ? "text-ok" : "text-warn")}>{r.value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
 
 /** What an update could close for the people who use this panel today, asked
  *  once: a sentence and two buttons per question, and gone when answered. */

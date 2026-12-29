@@ -758,7 +758,10 @@ func (m *Manager) build() (b built, err error) {
 			log.Printf("bridge DNS zone %s: %s", zone, e)
 		}
 	}
-	xin = append(xin, emergencyInbounds(emergencyUsers(users, inbounds, now, kidsTag), env.Listen)...) // relays' emergency configs end here
+	if eu := emergencyUsers(users, inbounds, now, kidsTag); len(eu) > 0 { // relays' emergency configs end here
+		xin = append(xin, emergencyInbounds(eu, env.Listen, func(key int64) int { return m.internalPort(key, used) })...)
+		b.dnstt = emergencyDNS(b.dnstt, env.Listen)
+	}
 	if mitaOrTT := b.mita != nil || b.tt != nil; len(xin) > 0 || (mitaOrTT && rp.useRouter()) {
 		b.xray, _ = json.MarshalIndent(m.xrayConfig(xin, rp, mitaOrTT), "", "  ")
 	}
@@ -932,6 +935,10 @@ func (m *Manager) Apply() error {
 		m.OnUDP(b.udp) // again: a port a core just gave up can be taken now
 	}
 	for id, e := range m.dnsttApply(b.dnstt) {
+		if id < 0 { // a relay's sealed line, no inbound
+			log.Printf("sealed emergency DNS of relay %d: %s", -id, e)
+			continue
+		}
 		ierrs[id] = e
 	}
 	if e := m.sshApply(b.ssh); e != "" {

@@ -100,6 +100,8 @@ func init() {
 		"page.orders":        "续费与订单",
 		"page.otherApp":      "使用其他应用？",
 		"page.ovpnAgain":     "如果您以前下载过此文件，请重新下载一次：新文件会让 IPv6 和 DNS 也留在 VPN 内。",
+		"page.relayReads":    "国内的服务器可以读取这条线路上传输的内容。",
+		"page.relaySealed":   "带 🔒 的线路一直加密到境外服务器。如果您的应用能打开它，请使用那一条。",
 		"page.ovpnHint":      "在 OpenVPN Connect（或 OpenVPN GUI、Tunnelblick）中导入此文件；要求输入用户名和密码时，填写以下内容：",
 		"page.ownAddTT":      "添加到 TrustTunnel",
 		"page.ownFile":       "下载 {f} 文件",

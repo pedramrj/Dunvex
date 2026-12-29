@@ -100,6 +100,8 @@ func init() {
 		"page.orders":        "Yenilemeler ve siparişler",
 		"page.otherApp":      "Başka bir uygulama mı kullanıyorsunuz?",
 		"page.ovpnAgain":     "Bu dosyayı daha önce indirdiyseniz bir kez daha indirin: yenisi IPv6 ve DNS'i de VPN'in içinde tutar.",
+		"page.relayReads":    "Ülke içindeki sunucu bu hattan geçenleri okuyabilir.",
+		"page.relaySealed":   "🔒 işaretli hat yurt dışındaki sunucuya kadar şifreli kalır. Uygulamanız açıyorsa onu kullanın.",
 		"page.ovpnHint":      "Dosyayı OpenVPN Connect'e (veya OpenVPN GUI, Tunnelblick'e) aktarın; kullanıcı adı ve parola sorduğunda bunları girin:",
 		"page.ownAddTT":      "TrustTunnel'a ekle",
 		"page.ownFile":       "{f} dosyasını indir",

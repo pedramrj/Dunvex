@@ -379,14 +379,18 @@ func VLESSEncrypted(id string) bool {
 	return false
 }
 
+// VLESSEncKeys makes a pair of VLESS Encryption keys: what the server decrypts
+// with, and what links carry.
+func VLESSEncKeys() (decryption, encryption string) {
+	priv, pub := util.X25519()
+	return "mlkem768x25519plus.native.600s." + priv, "mlkem768x25519plus.native.0rtt." + pub
+}
+
 // vlessEncKeys gives a VLESS Encryption preset its server and client keys once.
 func vlessEncKeys(params map[string]any) {
-	if s, _ := params["decryption"].(string); s != "" {
-		return
+	if s, _ := params["decryption"].(string); s == "" {
+		params["decryption"], params["encryption"] = VLESSEncKeys()
 	}
-	priv, pub := util.X25519()
-	params["decryption"] = "mlkem768x25519plus.native.600s." + priv
-	params["encryption"] = "mlkem768x25519plus.native.0rtt." + pub
 }
 
 func Defaults(p *Preset, params map[string]any, domain string) map[string]any {

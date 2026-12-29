@@ -13,6 +13,12 @@ export const privacyFa = {
   pvNo_cdnseal: "نه، همین‌ها کافی است",
   pvCdnReads: "وقتی CDN جلوی این خط باشد، خود CDN می‌تواند آن را بخواند: چه کسی وصل می‌شود، به کجا، و هر چیزی که خودش HTTPS نیست. خط VLESS Encryption · XHTTP · TLS برای CDN هم بسته است.",
   pvCdnReadsPage: "خود CDN می‌تواند این‌ها را بخواند: {names}. یعنی چه کسی وصل می‌شود، به کجا، و هر چیزی که خودش HTTPS نیست. خط‌های VLESS Encryption و VMess برایش بسته‌اند، به شرطی که لینک اشتراک از همان CDN رد نشود.",
+  pvSosSeal: "خط‌های با نشان 🔒",
+  pvSosSealV: "این رله نمی‌تواند بخواند",
+  pvSosOpen: "خط‌های بدون نشان",
+  pvSosOpenV: "این رله می‌تواند بخواند",
+  pvSosWhen: "خط‌های 🔒 وقتی به کاربران داده می‌شوند که این رله و سرور خارج نسخه فعلی Dunvex را داشته باشند.",
+  pvSosPack: "کاربرانی که بسته اضطراری را از قبل ذخیره کرده‌اند باید یک بار دیگر آن را بگیرند.",
 };
 
 export const privacyEn: Record<keyof typeof privacyFa, string> = {
@@ -26,4 +32,10 @@ export const privacyEn: Record<keyof typeof privacyFa, string> = {
   pvNo_cdnseal: "No, these are enough",
   pvCdnReads: "With a CDN in front, the CDN itself can read this line: who connects, where to, and everything that is not HTTPS itself. VLESS Encryption · XHTTP · TLS is closed to the CDN too.",
   pvCdnReadsPage: "The CDN itself can read these: {names}. That is who connects, where to, and everything that is not HTTPS itself. VLESS Encryption and VMess lines are closed to it, as long as the subscription link does not pass through the same CDN.",
+  pvSosSeal: "Lines marked 🔒",
+  pvSosSealV: "this relay cannot read them",
+  pvSosOpen: "The other lines",
+  pvSosOpenV: "this relay can read them",
+  pvSosWhen: "Users get the lines marked 🔒 once this relay and the server abroad run the current version.",
+  pvSosPack: "Users who saved the emergency pack before need to download it again.",
 };

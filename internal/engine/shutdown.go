@@ -11,16 +11,23 @@ package engine
 //     a SOCKS port that signs users in, both on loopback (or on the one address
 //     the server is set to listen on, which is where its tunnels dial), where
 //     the relay hands the streams it ends. Users count their traffic there as
-//     anywhere.
+//     anywhere. The relay can read what passes on these; the sealed ones beside
+//     them are encrypted up to here: VLESS Encryption inside the WebSocket, and
+//     a DNS tunnel server of this server's own behind the relay's port 53.
 
 import (
 	"net"
 	"sort"
+	"strconv"
 	"sync"
 
 	"github.com/pedramrj/dunvex/internal/protocol"
 	"github.com/pedramrj/dunvex/internal/store"
 )
+
+// emergencyKey sets the loopback ports behind an emergency door apart from the
+// other internal ports (m.internalPort).
+const emergencyKey = int64(1) << 43
 
 var shutdownCfg struct {
 	mu    sync.Mutex
@@ -63,6 +70,13 @@ type EmergencyInbound struct {
 	WSPort    int    `json:"wsPort"`              // VLESS over WebSocket, loopback
 	WSPath    string `json:"wsPath"`              //
 	SocksPort int    `json:"socksPort,omitempty"` // SOCKS that signs users in, loopback (0: none)
+	// the sealed HTTPS one, told apart by its path on the same port ("": none)
+	SealedPath string `json:"sealedPath,omitempty"`
+	Decryption string `json:"decryption,omitempty"`
+	// the sealed DNS one: the zone whose queries the relay passes on, to UDP
+	// WSPort, and its dnstt private key (hex)
+	SealedZone string `json:"sealedZone,omitempty"`
+	SealedKey  string `json:"sealedKey,omitempty"`
 }
 
 // SetEmergencyInbounds sets the emergency inbounds to serve; it reports
@@ -98,16 +112,20 @@ func emergencyUsers(users []*store.User, inbounds []*store.Inbound, now int64, k
 	return out
 }
 
-// emergencyInbounds is the Xray side of them, for the users emergencyUsers
-// lets in.
-// listen is the address the server binds its protocols to ("" = all): a
-// relay's tunnel hands streams to that address when it is a single one, else
-// to loopback.
-func emergencyInbounds(users []*store.User, listen string) []obj {
-	host := "127.0.0.1"
+// emergencyHost is where a relay's tunnel hands streams to: the address the
+// server binds its protocols to when that is a single one, else loopback.
+func emergencyHost(listen string) string {
 	if ip := net.ParseIP(listen); ip != nil && !ip.IsUnspecified() {
-		host = ip.String()
+		return ip.String()
 	}
+	return "127.0.0.1"
+}
+
+// emergencyInbounds is the Xray side of them, for the users emergencyUsers
+// lets in. listen is the address the server binds its protocols to ("" = all),
+// port finds a free loopback port that stays the same for a key.
+func emergencyInbounds(users []*store.User, listen string, port func(key int64) int) []obj {
+	host := emergencyHost(listen)
 	shutdownCfg.mu.Lock()
 	list := append([]EmergencyInbound(nil), shutdownCfg.emerg...)
 	shutdownCfg.mu.Unlock()
@@ -124,11 +142,30 @@ func emergencyInbounds(users []*store.User, listen string) []obj {
 	}
 	sniff := obj{"enabled": true, "destOverride": []string{"http", "tls", "quic"}, "routeOnly": true}
 	for _, e := range list {
-		if e.WSPort > 0 {
-			out = append(out, obj{"tag": "emergency-ws-" + itoa64(e.Relay), "listen": host, "port": e.WSPort, "protocol": "vless",
-				"settings":       obj{"clients": clients, "decryption": "none"},
-				"streamSettings": obj{"network": "ws", "security": "none", "wsSettings": obj{"path": e.WSPath}},
-				"sniffing":       sniff})
+		ws := func(name, at string, port int, path, dec string, behind bool) obj {
+			stream := obj{"network": "ws", "security": "none", "wsSettings": obj{"path": path}}
+			if behind {
+				stream["sockopt"] = obj{"acceptProxyProtocol": true} // the user's address, from the door
+			}
+			return obj{"tag": name + itoa64(e.Relay), "listen": at, "port": port, "protocol": "vless",
+				"settings": obj{"clients": clients, "decryption": dec}, "streamSettings": stream, "sniffing": sniff}
+		}
+		switch {
+		case e.WSPort <= 0:
+		case e.SealedPath != "" && e.Decryption != "":
+			// Xray takes either sealed or plain users on one inbound, and the relay
+			// (an older one too) hands both lines to one port: a door that knows no
+			// user sends each on by its path
+			plain, sealed := port(emergencyKey+2*e.Relay), port(emergencyKey+2*e.Relay+1)
+			to := func(p int) string { return "127.0.0.1:" + strconv.Itoa(p) }
+			out = append(out, obj{"tag": "emergency-door-" + itoa64(e.Relay), "listen": host, "port": e.WSPort, "protocol": "vless",
+				"settings": obj{"clients": []obj{}, "decryption": "none", "fallbacks": []obj{
+					{"path": e.SealedPath, "dest": to(sealed), "xver": 2}, {"dest": to(plain), "xver": 2}}},
+				"streamSettings": obj{"network": "raw", "security": "none"}},
+				ws("emergency-ws-", "127.0.0.1", plain, e.WSPath, "none", true),
+				ws("emergency-sealed-", "127.0.0.1", sealed, e.SealedPath, e.Decryption, true))
+		default:
+			out = append(out, ws("emergency-ws-", host, e.WSPort, e.WSPath, "none", false))
 		}
 		if e.SocksPort > 0 && len(accts) > 0 {
 			out = append(out, obj{"tag": "emergency-socks-" + itoa64(e.Relay), "listen": host, "port": e.SocksPort, "protocol": "socks",
@@ -137,6 +174,26 @@ func emergencyInbounds(users []*store.User, listen string) []obj {
 		}
 	}
 	return out
+}
+
+// emergencyDNS are the sealed DNS lines: a dnstt server for each relay's zone,
+// on loopback, whose streams go to the same SOCKS port as the ones the relay
+// ends itself. They stand under the relay's number, negative: no inbound has it.
+func emergencyDNS(plans map[int64]dnsttPlan, listen string) map[int64]dnsttPlan {
+	host := emergencyHost(listen)
+	shutdownCfg.mu.Lock()
+	defer shutdownCfg.mu.Unlock()
+	for _, e := range shutdownCfg.emerg {
+		if e.SealedZone == "" || e.SealedKey == "" || e.WSPort <= 0 || e.SocksPort <= 0 {
+			continue
+		}
+		if plans == nil {
+			plans = map[int64]dnsttPlan{}
+		}
+		plans[-e.Relay] = dnsttPlan{key: e.SealedKey, domain: e.SealedZone,
+			upstream: net.JoinHostPort(host, strconv.Itoa(e.SocksPort)), listen: net.JoinHostPort(host, strconv.Itoa(e.WSPort))}
+	}
+	return plans
 }
 
 // onNoticeOnly is a user the panel keeps only for the recharge notice: such a

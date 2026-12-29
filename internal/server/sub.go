@@ -210,7 +210,7 @@ func (s *Server) subLinks(r *http.Request, u *store.User, now int64) []string {
 		if strings.HasPrefix(c.Link, "tg://") || strings.HasPrefix(c.Link, "slipnet://") || c.File != "" {
 			continue // Telegram proxies, SlipNet profiles and .conf files are not for these VPN apps (all are on the user page)
 		}
-		if skip(c.InboundID) {
+		if skip(c) {
 			continue // the app this address is for does not open it (apps.go)
 		}
 		if strings.HasPrefix(c.Via, entryVia) && !entryForHiddify(r, c.Via) {
@@ -606,6 +606,10 @@ func (s *Server) subPage(w http.ResponseWriter, r *http.Request, u *store.User) 
 	if len(entries) == 0 {
 		_, want = s.lineNodes(s.configsFor(u))
 	}
+	sealed := map[int64]bool{} // the relays with an emergency line they cannot read
+	for _, c := range entries {
+		sealed[c.RelayID] = sealed[c.RelayID] || c.Via == "emergency" && c.Content == ""
+	}
 	fill := func(lines []pageLine) {
 		for i := range lines {
 			c := entries[i]
@@ -635,6 +639,11 @@ func (s *Server) subPage(w http.ResponseWriter, r *http.Request, u *store.User) 
 				ln.Hint = l.t("slipHint")
 				if c.Note != "" {
 					ln.Hint += l.t("slipByHand")
+				}
+			}
+			if c.Content == "relay" {
+				if ln.Read = []string{l.t("relayReads")}; sealed[c.RelayID] {
+					ln.Read = append(ln.Read, l.t("relaySealed"))
 				}
 			}
 		}

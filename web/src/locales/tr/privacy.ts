@@ -11,4 +11,10 @@ export default {
   pvNo_cdnseal: "Hayır, bunlar yeterli",
   pvCdnReads: "Bu hattın önünde bir CDN varsa, CDN'nin kendisi onu okuyabilir: kimin bağlandığını, nereye bağlandığını ve kendisi HTTPS olmayan her şeyi. VLESS Encryption · XHTTP · TLS hattı CDN'ye de kapalıdır.",
   pvCdnReadsPage: "CDN'nin kendisi şunları okuyabilir: {names}. Yani kimin bağlandığını, nereye bağlandığını ve kendisi HTTPS olmayan her şeyi. VLESS Encryption ve VMess hatları, abonelik bağlantısı aynı CDN'den geçmediği sürece ona kapalıdır.",
+  pvSosSeal: "🔒 işaretli hatlar",
+  pvSosSealV: "bu aktarıcı onları okuyamaz",
+  pvSosOpen: "Diğer hatlar",
+  pvSosOpenV: "bu aktarıcı onları okuyabilir",
+  pvSosWhen: "Kullanıcılar 🔒 işaretli hatları, bu aktarıcı ve yurt dışındaki sunucu güncel sürümü çalıştırınca alır.",
+  pvSosPack: "Acil durum paketini daha önce kaydedenlerin onu yeniden indirmesi gerekir.",
 } satisfies Partial<Dict>;

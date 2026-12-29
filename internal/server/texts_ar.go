@@ -100,6 +100,8 @@ func init() {
 		"page.orders":        "التجديدات والطلبات",
 		"page.otherApp":      "تستخدم تطبيقًا آخر؟",
 		"page.ovpnAgain":     "إذا كنت قد نزّلت هذا الملف من قبل فنزّله مرة أخرى: الملف الجديد يُبقي IPv6 وDNS أيضًا داخل VPN.",
+		"page.relayReads":    "يستطيع الخادم الموجود داخل البلد قراءة ما يمر عبر هذا الخط.",
+		"page.relaySealed":   "الخط الذي يحمل 🔒 يبقى مشفّرًا حتى الخادم في الخارج. استخدمه إن كان تطبيقك يفتحه.",
 		"page.ovpnHint":      "استورد الملف في OpenVPN Connect (أو OpenVPN GUI أو Tunnelblick)؛ وعندما يطلب اسم المستخدم وكلمة المرور فاكتب هذه:",
 		"page.ownAddTT":      "أضف إلى TrustTunnel",
 		"page.ownFile":       "تنزيل ملف {f}",

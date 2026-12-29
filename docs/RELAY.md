@@ -7,6 +7,13 @@ a domestic address (often faster and less filtered), and only the relay talks to
 The relay runs no protocols and holds no keys: the protocols' encryption goes end to end, from the phone to the
 target server. Usage, limits and expiry are still counted on the target, exactly as before.
 
+Two things are readable on the relay all the same:
+
+- **SOCKS and HTTP** have no encryption of their own, so the relay sees what anybody on the way sees.
+- **The emergency configs without 🔒.** The relay ends their TLS or DNS tunnel itself and can read what passes. The ones
+  marked 🔒 beside them stay encrypted up to the target server, with keys the relay never gets
+  ([SHUTDOWN-RELAYS.md](SHUTDOWN-RELAYS.md#emergency-configs)).
+
 ## Setting one up
 
 1. On the relay server run the node installer: `bash <(curl -Ls https://raw.githubusercontent.com/pedramrj/Dunvex/main/install.sh) node`
@@ -156,7 +163,15 @@ mode its `tunnel`, and in bridge mode its `bridge` (every carrier's live state).
 
 # رله‌ها
 
-بخش‌های بالا هنوز ترجمهٔ فارسی کامل ندارند؛ این بخش‌ها کشور رله و ECH پل را می‌گویند.
+بخش‌های بالا هنوز ترجمهٔ فارسی کامل ندارند؛ این بخش‌ها می‌گویند رله چه چیزی را می‌تواند بخواند، و کشور رله و ECH پل را.
+
+## رله چه چیزی را می‌تواند بخواند
+
+رله پروتکلی اجرا نمی‌کند و کلیدی ندارد: رمز پروتکل‌ها از گوشی تا سرور مقصد می‌رسد. دو چیز با این حال روی رله خواندنی است:
+
+- **SOCKS و HTTP** از خودشان رمزی ندارند، پس رله همان را می‌بیند که هر کسی سر راه می‌بیند.
+- **کانفیگ‌های اضطراری بدون 🔒.** رله خودش TLS یا تونل DNS آن‌ها را باز می‌کند و می‌تواند محتوایشان را بخواند. آن‌هایی که کنارشان با
+  نشان 🔒 می‌آیند تا سرور مقصد رمز می‌مانند و کلیدشان هیچ‌وقت به رله نمی‌رسد ([SHUTDOWN-RELAYS.md](SHUTDOWN-RELAYS.md)).
 
 ## کشور رله
 
