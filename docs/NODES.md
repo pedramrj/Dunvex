@@ -32,7 +32,8 @@ the panel's next push and open their link too, once they run v1.44.
 ## A domain and a real certificate (v1.18)
 
 Without a domain a node serves its TLS protocols (Hysteria2, TUIC, TrustTunnel…) with a self-signed certificate
-that the links pin. With a domain it gets a real one:
+that the links pin. With a domain it gets a real one, made for the same key
+([what goes on and what needs an update](DOMAINS.md#when-the-certificate-changes)):
 
 1. Point an `A` record of the domain (for example `de.example.com`) to the node's IP. In Cloudflare keep it
    **DNS only** (grey cloud).

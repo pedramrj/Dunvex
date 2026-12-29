@@ -83,14 +83,22 @@ core (Xray, sing-box) and the panel read the same files.
 - **Advanced**: your own files instead (they are never renewed here), or self-signed; Let's Encrypt's staging
   authority or another ACME directory; a contact email.
 
-While no public authority has signed the certificate, links and profiles carry its hash, so an app that can check it
-takes no other certificate. When a public one takes its place, it is made for the same key, which sing-box profiles pin.
-The old one stays beside it for 30 days when links ask for a domain and the server was set up with its IP address or
-another name: Xray, the shared TLS ports and the panel's own port show it to connections that do not ask for a name of
-the new one. So nearly every line goes on, and apps pick the change up at their next subscription update. With a
-certificate for the IP address, or for the name the server was set up with, only the new one is shown, so that new links
-work at once; lines that pin the old one come back with that update. TUIC and AnyTLS lines in Clash apps and in recent
-versions of v2rayN always do.
+### When the certificate changes
+
+While no public authority has signed the certificate, links carry its hash and sing-box profiles the hash of its key, so
+an app that can check it takes no other. Clash profiles and the links of TUIC and AnyTLS carry the hash only as long as
+the server has no domain: with one, a public certificate is on its way and the hash would end with it.
+
+Every certificate that Let's Encrypt gives afterwards is made for the same key, on your other servers too, so sing-box
+apps go on. The old one stays beside it for 30 days when links ask for a domain and the server was set up with its IP
+address or another name: Xray, the shared TLS ports and the panel's own port show it to connections that do not ask for
+a name of the new one. So nearly every line goes on, and apps pick the change up at their next subscription update.
+These come back only with that update:
+
+- lines that pin the hash, after a certificate for the IP address or for the name the server was set up with: there only
+  the new one is shown, so that new links work at once;
+- TUIC, AnyTLS and Hysteria2 (sing-box) lines that pin the hash, because sing-box shows one certificate only;
+- lines in sing-box apps after a change to your own files (**Advanced**), which have another key.
 
 ### Warnings before the end
 
@@ -225,13 +233,22 @@ DNS only). رکوردهایی که به جای دیگر اشاره می‌کنن
 - **پیشرفته**: فایل‌های خودتان (که این‌جا تمدید نمی‌شوند) یا خودامضا؛ مرجع آزمایشی Let's Encrypt یا directory دیگر
   ACME؛ ایمیل تماس.
 
-تا وقتی گواهی را مرجعی عمومی امضا نکرده، لینک‌ها و پروفایل‌ها هش آن را همراه دارند و برنامه‌ای که بتواند بررسی کند
-هیچ گواهی دیگری را نمی‌پذیرد. وقتی گواهی عمومی جای آن را می‌گیرد، برای همان کلیدی ساخته می‌شود که پروفایل‌های sing-box پین
-کرده‌اند. اگر لینک‌ها دامنه داشته باشند و سرور با آی‌پی یا نام دیگری راه افتاده باشد، گواهی قبلی ۳۰ روز کنار تازه می‌ماند:
-Xray، پورت‌های مشترک TLS و پورت خود پنل آن را به اتصال‌هایی نشان می‌دهند که نام گواهی تازه را نمی‌خواهند. پس تقریباً همه
-خط‌ها ادامه می‌دهند و برنامه‌ها تغییر را با به‌روزرسانی بعدی اشتراک می‌گیرند. با گواهی آی‌پی، یا گواهی همان نامی که سرور با آن
-راه افتاده، فقط گواهی تازه نشان داده می‌شود تا لینک‌های تازه همان لحظه کار کنند؛ خط‌هایی که گواهی قبلی را پین کرده‌اند با همان
-به‌روزرسانی برمی‌گردند. خط‌های TUIC و AnyTLS در برنامه‌های Clash و نسخه‌های تازه v2rayN همیشه همین‌طورند.
+### وقتی گواهی عوض می‌شود
+
+تا وقتی گواهی را مرجعی عمومی امضا نکرده، لینک‌ها هش خود گواهی و پروفایل‌های sing-box هش کلید آن را همراه دارند، پس
+برنامه‌ای که بتواند بررسی کند هیچ گواهی دیگری را نمی‌پذیرد. پروفایل‌های Clash و لینک‌های TUIC و AnyTLS فقط تا وقتی سرور
+دامنه ندارد هش را همراه دارند: با دامنه، گواهی عمومی در راه است و آن هش با آمدنش از کار می‌افتد.
+
+هر گواهی که Let's Encrypt بعد از آن می‌دهد برای همان کلید ساخته می‌شود، روی سرورهای دیگرتان هم، پس برنامه‌های sing-box
+ادامه می‌دهند. اگر لینک‌ها دامنه داشته باشند و سرور با آی‌پی یا نام دیگری راه افتاده باشد، گواهی قبلی ۳۰ روز کنار تازه
+می‌ماند: Xray، پورت‌های مشترک TLS و پورت خود پنل آن را به اتصال‌هایی نشان می‌دهند که نام گواهی تازه را نمی‌خواهند. پس
+تقریباً همه خط‌ها ادامه می‌دهند و برنامه‌ها تغییر را با به‌روزرسانی بعدی اشتراک می‌گیرند. فقط این‌ها تا همان به‌روزرسانی قطع
+می‌مانند:
+
+- خط‌هایی که هش را پین کرده‌اند، بعد از گواهی آی‌پی یا گواهی همان نامی که سرور با آن راه افتاده: آن‌جا فقط گواهی تازه نشان
+  داده می‌شود تا لینک‌های تازه همان لحظه کار کنند؛
+- خط‌های TUIC و AnyTLS و Hysteria2 (sing-box) که هش را پین کرده‌اند، چون sing-box فقط یک گواهی نشان می‌دهد؛
+- خط‌های برنامه‌های sing-box بعد از رفتن به فایل‌های خودتان (**پیشرفته**)، چون کلیدشان فرق دارد.
 
 ### هشدار پیش از پایان
 

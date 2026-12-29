@@ -1,9 +1,12 @@
 package tlsmgr
 
 import (
+	"context"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/pem"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -38,16 +41,26 @@ func Valid(certPath, domain string, d time.Duration) (bool, time.Time) {
 // Renew keeps the certificate of domain fresh: it does nothing while the one
 // on disk stays valid for RenewBefore, and otherwise obtains a new one
 // (Let's Encrypt, port 80). renewed reports whether a new one was written.
-func Renew(certDir, domain, email string) (cert, key string, renewed bool, err error) {
+// given is the key (PEM) it is made for (see KeyToKeep), nil for a new one.
+func Renew(certDir, domain, email string, given []byte) (cert, key string, renewed bool, err error) {
 	cert, key = Paths(certDir, domain)
 	if ok, _ := Valid(cert, domain, RenewBefore); ok {
 		if _, err := os.Stat(key); err == nil {
 			return cert, key, false, nil
 		}
 	}
+	cache := filepath.Join(certDir, ".acme")
+	if len(given) > 0 {
+		// autocert always makes a key of its own; the account stays the one it opened
+		if err := resolves(domain); err != nil {
+			return "", "", false, err
+		}
+		is := &Issuer{Email: email, KeyFile: filepath.Join(cache, "acme_account+key"), HTTP01: &HTTP01{}}
+		err := is.one(domain, cert, key, given)
+		return cert, key, err == nil, err
+	}
 	// autocert keeps a still-valid certificate in its cache and would hand it
 	// back: drop it so a new one is issued (the account key stays)
-	cache := filepath.Join(certDir, ".acme")
 	for _, name := range []string{domain, domain + "+rsa"} {
 		os.Remove(filepath.Join(cache, name))
 	}
@@ -120,6 +133,35 @@ func (l *loaded) read(certPath, keyPath string) (*tls.Certificate, error) {
 		l.have, l.mod, l.from = &c, fi.ModTime(), certPath
 	}
 	return l.have, nil
+}
+
+// one gets domain's certificate for the key given and writes both files.
+func (is *Issuer) one(domain, cert, key string, given []byte) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+	got, err := is.Issue(ctx, Order{Names: []string{domain}, Key: given})
+	if err != nil {
+		return oneFailed(err, domain)
+	}
+	return WriteFiles(cert, key, got.CertPEM, got.KeyPEM)
+}
+
+// oneFailed is a failed order for one name as Explain reads it.
+func oneFailed(err error, domain string) error {
+	var ie *IssueError
+	if !errors.As(err, &ie) {
+		return err
+	}
+	f := ie.Failed[domain]
+	switch {
+	case f != nil && f.Code == "port80":
+		return errors.New(port80Busy)
+	case f != nil:
+		return fmt.Errorf("%s: %s", f.Code, f.Detail)
+	case ie.RateLimited:
+		return fmt.Errorf("rateLimited: %s", ie.Msg)
+	}
+	return err
 }
 
 // Explain turns an issuance error into a hint for the owner.

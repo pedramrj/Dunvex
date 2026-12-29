@@ -60,7 +60,7 @@ type Agent struct {
 	// the node's own certificate (CertDir holds it; Obtain is tlsmgr.Renew
 	// unless a test replaces it)
 	CertDir string
-	Obtain  func(certDir, domain, email string) (cert, key string, renewed bool, err error)
+	Obtain  func(certDir, domain, email string, given []byte) (cert, key string, renewed bool, err error)
 
 	// updates from the panel: Restart asks the service to start again (with
 	// the new binary); the rest are for tests (the defaults use the running

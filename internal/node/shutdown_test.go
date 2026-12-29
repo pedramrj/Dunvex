@@ -33,7 +33,7 @@ func TestRelayNetWatchAndRestart(t *testing.T) {
 		rl := relay.New(nil)
 		a := &Agent{Version: "test", St: st, Sys: sysinfo.NewOfflineSampler(), Env: env, Relay: rl, Net: relay.NewNetWatch(rl.SetNetState),
 			CertDir: filepath.Join(dir, "certs"),
-			Obtain: func(_, domain, _ string) (string, string, bool, error) {
+			Obtain: func(_, domain, _ string, _ []byte) (string, string, bool, error) {
 				issued = append(issued, domain)
 				return "", "", false, errTestNoCert
 			}}

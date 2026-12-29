@@ -451,6 +451,7 @@ func (s *Server) envFor(in *store.Inbound, local protocol.Env, nodes map[int64]*
 	}
 	if !n.RealCert {
 		e.SelfSigned, e.CertSHA256, e.CertKeySHA256 = true, n.CertSHA256, n.CertKeySHA256
+		e.CertStays = n.Domain == "" // with a domain it gets a public one
 	}
 	return e
 }

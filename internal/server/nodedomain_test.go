@@ -62,7 +62,7 @@ func TestNodeDomainAndUpdate(t *testing.T) {
 	issue := make(chan struct{})
 	agent := &node.Agent{Version: "v1.0.0", St: nst, Sys: sysinfo.NewOfflineSampler(), CertDir: certDir, Executable: exe,
 		Env: func() protocol.Env { return node.EnvFor(nst, certDir, "127.0.0.1", "") },
-		Obtain: func(dir, domain, email string) (string, string, bool, error) {
+		Obtain: func(dir, domain, email string, _ []byte) (string, string, bool, error) {
 			<-issue
 			return issueFor(dir, domain)
 		},

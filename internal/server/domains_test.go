@@ -358,7 +358,19 @@ func newTestCA(t *testing.T) *testCA {
 }
 
 func (ca *testCA) issue(t *testing.T, dir string, names []string, notBefore, notAfter time.Time) (string, string) {
+	return ca.issueFor(t, dir, nil, names, notBefore, notAfter)
+}
+
+// issueFor makes the certificate for the key given (PEM), nil for a new one.
+func (ca *testCA) issueFor(t *testing.T, dir string, given []byte, names []string, notBefore, notAfter time.Time) (string, string) {
+	t.Helper()
 	key, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if b, _ := pem.Decode(given); b != nil {
+		var err error
+		if key, err = x509.ParseECPrivateKey(b.Bytes); err != nil {
+			t.Fatal(err)
+		}
+	}
 	tmpl := &x509.Certificate{SerialNumber: big.NewInt(time.Now().UnixNano()), Subject: pkix.Name{CommonName: names[0]},
 		NotBefore: notBefore, NotAfter: notAfter, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}}
 	for _, n := range names {

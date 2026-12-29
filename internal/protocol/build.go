@@ -23,9 +23,13 @@ type Env struct {
 	HostIP     string // where Host, a name, points when that is this server itself ("": unknown, or it points elsewhere)
 
 	// CertKeySHA256 is the base64 SHA-256 of a self-signed certificate's public
-	// key, which sing-box profiles pin ("": not known, or the app cannot read
-	// it: then it is told not to check).
+	// key, which sing-box profiles pin ("": not known, not kept by the next
+	// certificate, or the app cannot read it: then it is told not to check).
 	CertKeySHA256 string
+	// CertStays says that no public certificate is on its way for the
+	// self-signed one. A hash ends with its certificate, so only then do the
+	// apps that also connect without one (Clash, TUIC, AnyTLS) get CertSHA256.
+	CertStays bool
 	// OldCertFile and OldKeyFile are the certificate that links pinned until
 	// lately. It stays beside its successor, for connections that do not ask
 	// for the new one's name, until the apps had time to update; "" where new

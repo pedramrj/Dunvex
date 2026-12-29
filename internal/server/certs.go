@@ -9,7 +9,6 @@ import (
 	"log"
 	"net"
 	"net/http"
-	"os"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -326,15 +325,18 @@ func (s *Server) notePinned() {
 	}
 }
 
-// keyToKeep is the key the next certificate is made for: the present one's
-// while apps pin it, so that they go on; nil for a new one.
+// keyToKeep is the key the next certificate is made for, so that apps that pin
+// it go on; nil for a new one.
 func (s *Server) keyToKeep() []byte {
-	pinned, _ := util.PinnedLately(s.CertDir(), s.St.GetSetting(certPinnedAt, ""))
-	if e := s.Env(); e.SelfSigned || pinned != "" {
-		key, _ := os.ReadFile(e.KeyFile)
-		return key
-	}
-	return nil
+	cert, key := s.CertPaths()
+	return tlsmgr.KeyToKeep(s.CertDir(), cert, key)
+}
+
+// certStays says that no public certificate is on its way for the self-signed
+// one: there is no name to certify, nor is the IP address to be.
+func (s *Server) certStays(domain string) bool {
+	l := domains.Load(s.St)
+	return domain == "" && !l.IPCert && len(l.CertNames()) == 0
 }
 
 // issueCert asks for the certificate and puts it in place.

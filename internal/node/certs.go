@@ -96,7 +96,7 @@ func (a *Agent) ensureCert(force bool) {
 		if obtain == nil {
 			obtain = tlsmgr.Renew
 		}
-		_, _, renewed, err := obtain(a.CertDir, domain, email)
+		_, _, renewed, err := obtain(a.CertDir, domain, email, a.keyFor(domain))
 		if err != nil {
 			msg := tlsmgr.Explain(err)
 			if a.St.GetSetting(keyCertErr, "") != msg {
@@ -116,6 +116,16 @@ func (a *Agent) ensureCert(force bool) {
 			j.renewed()
 		}
 	}()
+}
+
+// keyFor is the key a new certificate for domain is made for, so that apps that
+// pin it go on; nil for a new one, and for a name only the emergency configs use.
+func (a *Agent) keyFor(domain string) []byte {
+	if domain != a.St.GetSetting(keyDomain, "") {
+		return nil
+	}
+	env := a.Env()
+	return tlsmgr.KeyToKeep(a.CertDir, env.CertFile, env.KeyFile)
 }
 
 // RunCerts checks the certificate twice a day and renews it a month before

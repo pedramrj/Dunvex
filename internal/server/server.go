@@ -157,7 +157,13 @@ func (s *Server) Env() protocol.Env {
 	env := protocol.Env{Host: host, Domain: domain, Listen: os.Getenv("DUNVEX_LISTEN")}
 	env.CertFile, env.KeyFile, env.SelfSigned = s.certFiles(domain, host)
 	if env.SelfSigned && env.CertFile != "" {
-		env.CertSHA256, env.CertKeySHA256 = util.CertSHA256(env.CertFile), util.CertKeySHA256(env.CertFile)
+		env.CertSHA256 = util.CertSHA256(env.CertFile)
+		// apps pin the key, and all of them the hash, only of the panel's own
+		// certificate: the one after it is made for the same key, unless the owner
+		// brings files of his own
+		if env.CertFile == filepath.Join(s.CertDir(), "self.crt") && s.St.GetSetting("cert_mode", "self") != "custom" {
+			env.CertKeySHA256, env.CertStays = util.CertKeySHA256(env.CertFile), s.certStays(domain)
+		}
 	} else if env.CertFile != "" {
 		env.OldCertFile, env.OldKeyFile = s.oldCert(env.CertFile, domain, host)
 	}

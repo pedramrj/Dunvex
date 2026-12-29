@@ -1,6 +1,7 @@
 package node
 
 import (
+	"bytes"
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -23,12 +24,25 @@ import (
 
 	"github.com/pedramrj/dunvex/internal/protocol"
 	"github.com/pedramrj/dunvex/internal/tlsmgr"
+	"github.com/pedramrj/dunvex/internal/util"
 )
 
 // fakeIssue writes a certificate for domain where Let's Encrypt's would go.
 func fakeIssue(t *testing.T, certDir, domain string, days int) {
 	t.Helper()
+	fakeIssueFor(t, certDir, domain, days, nil)
+}
+
+// fakeIssueFor makes it for the key given (PEM), nil for a new one.
+func fakeIssueFor(t *testing.T, certDir, domain string, days int, given []byte) {
+	t.Helper()
 	k, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if b, _ := pem.Decode(given); b != nil {
+		var err error
+		if k, err = x509.ParseECPrivateKey(b.Bytes); err != nil {
+			t.Fatal(err)
+		}
+	}
 	tpl := &x509.Certificate{SerialNumber: big.NewInt(time.Now().UnixNano()), Subject: pkix.Name{CommonName: domain}, DNSNames: []string{domain},
 		NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Duration(days) * 24 * time.Hour)}
 	der, err := x509.CreateCertificate(rand.Reader, tpl, tpl, &k.PublicKey, k)
@@ -61,7 +75,7 @@ func TestNodeCertificate(t *testing.T) {
 	var calls atomic.Int32
 	var mu sync.Mutex
 	fail := errors.New("Let's Encrypt could not reach port 80")
-	a.Obtain = func(dir, domain, email string) (string, string, bool, error) {
+	a.Obtain = func(dir, domain, email string, _ []byte) (string, string, bool, error) {
 		calls.Add(1)
 		mu.Lock()
 		defer mu.Unlock()
@@ -120,6 +134,68 @@ func TestNodeCertificate(t *testing.T) {
 	if e := a.Env(); !e.SelfSigned || e.Domain != "" || a.Status().RealCert {
 		t.Fatalf("domain removed: %+v", e)
 	}
+}
+
+// sing-box profiles pin the key of a node's self-signed certificate, so every
+// certificate after it has that key, renewals too. One that never had it (made
+// before nodes told their key) is renewed as before, with a new one, and so is
+// the certificate for a relay's emergency name.
+func TestANodesCertificateKeepsTheKey(t *testing.T) {
+	a, _, dir := startNode(t)
+	certDir := filepath.Join(dir, "certs")
+	a.CertDir = certDir
+	a.Env = func() protocol.Env { return EnvFor(a.St, certDir, "203.0.113.9", "") }
+	pinned := a.Env()
+	self, err := os.ReadFile(pinned.KeyFile)
+	if err != nil || a.Status().CertKeySHA256 == "" {
+		t.Fatalf("no key to pin: %v", err)
+	}
+	type call struct {
+		domain string
+		given  []byte
+	}
+	calls := make(chan call, 10)
+	a.Obtain = func(dir, domain, email string, given []byte) (string, string, bool, error) {
+		calls <- call{domain, given}
+		fakeIssueFor(t, dir, domain, 90, given)
+		c, k := tlsmgr.Paths(dir, domain)
+		return c, k, true, nil
+	}
+	is := func(what, domain string, want []byte) {
+		t.Helper()
+		select {
+		case c := <-calls:
+			if c.domain != domain || !bytes.Equal(c.given, want) {
+				t.Errorf("%s: made for %s, with the pinned key %v, want %v", what, c.domain, len(c.given) > 0, want != nil)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatalf("%s: nothing was asked for", what)
+		}
+		waitFor(t, what, func() bool { return !a.Status().CertBusy })
+	}
+
+	a.Apply(State{Domain: "vpn.example.com"})
+	is("the first one", "vpn.example.com", self)
+	if e := a.Env(); e.SelfSigned || util.CertKeySHA256(e.CertFile) != pinned.CertKeySHA256 {
+		t.Errorf("the first public certificate has another key: %+v", e)
+	}
+	fakeIssueFor(t, certDir, "vpn.example.com", 10, self)
+	a.ensureCert(false)
+	is("its renewal", "vpn.example.com", self)
+	a.Apply(State{Domain: "vpn2.example.com"})
+	is("one for another name", "vpn2.example.com", self)
+
+	fakeIssue(t, certDir, "vpn2.example.com", 10)
+	a.ensureCert(false)
+	is("the renewal of one with its own key", "vpn2.example.com", nil)
+
+	// a relay's emergency name has a certificate of its own, unless it is the
+	// name of the server's other protocols
+	a.emergencyCert("sos.example.com", "")
+	is("the emergency name", "sos.example.com", nil)
+	os.RemoveAll(filepath.Join(certDir, "vpn2.example.com"))
+	a.emergencyCert("vpn2.example.com", "")
+	is("the emergency name, the same as the server's", "vpn2.example.com", self)
 }
 
 // A node's old certificate stays beside the public one for the links that pin

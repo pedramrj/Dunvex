@@ -19,17 +19,27 @@ import (
 	"golang.org/x/crypto/acme/autocert"
 )
 
+const port80Busy = "port 80 is busy; it must be free for Let's Encrypt validation"
+
 // Paths returns where the certificate of a domain is stored.
 func Paths(certDir, domain string) (cert, key string) {
 	d := filepath.Join(certDir, domain)
 	return filepath.Join(d, "fullchain.pem"), filepath.Join(d, "privkey.pem")
 }
 
+// resolves is an error when domain has no address.
+func resolves(domain string) error {
+	if ips, err := net.LookupIP(domain); err != nil || len(ips) == 0 {
+		return fmt.Errorf("domain %s does not resolve; add an A record pointing to this server first", domain)
+	}
+	return nil
+}
+
 // Obtain gets (or renews when close to expiry) a certificate for domain and
 // writes fullchain.pem / privkey.pem. Port 80 must be free and reachable.
 func Obtain(certDir, domain, email string) (certPath, keyPath string, err error) {
-	if ips, e := net.LookupIP(domain); e != nil || len(ips) == 0 {
-		return "", "", fmt.Errorf("domain %s does not resolve; add an A record pointing to this server first", domain)
+	if err := resolves(domain); err != nil {
+		return "", "", err
 	}
 	m := &autocert.Manager{
 		Prompt:     autocert.AcceptTOS,
@@ -39,7 +49,7 @@ func Obtain(certDir, domain, email string) (certPath, keyPath string, err error)
 	}
 	ln, err := net.Listen("tcp", ":80")
 	if err != nil {
-		return "", "", fmt.Errorf("port 80 is busy; it must be free for Let's Encrypt validation: %w", err)
+		return "", "", fmt.Errorf("%s: %w", port80Busy, err)
 	}
 	srv := &http.Server{Handler: m.HTTPHandler(nil), ReadHeaderTimeout: 10 * time.Second}
 	go srv.Serve(ln)

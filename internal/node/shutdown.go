@@ -123,7 +123,7 @@ func (a *Agent) renewEmergencyCert() {
 	if obtain == nil {
 		obtain = tlsmgr.Renew
 	}
-	_, _, renewed, err := obtain(a.CertDir, domain, email)
+	_, _, renewed, err := obtain(a.CertDir, domain, email, a.keyFor(domain))
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	j.busy = false

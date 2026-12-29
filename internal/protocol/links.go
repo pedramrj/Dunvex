@@ -221,7 +221,7 @@ func Link(p *Preset, in *store.Inbound, u *store.User, env Env, remark string) s
 		if env.SelfSigned {
 			q.Set("allow_insecure", "1")
 			q.Set("insecure", "1")
-			if env.CertSHA256 != "" {
+			if env.CertStays && env.CertSHA256 != "" {
 				q.Set("pcs", env.CertSHA256) // v2rayN and the Dunvex app take no other certificate; the rest pass it over
 			}
 		}
@@ -230,7 +230,7 @@ func Link(p *Preset, in *store.Inbound, u *store.User, env Env, remark string) s
 		q.Set("sni", sni(in, env))
 		if env.SelfSigned {
 			q.Set("insecure", "1")
-			if env.CertSHA256 != "" {
+			if env.CertStays && env.CertSHA256 != "" {
 				q.Set("pcs", env.CertSHA256)
 				q.Set("hpkp", env.CertSHA256) // the same for the apps built on mihomo
 			}
@@ -263,15 +263,15 @@ func Link(p *Preset, in *store.Inbound, u *store.User, env Env, remark string) s
 // vmessCipher is the one cipher every VMess client and this server share.
 const vmessCipher = "aes-128-gcm"
 
-// clashPin has a self-signed certificate checked by its hash: mihomo does that
-// whatever skip-cert-verify says, and an app that knows no fingerprint goes on
-// as before.
+// clashPin has a self-signed certificate that stays checked by its hash: mihomo
+// does that whatever skip-cert-verify says, and an app that knows no
+// fingerprint goes on as before.
 func clashPin(c obj, env Env) {
 	if !env.SelfSigned {
 		return
 	}
 	c["skip-cert-verify"] = true
-	if env.CertSHA256 != "" {
+	if env.CertStays && env.CertSHA256 != "" {
 		c["fingerprint"] = env.CertSHA256
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"encoding/pem"
 	"net"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/pedramrj/dunvex/internal/util"
@@ -42,6 +43,19 @@ func Beside(dir, at, certFile, name string) (cert, key string) {
 		}
 	}
 	return cert, key
+}
+
+// KeyToKeep is the key (PEM) that the certificate after certFile is made for:
+// that of the self-signed certificate in dir for as long as it is in use, since
+// sing-box profiles pin it and some are not fetched again for months. nil when
+// certFile never had it: then a new one is made.
+func KeyToKeep(dir, certFile, keyFile string) []byte {
+	pinned := util.CertKeySHA256(filepath.Join(dir, "self.crt"))
+	if pinned == "" || util.CertKeySHA256(certFile) != pinned {
+		return nil
+	}
+	key, _ := os.ReadFile(keyFile)
+	return key
 }
 
 // covers reports whether c is taken for a connection that asks for name, as

@@ -242,10 +242,71 @@ func TestTheOldCertificateNeverHidesTheNewOne(t *testing.T) {
 	}
 }
 
-// The new certificate keeps the key that sing-box profiles pin for as long as
-// they may still pin it, also where the old certificate itself had to go, and
-// also when a certificate for an IP address is renewed every few days.
-func TestTheKeyStaysAsLongAsItIsPinned(t *testing.T) {
+// The self-signed certificate's hash is for apps to keep only while no other
+// certificate is on its way, and its key only where the next one has it too.
+// Everything else is as it was before links and profiles pinned either.
+func TestWhatIsPinnedWhileTheCertificateMayChange(t *testing.T) {
+	const ip, vpn = "203.0.113.10", "vpn.dunvex.invalid"
+	named := func(role string, cert bool) domains.List {
+		return domains.List{Domains: []domains.Domain{{Name: vpn, Role: role, Cert: cert, Configs: true}}}
+	}
+	for what, c := range map[string]struct {
+		list       domains.List
+		mode       string
+		cert       string // what the certificate file is for ("": there is none, "gone": it is not there)
+		ends       time.Duration
+		own        bool // links pin the panel's own self-signed one
+		stays, key bool
+	}{
+		"nothing but an IP address":            {own: true, stays: true, key: true},
+		"a domain, its certificate on its way": {list: named(domains.Direct, true), mode: "acme", own: true, key: true},
+		"a domain without one":                 {list: named(domains.Direct, false), own: true, key: true},
+		"one for the IP address on its way":    {list: domains.List{IPCert: true}, own: true, key: true},
+		"one for a CDN name on its way":        {list: named(domains.CDN, true), mode: "acme", own: true, key: true},
+		"a public one that ended":              {list: named(domains.Direct, true), mode: "acme", cert: vpn, ends: -time.Hour, own: true, key: true},
+		"a public one for another name":        {list: named(domains.Direct, true), mode: "acme", cert: "other.dunvex.invalid", ends: time.Hour},
+		"the owner's own files are gone":       {mode: "custom", cert: "gone", own: true},
+	} {
+		dir := t.TempDir()
+		st, err := store.Open(pgtest.DSN(t))
+		if err != nil {
+			t.Fatal(err)
+		}
+		st.SetSetting("host", ip)
+		srv := &Server{Home: dir, Version: "test", St: st, Sys: sysinfo.NewOfflineSampler()}
+		srv.dom.noKick = true
+		if _, err := domains.Save(st, c.list); err != nil {
+			t.Fatal(err)
+		}
+		cert, key := filepath.Join(dir, "none.crt"), filepath.Join(dir, "none.key")
+		if c.cert != "" && c.cert != "gone" {
+			cert, key = newTestCA(t).issue(t, filepath.Join(dir, "issued"), []string{c.cert}, time.Now().Add(-24*time.Hour), time.Now().Add(c.ends))
+		}
+		if c.cert != "" {
+			st.SetSetting("cert_file", cert)
+			st.SetSetting("key_file", key)
+		}
+		if c.mode != "" {
+			st.SetSetting("cert_mode", c.mode)
+		}
+		env := srv.Env()
+		st.Close()
+		if own := env.CertFile == filepath.Join(srv.CertDir(), "self.crt"); !env.SelfSigned || own != c.own || env.CertSHA256 != util.CertSHA256(env.CertFile) {
+			t.Fatalf("%s: %+v", what, env)
+		}
+		if env.CertStays != c.stays {
+			t.Errorf("%s: the hash is for every app: %v, want %v", what, env.CertStays, c.stays)
+		}
+		if got := env.CertKeySHA256; (got != "") != c.key || c.key && got != util.CertKeySHA256(env.CertFile) {
+			t.Errorf("%s: the key is pinned: %q, want %v", what, got, c.key)
+		}
+	}
+}
+
+// Every certificate after the self-signed one has its key, which sing-box
+// profiles pin: some are not fetched again for months, and a certificate for an
+// IP address is renewed every few days. One that never had it gets a new one.
+func TestTheKeyThatIsPinnedStays(t *testing.T) {
 	dir := t.TempDir()
 	st, err := store.Open(pgtest.DSN(t))
 	if err != nil {
@@ -272,9 +333,14 @@ func TestTheKeyStaysAsLongAsItIsPinned(t *testing.T) {
 	for k, v := range map[string]string{"cert_mode": "acme", "cert_file": cert, "key_file": key} {
 		st.SetSetting(k, v)
 	}
+	is("one with another key", "")
+	kept, _ := os.ReadFile(filepath.Join(srv.CertDir(), "self.key"))
+	cert, key = newTestCA(t).issueFor(t, filepath.Join(dir, "kept"), kept, []string{"203.0.113.10"}, time.Now().Add(-time.Hour), time.Now().Add(6*24*time.Hour))
+	st.SetSetting("cert_file", cert)
+	st.SetSetting("key_file", key)
 	is("its renewal", key)
 	st.SetSetting(certPinnedAt, strconv.FormatInt(time.Now().Add(-31*24*time.Hour).Unix(), 10))
-	is("a renewal after a month", "")
+	is("a renewal after a month", key)
 }
 
 // What a node reports of its certificate's key reaches the sing-box profile;
@@ -304,6 +370,22 @@ func TestANodesPinReachesTheProfile(t *testing.T) {
 		}
 		if insecure := strings.Contains(got, `"insecure":true`); insecure != (key == "") {
 			t.Errorf("the node told %q: insecure %v", key, insecure)
+		}
+	}
+}
+
+// A node's certificate is the panel's own to follow: its hash is for every app
+// only while the node has no domain to get a public one for.
+func TestANodesHashEndsWithItsCertificate(t *testing.T) {
+	srv := &Server{}
+	for _, n := range []*store.Node{
+		{ID: 7, Address: "203.0.113.20", CertSHA256: "ab", CertKeySHA256: "k"},
+		{ID: 7, Address: "203.0.113.20", CertSHA256: "ab", CertKeySHA256: "k", Domain: "de.example.com"},
+		{ID: 7, Address: "203.0.113.20", Domain: "de.example.com", RealCert: true},
+	} {
+		e := srv.envFor(&store.Inbound{NodeID: 7}, protocol.Env{CertStays: true}, map[int64]*store.Node{7: n})
+		if e.CertStays != (n.Domain == "") || e.SelfSigned == n.RealCert || e.CertSHA256 != n.CertSHA256 || e.CertKeySHA256 != n.CertKeySHA256 {
+			t.Errorf("domain %q, public certificate %v: %+v", n.Domain, n.RealCert, e)
 		}
 	}
 }
