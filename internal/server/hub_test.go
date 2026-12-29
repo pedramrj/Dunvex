@@ -1,7 +1,6 @@
 package server
 
 import (
-	"path/filepath"
 	"testing"
 
 	"github.com/pedramrj/dunvex/internal/coremgr"
@@ -12,8 +11,8 @@ import (
 func github(t *testing.T, running string) *ghtest.Hub {
 	t.Helper()
 	hub := ghtest.New(t)
-	direct, was, lists := coremgr.Direct, coremgr.Running, coremgr.Lists
-	coremgr.Direct, coremgr.Running, coremgr.Lists = hub, running, filepath.Join(t.TempDir(), "releases")
-	t.Cleanup(func() { coremgr.Direct, coremgr.Running, coremgr.Lists = direct, was, lists })
+	direct, was, home := coremgr.Direct, coremgr.Running, coremgr.Home
+	coremgr.Direct, coremgr.Running, coremgr.Home = hub, running, t.TempDir()
+	t.Cleanup(func() { coremgr.Direct, coremgr.Running, coremgr.Home = direct, was, home })
 	return hub
 }

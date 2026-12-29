@@ -57,18 +57,19 @@ func Prepare(exe, from, to string) error {
 // Guard runs first thing when the service starts. While a new version has
 // not proved itself, it counts the start; after MaxStarts failed ones it puts
 // the previous binary back and exits, so the service manager starts that one.
-func Guard() {
+// undo takes back what the version that goes changed beside the program.
+func Guard(undo func(version string)) {
 	exe, err := Exe()
 	if err != nil {
 		return
 	}
-	if guard(exe) {
+	if guard(exe, undo) {
 		os.Exit(1) // the service manager starts the previous version
 	}
 }
 
 // guard counts a start of exe and reports whether it put the previous binary back.
-func guard(exe string) bool {
+func guard(exe string, undo func(version string)) bool {
 	b, err := os.ReadFile(exe + ".rollback")
 	if err != nil {
 		return false // no update waiting to prove itself
@@ -95,6 +96,7 @@ func guard(exe string) bool {
 			os.Rename(exe, exe+".failed")
 		}
 		if err := os.Rename(exe+".restore", exe); err == nil {
+			undo(m.To)
 			os.Remove(exe + ".rollback")
 			os.WriteFile(exe+".rolled-back", []byte(fmt.Sprintf("%s → %s at %s\n", m.To, m.From, time.Now().UTC().Format(time.RFC3339))), 0o600)
 			return true

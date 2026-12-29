@@ -40,7 +40,7 @@ func nodeCmd(home string, args []string) error {
 	case "init":
 		return nodeInit(home, args)
 	case "serve", "run":
-		selfupdate.Guard() // a new version that keeps failing to come up gives way to the previous one
+		guard(home)
 		return nodeServe(home)
 	case "token":
 		return nodeToken(home, false)
@@ -237,6 +237,7 @@ func nodeServe(home string) error {
 		return err
 	}
 	_, binDir, runDir := paths(home)
+	takeCores(st, binDir)
 	sys := sysinfo.NewSampler()
 	// protocols that need TLS use the node's Let's Encrypt certificate once it
 	// has a domain and one was issued; until then a self-signed one links pin

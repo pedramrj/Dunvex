@@ -62,7 +62,7 @@ type serviceAction struct {
 var serviceActions = []serviceAction{
 	{"r", "Restart service", []string{"restart dunvex and its cores", "and its cores"}},
 	{"u", "Update Dunvex", []string{"download the latest release", "latest release"}},
-	{"c", "Update cores", []string{"fresh Xray and sing-box", "Xray, sing-box"}},
+	{"c", "Update cores", []string{"the ones that belong to this version", "Xray, sing-box"}},
 	{"p", "Change panel port", []string{"move the panel to another port", "to another port"}},
 	{"a", "Reset admin login", []string{"new username and password (turns 2FA off)", "new name and password, 2FA off", "turns 2FA off"}},
 	{"b", "Back up now", []string{"copy the database to /root", "a copy in /root"}},
@@ -556,8 +556,10 @@ var corePrograms = []program{
 // then has systemd restart it, which goes on without the menu. A menu that stops
 // the service itself may not be there to start it again: it ends with the
 // connection, and the stop cuts off an owner who comes in through his own VPN.
+// Where every program is the right one already, nothing is started again.
 func updateCores(programs []program, binDir string, shell func(name string, args ...string) (string, error)) (string, error) {
 	var fresh, old []string
+	before := filesIn(binDir)
 	for _, p := range programs {
 		v, err := p.install(binDir)
 		switch {
@@ -577,8 +579,23 @@ func updateCores(programs []program, binDir string, shell func(name string, args
 	if len(old) > 0 {
 		note += " · not updated: " + strings.Join(old, ", ")
 	}
+	if filesIn(binDir) == before {
+		return note + " · in use already", nil
+	}
 	_, err := shell("systemctl", "restart", "dunvex")
 	return note, err
+}
+
+// filesIn is what lies in a folder: another text when one of the files changes.
+func filesIn(dir string) string {
+	var b strings.Builder
+	es, _ := os.ReadDir(dir)
+	for _, e := range es {
+		if fi, err := e.Info(); err == nil && !e.IsDir() {
+			fmt.Fprintln(&b, e.Name(), fi.Size(), fi.ModTime())
+		}
+	}
+	return b.String()
 }
 
 // databaseAction shows the database, or moves an old data.db into PostgreSQL:

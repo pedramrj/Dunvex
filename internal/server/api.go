@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -1791,7 +1790,7 @@ func (s *Server) cores(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// coreInstallers put the newest version of a core into a folder.
+// coreInstallers put this release's version of a core into a folder.
 var coreInstallers = map[string]func(binDir string) (string, error){
 	"xray": coremgr.InstallXray, "sing-box": coremgr.InstallSingBox, "mtg": coremgr.InstallMTG, "amneziawg": coremgr.InstallAWG,
 	"mita": coremgr.InstallMita, "trusttunnel": coremgr.InstallTrustTunnel, "slipstream-server": coremgr.InstallSlipstream, "vaydns-server": coremgr.InstallVaydns,
@@ -1799,7 +1798,7 @@ var coreInstallers = map[string]func(binDir string) (string, error){
 
 // installCore updates a core, or installs it. What runs goes on with its own file
 // until the new one is there: a download takes minutes on a slow line, and one that
-// fails changes nothing.
+// fails changes nothing. Where the core is the right one already, nobody is cut off.
 func (s *Server) installCore(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 	install := coreInstallers[name]
@@ -1807,30 +1806,26 @@ func (s *Server) installCore(w http.ResponseWriter, r *http.Request) {
 		fail(w, 404, "unknown core")
 		return
 	}
-	var core interface {
-		Stop()
-		ResetVersion()
-	} = s.Mgr.AWG
-	if name != "amneziawg" {
-		core = s.Mgr.CoreByName(name)
+	program := name
+	if name == "amneziawg" {
+		program = "amneziawg-go"
 	}
-	locked := runtime.GOOS == "windows" // the file of a program that runs
-	if locked {
-		core.Stop()
-	}
+	file := s.Mgr.CoreFile(program)
+	ran := s.Mgr.RunningCores()
+	before := coremgr.Sum(file)
 	ver, err := install(s.Mgr.Xray.BinDir)
-	if err == nil {
-		core.Stop()
-		core.ResetVersion()
-	}
-	if err == nil || locked {
-		s.Mgr.Apply() // starts it again
-	}
 	if err != nil {
 		fail(w, 500, err.Error())
 		return
 	}
-	s.St.Log("core", "%s updated to %s", name, ver)
+	if coremgr.Sum(file) != before {
+		if why := s.Mgr.Renewed([]string{program}, ran)[program]; why != nil {
+			s.St.Log("core", "%s %s did not run here, so the previous one came back: %s", name, ver, why)
+			fail(w, 500, fmt.Sprintf("%s %s does not run on this server, so the previous one is back: %v", name, ver, why))
+			return
+		}
+		s.St.Log("core", "%s updated to %s", name, ver)
+	}
 	writeJSON(w, 200, map[string]string{"version": ver})
 }
 
@@ -1994,9 +1989,7 @@ func (s *Server) backup(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) checkUpdate(w http.ResponseWriter, r *http.Request) {
 	latest, err := coremgr.LatestDunvex()
-	xr, _ := coremgr.LatestVersion("xray")
-	sb, _ := coremgr.LatestVersion("sing-box")
-	resp := map[string]any{"current": s.Version, "latest": latest, "xray": xr, "singbox": sb}
+	resp := map[string]any{"current": s.Version, "latest": latest, "xray": coremgr.CoreVersion("xray"), "singbox": coremgr.CoreVersion("sing-box")}
 	if err != nil {
 		resp["error"] = err.Error()
 	}

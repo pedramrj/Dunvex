@@ -14,12 +14,14 @@ import (
 	"fmt"
 	"io/fs"
 	"log"
+	"maps"
 	"net/http"
 	"os"
 	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -84,13 +86,13 @@ func main() {
 	}
 	var err error
 	coremgr.Running = Version // no update brings an older one
-	coremgr.Lists = filepath.Join(home, "releases")
+	coremgr.Home = home
 	notice.Version = Version       // the blocked, plan-ended and warning pages sign with it
 	engine.SetCoreVersion(Version) // Dunvex Core's engines report the app version
 	store.Release = Version        // a backup says which version made it
 	switch cmd {
 	case "serve", "run":
-		selfupdate.Guard() // a new version that keeps failing to come up gives way to the previous one
+		guard(home)
 		err = serve(home)
 	case "setup":
 		err = setup(home, args)
@@ -151,6 +153,13 @@ func main() {
 	}
 }
 
+// guard counts the starts of a new version: one that keeps failing to come up
+// gives way to the previous one, and its cores to the ones that ran with that.
+func guard(home string) {
+	_, binDir, _ := paths(home)
+	selfupdate.Guard(func(version string) { coremgr.PutCoresBack(binDir, version) })
+}
+
 func usage() {
 	fmt.Print(`Dunvex ` + Version + ` — VPN panel by Pedram
 
@@ -161,7 +170,7 @@ Usage: dunvex [--home DIR] <command>
   info                  show panel address and admin user
   admin <user> <pass>   reset the admin username and password
   set <key> <value>     change a setting (panel_port, panel_path, sub_path, domain, host)
-  core install          download/update Xray, sing-box and the GeoIP data
+  core install          download the cores that belong to this version, and the GeoIP data
   geoip [update]        show (or download) the offline country data for the map
   warp [on|check|off]   Cloudflare WARP for this server (choose what uses it in the panel: Routing)
   clock                 how this server's clock is kept (NTP, or Dunvex from HTTPS sites); changes nothing
@@ -275,6 +284,7 @@ func serve(home string) error {
 		log.Printf("first-run setup is waiting: run `dunvex info` on this server for the one-time setup link")
 	}
 	_, binDir, runDir := paths(home)
+	takeCores(st, binDir)
 	sys := sysinfo.NewSampler()
 	srv := &server.Server{Home: home, Version: Version, St: st, Sys: sys}
 	srv.Clock = clockkeeper.New(clockkeeper.Options{Config: srv.ClockConfig}) // started by RunClock
@@ -675,39 +685,23 @@ func set(home string, args []string) error {
 }
 
 func core(home string, args []string) error {
+	_, binDir, runDir := paths(home)
+	if len(args) == 1 && args[0] == "prepare" {
+		return prepareCores(binDir, runDir)
+	}
 	if len(args) == 0 || args[0] != "install" {
 		return errors.New("usage: dunvex core install")
 	}
-	_, binDir, _ := paths(home)
-	v, err := coremgr.InstallXray(binDir)
-	if err != nil {
-		return fmt.Errorf("xray: %w", err)
-	}
-	fmt.Println("✓ Xray", v)
-	v, err = coremgr.InstallSingBox(binDir)
-	if err != nil {
-		return fmt.Errorf("sing-box: %w", err)
-	}
-	fmt.Println("✓ sing-box", v)
-	if v, err := coremgr.InstallMTG(binDir); err != nil {
-		fmt.Println("! mtg:", err)
-	} else {
-		fmt.Println("✓ mtg", v)
-	}
-	if v, err := coremgr.InstallAWG(binDir); err != nil {
-		fmt.Println("! amneziawg-go:", err)
-	} else {
-		fmt.Println("✓ amneziawg-go", v)
-	}
-	if v, err := coremgr.InstallMita(binDir); err != nil {
-		fmt.Println("! mita:", err)
-	} else {
-		fmt.Println("✓ mita", v)
-	}
-	if v, err := coremgr.InstallTrustTunnel(binDir); err != nil {
-		fmt.Println("! trusttunnel:", err)
-	} else {
-		fmt.Println("✓ trusttunnel", v)
+	for _, p := range corePrograms {
+		v, err := p.install(binDir)
+		switch {
+		case err != nil && !p.optional:
+			return fmt.Errorf("%s: %w", p.name, err)
+		case err != nil:
+			fmt.Printf("! %s: %v\n", p.name, err)
+		default:
+			fmt.Println("✓", p.name, v)
+		}
 	}
 	if src, err := coremgr.InstallGeoIP(home); err != nil {
 		fmt.Println("! GeoIP:", err)
@@ -715,6 +709,32 @@ func core(home string, args []string) error {
 		fmt.Println("✓ GeoIP", src)
 	}
 	return nil
+}
+
+// prepareCores is what a running Dunvex asks of the one that is going to take
+// its place: to fetch the cores that belong to it and to try them with this
+// server's configs (coremgr.ReadyBy reads what it says). The database still
+// belongs to the other one, so it is not opened here.
+func prepareCores(binDir, runDir string) error {
+	left, err := coremgr.MakeReady(binDir, runDir, func(name, dir string) error { return engine.Try(name, dir, binDir, runDir) })
+	if err != nil {
+		return err
+	}
+	for _, name := range coremgr.Waiting(binDir) {
+		fmt.Println("ready", name)
+	}
+	for _, name := range slices.Sorted(maps.Keys(left)) {
+		fmt.Println("left", name, strings.Join(strings.Fields(left[name].Error()), " "))
+	}
+	return nil
+}
+
+// takeCores puts the cores that prepareCores fetched for this version into use.
+func takeCores(st *store.Store, binDir string) {
+	for _, c := range coremgr.TakeCores(binDir, Version) {
+		name, v, _ := strings.Cut(c, " ")
+		st.Log("core", "%s updated to %s", name, v)
+	}
 }
 
 // geoipCmd shows the offline country data, or downloads it with "update".

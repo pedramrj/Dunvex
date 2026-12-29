@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/pedramrj/dunvex/internal/awg"
+	"github.com/pedramrj/dunvex/internal/coremgr"
 	"github.com/pedramrj/dunvex/internal/dnsmux"
 	"github.com/pedramrj/dunvex/internal/edge"
 	"github.com/pedramrj/dunvex/internal/front"
@@ -177,6 +178,9 @@ func NewManager(st *store.Store, binDir, runDir string, env func() protocol.Env)
 	}
 	m.Xray.Live = m.xrayLive
 	m.Mita.Live = m.mitaLive
+	for _, c := range []*Core{m.Xray, m.SingBox, m.MTG, m.Mita, m.TT, m.Usque, m.Slip, m.Vay} {
+		c.Reserve = func() bool { return coremgr.TakeReserve(binDir, coremgr.Running, c.Name) }
+	}
 	m.SingBox.OnLine = func(line string) bool { return m.ovpnLine(line) || m.dev.singboxLine(line) }
 	m.dev.slot = m.ovpnSlot
 	m.dev.alias = func(ip string) (string, int64, bool) {

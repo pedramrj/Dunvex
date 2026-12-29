@@ -16,13 +16,15 @@ func TestRollbackAfterFailedStarts(t *testing.T) {
 		t.Fatal(err)
 	}
 	os.WriteFile(exe, []byte("v1.1 (broken)"), 0o755) // the update swaps the binary in
+	undone := ""
+	guard := func(exe string) bool { return guard(exe, func(version string) { undone += version }) }
 	for i := 1; i <= MaxStarts; i++ {
 		if guard(exe) {
 			t.Fatalf("rolled back at start %d", i)
 		}
 	}
-	if !guard(exe) {
-		t.Fatal("no rollback after the failed starts")
+	if !guard(exe) || undone != "v1.1" {
+		t.Fatalf("after the failed starts: what the version changed was undone for %q", undone)
 	}
 	if b, _ := os.ReadFile(exe); string(b) != "v1.0" {
 		t.Errorf("the binary is %q, want the previous one", b)

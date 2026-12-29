@@ -3,11 +3,13 @@ package main
 import (
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/charmbracelet/x/ansi"
 )
@@ -19,6 +21,7 @@ import (
 type fakeServer struct {
 	did   []string         // what the menu did to it, in order
 	fails map[string]error // what does not work there: a program, or a command
+	fresh bool             // it has the right programs already
 }
 
 func (s *fakeServer) behind(m *model) {
@@ -29,11 +32,15 @@ func (s *fakeServer) behind(m *model) {
 	}
 	m.programs = nil
 	for i, p := range corePrograms {
-		p.install = func(string) (string, error) {
+		p.install = func(bin string) (string, error) {
 			if err := s.fails[p.name]; err != nil {
 				return "", err
 			}
-			s.did = append(s.did, p.name)
+			if !s.fresh {
+				s.did = append(s.did, p.name)
+				os.MkdirAll(bin, 0o755)
+				os.WriteFile(filepath.Join(bin, p.name), []byte(fmt.Sprint(len(s.did), time.Now())), 0o755)
+			}
 			return fmt.Sprintf("%d.0", i+1), nil
 		}
 		m.programs = append(m.programs, p)
@@ -73,6 +80,8 @@ func TestUpdateCoresNeverStopsTheService(t *testing.T) {
 		{"all of it works", nil,
 			[]string{"Xray", "sing-box", "Telegram proxy", "AmneziaWG", "Mieru", "TrustTunnel", restart},
 			"done Xray 1.0 · sing-box 2.0"},
+		{"they are the right ones already", nil, nil, // nobody is cut off for nothing
+			"done Xray 1.0 · sing-box 2.0 · in use already"},
 		{"the first download fails", map[string]error{"Xray": why}, nil,
 			"failed Xray not updated, nothing was stopped: " + why.Error()},
 		{"the second one fails", map[string]error{"sing-box": why}, []string{"Xray"},
@@ -86,7 +95,7 @@ func TestUpdateCoresNeverStopsTheService(t *testing.T) {
 	} {
 		for _, size := range [][2]int{{40, 22}, {80, 24}, {140, 42}} {
 			t.Run(fmt.Sprintf("%s, %dx%d", c.name, size[0], size[1]), func(t *testing.T) {
-				m, s := menu(size[0], size[1]), fakeServer{fails: c.fails}
+				m, s := menu(size[0], size[1]), fakeServer{fails: c.fails, fresh: strings.HasSuffix(c.says, "already")}
 				s.behind(m)
 				finish(t, m, press(m, "8", "c"))
 				if !slices.Equal(s.did, c.did) {

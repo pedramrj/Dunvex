@@ -23,12 +23,14 @@ import (
 // Running is the version of this Dunvex (set by main).
 var Running = ""
 
-// Lists is the folder where the signed lists of releases are kept (set by main).
-var Lists = ""
+// Home is Dunvex's folder (set by main). The signed lists of releases are kept there.
+var Home = ""
 
-// Release is a release of Dunvex that this program may take. Only a
+func lists() string { return filepath.Join(Home, "releases") }
+
+// Update is a release of Dunvex that this program may take. Only a
 // development build takes one without a signed list.
-type Release struct {
+type Update struct {
 	Version string
 	List    *release.List
 	from    *published // what GitHub says about it (nil: not asked yet)
@@ -36,7 +38,7 @@ type Release struct {
 
 // Newest is the newest release, if this program may take it. One that is not
 // signed (release.ErrUnsigned) is not there yet, or not there any more.
-func Newest() (*Release, error) {
+func Newest() (*Update, error) {
 	r, err := latest(Repo)
 	if err != nil {
 		return nil, err
@@ -46,10 +48,10 @@ func Newest() (*Release, error) {
 
 // Tagged is the release of a version. The list of one that was here before is
 // kept, so GitHub is only asked for what is still missing.
-func Tagged(version string) (*Release, error) {
-	if Lists != "" {
-		if l, err := release.Kept(Lists, version); err == nil {
-			return &Release{Version: version, List: l}, nil
+func Tagged(version string) (*Update, error) {
+	if Home != "" {
+		if l, err := release.Kept(lists(), version); err == nil {
+			return &Update{Version: version, List: l}, nil
 		}
 	}
 	r, err := about(Repo, "tags/"+version)
@@ -69,7 +71,7 @@ func LatestDunvex() (string, error) {
 }
 
 // offered reads the signed list of a release and keeps it.
-func offered(r *published) (*Release, error) {
+func offered(r *published) (*Update, error) {
 	var parts [2][]byte
 	for i, name := range []string{release.ListName, release.SigName} {
 		if a, ok := r.asset(name); ok {
@@ -83,18 +85,18 @@ func offered(r *published) (*Release, error) {
 	l, err := release.Open(parts[0], parts[1])
 	switch {
 	case errors.Is(err, release.ErrUnsigned) && !release.IsRelease(Running):
-		return &Release{Version: r.Tag, from: r}, nil
+		return &Update{Version: r.Tag, from: r}, nil
 	case err != nil:
 		return nil, fmt.Errorf("%s: %w", r.Tag, err)
 	case l.Version != r.Tag:
 		return nil, fmt.Errorf("%s carries the signed list of %s", r.Tag, l.Version)
 	}
-	if Lists != "" {
-		if err := l.Keep(Lists); err != nil {
+	if Home != "" {
+		if err := l.Keep(lists()); err != nil {
 			return nil, fmt.Errorf("keeping the signed list of %s: %w", r.Tag, err)
 		}
 	}
-	return &Release{Version: r.Tag, List: l, from: r}, nil
+	return &Update{Version: r.Tag, List: l, from: r}, nil
 }
 
 // DunvexBinary downloads the program of a version for this server's system,
@@ -108,9 +110,23 @@ func DunvexBinary(version string) ([]byte, *release.List, error) {
 	return b, r.List, err
 }
 
-// Program downloads Dunvex itself for a system and checks it: against what
-// GitHub says about the file, and against the signed list.
-func (r *Release) Program(goos, goarch string) ([]byte, error) {
+// Program downloads Dunvex itself for a system.
+func (r *Update) Program(goos, goarch string) ([]byte, error) {
+	name := release.Archive(goos, goarch)
+	data, err := r.file(name)
+	if err != nil {
+		return nil, err
+	}
+	bin, err := member(data, "dunvex")
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", name, err)
+	}
+	return bin, r.check(goos, goarch, bin)
+}
+
+// file downloads a file of the release and checks it: against what GitHub says
+// about it, and against the signed list.
+func (r *Update) file(name string) ([]byte, error) {
 	if r.from == nil {
 		from, err := about(Repo, "tags/"+r.Version)
 		if err != nil {
@@ -118,7 +134,6 @@ func (r *Release) Program(goos, goarch string) ([]byte, error) {
 		}
 		r.from = from
 	}
-	name := release.Archive(goos, goarch)
 	a, ok := r.from.asset(name)
 	if !ok {
 		return nil, fmt.Errorf("%s is not in Dunvex %s", name, r.Version)
@@ -132,15 +147,11 @@ func (r *Release) Program(goos, goarch string) ([]byte, error) {
 			return nil, err
 		}
 	}
-	bin, err := member(data, "dunvex")
-	if err != nil {
-		return nil, fmt.Errorf("%s: %w", name, err)
-	}
-	return bin, r.check(goos, goarch, bin)
+	return data, nil
 }
 
 // check holds a program against the signed list.
-func (r *Release) check(goos, goarch string, bin []byte) error {
+func (r *Update) check(goos, goarch string, bin []byte) error {
 	if r.List == nil {
 		return nil
 	}
@@ -148,25 +159,17 @@ func (r *Release) check(goos, goarch string, bin []byte) error {
 }
 
 // follows refuses a version older than the running one.
-func (r *Release) follows() error {
+func (r *Update) follows() error {
 	if r.List == nil {
 		return nil
 	}
 	return r.List.Follows(Running)
 }
 
-// Fetch brings the release's program beside the running one, checks it and
+// fetch brings the release's program beside the running one, checks it and
 // runs it once. Nothing of the running one is touched. A program that lies
 // there already is not fetched again.
-func (r *Release) Fetch() error {
-	exe, err := selfupdate.Exe()
-	if err != nil {
-		return err
-	}
-	return r.fetch(exe)
-}
-
-func (r *Release) fetch(exe string) error {
+func (r *Update) fetch(exe string) error {
 	if err := r.follows(); err != nil {
 		return err
 	}
@@ -191,9 +194,49 @@ func (r *Release) fetch(exe string) error {
 	return nil
 }
 
+// Prepare does everything that takes time, while the running one goes on: the
+// program is fetched, and it gets the cores that belong to it ready. left says
+// which cores it will have to do without at first, and why.
+func (r *Update) Prepare() (left map[string]string, err error) {
+	exe, err := selfupdate.Exe()
+	if err != nil {
+		return nil, err
+	}
+	return r.prepare(exe)
+}
+
+func (r *Update) prepare(exe string) (map[string]string, error) {
+	if err := r.fetch(exe); err != nil {
+		return nil, err
+	}
+	return ReadyBy(nextTo(exe))
+}
+
+// ReadyBy has a program that waits to take over get its own cores ready: it
+// knows best which ones belong to it (MakeReady). It opens no database.
+func ReadyBy(program string) (left map[string]string, err error) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Hour)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, program, "--home", Home, "core", "prepare").CombinedOutput()
+	if err != nil {
+		if !release.IsRelease(Running) {
+			return nil, nil // a development build may go to a version that does not know this yet
+		}
+		return nil, fmt.Errorf("the new program could not get its cores ready: %v %s", err, strings.TrimSpace(string(out)))
+	}
+	left = map[string]string{}
+	for _, line := range strings.Split(strings.ReplaceAll(string(out), "\r", ""), "\n") {
+		if rest, ok := strings.CutPrefix(line, "left "); ok {
+			name, why, _ := strings.Cut(rest, " ")
+			left[name] = why
+		}
+	}
+	return left, nil
+}
+
 // Swap puts the fetched program in the place of the running one. The running
 // one is kept and can come back by itself (internal/selfupdate).
-func (r *Release) Swap() error {
+func (r *Update) Swap() error {
 	exe, err := selfupdate.Exe()
 	if err != nil {
 		return err
@@ -201,7 +244,7 @@ func (r *Release) Swap() error {
 	return r.swap(exe)
 }
 
-func (r *Release) swap(exe string) error {
+func (r *Update) swap(exe string) error {
 	if err := r.follows(); err != nil {
 		return err
 	}
@@ -225,13 +268,13 @@ func (r *Release) swap(exe string) error {
 	return os.Rename(next, exe)
 }
 
-// UpdateSelf fetches the newest release and puts it in the place of this program.
+// UpdateSelf puts the newest release in the place of this program.
 func UpdateSelf() (string, error) {
 	r, err := Newest()
 	if err != nil {
 		return "", err
 	}
-	if err := r.Fetch(); err != nil {
+	if _, err := r.Prepare(); err != nil {
 		return "", err
 	}
 	return r.Version, r.Swap()

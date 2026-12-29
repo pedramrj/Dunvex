@@ -22,10 +22,10 @@ var here = runtime.GOOS + "/" + runtime.GOARCH
 func github(t *testing.T, running string) (*ghtest.Hub, string) {
 	t.Helper()
 	hub := ghtest.New(t)
-	was, wasRunning, wasLists := Direct, Running, Lists
-	Direct, Running, Lists = hub, running, filepath.Join(t.TempDir(), "releases")
-	t.Cleanup(func() { Direct, Running, Lists = was, wasRunning, wasLists })
-	exe := filepath.Join(t.TempDir(), exe("dunvex"))
+	was, wasRunning, wasHome := Direct, Running, Home
+	Direct, Running, Home = hub, running, folder(t)
+	t.Cleanup(func() { Direct, Running, Home = was, wasRunning, wasHome })
+	exe := filepath.Join(folder(t), exe("dunvex"))
 	if err := os.WriteFile(exe, []byte("the running one"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -74,7 +74,7 @@ func TestSignedReleaseTakesThePlace(t *testing.T) {
 	if read(t, exe) != string(bin) || read(t, exe+".previous") != "the running one" {
 		t.Error("the new program is not in its place, or the old one was not kept")
 	}
-	if l, err := release.Kept(Lists, "v1.48.0"); err != nil || l.Version != "v1.48.0" {
+	if l, err := release.Kept(lists(), "v1.48.0"); err != nil || l.Version != "v1.48.0" {
 		t.Errorf("the signed list was not kept for the other servers: %v", err)
 	}
 }
@@ -260,5 +260,36 @@ func TestProgramForAnotherSystem(t *testing.T) {
 	hub.Down(true)
 	if r, err := Tagged("v1.48.0"); err != nil || r.List == nil {
 		t.Errorf("the list was here already, and GitHub is asked again: %v", err)
+	}
+}
+
+// Everything that takes time is done before: the new program is fetched and
+// gets its own cores ready, while the running one goes on. Only the change of
+// place is left for the night.
+func TestPreparedBefore(t *testing.T) {
+	hub, exe := github(t, "v1.47.0")
+	hub.Publish("v1.48.0", program(t), []string{here}, nil)
+	hub.Sign("v1.48.0")
+	given := filepath.Join(folder(t), "given")
+	t.Setenv("DUNVEX_TEST_GIVEN", given)
+	t.Setenv("DUNVEX_TEST_SAYS", "Dunvex v1.48.0 by Pedram\nready xray 26.11.9\nleft mtg no way to GitHub: timeout\n")
+	r, err := Newest()
+	if err != nil {
+		t.Fatal(err)
+	}
+	left, err := r.prepare(exe)
+	if err != nil || len(left) != 1 || left["mtg"] != "no way to GitHub: timeout" {
+		t.Errorf("left behind: %v %v", left, err)
+	}
+	if got := strings.Split(strings.TrimSpace(read(t, given)), "\n"); got[len(got)-1] != "--home "+Home+" core prepare" {
+		t.Errorf("the new program was told %q", got)
+	}
+	if read(t, exe) != "the running one" {
+		t.Error("the running program was touched")
+	}
+	// one that cannot do it is not fit to take over
+	t.Setenv("DUNVEX_TEST_EXIT", "core prepare")
+	if _, err := r.prepare(exe); err == nil {
+		t.Error("a program that fails at it counts as ready")
 	}
 }
