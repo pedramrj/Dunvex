@@ -386,18 +386,29 @@ func appLeavesOut(r *http.Request, k string) bool {
 	return f.strict && (!known || v == "n")
 }
 
-// appSkips is appLeavesOut for a request's configs, by their inbound.
-func (s *Server) appSkips(r *http.Request) func(inbound int64) bool {
-	if appOf(r) == nil {
-		return func(int64) bool { return false }
+// readsSealed reports whether the app that asks is known to open the CDN line
+// the CDN cannot read (VLESS Encryption): on its own address by the table
+// above, on the plain one by the name it gives itself. Any other app gets only
+// the ordinary line, which stands beside it.
+func readsSealed(r *http.Request) bool {
+	if f := appOf(r); f != nil {
+		v := f.app.Kinds["vlessenc"]
+		return v == "y" || v != "" && v != "n" && compareVersions(f.ver, v) >= 0
 	}
-	kinds := map[int64]string{}
+	return r != nil && containsAny(strings.ToLower(r.UserAgent()), "dunvex/", "v2rayng/", "v2rayn/", "happ/")
+}
+
+// appSkips tells which of the user's configs a request leaves out, by their
+// inbound: what its app does not open (appLeavesOut, readsSealed).
+func (s *Server) appSkips(r *http.Request) func(inbound int64) bool {
+	skip := map[int64]bool{}
 	if ins, err := s.St.Inbounds(); err == nil {
+		sealed := readsSealed(r)
 		for _, in := range ins {
-			kinds[in.ID] = configKind(protocol.Get(in.Preset), in)
+			skip[in.ID] = in.Preset == protocol.SealedCDN && !sealed || appLeavesOut(r, configKind(protocol.Get(in.Preset), in))
 		}
 	}
-	return func(id int64) bool { return appLeavesOut(r, kinds[id]) }
+	return func(id int64) bool { return skip[id] }
 }
 
 // isHiddify reports whether a lower-cased User-Agent is the Hiddify app's.

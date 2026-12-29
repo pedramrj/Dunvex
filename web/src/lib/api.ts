@@ -296,6 +296,7 @@ export interface Preset {
   status: "ready" | "beta";
   recommended: boolean;
   fields: Field[];
+  content?: "cdn"; // who else than the server can read what passes: a CDN in front of it
 }
 
 /** The free trial the Telegram bot gives (Settings › Telegram). */

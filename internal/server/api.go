@@ -1270,6 +1270,7 @@ func (s *Server) createInbound(w http.ResponseWriter, r *http.Request) {
 		fail(w, code, msg)
 		return
 	}
+	s.autoSeal() // a new installation: a CDN line gets one the CDN cannot read beside it (privacy.go)
 	s.KickNodes()
 	if err := s.Mgr.Apply(); err != nil {
 		writeJSON(w, 200, map[string]any{"inbound": ib, "warning": err.Error()})

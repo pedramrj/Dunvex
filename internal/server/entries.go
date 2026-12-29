@@ -868,6 +868,9 @@ func (s *Server) putEntries(w http.ResponseWriter, r *http.Request) {
 		fail(w, 500, err.Error())
 		return
 	}
+	if s.autoSeal() && s.Mgr != nil { // Cloudflare ends the TLS of what its tunnel and Worker carry (privacy.go)
+		s.Mgr.RequestApply()
+	}
 	s.kickTunnel()
 	s.St.PruneEntryWarps()
 	s.St.Log("settings", "%s set the entry networks (on: %s)", adminOf(r).Username, strings.Join(on, ", "))

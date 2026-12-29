@@ -90,6 +90,7 @@ func init() {
 		"Very fast on lossy networks. QUIC with optional obfuscation: Salamander, or Gecko (experimental), which also splits the handshake.":                                                                                         "在丢包严重的网络上非常快。可选混淆的 QUIC：Salamander，或实验性的 Gecko（还会拆分握手）。",
 		"WireGuard that DPI cannot recognise: junk packets, padded messages, random headers and (3.1) header protection. A full VPN tunnel for the AmneziaWG and AmneziaVPN apps (import the .conf or scan its QR). One per server.": "DPI 无法识别的 WireGuard：垃圾数据包、填充过的消息、随机头部以及（3.1 版）头部保护。为 AmneziaWG 和 AmneziaVPN 应用提供的完整 VPN 隧道（导入 .conf 或扫描其二维码）。每台服务器一个。",
 		"Works behind Cloudflare and other CDNs. Best CDN option.": "可在 Cloudflare 和其他 CDN 之后使用。最佳 CDN 选项。",
+		"XHTTP behind a CDN that cannot read it: also encrypted from the app to your server (ML-KEM-768 with X25519). For v2rayNG, v2rayN, Happ and Hiddify 5.6 or newer; other apps do not get it.": "放在 CDN 之后、CDN 却读不到的 XHTTP：从应用到您的服务器另外加密（ML-KEM-768 与 X25519）。适用于 v2rayNG、v2rayN、Happ 和 Hiddify 5.6 或更新版本；其他应用不会收到它。",
 		"XHTTP mode":         "XHTTP 模式",
 		"gRPC behind a CDN.": "位于 CDN 之后的 gRPC。",
 		"gRPC service":       "gRPC 服务",

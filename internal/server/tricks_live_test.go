@@ -113,7 +113,7 @@ func TestTricksOnRealCores(t *testing.T) {
 	st.SetSetting("domain", "vpn.dunvex.test")
 	engine.EnsureHealthKey(st)
 	presets := []string{"vless-reality-vision", "vless-reality-universal", "vless-reality-xhttp", "vless-reality-grpc", "trojan-reality",
-		"vless-xhttp-tls", "vless-ws-tls", "vless-httpupgrade-tls", "vless-grpc-tls", "trojan-ws-tls", "vmess-ws-tls", "vmess-ws",
+		"vless-xhttp-tls", "vless-xhttp-tls-enc", "vless-ws-tls", "vless-httpupgrade-tls", "vless-grpc-tls", "trojan-ws-tls", "vmess-ws-tls", "vmess-ws",
 		"trojan-tls", "hysteria2", "tuic", "hysteria2-sb", "wireguard", "anytls", "shadowtls", "shadowsocks-2022", "shadowsocks", "vmess-kcp"}
 	for _, id := range presets {
 		p := protocol.Get(id)

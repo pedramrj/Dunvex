@@ -32,6 +32,14 @@ Each CDN name with configs on gives the CDN protocols through it, and through ea
 CDN name's configs keep the "CDN" label they always had; the others use their label (or their name).
 **Also give the direct config** (in **Links**) keeps the direct copy of the CDN protocols for all of them.
 
+### What the CDN can read
+
+A CDN ends the TLS, so it can read VLESS and Trojan lines that pass through it: who connects, where to, and everything
+that is not HTTPS itself. **VLESS Encryption · XHTTP · TLS** is closed to it, for the apps that open it. A new
+installation gets that line by itself; an older panel asks its owner once, on the Protocols page
+([CDN.md](CDN.md#what-the-cdn-itself-can-read)). A **Subscription only** name behind the CDN lets the CDN read every
+user's keys: keep it DNS only where you can.
+
 ## DNS check
 
 Every name is looked up through public resolvers (1.1.1.1, 8.8.8.8, then the server's own) when the page opens, on
@@ -162,6 +170,14 @@ Reality و UDP و بقیه هم نسخه می‌سازد: برای نامی که
 هر نام CDN که کانفیگش روشن است پروتکل‌های CDN را از راه خودش و هر آی‌پی تمیزش می‌دهد. کانفیگ‌های اولین نام CDN همان
 برچسب همیشگی «CDN» را دارند؛ بقیه برچسب (یا نام) خودشان را. **کانفیگ مستقیم هم داده شود** (در بخش **لینک‌ها**)
 نسخهٔ مستقیم پروتکل‌های CDN را برای همه نگه می‌دارد.
+
+### خود CDN چه چیزی را می‌تواند بخواند
+
+TLS در CDN تمام می‌شود، پس CDN می‌تواند خط‌های VLESS و Trojan را که از آن رد می‌شوند بخواند: چه کسی وصل می‌شود، به کجا، و هر چیزی که
+خودش HTTPS نیست. خط **VLESS Encryption · XHTTP · TLS** برای CDN هم بسته است؛ v2rayNG، v2rayN، Happ و Hiddify نسخهٔ ۵٫۶ به بعد بازش
+می‌کنند و به برنامه‌های دیگر داده نمی‌شود. نصب تازه این خط را خودش می‌گیرد؛ پنل قدیمی‌تر یک بار در صفحهٔ «پروتکل‌ها» از صاحبش می‌پرسد و
+تا جواب ندهد چیزی عوض نمی‌شود. اگر نامی که فقط برای اشتراک است پشت CDN باشد، CDN کلید همهٔ کاربران را هم می‌بیند: تا جایی که می‌شود آن را
+«DNS only» نگه دارید.
 
 ## بررسی DNS
 

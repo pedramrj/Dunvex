@@ -101,6 +101,7 @@ func (s *Server) InitDomains() {
 // afterDomains is what follows a change of the domains: the cores (the main
 // name is in their TLS settings), the certificate, and the config check.
 func (s *Server) afterDomains() {
+	s.autoSeal() // the first CDN name of a new installation (privacy.go)
 	if s.Mgr != nil {
 		s.Mgr.RequestApply()
 	}

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, ChevronDown, CircleCheck, CircleSlash, CircleX, Globe2, Link2, Plus, Radar, RefreshCw, Server, Sparkles, Trash2 } from "lucide-react";
+import { AlertTriangle, ChevronDown, CircleCheck, CircleSlash, CircleX, Eye, Globe2, Link2, Plus, Radar, RefreshCw, Server, Sparkles, Trash2 } from "lucide-react";
 import { api, type Field, type Group, type HealthResult, type Inbound, type NodeView, type Preset } from "../lib/api";
 import { given, optional } from "../lib/digits";
 import { fill } from "../lib/errors";
@@ -273,6 +273,17 @@ function PresetHelp({ id }: { id: string }) {
   return <p className="rounded-xl border border-hair bg-fg/[.03] px-3.5 py-3 text-[12.5px] text-ink2 leading-relaxed">{t(key)}</p>;
 }
 
+/** What a protocol does not hide, in one sentence. */
+function PresetPrivacy({ p }: { p: Preset }) {
+  const { t } = useI18n();
+  if (p.content !== "cdn") return null;
+  return (
+    <p className="flex items-start gap-2.5 rounded-xl border border-hair bg-fg/[.03] px-3.5 py-3 text-[12.5px] text-ink2 leading-relaxed">
+      <Eye aria-hidden className="size-4 shrink-0 mt-0.5 text-cdn" />{t("pvCdnReads")}
+    </p>
+  );
+}
+
 /** The server a protocol runs on, when there is more than one. */
 function ServerPick({ nodes, value, onChange }: { nodes: NodeView[]; value: string; onChange: (v: string) => void }) {
   const { t } = useI18n();
@@ -407,6 +418,7 @@ function AddSheet({ open, group, initial, presets, inbounds, nodes, hasDomain, o
         <div ref={top} className="flex flex-col gap-5">
           <p className="text-ink2 text-[13.5px] leading-relaxed -mt-1">{lang === "fa" ? pick.descFa : pick.desc}</p>
           <PresetHelp id={pick.id} />
+          <PresetPrivacy p={pick} />
           {noDomain && (
             <div className="flex flex-wrap items-center gap-3 rounded-xl border border-cdn/30 bg-cdn/[.06] px-3.5 py-3">
               <Globe2 className="size-4 shrink-0 text-cdn" />
@@ -478,6 +490,7 @@ function EditSheet({ inbound, preset, nodes, original, onClose, onDone }: { inbo
       <div className="flex flex-col gap-5">
         <p className="text-ink2 text-[13.5px] -mt-1">{lang === "fa" ? preset.descFa : preset.desc}</p>
         <PresetHelp id={preset.id} />
+        <PresetPrivacy p={preset} />
         {inbound.error && <div className="rounded-xl border border-bad/40 bg-bad/[.07] px-3 py-2"><ErrText raw={inbound.error} /></div>}
         {isCopy && (
           <div className="flex items-start gap-3 rounded-xl border border-cyan/30 bg-cyan/[.06] px-3.5 py-3">

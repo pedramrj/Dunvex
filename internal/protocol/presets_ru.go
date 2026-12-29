@@ -90,6 +90,7 @@ func init() {
 		"Very fast on lossy networks. QUIC with optional obfuscation: Salamander, or Gecko (experimental), which also splits the handshake.":                                                                                         "Очень быстр в сетях с потерями. QUIC с необязательной обфускацией: Salamander или экспериментальный Gecko, который также разбивает рукопожатие.",
 		"WireGuard that DPI cannot recognise: junk packets, padded messages, random headers and (3.1) header protection. A full VPN tunnel for the AmneziaWG and AmneziaVPN apps (import the .conf or scan its QR). One per server.": "WireGuard, который DPI не может распознать: мусорные пакеты, дополненные сообщения, случайные заголовки и (3.1) защита заголовков. Полноценный VPN-туннель для приложений AmneziaWG и AmneziaVPN (импортируйте .conf или отсканируйте его QR). Один на сервер.",
 		"Works behind Cloudflare and other CDNs. Best CDN option.": "Работает за Cloudflare и другими CDN. Лучший вариант с CDN.",
+		"XHTTP behind a CDN that cannot read it: also encrypted from the app to your server (ML-KEM-768 with X25519). For v2rayNG, v2rayN, Happ and Hiddify 5.6 or newer; other apps do not get it.": "XHTTP за CDN, который не может его прочитать: дополнительно шифруется от приложения до вашего сервера (ML-KEM-768 с X25519). Для v2rayNG, v2rayN, Happ и Hiddify 5.6 и новее; другим приложениям не выдаётся.",
 		"XHTTP mode":         "Режим XHTTP",
 		"gRPC behind a CDN.": "gRPC за CDN.",
 		"gRPC service":       "Сервис gRPC",

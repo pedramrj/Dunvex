@@ -12,6 +12,7 @@ import (
 
 	"github.com/pedramrj/dunvex/internal/awg"
 	"github.com/pedramrj/dunvex/internal/protocol"
+	"github.com/pedramrj/dunvex/internal/server"
 	"github.com/pedramrj/dunvex/internal/show"
 	"github.com/pedramrj/dunvex/internal/store"
 )
@@ -55,6 +56,7 @@ type starterItem struct {
 func starterOpen(st *store.Store) bool {
 	if list, _ := st.Inbounds(); len(list) == 0 && st.NoAdmin() {
 		st.SetSetting("starter_set", "open")
+		st.SetSetting(server.CDNSealKey, "auto") // the first CDN line comes with one the CDN cannot read
 	}
 	return st.GetSetting("starter_set", "") == "open"
 }

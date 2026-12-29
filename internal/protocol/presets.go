@@ -50,6 +50,9 @@ type Preset struct {
 	Status      string  `json:"status"` // ready | beta
 	Recommended bool    `json:"recommended"`
 	Fields      []Field `json:"fields"`
+	// Content says who else than the server can read what passes: "" nobody,
+	// "cdn" a CDN in front of it (it ends the TLS, and nothing inside encrypts)
+	Content string `json:"content,omitempty"`
 
 	// internal wiring
 	proto     string // xray protocol / sing-box type
@@ -148,24 +151,29 @@ var presets = []*Preset{
 
 	// ------------------------------------------------------------ CDN / TLS (needs a domain)
 	{ID: "vless-xhttp-tls", Name: "VLESS · XHTTP · TLS", Engine: "xray", Group: "cdn", Network: "tcp", DefaultPort: 2053,
-		Security: "tls", NeedsDomain: true, Status: "ready", Recommended: true, proto: "vless", transport: "xhttp",
+		Security: "tls", NeedsDomain: true, Status: "ready", Recommended: true, proto: "vless", transport: "xhttp", Content: "cdn",
 		Desc:   "Works behind Cloudflare and other CDNs. Best CDN option.",
 		DescFa: "پشت Cloudflare و CDNها کار می‌کند. بهترین گزینهٔ CDN.",
 		Fields: []Field{fSNI, fPath, fXMode, fHost, fAddress, fFP}},
+	{ID: SealedCDN, Name: "VLESS Encryption · XHTTP · TLS", Engine: "xray", Group: "cdn", Network: "tcp", DefaultPort: 2053,
+		Security: "tls", NeedsDomain: true, Status: "ready", proto: "vless", transport: "xhttp",
+		Desc:   "XHTTP behind a CDN that cannot read it: also encrypted from the app to your server (ML-KEM-768 with X25519). For v2rayNG, v2rayN, Happ and Hiddify 5.6 or newer; other apps do not get it.",
+		DescFa: "XHTTP پشت CDN، طوری که خود CDN هم نمی‌تواند آن را بخواند: از برنامه تا سرور شما جداگانه رمز می‌شود (ML-KEM-768 با X25519). برای v2rayNG، v2rayN، Happ و Hiddify نسخهٔ 5.6 به بعد؛ به برنامه‌های دیگر داده نمی‌شود.",
+		Fields: []Field{fSNI, fPath, fXMode, fHost, fAddress, fFP}},
 	{ID: "vless-ws-tls", Name: "VLESS · WebSocket · TLS", Engine: "xray", Group: "cdn", Network: "tcp", DefaultPort: 2087,
-		Security: "tls", NeedsDomain: true, Status: "ready", proto: "vless", transport: "ws",
+		Security: "tls", NeedsDomain: true, Status: "ready", proto: "vless", transport: "ws", Content: "cdn",
 		Desc: "Classic CDN setup supported by every client.", DescFa: "چیدمان کلاسیک CDN، سازگار با همهٔ کلاینت‌ها.",
 		Fields: []Field{fSNI, fPath, fHost, fAddress, fFP}},
 	{ID: "vless-httpupgrade-tls", Name: "VLESS · HTTPUpgrade · TLS", Engine: "xray", Group: "cdn", Network: "tcp", DefaultPort: 2083,
-		Security: "tls", NeedsDomain: true, Status: "ready", proto: "vless", transport: "httpupgrade",
+		Security: "tls", NeedsDomain: true, Status: "ready", proto: "vless", transport: "httpupgrade", Content: "cdn",
 		Desc: "Lighter than WebSocket, CDN friendly.", DescFa: "سبک‌تر از WebSocket و مناسب CDN.",
 		Fields: []Field{fSNI, fPath, fHost, fAddress, fFP}},
 	{ID: "vless-grpc-tls", Name: "VLESS · gRPC · TLS", Engine: "xray", Group: "cdn", Network: "tcp", DefaultPort: 2096,
-		Security: "tls", NeedsDomain: true, Status: "ready", proto: "vless", transport: "grpc",
+		Security: "tls", NeedsDomain: true, Status: "ready", proto: "vless", transport: "grpc", Content: "cdn",
 		Desc: "gRPC behind a CDN.", DescFa: "gRPC پشت CDN.",
 		Fields: []Field{fSNI, fService, fAddress, fFP}},
 	{ID: "trojan-ws-tls", Name: "Trojan · WebSocket · TLS", Engine: "xray", Group: "cdn", Network: "tcp", DefaultPort: 8443,
-		Security: "tls", NeedsDomain: true, Status: "ready", proto: "trojan", transport: "ws",
+		Security: "tls", NeedsDomain: true, Status: "ready", proto: "trojan", transport: "ws", Content: "cdn",
 		Desc: "Trojan behind a CDN.", DescFa: "Trojan پشت CDN.",
 		Fields: []Field{fSNI, fPath, fHost, fAddress, fFP}},
 	{ID: "vmess-ws-tls", Name: "VMess · WebSocket · TLS", Engine: "xray", Group: "cdn", Network: "tcp", DefaultPort: 2053,
@@ -354,13 +362,18 @@ func MTProtoSecret(key, domain string) string {
 }
 
 // Defaults fills missing parameters for a new inbound of the given preset.
+// SealedCDN is the CDN protocol the CDN itself cannot read. It is a line of its
+// own: the ones users have keep their links, and an app that knows no VLESS
+// Encryption is not given it.
+const SealedCDN = "vless-xhttp-tls-enc"
+
 // VLESSEncrypted says whether a VLESS preset carries VLESS Encryption
-// (ML-KEM-768 + X25519) keys: the one made to go without TLS, and the xDNS and
-// xICMP tunnels, which Xray 26.11 clients refuse to open to a public address
-// without TLS or encryption.
+// (ML-KEM-768 + X25519) keys: the one made to go without TLS, the CDN one the
+// CDN cannot read, and the xDNS and xICMP tunnels, which Xray 26.11 clients
+// refuse to open to a public address without TLS or encryption.
 func VLESSEncrypted(id string) bool {
 	switch id {
-	case "vless-enc-xhttp", "vless-xdns", "vless-xicmp":
+	case "vless-enc-xhttp", SealedCDN, "vless-xdns", "vless-xicmp":
 		return true
 	}
 	return false
@@ -489,7 +502,7 @@ func Defaults(p *Preset, params map[string]any, domain string) map[string]any {
 			priv, pub := util.WireGuardKeys()
 			params["privateKey"], params["publicKey"] = priv, pub
 		}
-	case "vless-enc-xhttp":
+	case "vless-enc-xhttp", SealedCDN:
 		vlessEncKeys(params)
 	}
 	return params

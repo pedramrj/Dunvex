@@ -2,7 +2,9 @@ package server
 
 import (
 	"net/http"
+	"slices"
 
+	"github.com/pedramrj/dunvex/internal/domains"
 	"github.com/pedramrj/dunvex/internal/protocol"
 	"github.com/pedramrj/dunvex/internal/store"
 )
@@ -13,7 +15,15 @@ import (
 // page; the answer is kept, and the question does not come back.
 
 // The questions, by key (the panel has a sentence and two buttons for each).
-const askOvpnIPv6 = "ovpn6" // OpenVPN lines from before let IPv6 past the VPN
+const (
+	askOvpnIPv6 = "ovpn6"   // OpenVPN lines from before let IPv6 past the VPN
+	askCDNSeal  = "cdnseal" // a CDN reads the VLESS and Trojan lines behind it
+)
+
+// CDNSealKey is where the choice about the CDN line that the CDN cannot read
+// is kept: "" not asked yet, "auto" a new installation, which gets it by itself
+// with the first line a CDN can read, "yes" it was added, "no" it is not wanted.
+const CDNSealKey = "cdn_sealed"
 
 // privacyAsk is one open question: how many protocols it is about, and their names.
 type privacyAsk struct {
@@ -28,7 +38,75 @@ func (s *Server) privacyAsks() []privacyAsk {
 	if l := ovpnUndecided(ins); len(l) > 0 {
 		out = append(out, privacyAsk{askOvpnIPv6, inboundNames(l)})
 	}
+	if s.St.GetSetting(CDNSealKey, "") == "" {
+		if l := s.cdnReads(ins); len(l) > 0 {
+			out = append(out, privacyAsk{askCDNSeal, inboundNames(l)})
+		}
+	}
 	return out
+}
+
+// cdnReads are this server's lines that a CDN stands in front of and can read,
+// as long as no line it cannot read stands beside them.
+func (s *Server) cdnReads(ins []*store.Inbound) (out []*store.Inbound) {
+	front := len(domains.Load(s.St).CDNs()) > 0
+	for _, id := range entryLive(s.entryNets()) {
+		front = front || entryEdge(id) // Cloudflare's tunnel and Worker end the TLS too
+	}
+	if !front {
+		return nil
+	}
+	for _, in := range ins {
+		if in.NodeID != 0 {
+			continue
+		}
+		if in.Preset == protocol.SealedCDN {
+			return nil
+		}
+		if p := protocol.Get(in.Preset); in.Enabled && p != nil && p.Content == "cdn" {
+			out = append(out, in)
+		}
+	}
+	return out
+}
+
+// sealCDN adds the line a CDN cannot read beside those it can, on the port of
+// the first of them: that one is open and reaches the server already. It
+// returns why it could not; the caller applies it.
+func (s *Server) sealCDN() (added bool, why string) {
+	ins, _ := s.St.Inbounds()
+	l := s.cdnReads(ins)
+	if len(l) == 0 {
+		return false, ""
+	}
+	made, _, msg := s.addInbound(inboundRequest{Preset: protocol.SealedCDN, prefer: l[0].Port})
+	if msg != "" {
+		return false, msg
+	}
+	s.St.SetSetting(CDNSealKey, "yes")
+	users, _ := s.St.Users()
+	for _, u := range users { // who is limited to some protocols, one of those lines among them, gets it too
+		if len(u.InboundIDs) > 0 && slices.ContainsFunc(l, func(in *store.Inbound) bool { return u.AllowsInbound(in.ID) }) {
+			u.InboundIDs = append(u.InboundIDs, made.ID)
+			if err := s.St.UpdateUser(u); err != nil {
+				return true, err.Error()
+			}
+		}
+	}
+	return true, ""
+}
+
+// autoSeal is sealCDN for an installation that began with it: with the first
+// line a CDN can read, once.
+func (s *Server) autoSeal() bool {
+	if s.St.GetSetting(CDNSealKey, "") != "auto" {
+		return false
+	}
+	added, why := s.sealCDN()
+	if why != "" {
+		s.St.Log("inbound", "the line a CDN cannot read was not added: %s", why)
+	}
+	return added
 }
 
 // inboundNames are the names of ins as the owner knows them, each once.
@@ -86,6 +164,13 @@ func (s *Server) answerPrivacy(w http.ResponseWriter, r *http.Request) {
 				fail(w, 500, err.Error())
 				return
 			}
+		}
+	case askCDNSeal:
+		if !a.Yes {
+			s.St.SetSetting(CDNSealKey, "no")
+		} else if _, why := s.sealCDN(); why != "" {
+			fail(w, 400, why)
+			return
 		}
 	default:
 		fail(w, 400, "unknown question")

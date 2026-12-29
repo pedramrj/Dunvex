@@ -6,4 +6,9 @@ export default {
   pvYes_ovpn6: "İçeride kalsın",
   pvNo_ovpn6: "Olduğu gibi kalsın",
   pvHostHint: "Burada bir ad olduğu sürece internet sağlayıcısı, cihazların bağlanırken bu adı sorduğunu görür. Sunucunun IP adresiyle hiçbir ad sorulmaz, ama adres her değiştiğinde kullanıcılara yeni yapılandırma gerekir.",
+  pvAsk_cdnseal: "{names} önündeki CDN, içinden geçeni okuyabilir: kimin bağlandığını, nereye bağlandığını ve kendisi HTTPS olmayan her şeyi. Yanlarına CDN'ye de kapalı bir hat eklensin mi? Yalnızca onu açan uygulamalara verilir (v2rayNG, v2rayN, Happ, Hiddify 5.6 ve üstü), kullanıcılar onu bir sonraki abonelik güncellemesinde alır, şimdiki hatlar olduğu gibi kalır.",
+  pvYes_cdnseal: "Eklensin",
+  pvNo_cdnseal: "Hayır, bunlar yeterli",
+  pvCdnReads: "Bu hattın önünde bir CDN varsa, CDN'nin kendisi onu okuyabilir: kimin bağlandığını, nereye bağlandığını ve kendisi HTTPS olmayan her şeyi. VLESS Encryption · XHTTP · TLS hattı CDN'ye de kapalıdır.",
+  pvCdnReadsPage: "CDN'nin kendisi şunları okuyabilir: {names}. Yani kimin bağlandığını, nereye bağlandığını ve kendisi HTTPS olmayan her şeyi. VLESS Encryption ve VMess hatları, abonelik bağlantısı aynı CDN'den geçmediği sürece ona kapalıdır.",
 } satisfies Partial<Dict>;

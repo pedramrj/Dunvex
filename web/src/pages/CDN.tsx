@@ -7,7 +7,7 @@ import { navigate } from "../App";
 
 export interface Address { address: string; name: string }
 interface Settings { enabled: boolean; domain: string; addresses: Address[]; direct: boolean }
-interface CDNInbound { id: number; name: string; port: number; transport: string; tls: boolean; enabled: boolean; portOK: boolean; host?: string }
+interface CDNInbound { id: number; name: string; port: number; transport: string; tls: boolean; enabled: boolean; portOK: boolean; host?: string; read: boolean }
 interface CDNState { settings: Settings; domain: string; panelDomain: string; serverIP: string; selfSigned: boolean; inbounds: CDNInbound[] }
 interface Result { ok: boolean; code: string; status?: number; cfCode?: number; server?: string; colo?: string; ms: number; error?: string }
 interface Check {
@@ -70,6 +70,9 @@ export function CDNAssistant({ name, tokenKept, onChanged }: { name: string; tok
             action={<Button variant="primary" icon={<Plus className="size-4" />} onClick={() => navigate("protocols", "add-cdn")}>{t("addProtocol")}</Button>} />
         ) : (
           <div className="flex flex-col gap-2">
+            {st.inbounds.some((i) => i.read) && (
+              <Note soft>{t("pvCdnReadsPage").replace("{names}", st.inbounds.filter((i) => i.read).map((i) => i.name).join(t("comma")))}</Note>
+            )}
             {st.inbounds.map((i) => (
               <div key={i.id} className="rounded-2xl border border-hair px-4 py-3">
                 <div className="flex flex-wrap items-center gap-2">

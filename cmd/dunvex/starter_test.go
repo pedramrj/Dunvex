@@ -182,6 +182,20 @@ func TestStarterSetGoesOn(t *testing.T) {
 	}
 }
 
+// Only a first installation gets the line a CDN cannot read by itself; an
+// installer that runs over a panel leaves that to its owner.
+func TestOnlyAFirstInstallationSealsByItself(t *testing.T) {
+	st, _ := starterStore(t, "443")
+	if first := starterOpen(st); !first || st.GetSetting("cdn_sealed", "") != "auto" {
+		t.Errorf("a first installation (%v): %q", first, st.GetSetting("cdn_sealed", ""))
+	}
+	st, _ = starterStore(t, "443")
+	st.CreateInbound(&store.Inbound{Preset: "vless-ws-tls", Port: 2087, Enabled: true, Params: map[string]any{}})
+	if first := starterOpen(st); first || st.GetSetting("cdn_sealed", "") != "" {
+		t.Errorf("a panel from before (%v): %q", first, st.GetSetting("cdn_sealed", ""))
+	}
+}
+
 // `dunvex setup` as the installer runs it, cut off and run again: with an account of the owner's
 // own (DUNVEX_PASS) it has its admin before its protocols, and goes on all the same.
 func TestSetupGoesOn(t *testing.T) {

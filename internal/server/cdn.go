@@ -228,6 +228,7 @@ type cdnInboundView struct {
 	Enabled   bool   `json:"enabled"`
 	PortOK    bool   `json:"portOK"`         // Cloudflare proxies this port (with TLS or without, as it needs)
 	Host      string `json:"host,omitempty"` // a Host the server insists on
+	Read      bool   `json:"read"`           // the CDN can read what passes (protocol.Preset.Content)
 	Port443   bool   `json:"-"`              // on 443 (Flexible SSL speaks plain HTTP there)
 	inbound   *store.Inbound
 }
@@ -280,7 +281,7 @@ func (s *Server) cdnStateFor(name string) cdnView {
 			name = p.Name
 		}
 		tls := p.Security == "tls"
-		v.Inbounds = append(v.Inbounds, cdnInboundView{ID: in.ID, Name: name, Port: in.Port, Transport: p.Transport(), TLS: tls, Enabled: in.Enabled,
+		v.Inbounds = append(v.Inbounds, cdnInboundView{ID: in.ID, Name: name, Port: in.Port, Transport: p.Transport(), TLS: tls, Enabled: in.Enabled, Read: p.Content == "cdn",
 			PortOK: cdn.ProxiedPort(in.Port, tls), Host: strings.TrimSpace(in.Str("host")), Port443: in.Port == 443 && tls, inbound: in})
 	}
 	return v

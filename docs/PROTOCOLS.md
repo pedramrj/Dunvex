@@ -12,6 +12,7 @@ Status: ✅ = built into Dunvex (passes the core config test) · 🧪 = experime
 | VLESS | Reality + XHTTP | ✅ | Bypasses connection-length detection |
 | VLESS | Reality + gRPC | ✅ | |
 | VLESS | XHTTP + TLS | ✅ | Works behind a CDN |
+| VLESS Encryption | XHTTP + TLS | ✅ | Works behind a CDN, and the CDN cannot read it ([CDN.md](CDN.md#what-the-cdn-itself-can-read)); v2rayNG, v2rayN, Happ, Hiddify 5.6+ |
 | VLESS | WebSocket + TLS | ✅ | CDN, works with every client |
 | VLESS | HTTPUpgrade + TLS | ✅ | CDN, lighter than WS |
 | VLESS | gRPC + TLS | ✅ | CDN |
@@ -112,6 +113,7 @@ MASQUE is the IETF's VPN inside HTTP: CONNECT-IP ([RFC 9484](https://www.rfc-edi
 | VLESS | Reality + XHTTP | ✅ | تشخیص از روی طول اتصال را دور می‌زند |
 | VLESS | Reality + gRPC | ✅ | |
 | VLESS | XHTTP + TLS | ✅ | پشت CDN کار می‌کند |
+| VLESS Encryption | XHTTP + TLS | ✅ | پشت CDN کار می‌کند و خود CDN هم نمی‌تواند آن را بخواند ([DOMAINS.md](DOMAINS.md))؛ برای v2rayNG، v2rayN، Happ و Hiddify نسخهٔ ۵٫۶ به بعد |
 | VLESS | WebSocket + TLS | ✅ | CDN؛ با همهٔ کلاینت‌ها کار می‌کند |
 | VLESS | HTTPUpgrade + TLS | ✅ | CDN؛ سبک‌تر از WS |
 | VLESS | gRPC + TLS | ✅ | CDN |
