@@ -13,18 +13,19 @@ import (
 // agent over mutual TLS: Fingerprint pins the node's certificate, and Secret is
 // the one-time pairing secret from the node's token (empty once paired).
 type Node struct {
-	ID          int64  `json:"id"`
-	Name        string `json:"name"`
-	Address     string `json:"address"` // public host or IP, also used in share links
-	AgentPort   int    `json:"agentPort"`
-	Fingerprint string `json:"fingerprint"` // SHA-256 of the node's agent certificate (hex)
-	Secret      string `json:"-"`
-	Enabled     bool   `json:"enabled"`
-	CertSHA256  string `json:"-"` // the node's TLS certificate for protocols, for pinned links
-	StatsSeq    int64  `json:"-"` // last traffic batch applied (exactly-once)
-	Epoch       string `json:"-"` // the node install the sequence belongs to
-	LastSeen    int64  `json:"lastSeen"`
-	CreatedAt   int64  `json:"createdAt"`
+	ID            int64  `json:"id"`
+	Name          string `json:"name"`
+	Address       string `json:"address"` // public host or IP, also used in share links
+	AgentPort     int    `json:"agentPort"`
+	Fingerprint   string `json:"fingerprint"` // SHA-256 of the node's agent certificate (hex)
+	Secret        string `json:"-"`
+	Enabled       bool   `json:"enabled"`
+	CertSHA256    string `json:"-"` // the node's TLS certificate for protocols, for pinned links
+	CertKeySHA256 string `json:"-"` // that certificate's public key, for sing-box profiles ("": a node that does not tell it yet)
+	StatsSeq      int64  `json:"-"` // last traffic batch applied (exactly-once)
+	Epoch         string `json:"-"` // the node install the sequence belongs to
+	LastSeen      int64  `json:"lastSeen"`
+	CreatedAt     int64  `json:"createdAt"`
 
 	// A relay runs no protocols: it forwards every protocol of its target
 	// (0 = this panel's server, else a node) on the same ports.
@@ -207,7 +208,7 @@ var nodeTables = []string{
 	)`,
 }
 
-const nodeCols = `id,name,address,agent_port,fingerprint,secret,enabled,cert_sha256,stats_seq,epoch,last_seen,created_at,role,relay_target,relay_only,relay_shift,relay_mode,relay_port,relay_secret,domain,cert_real,bridge_json,bridge_priv,bridge_dns_priv,names_json,names_only,country`
+const nodeCols = `id,name,address,agent_port,fingerprint,secret,enabled,cert_sha256,stats_seq,epoch,last_seen,created_at,role,relay_target,relay_only,relay_shift,relay_mode,relay_port,relay_secret,domain,cert_real,bridge_json,bridge_priv,bridge_dns_priv,names_json,names_only,country,cert_key_sha256`
 
 func scanNode(r scanner) (*Node, error) {
 	n := &Node{}
@@ -215,7 +216,7 @@ func scanNode(r scanner) (*Node, error) {
 	var names string
 	err := r.Scan(&n.ID, &n.Name, &n.Address, &n.AgentPort, &n.Fingerprint, &n.Secret, &en, &n.CertSHA256, &n.StatsSeq, &n.Epoch, &n.LastSeen, &n.CreatedAt,
 		&n.Role, &n.RelayTarget, &only, &n.RelayShift, &n.RelayMode, &n.RelayPort, &n.RelaySecret, &n.Domain, &real, &n.BridgeJSON, &n.BridgePriv, &n.BridgeDNSPriv,
-		&names, &namesOnly, &n.Country)
+		&names, &namesOnly, &n.Country, &n.CertKeySHA256)
 	n.Enabled, n.RelayOnly, n.RealCert, n.NamesOnly = en == 1, only == 1, real == 1, namesOnly == 1
 	n.Names = []NodeName{}
 	if names != "" {
@@ -261,9 +262,9 @@ func (s *Store) CreateNode(n *Node) error {
 	if n.Role == "" {
 		n.Role = RoleServer
 	}
-	res, err := s.DB.Exec(`INSERT INTO nodes(name,address,agent_port,fingerprint,secret,enabled,cert_sha256,created_at,role,relay_target,relay_only,relay_shift,relay_mode,relay_port,relay_secret,domain,cert_real,bridge_json,bridge_priv,bridge_dns_priv,names_json,names_only,country) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+	res, err := s.DB.Exec(`INSERT INTO nodes(name,address,agent_port,fingerprint,secret,enabled,cert_sha256,created_at,role,relay_target,relay_only,relay_shift,relay_mode,relay_port,relay_secret,domain,cert_real,bridge_json,bridge_priv,bridge_dns_priv,names_json,names_only,country,cert_key_sha256) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		n.Name, n.Address, n.AgentPort, n.Fingerprint, n.Secret, b2i(n.Enabled), n.CertSHA256, n.CreatedAt, n.Role, n.RelayTarget, b2i(n.RelayOnly), n.RelayShift,
-		or(n.RelayMode, RelayForward), n.RelayPort, n.RelaySecret, n.Domain, b2i(n.RealCert), n.BridgeJSON, n.BridgePriv, n.BridgeDNSPriv, namesJSON(n.Names), b2i(n.NamesOnly), n.Country)
+		or(n.RelayMode, RelayForward), n.RelayPort, n.RelaySecret, n.Domain, b2i(n.RealCert), n.BridgeJSON, n.BridgePriv, n.BridgeDNSPriv, namesJSON(n.Names), b2i(n.NamesOnly), n.Country, n.CertKeySHA256)
 	if err != nil {
 		if isDuplicate(err) {
 			return fmt.Errorf("a server named %q already exists", n.Name)
@@ -281,9 +282,9 @@ func (s *Store) UpdateNode(n *Node) error {
 	if n.Role == "" {
 		n.Role = RoleServer
 	}
-	_, err := s.DB.Exec(`UPDATE nodes SET name=?,address=?,agent_port=?,fingerprint=?,secret=?,enabled=?,cert_sha256=?,last_seen=?,role=?,relay_target=?,relay_only=?,relay_shift=?,relay_mode=?,relay_port=?,relay_secret=?,domain=?,cert_real=?,bridge_json=?,bridge_priv=?,bridge_dns_priv=?,names_json=?,names_only=?,country=? WHERE id=?`,
+	_, err := s.DB.Exec(`UPDATE nodes SET name=?,address=?,agent_port=?,fingerprint=?,secret=?,enabled=?,cert_sha256=?,last_seen=?,role=?,relay_target=?,relay_only=?,relay_shift=?,relay_mode=?,relay_port=?,relay_secret=?,domain=?,cert_real=?,bridge_json=?,bridge_priv=?,bridge_dns_priv=?,names_json=?,names_only=?,country=?,cert_key_sha256=? WHERE id=?`,
 		n.Name, n.Address, n.AgentPort, n.Fingerprint, n.Secret, b2i(n.Enabled), n.CertSHA256, n.LastSeen, n.Role, n.RelayTarget, b2i(n.RelayOnly), n.RelayShift,
-		or(n.RelayMode, RelayForward), n.RelayPort, n.RelaySecret, n.Domain, b2i(n.RealCert), n.BridgeJSON, n.BridgePriv, n.BridgeDNSPriv, namesJSON(n.Names), b2i(n.NamesOnly), n.Country, n.ID)
+		or(n.RelayMode, RelayForward), n.RelayPort, n.RelaySecret, n.Domain, b2i(n.RealCert), n.BridgeJSON, n.BridgePriv, n.BridgeDNSPriv, namesJSON(n.Names), b2i(n.NamesOnly), n.Country, n.CertKeySHA256, n.ID)
 	if err != nil && isDuplicate(err) {
 		return fmt.Errorf("a server named %q already exists", n.Name)
 	}

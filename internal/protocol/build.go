@@ -17,16 +17,25 @@ type Env struct {
 	Domain     string // configured domain, may be empty
 	CertFile   string
 	KeyFile    string
-	SelfSigned bool      // certificate is self-signed: clients must skip verification
-	Listen     string    // bind address for inbounds ("" = all interfaces)
-	CertSHA256 string    // hex SHA-256 of the certificate, for pinning self-signed certs
-	HostIP     string    // where Host, a name, points when that is this server itself ("": unknown, or it points elsewhere)
-	Fragment   *Fragment // TLS fragment for the apps (links, Xray JSON, sing-box); nil = off
-	Mux        *Mux      // multiplexing (Xray JSON, and sing-box's on this server's sing-box protocols); nil = off
-	Noise      *Noise    // WireGuard noise for the apps; nil = off
-	ECH        *ECH      // ECH of the TLS configs: this server's own (with keys) or a CDN's; nil = off
-	Download   *Route    // XHTTP: downloads take this other way (through the CDN or straight); nil = the same way
-	Decoy      string    // the loopback HTTPS site Reality inbounds that steal this server's own name point at
+	SelfSigned bool   // certificate is self-signed: clients must skip verification
+	Listen     string // bind address for inbounds ("" = all interfaces)
+	CertSHA256 string // hex SHA-256 of the certificate, for pinning self-signed certs
+	HostIP     string // where Host, a name, points when that is this server itself ("": unknown, or it points elsewhere)
+
+	// CertKeySHA256 is the base64 SHA-256 of a self-signed certificate's public
+	// key, which sing-box profiles pin ("": not known, or the app cannot read
+	// it: then it is told not to check).
+	CertKeySHA256 string
+	// OldCertFile and OldKeyFile are the certificate that links pinned until
+	// lately. It stays beside its successor, for connections that do not ask
+	// for the new one's name, until the apps had time to update.
+	OldCertFile, OldKeyFile string
+	Fragment                *Fragment // TLS fragment for the apps (links, Xray JSON, sing-box); nil = off
+	Mux                     *Mux      // multiplexing (Xray JSON, and sing-box's on this server's sing-box protocols); nil = off
+	Noise                   *Noise    // WireGuard noise for the apps; nil = off
+	ECH                     *ECH      // ECH of the TLS configs: this server's own (with keys) or a CDN's; nil = off
+	Download                *Route    // XHTTP: downloads take this other way (through the CDN or straight); nil = the same way
+	Decoy                   string    // the loopback HTTPS site Reality inbounds that steal this server's own name point at
 }
 
 // SelfSiteParam turns on "steal oneself" for a Reality inbound: its name is
@@ -246,7 +255,12 @@ func XrayInbound(p *Preset, in *store.Inbound, users []*store.User, env Env) (ob
 		if env.CertFile == "" {
 			return nil, fmt.Errorf("%s needs a TLS certificate; set one in Settings", p.Name)
 		}
-		t := obj{"certificates": []obj{{"certificateFile": env.CertFile, "keyFile": env.KeyFile}}}
+		certs := []obj{{"certificateFile": env.CertFile, "keyFile": env.KeyFile}}
+		if env.OldCertFile != "" {
+			// Xray takes the one whose name is asked for, and the first when none is
+			certs = append([]obj{{"certificateFile": env.OldCertFile, "keyFile": env.OldKeyFile}}, certs...)
+		}
+		t := obj{"certificates": certs}
 		switch p.transport {
 		case "hysteria":
 			t["alpn"] = []string{"h3"}

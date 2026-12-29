@@ -56,7 +56,7 @@ says which record to add.
 ## Certificate
 
 One Let's Encrypt certificate covers every name with **In this server's certificate** on, the main one first. Every
-core (Xray, sing-box) and the panel read the same files, so no core has to pick a certificate by name.
+core (Xray, sing-box) and the panel read the same files.
 
 - **Automatic**: when you add a name it is validated and the certificate is made again with it; it renews itself when a
   third of its life is left (30 days of 90), checked every hour.
@@ -75,7 +75,11 @@ core (Xray, sing-box) and the panel read the same files, so no core has to pick 
 - **Advanced**: your own files instead (they are never renewed here), or self-signed; Let's Encrypt's staging
   authority or another ACME directory; a contact email.
 
-Apps pick up a new certificate at their next subscription update (pinned configs carry the certificate's hash).
+While no public authority has signed the certificate, links and profiles carry its hash, so an app that can check it
+takes no other certificate. When a public one takes its place, the old one stays beside it for 30 days: Xray shows it
+to connections that do not ask for the new certificate's name, and the new one is made for the same key, which
+sing-box profiles pin. So nearly every line goes on, and apps pick the change up at their next subscription update.
+TUIC and AnyTLS lines in Clash apps and in recent versions of v2rayN come back only with that update.
 
 ### Warnings before the end
 
@@ -183,7 +187,7 @@ DNS only). رکوردهایی که به جای دیگر اشاره می‌کنن
 ## گواهی
 
 یک گواهی Let's Encrypt همهٔ نام‌هایی را که **در گواهی این سرور باشد** برایشان روشن است پوشش می‌دهد، اول نام اصلی. همهٔ
-هسته‌ها (Xray، sing-box) و پنل همان فایل را می‌خوانند، پس هیچ هسته‌ای لازم نیست گواهی را بر اساس نام انتخاب کند.
+هسته‌ها (Xray، sing-box) و پنل همان فایل را می‌خوانند.
 
 - **خودکار**: با افزودن یک نام، آن نام تأیید و گواهی دوباره با آن ساخته می‌شود؛ وقتی یک‌سوم عمرش مانده باشد (۳۰ روز از
   ۹۰) خودش تمدید می‌شود و هر ساعت بررسی می‌شود.
@@ -202,7 +206,11 @@ DNS only). رکوردهایی که به جای دیگر اشاره می‌کنن
 - **پیشرفته**: فایل‌های خودتان (که این‌جا تمدید نمی‌شوند) یا خودامضا؛ مرجع آزمایشی Let's Encrypt یا directory دیگر
   ACME؛ ایمیل تماس.
 
-اپ‌ها گواهی تازه را با به‌روزرسانی بعدی اشتراک می‌گیرند (کانفیگ‌های پین‌شده هش گواهی را دارند).
+تا وقتی گواهی را مرجعی عمومی امضا نکرده، لینک‌ها و پروفایل‌ها هش آن را همراه دارند و برنامه‌ای که بتواند بررسی کند
+هیچ گواهی دیگری را نمی‌پذیرد. وقتی گواهی عمومی جای آن را می‌گیرد، گواهی قبلی ۳۰ روز کنارش می‌ماند: Xray آن را به
+اتصال‌هایی نشان می‌دهد که نام گواهی تازه را نمی‌خواهند، و گواهی تازه برای همان کلیدی ساخته می‌شود که پروفایل‌های sing-box
+پین کرده‌اند. پس تقریباً همهٔ خط‌ها ادامه می‌دهند و برنامه‌ها تغییر را با به‌روزرسانی بعدی اشتراک می‌گیرند. فقط خط‌های TUIC و
+AnyTLS در برنامه‌های Clash و نسخه‌های تازهٔ v2rayN تا همان به‌روزرسانی قطع می‌مانند.
 
 ### هشدار پیش از پایان
 

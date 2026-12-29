@@ -178,6 +178,7 @@ type Status struct {
 	Hostname      string                   `json:"hostname"`
 	PublicIP      string                   `json:"publicIp"`
 	CertSHA256    string                   `json:"certSha256"` // of the protocols' TLS certificate
+	CertKeySHA256 string                   `json:"certKeySha256,omitempty"`
 	Cores         []engine.Status          `json:"cores"`
 	CoreErrors    map[string]string        `json:"coreErrors"`
 	InboundErrors map[int64]string         `json:"inboundErrors"`

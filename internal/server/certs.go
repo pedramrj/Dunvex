@@ -9,8 +9,10 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -314,9 +316,23 @@ func (s *Server) startCert(force bool) bool {
 	return true
 }
 
+// certPinnedAt is when links pinned the self-signed certificate the last time.
+const certPinnedAt = "cert_pinned_at"
+
+// notePinned remembers that links pin the self-signed certificate now.
+func (s *Server) notePinned() {
+	if e := s.Env(); e.SelfSigned && e.CertFile == filepath.Join(s.CertDir(), "self.crt") {
+		s.St.SetSetting(certPinnedAt, strconv.FormatInt(time.Now().Unix(), 10))
+	}
+}
+
 // issueCert asks for the certificate and puts it in place.
 func (s *Server) issueCert(o tlsmgr.Order) *certRun {
 	start := time.Now()
+	s.notePinned()
+	if e := s.Env(); e.SelfSigned || e.OldCertFile != "" {
+		o.Key, _ = os.ReadFile(e.KeyFile) // apps that pin the key go on with the new certificate
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Minute)
 	defer cancel()
 	got, err := s.issuer().Issue(ctx, o)
@@ -415,6 +431,7 @@ func (s *Server) RunCertRenewal(stop <-chan struct{}) {
 			case <-time.After(3 * time.Second):
 			}
 		}
+		s.notePinned()
 		s.startCert(false)
 		s.watchDomains()
 	}

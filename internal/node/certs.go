@@ -2,6 +2,7 @@ package node
 
 import (
 	"log"
+	"strconv"
 	"sync"
 	"time"
 
@@ -13,9 +14,10 @@ import (
 
 // what a node keeps about its own certificate
 const (
-	keyDomain  = "node_domain"     // the domain the panel gave this node
-	keyACME    = "node_acme_email" // the panel's Let's Encrypt email
-	keyCertErr = "node_cert_error" // why the last issuance failed
+	keyDomain  = "node_domain"         // the domain the panel gave this node
+	keyACME    = "node_acme_email"     // the panel's Let's Encrypt email
+	keyCertErr = "node_cert_error"     // why the last issuance failed
+	keyPinned  = "node_cert_pinned_at" // when links pinned the self-signed certificate the last time
 )
 
 // retryAfter keeps failed issuances from running into Let's Encrypt's limit
@@ -31,12 +33,13 @@ func EnvFor(st *store.Store, certDir, host, listen string) protocol.Env {
 		cert, key := tlsmgr.Paths(certDir, e.Domain)
 		if ok, _ := tlsmgr.Valid(cert, e.Domain, 0); ok && util.FileExists(key) {
 			e.CertFile, e.KeyFile = cert, key
+			e.OldCertFile, e.OldKeyFile = util.PinnedLately(certDir, st.GetSetting(keyPinned, ""))
 			return e
 		}
 	}
 	if c, k, err := util.SelfSignedCert(certDir, host); err == nil {
 		e.CertFile, e.KeyFile, e.SelfSigned = c, k, true
-		e.CertSHA256 = util.CertSHA256(c)
+		e.CertSHA256, e.CertKeySHA256 = util.CertSHA256(c), util.CertKeySHA256(c)
 	}
 	return e
 }
@@ -69,6 +72,9 @@ func (a *Agent) ensureCert(force bool) {
 		return
 	}
 	cert, _ := tlsmgr.Paths(a.CertDir, domain)
+	if ok, _ := tlsmgr.Valid(cert, domain, 0); !ok {
+		a.St.SetSetting(keyPinned, strconv.FormatInt(time.Now().Unix(), 10)) // until now links pinned the self-signed one
+	}
 	if ok, _ := tlsmgr.Valid(cert, domain, tlsmgr.RenewBefore); ok && !force {
 		return
 	}

@@ -415,7 +415,7 @@ func (s *Server) singboxProfile(r *http.Request, u *store.User, now int64) []byt
 	var outbounds, endpoints []obj
 	var tags []string
 	if s.cutReason(u, now) == "" {
-		gecko, ovpn := appOpensGecko(r, "singbox"), appOpensOpenVPN(r)
+		gecko, ovpn, pins := appOpensGecko(r, "singbox"), appOpensOpenVPN(r), singboxPinsKeys(r)
 		hops := s.entryHops(r, u, "singbox")
 		for _, it := range s.orderedItems(r, u) {
 			if protocol.IsGecko(it.p, it.in) && !gecko || protocol.IsOpenVPN(it.p) && !ovpn {
@@ -423,6 +423,9 @@ func (s *Server) singboxProfile(r *http.Request, u *store.User, now int64) []byt
 			}
 			if appLeavesOut(r, configKind(it.p, it.in)) {
 				continue // the app this address is for does not open it (apps.go)
+			}
+			if !pins {
+				it.env.CertKeySHA256 = ""
 			}
 			kind, items := protocol.SingboxOutbound(it.p, it.in, u, it.env, it.name)
 			if len(items) == 0 {

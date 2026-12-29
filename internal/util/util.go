@@ -17,6 +17,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -173,6 +174,21 @@ func SelfSignedCert(dir, host string) (certPath, keyPath string, err error) {
 	return
 }
 
+// pinnedFor is how long the self-signed certificate that links pinned stays
+// beside the one that took its place: enough for every app's next update.
+const pinnedFor = 30 * 24 * time.Hour
+
+// PinnedLately returns the self-signed certificate in dir when links pinned it
+// within the last month (at: the last time they did, in Unix seconds), else "".
+func PinnedLately(dir, at string) (certPath, keyPath string) {
+	sec, _ := strconv.ParseInt(at, 10, 64)
+	certPath, keyPath = filepath.Join(dir, "self.crt"), filepath.Join(dir, "self.key")
+	if time.Since(time.Unix(sec, 0)) > pinnedFor || !fileExists(certPath) || !fileExists(keyPath) {
+		return "", ""
+	}
+	return certPath, keyPath
+}
+
 // CertSHA256 returns the hex SHA-256 of the first certificate in a PEM file (for pinning).
 func CertSHA256(certPath string) string {
 	data, err := os.ReadFile(certPath)
@@ -185,6 +201,25 @@ func CertSHA256(certPath string) string {
 	}
 	sum := sha256.Sum256(block.Bytes)
 	return hex.EncodeToString(sum[:])
+}
+
+// CertKeySHA256 returns the base64 SHA-256 of the public key of the first
+// certificate in a PEM file (sing-box pins that).
+func CertKeySHA256(certPath string) string {
+	data, err := os.ReadFile(certPath)
+	if err != nil {
+		return ""
+	}
+	block, _ := pem.Decode(data)
+	if block == nil {
+		return ""
+	}
+	c, err := x509.ParseCertificate(block.Bytes)
+	if err != nil {
+		return ""
+	}
+	sum := sha256.Sum256(c.RawSubjectPublicKeyInfo)
+	return base64.StdEncoding.EncodeToString(sum[:])
 }
 
 func fileExists(p string) bool {

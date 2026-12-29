@@ -164,7 +164,9 @@ func (s *Server) Env() protocol.Env {
 	env := protocol.Env{Host: host, Domain: domain, Listen: os.Getenv("DUNVEX_LISTEN")}
 	env.CertFile, env.KeyFile, env.SelfSigned = s.certFiles(domain, host)
 	if env.SelfSigned && env.CertFile != "" {
-		env.CertSHA256 = util.CertSHA256(env.CertFile)
+		env.CertSHA256, env.CertKeySHA256 = util.CertSHA256(env.CertFile), util.CertKeySHA256(env.CertFile)
+	} else if env.CertFile != "" {
+		env.OldCertFile, env.OldKeyFile = util.PinnedLately(s.CertDir(), s.St.GetSetting(certPinnedAt, ""))
 	}
 	env.Fragment = s.fragment()
 	env.Mux, env.Noise, env.ECH = s.mux(), s.noise(), s.ownECH()

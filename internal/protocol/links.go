@@ -220,12 +220,19 @@ func Link(p *Preset, in *store.Inbound, u *store.User, env Env, remark string) s
 		if env.SelfSigned {
 			q.Set("allow_insecure", "1")
 			q.Set("insecure", "1")
+			if env.CertSHA256 != "" {
+				q.Set("pcs", env.CertSHA256) // v2rayN and the Dunvex app take no other certificate; the rest pass it over
+			}
 		}
 		return "tuic://" + u.UUID + ":" + url.PathEscape(u.Password) + "@" + hostPort(host, in.Port) + "?" + q.Encode() + frag
 	case "anytls":
 		q.Set("sni", sni(in, env))
 		if env.SelfSigned {
 			q.Set("insecure", "1")
+			if env.CertSHA256 != "" {
+				q.Set("pcs", env.CertSHA256)
+				q.Set("hpkp", env.CertSHA256) // the same for the apps built on mihomo
+			}
 		}
 		if env.Fragment != nil {
 			q.Set("fragment", hiddifyFragment(env.Fragment)) // Hiddify; its ECH is in the sing-box profile only
@@ -252,6 +259,31 @@ func Link(p *Preset, in *store.Inbound, u *store.User, env Env, remark string) s
 
 // --------------------------------------------------------------------------- Clash Meta (mihomo)
 
+// clashPin has a self-signed certificate checked by its hash: mihomo does that
+// whatever skip-cert-verify says, and an app that knows no fingerprint goes on
+// as before.
+func clashPin(c obj, env Env) {
+	if !env.SelfSigned {
+		return
+	}
+	c["skip-cert-verify"] = true
+	if env.CertSHA256 != "" {
+		c["fingerprint"] = env.CertSHA256
+	}
+}
+
+// singboxPin has a self-signed certificate checked by its key (sing-box 1.13);
+// an app that does not know that field is told not to check.
+func singboxPin(tls obj, env Env) {
+	switch {
+	case !env.SelfSigned:
+	case env.CertKeySHA256 != "":
+		tls["certificate_public_key_sha256"] = []string{env.CertKeySHA256}
+	default:
+		tls["insecure"] = true
+	}
+}
+
 // Clash returns a mihomo proxy entry, or nil when unsupported.
 func Clash(p *Preset, in *store.Inbound, u *store.User, env Env, name string) obj {
 	host := LinkHost(in, env)
@@ -267,9 +299,7 @@ func Clash(p *Preset, in *store.Inbound, u *store.User, env Env, name string) ob
 			c["tls"] = true
 			c["servername"] = sni(in, env)
 			c["client-fingerprint"] = or(in.Str("fp"), "chrome")
-			if env.SelfSigned {
-				c["skip-cert-verify"] = true
-			}
+			clashPin(c, env)
 			if ech := echFor(p, env); ech != "" {
 				c["ech-opts"] = obj{"enable": true, "config": ech}
 			}
@@ -336,9 +366,7 @@ func Clash(p *Preset, in *store.Inbound, u *store.User, env Env, name string) ob
 		}
 	case "hysteria", "hysteria2":
 		c["type"], c["password"], c["sni"] = "hysteria2", u.Password, sni(in, env)
-		if env.SelfSigned {
-			c["skip-cert-verify"] = true
-		}
+		clashPin(c, env)
 		if kind := ObfsKind(in); kind != "" {
 			c["obfs"], c["obfs-password"] = kind, in.Str("obfsPassword")
 			if kind == ObfsGecko {
@@ -352,15 +380,11 @@ func Clash(p *Preset, in *store.Inbound, u *store.User, env Env, name string) ob
 		c["type"], c["uuid"], c["password"], c["sni"] = "tuic", u.UUID, u.Password, sni(in, env)
 		c["alpn"] = []string{"h3"}
 		c["congestion-controller"] = or(in.Str("congestion"), "bbr")
-		if env.SelfSigned {
-			c["skip-cert-verify"] = true
-		}
+		clashPin(c, env)
 	case "anytls":
 		c["type"], c["password"], c["sni"] = "anytls", u.Password, sni(in, env)
 		c["client-fingerprint"] = "chrome"
-		if env.SelfSigned {
-			c["skip-cert-verify"] = true
-		}
+		clashPin(c, env)
 	case "shadowtls":
 		c["type"], c["cipher"] = "ss", "2022-blake3-aes-128-gcm"
 		c["password"] = in.Str("ssKey") + ":" + util.SSKeyFrom(u.UUID, 16)
@@ -406,9 +430,7 @@ func SingboxOutbound(p *Preset, in *store.Inbound, u *store.User, env Env, tag s
 				"reality": obj{"enabled": true, "public_key": in.Str("publicKey"), "short_id": in.Str("shortId")}}
 		case "tls":
 			t := obj{"enabled": true, "server_name": sni(in, env), "utls": obj{"enabled": true, "fingerprint": or(in.Str("fp"), "chrome")}}
-			if env.SelfSigned {
-				t["insecure"] = true
-			}
+			singboxPin(t, env)
 			singboxTLSTricks(t, p, env)
 			return t
 		}
@@ -437,9 +459,7 @@ func SingboxOutbound(p *Preset, in *store.Inbound, u *store.User, env Env, tag s
 	}
 	quicTLS := func() obj {
 		t := obj{"enabled": true, "server_name": sni(in, env), "alpn": []string{"h3"}}
-		if env.SelfSigned {
-			t["insecure"] = true
-		}
+		singboxPin(t, env)
 		return t
 	}
 	switch p.proto {
@@ -500,9 +520,7 @@ func SingboxOutbound(p *Preset, in *store.Inbound, u *store.User, env Env, tag s
 	case "anytls":
 		o["type"], o["password"] = "anytls", u.Password
 		t := obj{"enabled": true, "server_name": sni(in, env), "utls": obj{"enabled": true, "fingerprint": "chrome"}}
-		if env.SelfSigned {
-			t["insecure"] = true
-		}
+		singboxPin(t, env)
 		singboxTLSTricks(t, p, env)
 		o["tls"] = t
 	case "naive":

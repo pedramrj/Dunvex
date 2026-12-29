@@ -140,6 +140,7 @@ func (s *Server) healthTargets(hu *store.User) []health.Target {
 // healthClient picks the client a user's app would use for the config.
 func healthClient(t *health.Target, it profileItem, hu *store.User) {
 	p, in := it.p, it.in
+	it.env.CertKeySHA256 = "" // the sing-box on this server may be older than that field
 	switch p.Engine {
 	case "xray":
 		// the exact link the users import, read the way an Xray app reads it,

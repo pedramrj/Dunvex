@@ -224,7 +224,7 @@ func (a *Agent) Status() Status {
 	env := a.Env()
 	st := Status{
 		Version: a.Version, Epoch: a.St.GetSetting(keyEpoch, ""), Hostname: snap.Hostname, PublicIP: a.Sys.PublicIP(),
-		CertSHA256: env.CertSHA256, Cores: a.Mgr.CoreStatuses(),
+		CertSHA256: env.CertSHA256, CertKeySHA256: env.CertKeySHA256, Cores: a.Mgr.CoreStatuses(),
 		CoreErrors: cerr, InboundErrors: ierr, CPU: snap.CPU, MemUsed: snap.MemUsed, MemTotal: snap.MemTotal,
 		DiskUsed: snap.DiskUsed, DiskTotal: snap.DiskTotal, Uptime: snap.Uptime, NetUp: snap.NetUp, NetDown: snap.NetDown,
 		Users: len(users), Inbounds: len(inbounds), Time: time.Now().Unix(), OS: runtime.GOOS, Arch: runtime.GOARCH,

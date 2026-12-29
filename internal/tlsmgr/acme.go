@@ -69,6 +69,20 @@ type Order struct {
 	// Need: when none of these passes, nothing is issued (a certificate asked
 	// for to add names is not made again without them).
 	Need []string
+	// Key is the private key (PEM) the certificate is made for, so apps that pin
+	// the key go on with it; empty makes a new one.
+	Key []byte
+}
+
+// orderKey is the key of a new certificate: the one given, when it is of the
+// kind made here, else a new one.
+func orderKey(given []byte) (*ecdsa.PrivateKey, error) {
+	if b, _ := pem.Decode(given); b != nil {
+		if k, err := x509.ParseECPrivateKey(b.Bytes); err == nil && k.Curve == elliptic.P256() {
+			return k, nil
+		}
+	}
+	return ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 }
 
 // Issued is a new certificate.
@@ -287,7 +301,7 @@ func (is *Issuer) Issue(ctx context.Context, o Order) (*Issued, error) {
 			return nil, orderFailure(err)
 		}
 	}
-	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	key, err := orderKey(o.Key)
 	if err != nil {
 		return nil, &IssueError{Msg: err.Error()}
 	}
