@@ -318,9 +318,10 @@ func (s *Server) clashProfile(r *http.Request, u *store.User, now int64) []byte 
 		}
 	}
 	region, _ := s.userRegion(r, u)
+	core, cut := clashCore(r), len(names) == 0
 	var b bytes.Buffer
 	b.WriteString("mixed-port: 7890\nallow-lan: false\nmode: rule\nlog-level: warning\nipv6: true\n")
-	b.WriteString("dns:\n  enable: true\n  enhanced-mode: fake-ip\n  nameserver: [" + strings.Join(clashDNS(region), ", ") + "]\n")
+	b.WriteString(clashDNS(core, region, cut))
 	b.WriteString("proxies:\n")
 	for _, p := range proxies {
 		j, _ := json.Marshal(p)
@@ -350,10 +351,10 @@ func (s *Server) clashProfile(r *http.Request, u *store.User, now int64) []byte 
 		b.WriteString("  - DOMAIN," + host + ",DIRECT\n") // the renewal page stays reachable
 	}
 	if dl := s.domesticDirect(region); dl != nil {
-		// the country's own sites go straight from the device; where its own
-		// resolvers answer the names, the address rule looks nothing up, so the
-		// names a user visits abroad are never sent to them
-		for _, line := range dl.clashRules(len(region.DNS) > 0) {
+		// the country's own sites go straight from the device. The address rule
+		// looks a name up only where that question goes through the VPN; in China
+		// the lists know the sites, and the answers abroad would mislead it
+		for _, line := range dl.clashRules(core == clashOld || cut || len(region.DNS) > 0) {
 			b.WriteString("  - " + line + "\n")
 		}
 	}

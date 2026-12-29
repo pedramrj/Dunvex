@@ -2,8 +2,10 @@ package server
 
 import (
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 
 	"github.com/pedramrj/dunvex/internal/geodata"
@@ -115,8 +117,10 @@ func (l *domesticLists) xrayDomains() []string {
 	return out
 }
 
-// clashRules are Clash Meta rule lines that send the country's sites direct.
-// noResolve keeps the address rule from looking names up.
+// clashRules are Clash rule lines that send the country's sites direct.
+// noResolve keeps the address rule from looking names up: it then serves the
+// connections that come with an address, and a site of the country that is on
+// none of its lists goes through the VPN.
 func (l *domesticLists) clashRules(noResolve bool) []string {
 	var out []string
 	for _, d := range l.suffix {
@@ -137,11 +141,77 @@ func (l *domesticLists) clashRules(noResolve bool) []string {
 	return append(out, "GEOIP,"+l.cc+",DIRECT")
 }
 
-// clashDNS are the resolvers a Clash profile looks names up with: the
+// foreignDNS are the resolvers a profile asks for foreign names, through the
+// VPN where the app can.
+var foreignDNS = []string{"https://1.1.1.1/dns-query", "https://8.8.8.8/dns-query"}
+
+// nearDNS are the resolvers a device in country p asks without the VPN: the
 // country's own where the usual ones are blocked there (internal/regions).
-func clashDNS(p *regions.Profile) []string {
+func nearDNS(p *regions.Profile) []string {
 	if p != nil && len(p.DNS) > 0 {
-		return append([]string{}, p.DNS...)
+		return p.DNS
 	}
-	return []string{"https://1.1.1.1/dns-query", "https://8.8.8.8/dns-query"}
+	return foreignDNS
+}
+
+// The Clash cores, as far as their DNS goes.
+const (
+	clashOld    = iota // asks every resolver directly, or is not known to do better
+	clashMihomo        // sends its questions by the rules (respect-rules), and those for direct sites elsewhere
+	clashStash         // sends its questions by the rules (follow-rule), and picks a resolver by a site list
+)
+
+// mihomoDNS is the first version with both respect-rules and
+// direct-nameserver, of mihomo itself and of the apps that name themselves
+// instead of the mihomo they hold (theirs of spring 2025 at the latest).
+var mihomoDNS = []struct{ app, version string }{
+	{"mihomo/", "1.19.0"}, {"clash.meta/", "1.19.0"},
+	{"clashmetaforandroid/", "2.11.6"}, {"clash-verge/", "2.2.0"}, {"flclash/", "0.8.80"},
+	{"mihomo.party/", "1.7.0"}, {"clashx meta/", "1.4.10"}, {"nyanpasu/", "2.0.0"},
+}
+
+// clashCore is the core of the app that fetched a Clash profile, by its
+// User-Agent. A wrong guess must not cost anybody their names: an app nobody
+// knows here counts as old.
+func clashCore(r *http.Request) int {
+	ua := strings.ToLower(r.UserAgent())
+	if strings.Contains(ua, "stash") {
+		return clashStash
+	}
+	for _, m := range mihomoDNS {
+		if v := uaVersion(ua, m.app); v != "" {
+			if compareVersions(v, m.version) >= 0 {
+				return clashMihomo
+			}
+			return clashOld
+		}
+	}
+	if containsAny(ua, "mihomo", "clash.meta", "koala", "clash-party") {
+		return clashMihomo // younger than that, or no version given
+	}
+	return clashOld
+}
+
+// clashDNS is the dns part of a Clash profile. A core that can sends the
+// questions for foreign names through the VPN, by the profile's own rules, and
+// asks the near resolvers only for what is opened without it: the VPN server's
+// own name (a question that goes through the line it is asked for would never
+// end) and the country's own sites. An old one asks the near resolvers, as it
+// always did. cut: there is no line to ask through.
+func clashDNS(core int, p *regions.Profile, cut bool) string {
+	list := func(l []string) string { return "[" + strings.Join(l, ", ") + "]" }
+	near := list(nearDNS(p))
+	b := "dns:\n  enable: true\n  enhanced-mode: fake-ip\n"
+	if core == clashOld || cut {
+		return b + "  nameserver: " + near + "\n"
+	}
+	b += "  nameserver: " + list(foreignDNS) + "\n  proxy-server-nameserver: " + near + "\n"
+	if core == clashMihomo {
+		return b + "  respect-rules: true\n  direct-nameserver: " + near + "\n"
+	}
+	b += "  follow-rule: true\n"
+	if p != nil && p.Code == "CN" {
+		b += "  nameserver-policy:\n    \"geosite:cn\": " + near + "\n" // their CDNs then answer with an address in China
+	}
+	return b
 }

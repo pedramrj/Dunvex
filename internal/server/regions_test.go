@@ -212,10 +212,10 @@ func TestSubscriptionByCountry(t *testing.T) {
 	}
 	c = clashOf(ru)
 	if !strings.Contains(c, "  - DOMAIN-SUFFIX,ru,DIRECT\n") || !strings.Contains(c, "  - DOMAIN-SUFFIX,xn--p1ai,DIRECT\n") ||
-		!strings.Contains(c, "  - GEOIP,RU,DIRECT\n") || !strings.Contains(c, "nameserver: [https://1.1.1.1/dns-query, https://8.8.8.8/dns-query]") {
+		!strings.Contains(c, "  - GEOIP,RU,DIRECT,no-resolve\n") || !strings.Contains(c, "nameserver: [https://1.1.1.1/dns-query, https://8.8.8.8/dns-query]") {
 		t.Errorf("Russia's Clash:\n%s", c)
 	}
-	if c = clashOf(ir); !strings.Contains(c, "  - DOMAIN-SUFFIX,aparat.com,DIRECT\n") || !strings.Contains(c, "  - GEOIP,IR,DIRECT\n") {
+	if c = clashOf(ir); !strings.Contains(c, "  - DOMAIN-SUFFIX,aparat.com,DIRECT\n") || !strings.Contains(c, "  - GEOIP,IR,DIRECT,no-resolve\n") {
 		t.Errorf("Iran's Clash:\n%s", c)
 	}
 
