@@ -219,7 +219,9 @@ func TestClashAsksForeignNamesThroughTheVPN(t *testing.T) {
 }
 
 // A Clash that routes no DNS keeps the resolvers it could reach until now, and
-// looks no foreign name up on its way through the rules. Stash is one of them
+// goes on finding a site of the country that is on no list by its address: a
+// bank there may refuse everybody from abroad. It asks over HTTPS, so nobody on
+// the way reads the names; in China the lists know the sites. Stash is one of them
 // before iOS 3.6 and macOS 4.3 (the Mac went from 3.2 to 4.0): it would send
 // its questions by the rules, the one for the server's own name with them.
 func TestOldClashStillResolves(t *testing.T) {
@@ -233,8 +235,13 @@ func TestOldClashStillResolves(t *testing.T) {
 					t.Errorf("%q in %s: %s, which it has only half of", ua, cc, k)
 				}
 			}
-			if _, looked := v.route("www.youtube.com"); looked {
-				t.Errorf("%q in %s: a foreign name is looked up for a rule", ua, cc)
+			if _, looked := v.route("shop.example"); looked != (cc != "CN") {
+				t.Errorf("%q in %s: the address of a site on no list is looked up for the country's rule: %v", ua, cc, looked)
+			}
+			for _, r := range v.dns["nameserver"] {
+				if !strings.HasPrefix(r, "https://") {
+					t.Errorf("%q in %s: names are asked at %s, for everybody on the way to read", ua, cc, r)
+				}
 			}
 			for _, a := range v.ask("www.youtube.com", "udp") {
 				if cc == "CN" && geoOf(a) != "CN" {

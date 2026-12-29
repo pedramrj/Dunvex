@@ -352,10 +352,11 @@ func (s *Server) clashProfile(r *http.Request, u *store.User, now int64) []byte 
 		b.WriteString("  - DOMAIN," + host + ",DIRECT\n") // the renewal page stays reachable
 	}
 	if dl := s.domesticDirect(region); dl != nil {
-		// the country's own sites go straight from the device. The address rule
-		// looks a name up only where that question goes through the VPN; in China
-		// the lists know the sites, and the answers abroad would mislead it
-		for _, line := range dl.clashRules(core == clashOld || cut || len(region.DNS) > 0) {
+		// the country's own sites go straight from the device, those on none of its
+		// lists by their address. The question for it goes through the VPN, or, from
+		// a core that cannot do that, over HTTPS beside it; in China the lists know
+		// the sites, and the answers abroad would mislead it
+		for _, line := range dl.clashRules(cut || len(region.DNS) > 0) {
 			b.WriteString("  - " + line + "\n")
 		}
 	}
