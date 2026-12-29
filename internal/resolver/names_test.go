@@ -3,6 +3,7 @@ package resolver
 import (
 	"fmt"
 	"net"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -20,6 +21,15 @@ func onServer(t *testing.T, files map[string]string) *Names {
 	n.root = t.TempDir()
 	n.addrs = func() ([]net.Addr, error) {
 		return []net.Addr{&net.IPNet{IP: net.IPv4(10, 0, 0, 9), Mask: net.CIDRMask(24, 32)}, &net.IPNet{IP: net.ParseIP("fd00::9"), Mask: net.CIDRMask(64, 128)}}, nil
+	}
+	n.from = func(to netip.Addr) netip.Addr {
+		// its containers, its tunnel over IPv4 and IPv6, and the way out
+		for _, way := range [][2]string{{"172.17.0.0/16", "172.17.0.1"}, {"10.8.0.0/24", "10.8.0.2"}, {"fd17::/64", "fd17::1"}, {"0.0.0.0/0", "10.0.0.9"}, {"::/0", "fd00::9"}} {
+			if netip.MustParsePrefix(way[0]).Contains(to) {
+				return netip.MustParseAddr(way[1])
+			}
+		}
+		return netip.Addr{}
 	}
 	for p, text := range files {
 		put(t, n, p, text)
@@ -64,6 +74,10 @@ func TestADNSThatMayBeChosenStays(t *testing.T) {
 		{"the host's, at a link-local address", one("169.254.169.254", "fe80::1%eth0"), ""},
 		{"the host's, at a private address", one("10.0.0.2", "fd00:ec2::253"), ""},
 
+		{"the host's, handed out for a second network", map[string]string{conf: "nameserver 172.17.0.2\n", "run/systemd/netif/leases/3": "DNS=172.17.0.2\n"}, ""},
+
+		{"one in a container on the server", one("172.17.0.2"), "172.17.0.2"},
+		{"one at the other end of a tunnel", one("10.8.0.1", "fd17::2"), "10.8.0.1 fd17::2"},
 		{"an address nobody here knows", one("203.0.113.53"), "203.0.113.53"},
 		{"one of them is enough", one("8.8.8.8", "203.0.113.53"), "203.0.113.53"},
 		{"the same behind systemd-resolved", map[string]string{conf: stub, behind: "nameserver 203.0.113.53\nnameserver 198.51.100.53\n",
@@ -97,6 +111,19 @@ func TestADNSThatMayBeChosenStays(t *testing.T) {
 		if got := n.State(HTTPS); got.Secure || !got.Held || n.Port(HTTPS, nil) != 0 {
 			t.Errorf("%s: DUNVEX_DNS=system is not heard: %+v", c.what, got)
 		}
+	}
+}
+
+// Which of the server's addresses leads somewhere is asked of the system, and
+// nothing is sent for it.
+func TestTheAddressThatLeadsThere(t *testing.T) {
+	for _, s := range []string{"127.0.0.1", "127.8.8.8"} {
+		if got := wayTo(netip.MustParseAddr(s)); !got.IsLoopback() {
+			t.Errorf("to %s from %v", s, got)
+		}
+	}
+	if got := wayTo(netip.Addr{}); got.IsValid() {
+		t.Errorf("to nowhere from %v", got)
 	}
 }
 

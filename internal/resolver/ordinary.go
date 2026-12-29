@@ -7,7 +7,8 @@ import (
 )
 
 // Which DNS a server has without anybody having picked it for its answers: the
-// one its network hands out, one inside the hosting company's network, an open
+// one its network hands out, one inside the hosting company's network (at a
+// private address, reached the same way as the internet), an open
 // one that leaves nothing out, or one that a hosting company writes into its
 // images. Every other address may have been chosen on purpose, for example
 // because it opens sites that are closed to the owner's country, and stays.
@@ -79,7 +80,19 @@ func (n *Names) ordinary(ip netip.Addr) bool {
 	if ip.IsLoopback() || chosenDNS[ip] || n.here(ip) {
 		return false // somebody runs one on this server, to block ads for example, or picked it
 	}
-	return n.leased[ip] || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ordinaryDNS[ip]
+	return n.leased[ip] || ip.IsPrivate() && !n.aside(ip) || ip.IsLinkLocalUnicast() || ordinaryDNS[ip]
+}
+
+// aside reports whether an address is not reached the way the internet is: it is
+// in a container on this server, at the other end of a tunnel, or in a network
+// of the owner's own.
+func (n *Names) aside(ip netip.Addr) bool {
+	internet := netip.AddrFrom4([4]byte{1, 1, 1, 1})
+	if ip.Is6() {
+		internet = netip.MustParseAddr("2606:4700:4700::1111")
+	}
+	there, out := n.from(ip), n.from(internet)
+	return there.IsValid() && out.IsValid() && there != out
 }
 
 // here reports whether an address is this server's own.
