@@ -23,7 +23,7 @@ func init() {
 		"DNS for clients":                              "DNS для клиентов",
 		"Keep IPv6 inside the VPN (without it, a device that has IPv6 opens IPv6 sites outside the VPN; a router or Linux device whose IPv6 is switched off cannot connect while this is on)": "Держать IPv6 внутри VPN (без этого устройство с IPv6 открывает сайты IPv6 в обход VPN; роутер или устройство с Linux, где IPv6 отключён, не сможет подключиться, пока это включено)",
 		"DNS for clients (IP addresses, separated by commas)":                                                          "DNS для клиентов (IP-адреса через запятую)",
-		"DNS for the apps (empty: the app's own; e.g. tls://1.1.1.1)":                                                  "DNS для приложений (пусто: собственный DNS приложения; например, tls://1.1.1.1)",
+		"DNS for the apps, asked through the tunnel (empty: tls://1.1.1.1)":                                            "DNS для приложений, запросы идут через туннель (пусто: tls://1.1.1.1)",
 		"DNS record type of the answers (the apps must use the same; try another when a network's resolvers drop TXT)": "Тип DNS-записи ответов (приложения должны использовать тот же; попробуйте другой, если резолверы сети отбрасывают TXT)",
 		"DNS resolver in links (direct = straight to this server)":                                                     "DNS-резолвер в ссылках (direct — напрямую к этому серверу)",
 		"Each user's name and password (SlipNet; usage per user)":                                                      "Имя и пароль для каждого пользователя (SlipNet; расход по пользователям)",

@@ -178,7 +178,9 @@ function OwnerSettings({ tab }: { tab: TabId }) {
                 <span className="text-[12.5px] text-primary2 shrink-0">{t("domains")}</span>
               </button>
             </div>
-            <label><Label hint={<span className="mono">{info.effectiveHost}</span>}>{t("host")}</Label><Input data-log dir="ltr" value={s.host ?? ""} placeholder={info.publicIp} onChange={(e) => set("host", e.target.value)} /></label>
+            <label><Label hint={<span className="mono">{info.effectiveHost}</span>}>{t("host")}</Label><Input data-log dir="ltr" value={s.host ?? ""} placeholder={info.publicIp} onChange={(e) => set("host", e.target.value)} />
+              {/[a-z]/i.test((s.host || info.effectiveHost || "").replace(/^\[.*\]$/, "")) && !(s.host || info.effectiveHost || "").includes(":")
+                ? <span className="block mt-1.5 text-[12px] text-ink3 leading-relaxed">{t("pvHostHint")}</span> : null}</label>
           </div>
           <div className="mt-5 flex flex-col gap-4">
             <label className="max-w-xs"><Label>{t("pauseMinutes")}</Label><Input type="number" min={1} inputMode="numeric" className="num" value={s.ip_pause_minutes ?? "10"} onChange={(e) => set("ip_pause_minutes", e.target.value)} /></label>

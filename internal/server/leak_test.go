@@ -38,7 +38,7 @@ func leakServer(t *testing.T) (*Server, map[string]*store.User) {
 	srv.Mgr = engine.NewManager(st, bin, filepath.Join(srv.Home, "run"), func() protocol.Env { return srv.Env() })
 	st.SetSetting("host", "vpn.example.com")
 	st.SetSetting(regions.ServedKey, "IR,CN,RU")
-	p := protocol.Get("vless-reality-vision")
+	p := protocol.Get("vless-reality-universal") // the one that every kind of app opens
 	if err := st.CreateInbound(&store.Inbound{Preset: p.ID, Port: 8443, Enabled: true, Params: protocol.Defaults(p, nil, "")}); err != nil {
 		t.Fatal(err)
 	}

@@ -246,6 +246,24 @@ type cfView struct {
 	Hint  string `json:"hint,omitempty"` // the start and end of the kept token
 }
 
+// straightIP is the address name pointed at in its last check when that was the
+// server itself (node: that one, 0: this one). "": not known, or something else
+// answers there: a CDN, or a server that passes the traffic on.
+func (s *Server) straightIP(name string, node int64) string {
+	key := domains.Normalize(name)
+	if node != 0 {
+		key = "node:" + key
+	}
+	if c := s.state().DNS[key]; c != nil && c.Points == "here" {
+		for _, a := range c.A {
+			if a.Here {
+				return a.IP
+			}
+		}
+	}
+	return ""
+}
+
 func (s *Server) serverAddrs() domains.Server {
 	extra := []string{}
 	if s.Sys != nil {

@@ -466,6 +466,7 @@ func (s *Server) singboxProfile(r *http.Request, u *store.User, now int64) []byt
 	rules := []obj{
 		{"action": "sniff"},
 		{"protocol": "dns", "action": "hijack-dns"},
+		{"port": 53, "action": "hijack-dns"}, // whatever else speaks to a resolver there, the home router's too
 		{"ip_is_private": true, "outbound": "direct"},
 	}
 	region, _ := s.userRegion(r, u)

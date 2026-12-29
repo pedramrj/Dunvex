@@ -23,7 +23,7 @@ func init() {
 		"DNS for clients":                              "İstemciler için DNS",
 		"Keep IPv6 inside the VPN (without it, a device that has IPv6 opens IPv6 sites outside the VPN; a router or Linux device whose IPv6 is switched off cannot connect while this is on)": "IPv6'yı VPN'in içinde tut (bu olmadan IPv6'sı olan bir cihaz IPv6 sitelerini VPN dışından açar; IPv6'sı kapalı bir yönlendirici veya Linux cihazı bu açıkken bağlanamaz)",
 		"DNS for clients (IP addresses, separated by commas)":                                                          "İstemciler için DNS (IP adresleri, virgülle ayrılmış)",
-		"DNS for the apps (empty: the app's own; e.g. tls://1.1.1.1)":                                                  "Uygulamalar için DNS (boş: uygulamanın kendi DNS'i; ör. tls://1.1.1.1)",
+		"DNS for the apps, asked through the tunnel (empty: tls://1.1.1.1)":                                            "Uygulamalar için DNS, tünelin içinden sorulur (boş: tls://1.1.1.1)",
 		"DNS record type of the answers (the apps must use the same; try another when a network's resolvers drop TXT)": "Yanıtların DNS kayıt türü (uygulamalar aynısını kullanmalı; bir ağın çözümleyicileri TXT'yi düşürüyorsa başkasını deneyin)",
 		"DNS resolver in links (direct = straight to this server)":                                                     "Bağlantılardaki DNS çözümleyici (direct = doğrudan bu sunucuya)",
 		"Each user's name and password (SlipNet; usage per user)":                                                      "Her kullanıcının adı ve parolası (SlipNet; kullanım kullanıcı başına)",

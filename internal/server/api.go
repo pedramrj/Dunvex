@@ -995,6 +995,9 @@ func (s *Server) configsFor(u *store.User) []ConfigEntry {
 			continue // its server was removed
 		}
 		env := s.frontEnv(in, s.envFor(in, local, nodes), inbounds)
+		if protocol.IsOpenVPN(p) {
+			env.HostIP = s.straightIP(env.Host, in.NodeID)
+		}
 		relays := relaysFor(in, p, nodes)
 		fl := flags[in.NodeID] // the flag of the server its traffic leaves from, through a relay or the CDN too
 		straight := false      // the file straight to the server is given (one per route: its name is the inbound's)

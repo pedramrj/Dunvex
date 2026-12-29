@@ -336,6 +336,11 @@ func OpenVPNProfile(p *Preset, in *store.Inbound, u *store.User, env Env, remark
 	line("client")
 	line("dev", "tun")
 	line("proto", p.Network)
+	if env.HostIP != "" && host == env.Host {
+		// by address first, so nobody hears the name asked for on every connection;
+		// the name stands behind it for the day the server moves
+		line("remote", env.HostIP, strconv.Itoa(in.Port))
+	}
 	line("remote", host, strconv.Itoa(in.Port))
 	line("resolv-retry", "infinite")
 	line("nobind")

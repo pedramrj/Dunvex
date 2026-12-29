@@ -91,7 +91,7 @@ var (
 	fTTProto   = Field{Key: "protocol", Label: "Transport in the apps (HTTP/2 over TCP, HTTP/3 over QUIC)", LabelFa: "انتقال در برنامه‌ها (HTTP/2 روی TCP، HTTP/3 روی QUIC)", Type: "select", Options: TTProtocols}
 	fTTHide    = Field{Key: "ttHide", Label: "Hide from probes: only the apps with this server's key reach it, anyone else sees the hostname's real site (TrustTunnel apps 1.3 or newer)", LabelFa: "پنهان از کاوشگرها: فقط برنامه‌هایی که کلید این سرور را دارند به آن می‌رسند و بقیه سایت واقعی همان نام را می‌بینند (برنامه‌های TrustTunnel نسخهٔ ۱٫۳ یا جدیدتر)", Type: "bool"}
 	fTTAntiDPI = Field{Key: "antiDpi", Label: "Anti-DPI in the apps (splits the first packets)", LabelFa: "ضد DPI در برنامه‌ها (بسته‌های اول را تکه می‌کند)", Type: "bool", Advanced: true}
-	fTTDNS     = Field{Key: "dns", Label: "DNS for the apps (empty: the app's own; e.g. tls://1.1.1.1)", LabelFa: "DNS برای برنامه‌ها (خالی: پیش‌فرض برنامه؛ مثل tls://1.1.1.1)", Type: "text", Advanced: true}
+	fTTDNS     = Field{Key: "dns", Label: "DNS for the apps, asked through the tunnel (empty: tls://1.1.1.1)", LabelFa: "DNS برای برنامه‌ها که از داخل تونل پرسیده می‌شود (خالی: tls://1.1.1.1)", Type: "text", Advanced: true}
 	fMQProto   = Field{Key: "protocol", Label: "HTTP version in the apps (the server takes both on its port)", LabelFa: "نسخهٔ HTTP در برنامه‌ها (سرور هر دو را روی پورتش می‌پذیرد)", Type: "select", Options: MasqueProtocols,
 		OptionLabels:   []string{"HTTP/3 over QUIC (UDP)", "HTTP/2 over TCP, for networks that drop UDP"},
 		OptionLabelsFa: []string{"HTTP/3 روی QUIC (UDP)", "HTTP/2 روی TCP، برای شبکه‌هایی که UDP را می‌بندند"}}

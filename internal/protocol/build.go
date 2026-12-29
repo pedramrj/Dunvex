@@ -20,6 +20,7 @@ type Env struct {
 	SelfSigned bool      // certificate is self-signed: clients must skip verification
 	Listen     string    // bind address for inbounds ("" = all interfaces)
 	CertSHA256 string    // hex SHA-256 of the certificate, for pinning self-signed certs
+	HostIP     string    // where Host, a name, points when that is this server itself ("": unknown, or it points elsewhere)
 	Fragment   *Fragment // TLS fragment for the apps (links, Xray JSON, sing-box); nil = off
 	Mux        *Mux      // multiplexing (Xray JSON, and sing-box's on this server's sing-box protocols); nil = off
 	Noise      *Noise    // WireGuard noise for the apps; nil = off
