@@ -43,20 +43,16 @@ type Server struct {
 
 	mu      sync.Mutex
 	first   int // the address that answered last is asked first
-	fails   int // questions in a row that HTTPS did not answer
+	fails   int // times in a row that HTTPS did not answer
+	failed  time.Time
 	retry   time.Time
 	probing bool
 	hosts   map[string]bool
 	hostsAt time.Time
 }
 
-// Start opens the resolver. It returns nil when the owner wants the system's:
-// DUNVEX_DNS=system, or a resolver of his own on this server.
-func Start(say func(format string, a ...any)) (*Server, error) {
-	if os.Getenv("DUNVEX_DNS") == "system" || ownResolver("/etc/resolv.conf") {
-		return nil, nil
-	}
-	s := &Server{urls: overHTTPSAt, system: net.DefaultResolver.LookupNetIP, say: say, hostsFile: "/etc/hosts",
+func newServer(say func(format string, a ...any)) *Server {
+	return &Server{urls: overHTTPSAt, system: net.DefaultResolver.LookupNetIP, say: say, hostsFile: "/etc/hosts",
 		second: 700 * time.Millisecond, limit: 2 * time.Second, pause: 5 * time.Minute,
 		client: &http.Client{Transport: &http.Transport{
 			ForceAttemptHTTP2: true, MaxIdleConnsPerHost: 4, IdleConnTimeout: 90 * time.Second, TLSHandshakeTimeout: 2 * time.Second,
@@ -64,27 +60,19 @@ func Start(say func(format string, a ...any)) (*Server, error) {
 			// a connection the network dropped is noticed before a question waits for it
 			HTTP2: &http.HTTP2Config{SendPingTimeout: 15 * time.Second, PingTimeout: 2 * time.Second},
 		}}}
-	return s, s.listen()
 }
 
-func (s *Server) listen() (err error) {
-	if s.l, err = net.Listen("tcp", "127.0.0.1:0"); err != nil {
-		return err
-	}
-	s.Port = s.l.Addr().(*net.TCPAddr).Port
-	go func() {
-		for {
-			c, err := s.l.Accept()
-			if errors.Is(err, net.ErrClosed) {
-				return
-			} else if err != nil {
-				time.Sleep(50 * time.Millisecond)
-				continue
-			}
-			go s.serve(c)
+func (s *Server) accept() {
+	for {
+		c, err := s.l.Accept()
+		if errors.Is(err, net.ErrClosed) {
+			return
+		} else if err != nil {
+			time.Sleep(50 * time.Millisecond)
+			continue
 		}
-	}()
-	return nil
+		go s.serve(c)
+	}
 }
 
 // Close stops answering.
@@ -245,10 +233,15 @@ func (s *Server) askHTTPS(q []byte) []byte {
 		}
 	}
 	s.mu.Lock()
-	s.fails++
-	down := s.fails == 3 && s.retry.IsZero() // one lost packet does not send every name into the open
-	if s.fails >= 3 {
-		s.retry = time.Now().Add(s.pause)
+	down, now := false, time.Now()
+	// questions that fail together are one failure, and one does not send every
+	// name into the open: a busy server has many waiting when the network stops
+	if now.Sub(s.failed) >= s.limit {
+		s.failed = now
+		if s.fails++; s.fails >= 3 {
+			down = s.retry.IsZero()
+			s.retry = now.Add(s.pause)
+		}
 	}
 	s.mu.Unlock()
 	if down {
@@ -318,24 +311,4 @@ func reply(h dnsmessage.Header, qu *dnsmessage.Question, code dnsmessage.RCode, 
 		return nil
 	}
 	return b
-}
-
-// ownResolver reports whether the server's names go to a resolver on the server
-// itself: somebody runs one there, to block ads for example, and keeps it.
-// systemd-resolved is not one: it passes everything on in the clear.
-func ownResolver(conf string) bool {
-	b, _ := os.ReadFile(conf)
-	own := false
-	for line := range strings.Lines(string(b)) {
-		f := strings.Fields(line)
-		if len(f) < 2 || f[0] != "nameserver" {
-			continue
-		}
-		ip, err := netip.ParseAddr(f[1])
-		if err != nil || !ip.IsLoopback() || f[1] == "127.0.0.53" || f[1] == "127.0.0.54" {
-			return false
-		}
-		own = true
-	}
-	return own
 }

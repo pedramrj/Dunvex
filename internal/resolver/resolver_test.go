@@ -77,7 +77,7 @@ func start(t *testing.T, c *http.Client, urls ...string) (*Server, *asked) {
 			}
 			return []netip.Addr{plainIP}, nil
 		}}
-	if err := s.listen(); err != nil {
+	if err := s.listen(nil); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(s.Close)
@@ -171,6 +171,7 @@ func TestTheSystemAnswersWhereHTTPSCannot(t *testing.T) {
 		if m, _ := ask(t, s, "site.example.", dnsmessage.TypeA); addrOf(m) != plainIP.String() {
 			t.Fatalf("question %d got no answer from the system: %+v", i, m)
 		}
+		time.Sleep(s.limit) // failures of one moment are one
 	}
 	if plain.count() != 4 {
 		t.Errorf("the system answered %d of 4", plain.count())
@@ -199,6 +200,27 @@ func TestTheSystemAnswersWhereHTTPSCannot(t *testing.T) {
 		if n != "." && n != "back.example." {
 			t.Errorf("the check asked for %s", n)
 		}
+	}
+}
+
+// A busy server has many questions open when the network stops for a moment.
+// They fail together, which is one failure: HTTPS stays in use.
+func TestOneBreakIsOneFailure(t *testing.T) {
+	var state atomic.Int32
+	state.Store(-1)
+	url, c, _ := overHTTPS(t, &state)
+	s, plain := start(t, c, url)
+	var all sync.WaitGroup
+	for range 12 {
+		all.Go(func() { ask(t, s, "site.example.", dnsmessage.TypeA) })
+	}
+	all.Wait()
+	if plain.count() != 12 {
+		t.Errorf("the system answered %d of 12", plain.count())
+	}
+	state.Store(0)
+	if m, _ := ask(t, s, "next.example.", dnsmessage.TypeA); addrOf(m) != secureIP.String() {
+		t.Error("one moment without an answer sends every name into the open for minutes")
 	}
 }
 
@@ -237,29 +259,5 @@ func TestNamesOfTheServerItself(t *testing.T) {
 	}
 	if secure.count() != 0 || plain.count() != len(names) {
 		t.Errorf("asked outside: %v", secure.names)
-	}
-}
-
-// Somebody who runs a resolver on the server (to block ads, say) keeps it.
-func TestAResolverOfTheOwnerStays(t *testing.T) {
-	for conf, want := range map[string]bool{
-		"nameserver 127.0.0.1\n":                           true,
-		"# x\nsearch a.b\nnameserver ::1\noptions edns0\n": true,
-		"nameserver 127.0.0.53\n":                          false, // systemd-resolved, which asks the host's
-		"nameserver 127.0.0.1\nnameserver 192.0.2.53\n":    false,
-		"nameserver 192.0.2.53\n":                          false,
-		"":                                                 false,
-	} {
-		p := filepath.Join(t.TempDir(), "resolv.conf")
-		if err := os.WriteFile(p, []byte(conf), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		if got := ownResolver(p); got != want {
-			t.Errorf("%q: %v", conf, got)
-		}
-	}
-	t.Setenv("DUNVEX_DNS", "system")
-	if s, err := Start(t.Logf); s != nil || err != nil {
-		t.Errorf("DUNVEX_DNS=system is not heard: %v %v", s, err)
 	}
 }

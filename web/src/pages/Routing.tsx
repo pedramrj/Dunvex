@@ -4,6 +4,7 @@ import { api } from "../lib/api";
 import { cx, date } from "../lib/format";
 import { useI18n, type Key } from "../lib/i18n";
 import { listComma } from "../lib/langs";
+import { namesChoice, namesOn, type NamesState } from "../lib/names";
 import { Badge, Button, ConfirmButton, Dialog, Dot, ErrorState, Input, KV, Label, Panel, Segmented, Skeleton, Textarea, Toggle, useToast } from "../components/ui";
 import { Flag } from "../components/Flag";
 import { PageHead } from "../App";
@@ -17,11 +18,12 @@ interface RoutingSettings extends Choice {
   blockAdult: boolean;
   domestic: "direct" | "block" | "warp"; // the served countries' own sites on the server
   clientDomestic: boolean; // each user's own country's sites straight from the device
+  names: string; // how the servers look site names up: "" by themselves, "https", "system"
   blockDomains: string[] | null;
 }
 interface WarpInfo { transport: "masque" | "wireguard"; type: string; addressV4: string; addressV6: string; endpoint: string; created: number; license: boolean }
 /** One server's WARP: its own choice (null: the shared one) and its device. */
-interface WarpServer { id: number; name: string; cc?: string; own: Choice | null; device: WarpInfo | null; error?: string; reported: boolean; online: boolean }
+interface WarpServer { id: number; name: string; cc?: string; own: Choice | null; device: WarpInfo | null; error?: string; reported: boolean; online: boolean; names?: NamesState | null }
 interface RoutingState { settings: RoutingSettings; blockTorrent: boolean; warp: WarpInfo | null; servers?: WarpServer[]; groups: string[]; geo: boolean; nodes: number }
 interface Trace { ip: string; loc: string; colo: string; warp: string }
 
@@ -89,6 +91,12 @@ export function RoutingPage() {
     api<{ warp: Trace; direct: Trace | null }>("routing/warp/check", { method: "POST" })
       .then(setTrace).catch((e) => toast(e.message, "error")).finally(() => setBusy(""));
   };
+
+  // who looks site names up: a server whose DNS may have been chosen keeps it until the switch is on
+  const told = servers.map((v) => v.names);
+  const held = servers.filter((v) => v.names?.held);
+  const allHeld = held.length > 0 && held.length === servers.length;
+  const keeps = s.names === "" ? servers.filter((v) => v.names?.own?.length) : [];
 
   const isOwn = (id: number) => multi && !!ownOn[id] && !!own[id];
   const modeOf = (id: number): Mode => (isOwn(id) ? own[id].warp : shared.warp);
@@ -246,6 +254,13 @@ export function RoutingPage() {
               </div>
             </div>
           </Panel>
+          <Panel>
+            <div className="pt-[calc(var(--pad)*.3)]">
+              <Toggle checked={!allHeld && namesOn(s.names, told)} disabled={allHeld} onChange={(v) => set("names", namesChoice(v, st.settings.names, told))} label={t("pvNames")} hint={t("pvNamesHint")} />
+              {keeps.length > 0 && <NamesNote text={t("pvNamesOwn")} rows={keeps.map((v) => ({ id: v.id, name: multi ? v.name : "", dns: v.names?.own ?? [] }))} />}
+              {held.length > 0 && <NamesNote text={t("pvNamesHeld")} rows={multi ? held.map((v) => ({ id: v.id, name: v.name, dns: [] })) : []} />}
+            </div>
+          </Panel>
         </div>
       </div>
       <div className="flex flex-wrap items-center gap-3 mt-[var(--gap)]">
@@ -264,6 +279,21 @@ export function RoutingPage() {
     </>
   );
 
+}
+
+/** Why some servers go on asking their own DNS for names, and which ones. */
+function NamesNote({ text, rows }: { text: string; rows: { id: number; name: string; dns: string[] }[] }) {
+  return (
+    <div className="mt-3 rounded-2xl border border-hair bg-fg/[.025] px-4 py-3 text-[12.5px] leading-6 text-ink2">
+      {text}
+      {rows.map((r) => (
+        <div key={r.id} className="flex flex-wrap items-baseline gap-x-2.5 mt-1">
+          {r.name && <bdi className="font-medium text-ink">{r.name}</bdi>}
+          {r.dns.map((d) => <bdi key={d} dir="ltr" className="mono text-[12px] sensitive">{d}</bdi>)}
+        </div>
+      ))}
+    </div>
+  );
 }
 
 /** This server's WARP device: what it is, a live check, its WARP+ key and removal. */

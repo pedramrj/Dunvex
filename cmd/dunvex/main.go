@@ -37,6 +37,7 @@ import (
 	"github.com/pedramrj/dunvex/internal/pgbus"
 	"github.com/pedramrj/dunvex/internal/protocol"
 	"github.com/pedramrj/dunvex/internal/relay"
+	"github.com/pedramrj/dunvex/internal/resolver"
 	"github.com/pedramrj/dunvex/internal/selfupdate"
 	"github.com/pedramrj/dunvex/internal/server"
 	"github.com/pedramrj/dunvex/internal/store"
@@ -278,7 +279,7 @@ func serve(home string) error {
 	srv.Clock = clockkeeper.New(clockkeeper.Options{Config: srv.ClockConfig}) // started by RunClock
 	mgr := engine.NewManager(st, binDir, runDir, func() protocol.Env { return srv.Env() })
 	mgr.InstallUsque = func() error { _, err := coremgr.InstallUsque(binDir); return err }
-	mgr.Names = lookupPort()
+	mgr.Names = resolver.New(log.Printf)
 	srv.Mgr = mgr
 	if ui, err := fs.Sub(web.Dist, "dist"); err == nil {
 		srv.UI = ui

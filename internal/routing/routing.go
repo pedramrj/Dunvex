@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/pedramrj/dunvex/internal/regions"
+	"github.com/pedramrj/dunvex/internal/resolver"
 	"github.com/pedramrj/dunvex/internal/store"
 	"github.com/pedramrj/dunvex/internal/warp"
 )
@@ -46,6 +47,7 @@ type Settings struct {
 	WarpDomains    []string `json:"warpDomains"`
 	BlockDomains   []string `json:"blockDomains"`
 	DirectDomains  []string `json:"directDomains"` // never through WARP
+	Names          string   `json:"names"`         // how the servers look names up (resolver.Auto, HTTPS, System)
 
 	// filtering (filter.go)
 	Block    []string `json:"block"`    // site lists (filter ids) blocked for everyone
@@ -241,6 +243,11 @@ func (s *Settings) Clean() error {
 		s.Domestic = DomesticDirect
 	default:
 		return fmt.Errorf("unknown choice for the countries' own sites: %s", s.Domestic)
+	}
+	switch s.Names {
+	case resolver.Auto, resolver.HTTPS, resolver.System:
+	default:
+		return fmt.Errorf("unknown choice for looking names up: %s", s.Names)
 	}
 	w := s.WarpChoice()
 	if err := w.Clean(); err != nil {

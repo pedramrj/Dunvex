@@ -38,6 +38,7 @@ type routePlan struct {
 	warpTest int           // port of the WARP check inbound
 	usque    int           // port of the MASQUE SOCKS proxy (usque)
 	serves   bool          // this server runs protocols the routing applies to
+	names    int           // loopback port that looks names up (0: the system's resolver does)
 
 	// filtering per user (filter.go): the notice server's ports, what users on
 	// the notice may still open, and children's and notice users' names in

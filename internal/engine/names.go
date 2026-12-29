@@ -5,32 +5,55 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+
+	"github.com/pedramrj/dunvex/internal/resolver"
+	"github.com/pedramrj/dunvex/internal/routing"
 )
 
 // The names of the sites users open pass through this server's cores. They are
 // looked up by the loopback resolver (internal/resolver) and kept out of the
 // logs, which every admin of the panel can read.
 
+// Lookups is who looks names up for the cores (resolver.Names).
+type Lookups interface {
+	// Port is the loopback port they ask when the owner chose this, none of the
+	// taken ones; 0: they ask the system's resolver.
+	Port(choice string, taken map[int]bool) int
+	State(choice string) resolver.State
+}
+
+// NamesState is how this server looks names up with the owner's choice; nil
+// when it has no resolver of its own.
+func (m *Manager) NamesState() *resolver.State {
+	if m.Names == nil {
+		return nil
+	}
+	s := m.Names.State(routing.Load(m.Store).Names)
+	return &s
+}
+
 // singboxNames is where sing-box looks names up.
-func (m *Manager) singboxNames() obj {
-	if m.Names == 0 {
+func singboxNames(port int) obj {
+	if port == 0 {
 		return obj{"type": "local", "tag": "local"}
 	}
-	return obj{"type": "tcp", "tag": "local", "server": "127.0.0.1", "server_port": m.Names}
+	return obj{"type": "tcp", "tag": "local", "server": "127.0.0.1", "server_port": port}
 }
 
 // xrayNames makes Xray look names up through the loopback resolver. Its direct
-// way out asks the system unless it is told to use Xray's own lookups; then it
-// also has to race a site's addresses itself, IPv6 first, as the system did.
-func (m *Manager) xrayNames(cfg obj, outbounds []obj) {
-	if m.Names == 0 {
+// way out asks the system unless it is told to use Xray's own lookups, and with
+// UseIP also for every name they find no address for; ForceIP leaves it at
+// their answer. Then it has to race a site's addresses itself, IPv6 first, as
+// the system did.
+func xrayNames(port int, cfg obj, outbounds []obj) {
+	if port == 0 {
 		return
 	}
 	// +local: straight there, not through the routing, which refuses loopback
-	cfg["dns"] = obj{"servers": []string{"tcp+local://127.0.0.1:" + strconv.Itoa(m.Names)}, "queryStrategy": "UseSystem"}
+	cfg["dns"] = obj{"servers": []string{"tcp+local://127.0.0.1:" + strconv.Itoa(port)}, "queryStrategy": "UseSystem"}
 	for _, o := range outbounds {
 		if o["tag"] == "direct" {
-			o["streamSettings"] = obj{"sockopt": obj{"domainStrategy": "UseIP", "happyEyeballs": obj{"tryDelayMs": 250, "prioritizeIPv6": true}}}
+			o["streamSettings"] = obj{"sockopt": obj{"domainStrategy": "ForceIP", "happyEyeballs": obj{"tryDelayMs": 250, "prioritizeIPv6": true}}}
 		}
 	}
 }

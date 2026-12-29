@@ -232,6 +232,7 @@ func (a *Agent) Status() Status {
 	a.certStatus(&st, env)
 	if a.Mgr != nil {
 		st.Warp = &WarpState{Device: routing.DeviceOf(routing.Account(a.St)), Error: a.Mgr.WarpError()}
+		st.Names = a.Mgr.NamesState()
 	}
 	if a.Relay != nil {
 		st.Forwards, st.Tunnel, st.Bridge = a.Relay.Stats(), a.Relay.TunnelStat(), a.Relay.BridgeStat()

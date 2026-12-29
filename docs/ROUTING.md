@@ -97,17 +97,26 @@ through WARP, `dunvex warp license <key>` adds a WARP+ key and `dunvex warp off`
 ## How the server looks names up
 
 The server opens the sites for its users, so it has to find their addresses. Xray and sing-box ask a small resolver
-inside Dunvex, on loopback, and it asks 1.1.1.1 and 8.8.8.8 over HTTPS. The company the server is rented from sees no
-names in its own DNS any more. It still sees which addresses the server connects to.
+inside Dunvex, on loopback, and it asks 1.1.1.1 and 8.8.8.8 over HTTPS. The company the server is rented from then sees
+no names in its own DNS. It still sees which addresses the server connects to.
 
-- **Where both cannot be reached** (a server inside a filtered country) the system's own resolver answers, without
-  encryption, as before. The service's log says so once, and HTTPS is tried again every five minutes.
+- **A DNS that you may have chosen on purpose stays in use.** By itself the server asks over HTTPS only where its DNS is
+  an ordinary one: handed out by the data centre's network, at a private or link-local address, or on Dunvex's list of
+  open resolvers and hosting companies ([internal/resolver/ordinary.go](../internal/resolver/ordinary.go)). A resolver
+  on the server itself (AdGuard Home for example), a DNS that opens sites closed to your country, one that leaves sites
+  out, and every other address stay.
+- **The switch** *Look up site names with encryption* on the Routing page goes for every server at once and works in
+  every case: on, names are asked over HTTPS, off, the server's own DNS is asked. Until you touch it, each server
+  decides by itself, and the page names the ones that keep their own DNS, with its addresses.
+- **`DUNVEX_DNS=system`** in the service's environment keeps the system's resolver on that server whatever the switch
+  says (`systemctl edit dunvex`, then `[Service]` and `Environment=DUNVEX_DNS=system`).
+- **Where 1.1.1.1 and 8.8.8.8 cannot be reached** (a server inside a filtered country) the system's own resolver
+  answers, without encryption, as before. That starts after three failures at least two seconds apart, so one short
+  break does not count. The service's log says so once, and HTTPS is tried again every five minutes.
+- **A name that HTTPS answers with an error** (a site whose own DNS servers fail or whose DNSSEC is broken) is asked
+  from the system's resolver too, so a site that opened before still opens.
 - **Names of the server itself** (those in `/etc/hosts`, a name without a dot, `.local`, `.lan`, `.internal`) always
   go to the system.
-- **A resolver of your own on the server** (`nameserver 127.0.0.1` in `/etc/resolv.conf`, AdGuard Home for example)
-  stays in use.
-- **To keep the system's resolver in every case**, put `DUNVEX_DNS=system` in the service's environment
-  (`systemctl edit dunvex`, then `[Service]` and `Environment=DUNVEX_DNS=system`).
 
 Not covered: Mieru and TrustTunnel while no routing rule is on, and the questions that a user's own device sends to
 1.1.1.1 or another resolver through the VPN on port 53 (AmneziaWG, OpenVPN and many apps that only take links). Those
@@ -125,8 +134,8 @@ gets the same lists as rule-set files that Dunvex writes from them, so both core
 
 | Method | Path | Role | What it does |
 |---|---|---|---|
-| GET | `/routing` | O | The rules, this server's WARP device (without its keys), every server's WARP state and own choice (`servers`), and the site groups |
-| PUT | `/routing` | O | Save: `{"blockTorrent":true,"settings":{"blockAds":true,"domestic":"block","clientDomestic":true,"warp":"sites","warpGroups":["ai"],"warpDomains":["grok.com"],"blockDomains":[],"directDomains":[]},"servers":{"0":{"warp":"off"},"2":{"warp":"all","directDomains":["mybank.com"]}}}`. `servers` lists the servers with a choice of their own (`0` is this one); the others follow `settings`. `domestic` is the choice for the countries' own sites (`direct`, `block`, `warp`) and `clientDomestic` the device setting; GET also returns them under their older names `iran` and `clientIran`, and a PUT that has only the older names is still read, for agents and scripts written before. Leave it out to keep the choices as they are |
+| GET | `/routing` | O | The rules, this server's WARP device (without its keys), every server's WARP state, own choice and way of looking names up (`servers`; `names` there is `{"secure":true}`, or `{"secure":false,"own":["203.0.113.53"]}` where a DNS stays that may have been chosen, `"held":true` where `DUNVEX_DNS=system` is set, and `null` from an older server), and the site groups |
+| PUT | `/routing` | O | Save: `{"blockTorrent":true,"settings":{"blockAds":true,"domestic":"block","clientDomestic":true,"warp":"sites","warpGroups":["ai"],"warpDomains":["grok.com"],"blockDomains":[],"directDomains":[]},"servers":{"0":{"warp":"off"},"2":{"warp":"all","directDomains":["mybank.com"]}}}`. `servers` lists the servers with a choice of their own (`0` is this one); the others follow `settings`. `domestic` is the choice for the countries' own sites (`direct`, `block`, `warp`) and `clientDomestic` the device setting; GET also returns them under their older names `iran` and `clientIran`, and a PUT that has only the older names is still read, for agents and scripts written before. `names` is how every server looks site names up: `""` by itself, `"https"` or `"system"`; without it the choice stays as it is. Leave `servers` out to keep those choices as they are |
 | POST | `/routing/warp` | O | Register this server's WARP device |
 | DELETE | `/routing/warp` | O | Turn WARP off on this server and remove its device; the other servers keep theirs |
 | POST | `/routing/warp/license` | O | Add a WARP+ key: `{"license":"…"}` |

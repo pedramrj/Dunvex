@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"io"
+	"maps"
 	"net"
 	"os"
 	"path/filepath"
@@ -18,6 +19,7 @@ import (
 
 	"github.com/pedramrj/dunvex/internal/pgtest"
 	"github.com/pedramrj/dunvex/internal/protocol"
+	"github.com/pedramrj/dunvex/internal/resolver"
 	"github.com/pedramrj/dunvex/internal/routing"
 	"github.com/pedramrj/dunvex/internal/store"
 )
@@ -61,6 +63,9 @@ func TestLogsNameNoVisitedSite(t *testing.T) {
 		}
 	}
 }
+
+// nowhere is a name without an address.
+const nowhere = "nowhere.example"
 
 // names answers name lookups on loopback and keeps what it was asked.
 type names struct {
@@ -109,7 +114,9 @@ func answerNames(t *testing.T) *names {
 					n.got = append(n.got, q.Name.String())
 					n.mu.Unlock()
 					a := dnsmessage.Message{Header: dnsmessage.Header{ID: m.ID, Response: true, RecursionAvailable: true}, Questions: m.Questions}
-					if q.Type == dnsmessage.TypeA {
+					if q.Name.String() == nowhere+"." {
+						a.RCode = dnsmessage.RCodeNameError
+					} else if q.Type == dnsmessage.TypeA {
 						a.Answers = []dnsmessage.Resource{{Header: dnsmessage.ResourceHeader{Name: q.Name, Type: q.Type, Class: q.Class, TTL: 60},
 							Body: &dnsmessage.AResource{A: [4]byte{203, 0, 113, 7}}}}
 					}
@@ -145,13 +152,14 @@ func TestTheCoresAskTheLoopbackResolver(t *testing.T) {
 		return string(b)
 	}
 	x, s := read(m.xrayConfig(nil, rp, false)), read(m.singboxConfig(nil, nil, nil, rp, nil))
-	if strings.Contains(x, `"dns"`) || strings.Contains(x, "domainStrategy\":\"UseIP") || !strings.Contains(s, `"dns":{"servers":[{"tag":"local","type":"local"}]}`) {
+	if strings.Contains(x, `"dns"`) || strings.Contains(x, "domainStrategy\":\"ForceIP") || !strings.Contains(s, `"dns":{"servers":[{"tag":"local","type":"local"}]}`) {
 		t.Errorf("without a resolver of its own the server asks elsewhere:\n%s\n%s", x, s)
 	}
-	m.Names = 5399
+	rp.names = 5399
 	x, s = read(m.xrayConfig(nil, rp, false)), read(m.singboxConfig(nil, nil, nil, rp, nil))
 	for _, want := range []string{`"dns":{"queryStrategy":"UseSystem","servers":["tcp+local://127.0.0.1:5399"]}`,
-		`"streamSettings":{"sockopt":{"domainStrategy":"UseIP","happyEyeballs":{"prioritizeIPv6":true,"tryDelayMs":250}}},"tag":"direct"`} {
+		// UseIP would ask the system for every name that has no address
+		`"streamSettings":{"sockopt":{"domainStrategy":"ForceIP","happyEyeballs":{"prioritizeIPv6":true,"tryDelayMs":250}}},"tag":"direct"`} {
 		if !strings.Contains(x, want) {
 			t.Errorf("Xray: no %s in\n%s", want, x)
 		}
@@ -161,8 +169,67 @@ func TestTheCoresAskTheLoopbackResolver(t *testing.T) {
 	}
 }
 
+// lookups stands for the resolver and keeps what the engine told it.
+type lookups struct {
+	port, asked int
+	choice      string
+	taken       map[int]bool
+}
+
+func (l *lookups) Port(choice string, taken map[int]bool) int {
+	l.asked, l.choice, l.taken = l.asked+1, choice, maps.Clone(taken)
+	return l.port
+}
+
+func (l *lookups) State(string) resolver.State { return resolver.State{} }
+
+// The resolver is told which ports this server's protocols have, switched off
+// ones too, and nothing else gets the port it has.
+func TestTheResolverAndTheProtocolsShareNoPort(t *testing.T) {
+	m, st := routingSetup(t)
+	l := &lookups{}
+	m.Names = l
+	if _, err := m.build(); err != nil || l.asked != 0 {
+		t.Errorf("a server that serves nobody needs no names: asked %d times (%v)", l.asked, err)
+	}
+	sshUser(t, st, "alice", nil)
+	p := protocol.Get("ssh")
+	in := &store.Inbound{Preset: p.ID, Port: 50022, Enabled: true, Params: protocol.Defaults(p, nil, "")}
+	off := &store.Inbound{Preset: "vless-ws-tls", Port: 50443, Params: map[string]any{}}
+	for _, x := range []*store.Inbound{in, off} {
+		if err := st.CreateInbound(x); err != nil {
+			t.Fatal(err)
+		}
+	}
+	set := routing.Load(st)
+	set.Names = resolver.HTTPS
+	if _, err := routing.Save(st, set); err != nil {
+		t.Fatal(err)
+	}
+	l.port = 40000 + int(in.ID%20000) // where the engine would put this protocol's own loopback port
+	b, err := m.build()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if l.choice != resolver.HTTPS {
+		t.Errorf("the owner's choice does not reach the resolver: %q", l.choice)
+	}
+	for _, p := range []int{in.Port, off.Port, m.Xray.APIPort, m.RouterPort} {
+		if !l.taken[p] {
+			t.Errorf("the resolver does not know that port %d is taken", p)
+		}
+	}
+	if !strings.Contains(string(b.xray), "tcp+local://127.0.0.1:"+strconv.Itoa(l.port)) {
+		t.Errorf("Xray does not ask the resolver:\n%s", b.xray)
+	}
+	if ib := xrayInbound(t, b.xray, in.Tag()); ib == nil || js(ib["port"]) == strconv.Itoa(l.port) {
+		t.Errorf("a protocol gets the resolver's port: %v", ib)
+	}
+}
+
 // The real cores: a user opens a name, the loopback resolver is asked for it,
-// and the log does not hold it. Set DUNVEX_TEST_BIN (xray and sing-box).
+// and the log does not hold it. A name without an address is not asked a second
+// time from the system. Set DUNVEX_TEST_BIN (xray and sing-box).
 func TestRealCoresAskTheLoopbackResolver(t *testing.T) {
 	bin := os.Getenv("DUNVEX_TEST_BIN")
 	if bin == "" {
@@ -182,12 +249,13 @@ func TestRealCoresAskTheLoopbackResolver(t *testing.T) {
 	for _, name := range []string{"xray", "sing-box"} {
 		t.Run(name, func(t *testing.T) {
 			n := answerNames(t)
-			m.Names = n.port
+			rp.names = n.port
 			in := port()
 			c, cfg := m.Xray, obj{}
 			if name == "xray" {
 				c.APIPort = port()
 				cfg = m.xrayConfig([]obj{{"tag": "in-1", "listen": "127.0.0.1", "port": in, "protocol": "socks", "settings": obj{"auth": "noauth"}}}, rp, false)
+				cfg["log"] = obj{"access": "none", "loglevel": "info"} // how a connection failed
 			} else {
 				c = m.SingBox
 				c.APIPort = port()
@@ -209,33 +277,43 @@ func TestRealCoresAskTheLoopbackResolver(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer c.Stop()
-			var conn net.Conn
-			var err error
-			for end := time.Now().Add(15 * time.Second); ; time.Sleep(100 * time.Millisecond) {
-				if conn, err = net.Dial("tcp", "127.0.0.1:"+strconv.Itoa(in)); err == nil {
-					break
-				} else if time.Now().After(end) {
-					t.Fatalf("%s does not listen: %v\n%s", name, err, strings.Join(c.Logs(), "\n"))
+			for _, site := range []string{visited, nowhere} {
+				var conn net.Conn
+				var err error
+				for end := time.Now().Add(15 * time.Second); ; time.Sleep(100 * time.Millisecond) {
+					if conn, err = net.Dial("tcp", "127.0.0.1:"+strconv.Itoa(in)); err == nil {
+						break
+					} else if time.Now().After(end) {
+						t.Fatalf("%s does not listen: %v\n%s", name, err, strings.Join(c.Logs(), "\n"))
+					}
 				}
-			}
-			defer conn.Close()
-			conn.Write([]byte{5, 1, 0})
-			io.ReadFull(conn, make([]byte, 2))
-			conn.Write(append(append([]byte{5, 1, 0, 3, byte(len(visited))}, visited...), 0, 80))
-			conn.Write([]byte("GET / HTTP/1.0\r\n\r\n"))
-			for end := time.Now().Add(10 * time.Second); !n.saw(visited + "."); time.Sleep(50 * time.Millisecond) {
-				if time.Now().After(end) {
-					t.Fatalf("%s did not ask the loopback resolver: it saw %v\n%s", name, n.got, strings.Join(c.Logs(), "\n"))
+				defer conn.Close()
+				conn.Write([]byte{5, 1, 0})
+				io.ReadFull(conn, make([]byte, 2))
+				conn.Write(append(append([]byte{5, 1, 0, 3, byte(len(site))}, site...), 0, 80))
+				conn.Write([]byte("GET / HTTP/1.0\r\n\r\n"))
+				for end := time.Now().Add(10 * time.Second); !n.saw(site + "."); time.Sleep(50 * time.Millisecond) {
+					if time.Now().After(end) {
+						t.Fatalf("%s did not ask the loopback resolver: it saw %v\n%s", name, n.got, strings.Join(c.Logs(), "\n"))
+					}
 				}
 			}
 			time.Sleep(6 * time.Second) // the connection fails meanwhile, which is written down
-			if l := strings.Join(c.Logs(), "\n"); strings.Contains(l, visited) {
-				t.Errorf("the log of %s names the site:\n%s", name, l)
+			for _, l := range c.Logs() {
+				if strings.Contains(l, visited) && !strings.Contains(l, " [Info] ") { // which the panel's own configuration leaves out
+					t.Errorf("the log of %s names the site: %s", name, l)
+				}
 			}
 			wrote.mu.Lock()
 			defer wrote.mu.Unlock()
 			if l := strings.Join(wrote.got, "\n"); name == "sing-box" && !strings.Contains(l, "dns: lookup succeed for "+visited) {
 				t.Errorf("%s writes other lines than the ones that are kept out:\n%s", name, l)
+			}
+			// the connection to it fails with what the loopback resolver said, and
+			// nobody waited for the system's, which says "no such host"
+			ends := map[string]string{"xray": "failed to open connection to tcp:" + nowhere, "sing-box": "router: lookup " + nowhere}[name]
+			if l := strings.Join(wrote.got, "\n"); !strings.Contains(l, ends) || strings.Contains(l, "no such host") {
+				t.Errorf("%s asks the system for a name without an address:\n%s", name, l)
 			}
 		})
 	}

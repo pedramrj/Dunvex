@@ -38,16 +38,17 @@ func TestSettings(t *testing.T) {
 		{Warp: WarpSites},
 		{Warp: WarpSites, WarpGroups: []string{"nope"}},
 		{BlockDomains: []string{"not a domain!"}},
+		{Names: "maybe"},
 	} {
 		if _, err := Save(st, bad); err == nil {
 			t.Errorf("accepted %+v", bad)
 		}
 	}
-	s, err = Save(st, Settings{Domestic: DomesticWarp, Warp: WarpSites, WarpGroups: []string{"ai", "netflix"}, WarpDomains: []string{"https://api.x.ai/"}})
+	s, err = Save(st, Settings{Domestic: DomesticWarp, Warp: WarpSites, WarpGroups: []string{"ai", "netflix"}, WarpDomains: []string{"https://api.x.ai/"}, Names: "https"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := Load(st); !reflect.DeepEqual(got, s) || !got.Active() || !got.UsesWarp() {
+	if got := Load(st); !reflect.DeepEqual(got, s) || !got.Active() || !got.UsesWarp() || got.Names != "https" || For(st, 7).Names != "https" {
 		t.Fatalf("saved %+v, read %+v", s, got)
 	}
 	if c := s.WarpSiteCodes(); !reflect.DeepEqual(c, []string{"category-ai-!cn", "netflix"}) || s.WarpDomains[0] != "api.x.ai" {

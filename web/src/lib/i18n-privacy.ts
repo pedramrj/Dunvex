@@ -1,6 +1,7 @@
 // Words for the privacy questions on the Protocols page (the server's
-// privacy.go), kept apart from i18n.tsx (which spreads them into both
-// dictionaries); English must have every Persian key.
+// privacy.go) and for what else the panel says about who reads what, kept
+// apart from i18n.tsx (which spreads them into both dictionaries); English
+// must have every Persian key.
 
 export const privacyFa = {
   pvTitle: "حریم خصوصی: تصمیمش با شماست",
@@ -30,6 +31,10 @@ export const privacyFa = {
   pvHeld: "فقط شما می‌بینید",
   pvCdnReads: "وقتی CDN جلوی این خط باشد، خود CDN می‌تواند آن را بخواند: چه کسی وصل می‌شود، به کجا، و هر چیزی که خودش HTTPS نیست. خط VLESS Encryption · XHTTP · TLS برای CDN هم بسته است.",
   pvCdnReadsPage: "خود CDN می‌تواند این‌ها را بخواند: {names}. یعنی چه کسی وصل می‌شود، به کجا، و هر چیزی که خودش HTTPS نیست. خط‌های VLESS Encryption و VMess برایش بسته‌اند، به شرطی که لینک اشتراک از همان CDN رد نشود.",
+  pvNames: "نام سایت‌ها رمزشده پرسیده شود",
+  pvNamesHint: "سرور نشانی سایت‌هایی را که کاربران باز می‌کنند با HTTPS از 1.1.1.1 یا 8.8.8.8 می‌پرسد، پس شرکتی که سرور را از آن گرفته‌اید نام سایت‌ها را در DNS خودش نمی‌بیند. اگر خاموش باشد، از DNS خود سرور پرسیده می‌شود.",
+  pvNamesOwn: "فعلاً DNS خود سرور مانده است: شاید آن را عمداً انتخاب کرده باشید، مثلاً برای باز شدن سایت‌هایی که به روی کشورتان بسته‌اند. اگر این گزینه را روشن کنید، نام سایت‌ها اینجا هم رمزشده پرسیده می‌شود.",
+  pvNamesHeld: "در تنظیم سرویس DUNVEX_DNS=system نوشته شده است و این گزینه تا وقتی آن هست اثری ندارد.",
   pvSosSeal: "خط‌های با نشان 🔒",
   pvSosSealV: "این رله نمی‌تواند بخواند",
   pvSosOpen: "خط‌های بدون نشان",
@@ -66,6 +71,10 @@ export const privacyEn: Record<keyof typeof privacyFa, string> = {
   pvHeld: "only you see it",
   pvCdnReads: "With a CDN in front, the CDN itself can read this line: who connects, where to, and everything that is not HTTPS itself. VLESS Encryption · XHTTP · TLS is closed to the CDN too.",
   pvCdnReadsPage: "The CDN itself can read these: {names}. That is who connects, where to, and everything that is not HTTPS itself. VLESS Encryption and VMess lines are closed to it, as long as the subscription link does not pass through the same CDN.",
+  pvNames: "Look up site names with encryption",
+  pvNamesHint: "The server asks 1.1.1.1 or 8.8.8.8 over HTTPS for the addresses of the sites users open, so the company you rent it from does not see their names in its own DNS. Switched off, the server's own DNS is asked.",
+  pvNamesOwn: "For now the server's own DNS stays: you may have chosen it on purpose, for example to open sites that are closed to your country. Switch this on to have site names looked up with encryption here too.",
+  pvNamesHeld: "DUNVEX_DNS=system is set in the service, and while it is there this switch changes nothing.",
   pvSosSeal: "Lines marked 🔒",
   pvSosSealV: "this relay cannot read them",
   pvSosOpen: "The other lines",

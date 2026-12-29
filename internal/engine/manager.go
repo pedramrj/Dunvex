@@ -52,9 +52,9 @@ type Manager struct {
 	Slip        *Core       // the Slipstream server (a DNS tunnel)
 	Vay         *Core       // the VayDNS server (a DNS tunnel)
 	Env         func() protocol.Env
-	// Names is the loopback port that looks names up for the cores, over HTTPS
-	// where it can (internal/resolver); 0: they ask the system's resolver.
-	Names int
+	// Names looks names up for the cores (internal/resolver); nil: they ask the
+	// system's resolver.
+	Names Lookups
 
 	// PanelTLS reports whether the panel speaks HTTPS on its port (the CDN
 	// protocols can share that port only then); nil: it does.
@@ -396,6 +396,10 @@ func (m *Manager) build() (b built, err error) {
 		used[p] = true
 	}
 	m.mu.Unlock()
+	if m.Names != nil && rp.serves {
+		rp.names = m.Names.Port(rp.set.Names, used)
+		used[rp.names] = true
+	}
 	// UDP ports with dnstt, Slipstream or several XDNS get the shared DNS port
 	dnsCount, dnsTunnel := map[int]int{}, map[int]bool{}
 	for _, in := range inbounds {
@@ -803,17 +807,17 @@ func (m *Manager) xrayConfig(inbounds []obj, rp *routePlan, mitaOrTT bool) obj {
 		"outbounds": outbounds,
 		"routing":   obj{"domainStrategy": strategy, "rules": rules},
 	}
-	m.xrayNames(cfg, outbounds)
+	xrayNames(rp.names, cfg, outbounds)
 	return cfg
 }
 
 func (m *Manager) singboxConfig(inbounds []obj, tags, users []string, rp *routePlan, ovpn *ovpnPart) obj {
 	torrent := m.Store.GetSetting("block_torrent", "true") == "true"
-	rules, ruleSets, endpoints, outs, final, resolver, err := m.singboxRouting(rp, torrent)
+	rules, ruleSets, endpoints, outs, final, looksUp, err := m.singboxRouting(rp, torrent)
 	if err != nil {
 		// the site lists could not be read: keep the basic rules rather than stop the core
 		log.Printf("sing-box routing: %v", err)
-		rules, ruleSets, endpoints, outs, final, resolver, _ = m.singboxRouting(&routePlan{set: routing.Defaults()}, torrent)
+		rules, ruleSets, endpoints, outs, final, looksUp, _ = m.singboxRouting(&routePlan{set: routing.Defaults()}, torrent)
 	}
 	if ovpn != nil {
 		// the OpenVPN tunnels first go round through the counting inbound, as
@@ -838,8 +842,8 @@ func (m *Manager) singboxConfig(inbounds []obj, tags, users []string, rp *routeP
 	if len(endpoints) > 0 {
 		cfg["endpoints"] = endpoints
 	}
-	if resolver {
-		cfg["dns"] = obj{"servers": []obj{m.singboxNames()}}
+	if looksUp {
+		cfg["dns"] = obj{"servers": []obj{singboxNames(rp.names)}}
 		route["default_domain_resolver"] = "local"
 	}
 	if m.SingBox.HasTag("with_v2ray_api") {
