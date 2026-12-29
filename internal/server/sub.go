@@ -386,10 +386,10 @@ func (s *Server) xrayProfile(r *http.Request, u *store.User, now int64) []byte {
 		if s.St.GetSetting("sub_info_entry", "true") == "true" {
 			placeholder(statusLine(u, now))
 		}
-		hops := s.entryHops(r, u, "xray")
+		hops, sealed := s.entryHops(r, u, "xray"), readsSealed(r)
 		for _, it := range s.orderedItems(r, u) {
-			if appLeavesOut(r, configKind(it.p, it.in)) {
-				continue // the app this address is for does not open it (apps.go)
+			if appLeavesOut(r, configKind(it.p, it.in)) || !sealed && isSealed(it) {
+				continue // the app this address is for, or that asks, does not open it (apps.go)
 			}
 			o, err := protocol.XrayOutbound(protocol.Link(it.p, it.in, u, it.env, it.name), "proxy")
 			if err != nil {

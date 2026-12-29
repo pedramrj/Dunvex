@@ -172,6 +172,12 @@ func TestSealedEmergencyLineByApp(t *testing.T) {
 		if sealed != want || sos != map[bool]int{true: 2, false: 1}[want] {
 			t.Errorf("%s: sealed %v, want %v (%d emergency lines)", ua, sealed, want, sos)
 		}
+		// the same app at the same address with ?format=xray; what Hiddify opens is known of its list only
+		want = want && !strings.HasPrefix(ua, "Hiddify")
+		_, body := get(t, srv, srv.SubPath()+u.SubToken+"?format=xray", ua)
+		if strings.Contains(body, "mlkem") != want || !strings.Contains(body, "relay.example.ir") {
+			t.Errorf("%s: the Xray JSON has the sealed emergency line %v, want %v, or lacks the one from before", ua, !want, want)
+		}
 	}
 	for _, ua := range []string{"clash.meta/1.19.30", "SFA/1.14.4 (sing-box 1.14.4)"} {
 		_, body := get(t, srv, srv.SubPath()+u.SubToken, ua)

@@ -80,6 +80,12 @@ v2rayN, Happ, and Hiddify 5.6 or newer. Clash and sing-box have no form of it, s
 - **A new installation** gets it by itself with the first line a CDN can read, once a CDN name is there.
 - **A panel from before** asks its owner once, on the Protocols page. Nothing changes until the answer, and the
   present links stay as they are. Users get the new line with their next subscription update.
+- **With this server's own ECH on** it gets a port of its own that a CDN passes on: a shared port has no ECH, and the
+  links of the line there would stop working. When no such port is free, the panel says so and adds nothing.
+- **Who is limited to some protocols** (a user, a plan, the free trial) gets it too when one of those is a line that the
+  CDN can read.
+- **Cloudflare's named tunnel** counts like a CDN name. A quick tunnel carries one protocol and a Worker only WebSocket
+  lines, so with those alone the panel neither adds the line nor asks.
 
 The subscription address holds every user's keys. Behind the CDN the CDN can read those too, and with them the VMess
 lines: keep that name **DNS only** where you can.

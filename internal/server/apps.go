@@ -398,6 +398,11 @@ func readsSealed(r *http.Request) bool {
 	return r != nil && containsAny(strings.ToLower(r.UserAgent()), "dunvex/", "v2rayng/", "v2rayn/", "happ/")
 }
 
+// isSealed reports whether a config is one that only those apps get.
+func isSealed(it profileItem) bool {
+	return it.p.ID == protocol.SealedCDN || it.via == "emergency" && it.in.Str("encryption") != ""
+}
+
 // appSkips tells which of the user's configs a request leaves out: what its
 // app does not open (appLeavesOut, readsSealed).
 func (s *Server) appSkips(r *http.Request) func(c ConfigEntry) bool {

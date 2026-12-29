@@ -24,7 +24,9 @@ Each config has:
   config list** is on. A user who is over the limit, expired or disabled gets one config that says so.
 
 Configs Xray cannot open are left out: TUIC, AnyTLS, ShadowTLS, NaiveProxy, Mieru, TrustTunnel, AmneziaWG, the DNS
-tunnels for SlipNet and the Telegram proxy. They stay in the user's other formats.
+tunnels for SlipNet and the Telegram proxy. They stay in the user's other formats. The line that a CDN cannot read
+([CDN.md](CDN.md#what-the-cdn-itself-can-read)) and the emergency config with 🔒 are in it only for apps known to open
+them, as in the list of links.
 
 Where to find it: the **Users** sheet of each user (under the subscription link), and the user page, where
 **v2rayNG · Xray JSON** adds it to v2rayNG in one tap. In v2rayN, add it as a subscription address.
