@@ -23,7 +23,8 @@ export function Facts({ rows }: { rows: { label: string; value: string; ok: bool
 }
 
 /** What an update could close for the people who use this panel today, asked
- *  once: a sentence and two buttons per question, and gone when answered. */
+ *  once: a short question, what it is about and two buttons each, and gone when
+ *  answered. */
 export function PrivacyAsk({ onDone }: { onDone: () => void }) {
   const { t, lang } = useI18n();
   const toast = useToast();
@@ -38,12 +39,16 @@ export function PrivacyAsk({ onDone }: { onDone: () => void }) {
       .catch((e) => toast(e.message, "error"))
       .finally(() => setBusy(""));
   };
+  const words = (part: string, a: Ask) => t((part + a.key) as Key).replace("{names}", a.names.join(listComma(lang)));
   return (
     <section aria-label={t("pvTitle")} className="glass rounded-[20px] border border-udp/40 px-5 py-4 mb-5 space-y-4">
       <h2 className="flex items-center gap-2 text-[14px] font-semibold"><ShieldQuestion className="size-4 text-udp" />{t("pvTitle")}</h2>
       {asks.map((a) => (
-        <div key={a.key} className="space-y-2.5">
-          <p className="text-[13px] leading-6 text-ink2">{t(("pvAsk_" + a.key) as Key).replace("{names}", a.names.join(listComma(lang)))}</p>
+        <div key={a.key} className="space-y-2.5 border-t border-hair pt-4">
+          <div>
+            <p className="text-[13.5px] leading-6 font-medium">{words("pvAsk_", a)}</p>
+            <p className="text-[12.5px] leading-6 text-ink3 max-w-[92ch]">{words("pvWhy_", a)}</p>
+          </div>
           <div className="flex flex-wrap gap-2">
             <Button variant="primary" disabled={!!busy} onClick={() => answer(a.key, true)}>{t(("pvYes_" + a.key) as Key)}</Button>
             <Button disabled={!!busy} onClick={() => answer(a.key, false)}>{t(("pvNo_" + a.key) as Key)}</Button>
