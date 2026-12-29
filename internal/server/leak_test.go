@@ -177,7 +177,7 @@ func TestClashAsksForeignNamesThroughTheVPN(t *testing.T) {
 	readers := map[string]string{
 		"clash.meta": "mihomo", "mihomo/1.19.26": "mihomo", "clash-verge/v2.2.3": "mihomo", "FlClash/v0.8.80 clash-verge Platform/android": "mihomo",
 		"ClashMetaForAndroid/2.11.6.Meta": "mihomo", "mihomo.party/v1.8.0 (clash.meta)": "mihomo", "ClashX Meta/v1.4.10": "mihomo",
-		"Stash/3.1.0 Clash/1.11.0": "stash",
+		"Stash/3.6.0 Clash/1.9.0": "stash", "Stash/3.7.1 Clash/1.9.0": "stash", "Stash/4.3.0 Clash/1.9.0": "stash", "Stash/5.1.0 Clash/1.9.0": "stash",
 	}
 	const group = "🚀 Dunvex"
 	for ua, core := range readers {
@@ -219,12 +219,20 @@ func TestClashAsksForeignNamesThroughTheVPN(t *testing.T) {
 }
 
 // A Clash that routes no DNS keeps the resolvers it could reach until now, and
-// looks no foreign name up on its way through the rules.
+// looks no foreign name up on its way through the rules. Stash is one of them
+// before iOS 3.6 and macOS 4.3 (the Mac went from 3.2 to 4.0): it would send
+// its questions by the rules, the one for the server's own name with them.
 func TestOldClashStillResolves(t *testing.T) {
 	srv, users := leakServer(t)
-	for _, ua := range []string{"ClashX/1.118.0", "ClashforWindows/0.20.39", "mihomo/1.18.1", "clash.meta/v1.16.0", "clash-verge/v1.3.8", "ClashMetaForAndroid/2.10.1.Meta", ""} {
+	for _, ua := range []string{"ClashX/1.118.0", "ClashforWindows/0.20.39", "mihomo/1.18.1", "clash.meta/v1.16.0", "clash-verge/v1.3.8", "ClashMetaForAndroid/2.10.1.Meta", "",
+		"Stash/2.7.1 Clash/1.11.0", "Stash/3.1.1 Clash/1.9.0", "Stash/3.5.2 Clash/1.9.0", "Stash/4.0.0 Clash/1.9.0", "Stash/4.2.1 Clash/1.9.0", "Stash", "Stash/beta Clash/1.9.0"} {
 		for cc, u := range users {
 			v := readClash(t, "old", string(srv.clashProfile(reqAs(ua), u, time.Now().Unix())))
+			for _, k := range []string{"follow-rule", "respect-rules", "proxy-server-nameserver"} {
+				if len(v.dns[k]) > 0 {
+					t.Errorf("%q in %s: %s, which it has only half of", ua, cc, k)
+				}
+			}
 			if _, looked := v.route("www.youtube.com"); looked {
 				t.Errorf("%q in %s: a foreign name is looked up for a rule", ua, cc)
 			}

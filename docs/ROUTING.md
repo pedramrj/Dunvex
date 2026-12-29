@@ -50,8 +50,9 @@ own per-country bypass setting (Hiddify's region, for example).
 
 - **Port 53 is caught** in the sing-box and Xray JSON profiles: a program that asks another resolver, the home router's
   for example, is answered by the profile, through the VPN.
-- **Clash apps from before spring 2025** cannot send their questions through the VPN. They ask 1.1.1.1 and 8.8.8.8 over
-  HTTPS outside it: the internet provider sees no names, only that these two are asked.
+- **Clash apps from before spring 2025**, and Stash before 3.6 (iPhone) or 4.3 (Mac), cannot send their questions
+  through the VPN and still find the server. They ask 1.1.1.1 and 8.8.8.8 over HTTPS outside it: the internet provider
+  sees no names, only that these two are asked.
 - **The server's own name** has to be found before there is a VPN, so the phone's own DNS sees it. With the server's IP
   as its address (Settings › Server) there is no name to look up. An `.ovpn` file always tries the IP first.
 - **Apps that only take links** use the DNS set in the app itself.

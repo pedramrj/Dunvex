@@ -176,7 +176,15 @@ var mihomoDNS = []struct{ app, version string }{
 func clashCore(r *http.Request) int {
 	ua := strings.ToLower(r.UserAgent())
 	if strings.Contains(ua, "stash") {
-		return clashStash
+		// one that asks by the rules but has no proxy-server-nameserver would ask
+		// for the server's own name through the server. It is there from iOS 3.6
+		// and macOS 4.3 on, and the Mac went from 3.2 to 4.0: what lies between 4.0
+		// and 4.3 is a Mac without it (stash.wiki, DNS server and release notes)
+		v := uaVersion(ua, "stash/")
+		if compareVersions(v, "3.6.0") >= 0 && compareVersions(v, "4.0.0") < 0 || compareVersions(v, "4.3.0") >= 0 {
+			return clashStash
+		}
+		return clashOld
 	}
 	for _, m := range mihomoDNS {
 		if v := uaVersion(ua, m.app); v != "" {
