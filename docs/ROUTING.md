@@ -101,10 +101,10 @@ inside Dunvex, on loopback, and it asks 1.1.1.1 and 8.8.8.8 over HTTPS. The comp
 no names in its own DNS. It still sees which addresses the server connects to.
 
 - **A DNS that you may have chosen on purpose stays in use.** By itself the server asks over HTTPS only where its DNS is
-  an ordinary one: handed out by the data centre's network, at a private or link-local address, or on Dunvex's list of
-  open resolvers and hosting companies ([internal/resolver/ordinary.go](../internal/resolver/ordinary.go)). A resolver
-  on the server itself (AdGuard Home for example), a DNS that opens sites closed to your country, one that leaves sites
-  out, and every other address stay.
+  an ordinary one: handed out by the data centre's network, at a private or link-local address inside that network, or on
+  Dunvex's list of open resolvers and hosting companies ([internal/resolver/ordinary.go](../internal/resolver/ordinary.go)).
+  A resolver on the server itself (AdGuard Home for example), in a container on it or at the other end of a tunnel, a DNS
+  that opens sites closed to your country, one that leaves sites out, and every other address stay.
 - **The switch** *Look up site names with encryption* on the Routing page goes for every server at once and works in
   every case: on, names are asked over HTTPS, off, the server's own DNS is asked. Until you touch it, each server
   decides by itself, and the page names the ones that keep their own DNS, with its addresses.
@@ -115,6 +115,8 @@ no names in its own DNS. It still sees which addresses the server connects to.
   break does not count. The service's log says so once, and HTTPS is tried again every five minutes.
 - **A name that HTTPS answers with an error** (a site whose own DNS servers fail or whose DNSSEC is broken) is asked
   from the system's resolver too, so a site that opened before still opens.
+- **A server that gets IPv6 later**: Xray looks only once, when it starts, which of IPv4 and IPv6 the server has. Restart
+  it after adding IPv6, so that sites with an IPv6 address only open too.
 - **Names of the server itself** (those in `/etc/hosts`, a name without a dot, `.local`, `.lan`, `.internal`) always
   go to the system.
 

@@ -56,12 +56,20 @@ type certJob struct {
 // setDomain saves the domain and email the panel sent and gets a certificate
 // when the node has none for it.
 func (a *Agent) setDomain(domain, email string) {
+	if a.St.GetSetting(keyDomain, "") != domain && a.Env != nil && a.Env().SelfSigned {
+		a.notePinned() // the new name may have a good certificate at once, from an earlier time
+	}
 	if a.St.GetSetting(keyDomain, "") != domain || a.St.GetSetting(keyACME, "") != email {
 		a.St.SetSetting(keyDomain, domain)
 		a.St.SetSetting(keyACME, email)
 		a.St.SetSetting(keyCertErr, "")
 	}
 	a.ensureCert(false)
+}
+
+// notePinned remembers that until now links pinned the self-signed certificate.
+func (a *Agent) notePinned() {
+	a.St.SetSetting(keyPinned, strconv.FormatInt(time.Now().Unix(), 10))
 }
 
 // ensureCert gets or renews the certificate in the background. A failure is
@@ -73,7 +81,7 @@ func (a *Agent) ensureCert(force bool) {
 	}
 	cert, _ := tlsmgr.Paths(a.CertDir, domain)
 	if ok, _ := tlsmgr.Valid(cert, domain, 0); !ok {
-		a.St.SetSetting(keyPinned, strconv.FormatInt(time.Now().Unix(), 10)) // until now links pinned the self-signed one
+		a.notePinned()
 	}
 	if ok, _ := tlsmgr.Valid(cert, domain, tlsmgr.RenewBefore); ok && !force {
 		return

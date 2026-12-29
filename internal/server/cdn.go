@@ -190,6 +190,33 @@ func (c cdnLinks) atMirrors(in *store.Inbound, p *protocol.Preset, title string,
 	return out
 }
 
+// unpinAtCDN takes this server's pins from the lines whose TLS a CDN may end:
+// it shows a certificate of its own, which an app that pins this server's would
+// refuse. The owner need not have given any name the CDN's role for that: the
+// protocol's own address for links may lead there, and so may the main domain.
+// So a line that a CDN can carry is pinned only at the server's address and at a
+// name last seen pointing at it. A relay passes the TLS on as it is.
+func (s *Server) unpinAtCDN(items []profileItem) {
+	var dns map[string]*domains.Check
+	for i := range items {
+		it := &items[i]
+		if it.p.Group != "cdn" || !it.env.SelfSigned || it.relay != 0 {
+			continue
+		}
+		if dns == nil {
+			dns = s.state().DNS
+		}
+		at, node := protocol.LinkHost(it.in, it.env), it.in.NodeID
+		ends := straightIn(dns, at, node) != ""
+		if ip := net.ParseIP(at); ip != nil {
+			ends = !cdn.IsCloudflare(ip) && (at == it.env.Host || at == straightIn(dns, it.env.Host, node))
+		}
+		if !ends {
+			it.env.CertKeySHA256, it.env.CertStays = "", false
+		}
+	}
+}
+
 // withParam is a copy of an inbound with one parameter changed.
 func withParam(in *store.Inbound, k string, v any) *store.Inbound {
 	c := *in

@@ -224,6 +224,42 @@ func TestANodesOldCertificateBesideThePublicOne(t *testing.T) {
 	}
 }
 
+// While a node has no domain, profiles pin its self-signed certificate. A domain
+// that comes back with a certificate that is still good must not take the pinned
+// one away: nothing is issued then, and it stays beside the public one all the same.
+func TestADomainThatComesBackLeavesThePinnedCertificate(t *testing.T) {
+	a, _, dir := startNode(t)
+	certDir := filepath.Join(dir, "certs")
+	a.CertDir = certDir
+	a.Env = func() protocol.Env { return EnvFor(a.St, certDir, "203.0.113.9", "") }
+	a.Obtain = func(_, domain, _ string, _ []byte) (string, string, bool, error) {
+		t.Errorf("a certificate for %s was asked for", domain)
+		return "", "", false, os.ErrInvalid
+	}
+	fakeIssue(t, certDir, "vpn.example.com", 90)
+	a.Apply(State{Domain: "vpn.example.com"})
+	if e := a.Env(); e.SelfSigned {
+		t.Fatalf("the public certificate is not in use: %+v", e)
+	}
+	a.St.SetSetting(keyPinned, "") // months go by
+	a.Apply(State{})
+	old := a.Env()
+	if !old.SelfSigned {
+		t.Fatalf("without a domain: %+v", old)
+	}
+	a.Apply(State{Domain: "vpn.example.com"})
+	if e := a.Env(); e.SelfSigned || e.OldCertFile != old.CertFile || e.OldKeyFile != old.KeyFile {
+		t.Errorf("with its domain again: %+v", e)
+	}
+	a.Apply(State{Domain: "vpn.example.com", ACMEEmail: "x@example.com"})
+	pinned := a.St.GetSetting(keyPinned, "")
+	a.St.SetSetting(keyPinned, "1")
+	a.Apply(State{Domain: "vpn.example.com"})
+	if got := a.St.GetSetting(keyPinned, ""); pinned == "" || got != "1" {
+		t.Errorf("noted while the public certificate was in use: %q, before %q", got, pinned)
+	}
+}
+
 // A development build takes any program that its panel sends.
 func TestNodeUpdate(t *testing.T) {
 	a, tok, dir := startNode(t)

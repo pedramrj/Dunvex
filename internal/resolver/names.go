@@ -29,6 +29,7 @@ type Names struct {
 	say   func(format string, a ...any)
 	root  string // the server's files are under it: "", and a test's own folder
 	addrs func() ([]net.Addr, error)
+	from  func(to netip.Addr) netip.Addr // which of the server's addresses leads there
 
 	mu     sync.Mutex
 	s      *Server
@@ -39,7 +40,7 @@ type Names struct {
 
 // New returns the Names of a running server.
 func New(say func(format string, a ...any)) *Names {
-	return &Names{say: say, addrs: net.InterfaceAddrs, leased: map[netip.Addr]bool{}}
+	return &Names{say: say, addrs: net.InterfaceAddrs, from: wayTo, leased: map[netip.Addr]bool{}}
 }
 
 // State is how names are looked up when the owner chose this.
@@ -104,6 +105,20 @@ func (s *Server) listen(taken map[int]bool) (err error) {
 		}
 	}
 	return err
+}
+
+// wayTo is the address of this server from which it reaches another; none when
+// there is no way. Nothing is sent.
+func wayTo(ip netip.Addr) netip.Addr {
+	if !ip.IsValid() {
+		return netip.Addr{}
+	}
+	c, err := net.DialUDP("udp", nil, net.UDPAddrFromAddrPort(netip.AddrPortFrom(ip, 53)))
+	if err != nil {
+		return netip.Addr{}
+	}
+	defer c.Close()
+	return c.LocalAddr().(*net.UDPAddr).AddrPort().Addr().Unmap()
 }
 
 func read(p string) string { b, _ := os.ReadFile(p); return string(b) }
