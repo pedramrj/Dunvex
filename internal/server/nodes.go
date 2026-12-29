@@ -451,7 +451,9 @@ func (s *Server) envFor(in *store.Inbound, local protocol.Env, nodes map[int64]*
 	}
 	if !n.RealCert {
 		e.SelfSigned, e.CertSHA256, e.CertKeySHA256 = true, n.CertSHA256, n.CertKeySHA256
-		e.CertStays = n.Domain == "" // with a domain it gets a public one
+		// with a domain it gets a public one. A node that does not tell its key is
+		// not updated yet, and would keep neither the old one nor its key then
+		e.CertStays = n.Domain == "" && n.CertKeySHA256 != ""
 	}
 	return e
 }

@@ -375,17 +375,107 @@ func TestANodesPinReachesTheProfile(t *testing.T) {
 }
 
 // A node's certificate is the panel's own to follow: its hash is for every app
-// only while the node has no domain to get a public one for.
+// only while the node has no domain to get a public one for. One that does not
+// tell its key is not updated yet: it would show nothing but the public one, and
+// make that for another key.
 func TestANodesHashEndsWithItsCertificate(t *testing.T) {
 	srv := &Server{}
 	for _, n := range []*store.Node{
 		{ID: 7, Address: "203.0.113.20", CertSHA256: "ab", CertKeySHA256: "k"},
+		{ID: 7, Address: "203.0.113.20", CertSHA256: "ab"},
 		{ID: 7, Address: "203.0.113.20", CertSHA256: "ab", CertKeySHA256: "k", Domain: "de.example.com"},
 		{ID: 7, Address: "203.0.113.20", Domain: "de.example.com", RealCert: true},
 	} {
 		e := srv.envFor(&store.Inbound{NodeID: 7}, protocol.Env{CertStays: true}, map[int64]*store.Node{7: n})
-		if e.CertStays != (n.Domain == "") || e.SelfSigned == n.RealCert || e.CertSHA256 != n.CertSHA256 || e.CertKeySHA256 != n.CertKeySHA256 {
+		if e.CertStays != (n.Domain == "" && n.CertKeySHA256 != "") || e.SelfSigned == n.RealCert || e.CertSHA256 != n.CertSHA256 || e.CertKeySHA256 != n.CertKeySHA256 {
 			t.Errorf("domain %q, public certificate %v: %+v", n.Domain, n.RealCert, e)
+		}
+	}
+}
+
+// A CDN shows a certificate of its own. A line that a CDN can carry is pinned
+// only where its connection is known to end at this server; everywhere else it
+// stays as it was before profiles pinned anything, whoever set the CDN up and how.
+func TestNoPinWhereACDNMayAnswer(t *testing.T) {
+	const ip, vpn, key = "203.0.113.10", "vpn.example.com", "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc="
+	at := func(points, ip string) *domains.Check {
+		return &domains.Check{Points: points, A: []domains.Addr{{IP: ip, Here: points == "here"}}}
+	}
+	for what, c := range map[string]struct {
+		host    string // the address for links; "": the main domain
+		points  string // where the last check saw the name pointing ("": not checked)
+		preset  string
+		address string      // the protocol's own address in links
+		node    *store.Node // the server it runs on (nil: the panel's)
+		relay   bool        // users reach it through a relay only
+		singbox bool        // pinned in the sing-box profile
+		clash   bool        // and in Clash's
+	}{
+		"straight to the server's address":              {host: ip, preset: "vless-ws-tls", singbox: true, clash: true},
+		"the same address, written into the protocol":   {host: ip, preset: "vless-ws-tls", address: ip, singbox: true, clash: true},
+		"an address of the CDN":                         {host: ip, preset: "vless-ws-tls", address: "104.16.9.9"},
+		"an address of the CDN for all links":           {host: "104.16.9.9", preset: "vless-ws-tls"},
+		"a name of the CDN":                             {host: ip, preset: "trojan-ws-tls", address: "cdn.example.com"},
+		"the main domain, which points here":            {points: "here", preset: "vless-ws-tls", singbox: true},
+		"the server's address beside the main domain":   {points: "here", preset: "vless-ws-tls", address: ip, singbox: true},
+		"the main domain behind the CDN":                {points: "cloudflare", preset: "vless-ws-tls"},
+		"the main domain at a server that passes it on": {points: "elsewhere", preset: "vmess-ws-tls"},
+		"the main domain before its first check":        {preset: "vless-ws-tls"},
+		"a name that is on no list":                     {host: "links.example.com", preset: "vless-ws-tls"},
+		"no CDN carries it":                             {host: ip, preset: "tuic", address: "198.51.100.7", singbox: true, clash: true},
+		"a node's address":                              {host: ip, preset: "vless-ws-tls", node: &store.Node{Address: "203.0.113.20"}, singbox: true, clash: true},
+		"a node's name, which points at it":             {host: ip, points: "here", preset: "vless-ws-tls", node: &store.Node{Address: "de.example.com"}, singbox: true, clash: true},
+		"a node's name behind the CDN":                  {host: ip, points: "cloudflare", preset: "vless-ws-tls", node: &store.Node{Address: "de.example.com"}},
+		"an address of the CDN before a node":           {host: ip, preset: "vless-ws-tls", node: &store.Node{Address: "203.0.113.20"}, address: "104.16.9.9"},
+		"a relay, which passes it on as it is":          {points: "cloudflare", preset: "vless-ws-tls", relay: true, singbox: true},
+	} {
+		srv, users := leakServer(t)
+		srv.dom.noKick = true
+		srv.St.SetSetting("host", c.host)
+		if c.host == "" {
+			if _, err := domains.Save(srv.St, domains.List{Domains: []domains.Domain{{Name: vpn, Role: domains.Direct, Configs: true}}}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		name, own := vpn, int64(0)
+		if c.node != nil {
+			c.node.Name, c.node.Enabled, c.node.CertSHA256, c.node.CertKeySHA256 = "de", true, strings.Repeat("cd", 32), key
+			if err := srv.St.CreateNode(c.node); err != nil {
+				t.Fatal(err)
+			}
+			if err := srv.St.UpdateNode(c.node); err != nil {
+				t.Fatal(err)
+			}
+			name, own = "node:"+c.node.Address, c.node.ID
+		}
+		if c.relay {
+			if err := srv.St.CreateNode(&store.Node{Name: "iran", Address: "198.51.100.7", AgentPort: 2096, Enabled: true, Role: store.RoleRelay, RelayMode: store.RelayForward, RelayOnly: true}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if c.points != "" {
+			srv.editState(func(st *domState) { st.DNS[name] = at(c.points, ip) })
+		}
+		p := protocol.Get(c.preset)
+		params := map[string]any{}
+		if c.address != "" {
+			params["address"] = c.address
+		}
+		if err := srv.St.CreateInbound(&store.Inbound{NodeID: own, Preset: p.ID, Port: 4443, Enabled: true, Params: protocol.Defaults(p, params, "")}); err != nil {
+			t.Fatal(err)
+		}
+		now := time.Now().Unix()
+		var flat bytes.Buffer
+		if err := json.Compact(&flat, srv.singboxProfile(reqAs("SFA/1.14.0 (Build 1; sing-box 1.14.0)"), users["IR"], now)); err != nil {
+			t.Fatal(err)
+		}
+		pinned, open := strings.Contains(flat.String(), `"certificate_public_key_sha256"`), strings.Contains(flat.String(), `"insecure":true`)
+		if pinned != c.singbox || open == c.singbox {
+			t.Errorf("%s: sing-box: pinned %v, unchecked %v, want pinned %v", what, pinned, open, c.singbox)
+		}
+		clash := string(srv.clashProfile(reqAs("mihomo/1.19.26"), users["IR"], now))
+		if pinned := strings.Contains(clash, `"fingerprint":`); pinned != c.clash || !strings.Contains(clash, `"skip-cert-verify":true`) {
+			t.Errorf("%s: Clash: pinned %v, want %v", what, pinned, c.clash)
 		}
 	}
 }

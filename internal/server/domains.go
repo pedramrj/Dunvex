@@ -251,11 +251,15 @@ type cfView struct {
 // server itself (node: that one, 0: this one). "": not known, or something else
 // answers there: a CDN, or a server that passes the traffic on.
 func (s *Server) straightIP(name string, node int64) string {
+	return straightIn(s.state().DNS, name, node)
+}
+
+func straightIn(checks map[string]*domains.Check, name string, node int64) string {
 	key := domains.Normalize(name)
 	if node != 0 {
 		key = "node:" + key
 	}
-	if c := s.state().DNS[key]; c != nil && c.Points == "here" {
+	if c := checks[key]; c != nil && c.Points == "here" {
 		for _, a := range c.A {
 			if a.Here {
 				return a.IP

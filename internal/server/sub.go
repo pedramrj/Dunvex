@@ -284,6 +284,7 @@ func (s *Server) items(u *store.User) []profileItem {
 			}
 		}
 	}
+	s.unpinAtCDN(out)
 	return s.entryItems(u, out) // entries.go
 }
 
