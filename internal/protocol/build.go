@@ -28,7 +28,8 @@ type Env struct {
 	CertKeySHA256 string
 	// OldCertFile and OldKeyFile are the certificate that links pinned until
 	// lately. It stays beside its successor, for connections that do not ask
-	// for the new one's name, until the apps had time to update.
+	// for the new one's name, until the apps had time to update; "" where new
+	// links would be shown it too (tlsmgr.Beside).
 	OldCertFile, OldKeyFile string
 	Fragment                *Fragment // TLS fragment for the apps (links, Xray JSON, sing-box); nil = off
 	Mux                     *Mux      // multiplexing (Xray JSON, and sing-box's on this server's sing-box protocols); nil = off
@@ -257,7 +258,7 @@ func XrayInbound(p *Preset, in *store.Inbound, users []*store.User, env Env) (ob
 		}
 		certs := []obj{{"certificateFile": env.CertFile, "keyFile": env.KeyFile}}
 		if env.OldCertFile != "" {
-			// Xray takes the one whose name is asked for, and the first when none is
+			// Xray takes the first whose name is asked for, and the first of all when none is
 			certs = append([]obj{{"certificateFile": env.OldCertFile, "keyFile": env.OldKeyFile}}, certs...)
 		}
 		t := obj{"certificates": certs}

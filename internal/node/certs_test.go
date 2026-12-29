@@ -14,6 +14,7 @@ import (
 	"math/big"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -118,6 +119,31 @@ func TestNodeCertificate(t *testing.T) {
 	a.Apply(State{})
 	if e := a.Env(); !e.SelfSigned || e.Domain != "" || a.Status().RealCert {
 		t.Fatalf("domain removed: %+v", e)
+	}
+}
+
+// A node's old certificate stays beside the public one for the links that pin
+// it, but not when the server was set up with the name it has now: one name on
+// both would show the old one to links that check the new one.
+func TestANodesOldCertificateBesideThePublicOne(t *testing.T) {
+	a, _, _ := startNode(t)
+	for host, stays := range map[string]bool{"203.0.113.9": true, "first.example.com": true, "vpn.example.com": false} {
+		certDir := filepath.Join(t.TempDir(), "certs")
+		a.St.SetSetting(keyDomain, "")
+		old := EnvFor(a.St, certDir, host, "")
+		if !old.SelfSigned || old.CertFile == "" {
+			t.Fatalf("%s: at first %+v", host, old)
+		}
+		a.St.SetSetting(keyDomain, "vpn.example.com")
+		a.St.SetSetting(keyPinned, strconv.FormatInt(time.Now().Unix(), 10))
+		fakeIssue(t, certDir, "vpn.example.com", 90)
+		e := EnvFor(a.St, certDir, host, "")
+		if e.SelfSigned || e.CertFile == old.CertFile {
+			t.Fatalf("%s: the public certificate is not in use: %+v", host, e)
+		}
+		if got := e.OldCertFile == old.CertFile && e.OldKeyFile == old.KeyFile; got != stays {
+			t.Errorf("set up with %s: the old certificate stays %v, want %v", host, got, stays)
+		}
 	}
 }
 

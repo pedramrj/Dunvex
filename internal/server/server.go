@@ -150,14 +150,7 @@ func normPath(p string) string {
 
 // Env returns the protocol environment derived from settings.
 func (s *Server) Env() protocol.Env {
-	domain := strings.TrimSpace(s.St.GetSetting("domain", ""))
-	host := strings.TrimSpace(s.St.GetSetting("host", ""))
-	if host == "" {
-		host = domain
-	}
-	if host == "" {
-		host = s.Sys.PublicIP()
-	}
+	domain, host := s.names()
 	if host == "" {
 		host = "127.0.0.1"
 	}
@@ -166,7 +159,7 @@ func (s *Server) Env() protocol.Env {
 	if env.SelfSigned && env.CertFile != "" {
 		env.CertSHA256, env.CertKeySHA256 = util.CertSHA256(env.CertFile), util.CertKeySHA256(env.CertFile)
 	} else if env.CertFile != "" {
-		env.OldCertFile, env.OldKeyFile = util.PinnedLately(s.CertDir(), s.St.GetSetting(certPinnedAt, ""))
+		env.OldCertFile, env.OldKeyFile = s.oldCert(env.CertFile, domain, host)
 	}
 	env.Fragment = s.fragment()
 	env.Mux, env.Noise, env.ECH = s.mux(), s.noise(), s.ownECH()
@@ -204,19 +197,47 @@ func (s *Server) certFiles(domain, host string) (cert, key string, selfSigned bo
 	return "", "", false
 }
 
-// CertPaths are the panel's certificate files now (they move when the
-// Domains page issues a certificate).
-func (s *Server) CertPaths() (cert, key string) {
-	domain := strings.TrimSpace(s.St.GetSetting("domain", ""))
-	host := strings.TrimSpace(s.St.GetSetting("host", ""))
+// names are the server's domain ("": none) and the address links use.
+func (s *Server) names() (domain, host string) {
+	domain = strings.TrimSpace(s.St.GetSetting("domain", ""))
+	host = strings.TrimSpace(s.St.GetSetting("host", ""))
 	if host == "" {
 		host = domain
 	}
 	if host == "" && s.Sys != nil {
 		host = s.Sys.PublicIP()
 	}
+	return domain, host
+}
+
+// CertPaths are the panel's certificate files now (they move when the
+// Domains page issues a certificate).
+func (s *Server) CertPaths() (cert, key string) {
+	domain, host := s.names()
 	cert, key, _ = s.certFiles(domain, host)
 	return cert, key
+}
+
+// oldCert is the certificate that links pinned until lately, while it stays
+// beside certFile (tlsmgr.Beside).
+func (s *Server) oldCert(certFile, domain, host string) (cert, key string) {
+	name := domain // what links ask for
+	if name == "" {
+		name = host
+	}
+	return tlsmgr.Beside(s.CertDir(), s.St.GetSetting(certPinnedAt, ""), certFile, name)
+}
+
+// PanelCert is the certificate on the panel's HTTPS port, which carries lines
+// too: it is read again when the files change, so a renewal needs no restart,
+// it follows the one the Domains page issues at another place, and the old one
+// stays beside it as it does on the lines' own ports.
+func (s *Server) PanelCert() *tlsmgr.Reloader {
+	cert, key := s.CertPaths()
+	return &tlsmgr.Reloader{Cert: cert, Key: key, Paths: s.CertPaths, Old: func(certFile string) (string, string) {
+		domain, host := s.names()
+		return s.oldCert(certFile, domain, host)
+	}}
 }
 
 // Fragment settings (see protocol.Fragment).

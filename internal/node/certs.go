@@ -33,7 +33,7 @@ func EnvFor(st *store.Store, certDir, host, listen string) protocol.Env {
 		cert, key := tlsmgr.Paths(certDir, e.Domain)
 		if ok, _ := tlsmgr.Valid(cert, e.Domain, 0); ok && util.FileExists(key) {
 			e.CertFile, e.KeyFile = cert, key
-			e.OldCertFile, e.OldKeyFile = util.PinnedLately(certDir, st.GetSetting(keyPinned, ""))
+			e.OldCertFile, e.OldKeyFile = tlsmgr.Beside(certDir, st.GetSetting(keyPinned, ""), cert, e.Domain)
 			return e
 		}
 	}

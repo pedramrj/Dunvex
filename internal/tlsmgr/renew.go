@@ -62,15 +62,17 @@ type Reloader struct {
 	// Paths, when set, says where the files are now (the Domains page may
 	// move the certificate); Cert and Key are then ignored.
 	Paths func() (cert, key string)
+	// Old, when set, says where the certificate is that links pinned until
+	// lately ("": none stays beside certFile, see Beside). Who asks for no name,
+	// or for one this certificate is not for, is shown that one.
+	Old func(certFile string) (cert, key string)
 
-	mu   sync.Mutex
-	mod  time.Time
-	from string
-	have *tls.Certificate
+	mu       sync.Mutex
+	now, old loaded
 }
 
 // GetCertificate is for tls.Config.
-func (r *Reloader) GetCertificate(*tls.ClientHelloInfo) (*tls.Certificate, error) {
+func (r *Reloader) GetCertificate(hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	certPath, keyPath := r.Cert, r.Key
@@ -79,24 +81,45 @@ func (r *Reloader) GetCertificate(*tls.ClientHelloInfo) (*tls.Certificate, error
 			certPath, keyPath = c, k
 		}
 	}
+	c, err := r.now.read(certPath, keyPath)
+	if err != nil || r.Old == nil || covers(c.Leaf, hello.ServerName) {
+		return c, err
+	}
+	if oldCert, oldKey := r.Old(certPath); oldCert != "" {
+		if old, err := r.old.read(oldCert, oldKey); err == nil {
+			return old, nil
+		}
+	}
+	return c, nil
+}
+
+// loaded is a certificate as it was read last.
+type loaded struct {
+	from string
+	mod  time.Time
+	have *tls.Certificate
+}
+
+// read reads the certificate when its file changed.
+func (l *loaded) read(certPath, keyPath string) (*tls.Certificate, error) {
 	fi, err := os.Stat(certPath)
 	if err != nil {
-		if r.have != nil {
-			return r.have, nil
+		if l.have != nil {
+			return l.have, nil
 		}
 		return nil, err
 	}
-	if r.have == nil || !fi.ModTime().Equal(r.mod) || r.from != certPath {
+	if l.have == nil || !fi.ModTime().Equal(l.mod) || l.from != certPath {
 		c, err := tls.LoadX509KeyPair(certPath, keyPath)
 		if err != nil {
-			if r.have != nil {
-				return r.have, nil // a half-written renewal: keep serving the old one
+			if l.have != nil {
+				return l.have, nil // a half-written renewal: keep serving the old one
 			}
 			return nil, err
 		}
-		r.have, r.mod, r.from = &c, fi.ModTime(), certPath
+		l.have, l.mod, l.from = &c, fi.ModTime(), certPath
 	}
-	return r.have, nil
+	return l.have, nil
 }
 
 // Explain turns an issuance error into a hint for the owner.

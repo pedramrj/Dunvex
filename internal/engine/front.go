@@ -87,6 +87,7 @@ func (m *Manager) applyFront(b built, ierrs map[int64]string) {
 		shared = m.SharedPort()
 	}
 	env := m.Env()
+	m.Front.SetOld(env.OldCertFile, env.OldKeyFile)
 	for port, err := range m.Front.Apply(b.fronts, shared, env.CertFile, env.KeyFile) {
 		for _, id := range b.frontIn[port] {
 			ierrs[id] = fmt.Sprintf("port %d: %v", port, err)

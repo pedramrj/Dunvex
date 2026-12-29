@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/pedramrj/dunvex/internal/cdn"
+	"github.com/pedramrj/dunvex/internal/tlsmgr"
 )
 
 // Route sends requests under Path to Addr.
@@ -38,6 +39,8 @@ type Server struct {
 	// fallback answers what is for no protocol on a port of its own (the
 	// old links of another panel that came to the same port); nil = not found
 	fallback func(w http.ResponseWriter, r *http.Request, port int)
+
+	old [2]string // the certificate links pinned until lately, and its key
 }
 
 // SetFallback sets what answers a request for no protocol on a shared port of its own.
@@ -86,13 +89,32 @@ func (s *Server) Apply(routes map[int][]Route, panelPort int, certFile, keyFile 
 			errs[port] = err
 			continue
 		}
-		rl := &reloader{cert: certFile, key: keyFile}
 		srv := &http.Server{Handler: s.portHandler(port), ReadHeaderTimeout: 15 * time.Second, IdleTimeout: 120 * time.Second,
-			TLSConfig: &tls.Config{GetCertificate: rl.get, NextProtos: []string{"h2", "http/1.1"}}}
+			TLSConfig: s.tlsConfig(certFile, keyFile)}
 		s.lns[port] = &listener{srv: srv, keys: keys}
 		go srv.ServeTLS(ln, "", "")
 	}
 	return errs
+}
+
+func (s *Server) tlsConfig(certFile, keyFile string) *tls.Config {
+	rl := &tlsmgr.Reloader{Cert: certFile, Key: keyFile, Old: func(string) (string, string) { return s.Old() }}
+	return &tls.Config{GetCertificate: rl.GetCertificate, NextProtos: []string{"h2", "http/1.1"}}
+}
+
+// SetOld says where the certificate is that links pinned until lately, "" when
+// none stays beside the one of now (tlsmgr.Beside). The listeners stay open.
+func (s *Server) SetOld(certFile, keyFile string) {
+	s.mu.Lock()
+	s.old = [2]string{certFile, keyFile}
+	s.mu.Unlock()
+}
+
+// Old is the certificate SetOld named.
+func (s *Server) Old() (certFile, keyFile string) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.old[0], s.old[1]
 }
 
 // Close stops every listener.
@@ -207,29 +229,4 @@ func clientIP(r *http.Request) string {
 		}
 	}
 	return host
-}
-
-// reloader reads the certificate again when its files change.
-type reloader struct {
-	cert, key string
-	mu        sync.Mutex
-	c         *tls.Certificate
-	at        time.Time
-}
-
-func (r *reloader) get(*tls.ClientHelloInfo) (*tls.Certificate, error) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if r.c != nil && time.Since(r.at) < time.Minute {
-		return r.c, nil
-	}
-	c, err := tls.LoadX509KeyPair(r.cert, r.key)
-	if err != nil {
-		if r.c != nil {
-			return r.c, nil
-		}
-		return nil, err
-	}
-	r.c, r.at = &c, time.Now()
-	return r.c, nil
 }

@@ -123,14 +123,9 @@ func TestTheOldCertificateStaysAMonth(t *testing.T) {
 		}
 		openWithCore(t, "xray", map[string]any{"inbounds": []any{ib}, "outbounds": []any{map[string]any{"protocol": "freedom"}}}, in.Port)
 		for name, want := range map[string]string{"": old.CertFile, "vpn.dunvex.invalid": cert} {
-			c, err := tls.Dial("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(in.Port)), &tls.Config{ServerName: name, InsecureSkipVerify: true, NextProtos: []string{"http/1.1"}})
-			if err != nil {
-				t.Fatal(err)
-			}
-			if got := c.ConnectionState().PeerCertificates[0]; !got.Equal(leafOf(t, want)) {
+			if got := shownBy(t, in.Port, name); !got.Equal(leafOf(t, want)) {
 				t.Errorf("asked for %q, Xray showed the certificate of %q", name, got.Subject.CommonName)
 			}
-			c.Close()
 		}
 	}
 
@@ -138,6 +133,148 @@ func TestTheOldCertificateStaysAMonth(t *testing.T) {
 	if env := srv.Env(); env.OldCertFile != "" {
 		t.Error("the old certificate is still shown after a month")
 	}
+}
+
+// shownBy is the certificate a TLS port on loopback shows to who asks for name.
+func shownBy(t *testing.T, port int, name string) *x509.Certificate {
+	t.Helper()
+	c, err := tls.Dial("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)), &tls.Config{ServerName: name, InsecureSkipVerify: true, NextProtos: []string{"http/1.1"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	return c.ConnectionState().PeerCertificates[0]
+}
+
+// New links check the new certificate and pin nothing, so nobody who asks for
+// it may be shown the old one. A connection to an IP address asks for no name,
+// and one name can be on both: then the old one goes at once. The panel's own
+// port, which carries lines too, shows the same as Xray does.
+func TestTheOldCertificateNeverHidesTheNewOne(t *testing.T) {
+	const ip, vpn, first = "203.0.113.10", "vpn.dunvex.invalid", "first.dunvex.invalid"
+	for what, c := range map[string]struct {
+		host, domain string   // what the server is set up with, and the name it gets later
+		names        []string // what the public certificate is for
+		stays        bool
+	}{
+		"a certificate for the IP address": {ip, "", []string{ip}, false},
+		"the name it was set up with":      {vpn, vpn, []string{vpn}, false},
+		"the first name is one of several": {first, vpn, []string{vpn, first}, false},
+		"one for every name":               {first, vpn, []string{"*.dunvex.invalid"}, false},
+		"set up with its IP address":       {ip, vpn, []string{vpn}, true},
+		"set up with another name":         {first, vpn, []string{vpn}, true},
+	} {
+		t.Run(what, func(t *testing.T) {
+			dir := t.TempDir()
+			st, err := store.Open(pgtest.DSN(t))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer st.Close()
+			st.SetSetting("host", c.host)
+			srv := &Server{Home: dir, Version: "test", St: st, Sys: sysinfo.NewOfflineSampler()}
+			srv.dom.noKick = true
+			panel := srv.PanelCert()
+			show := func(name string) *x509.Certificate {
+				t.Helper()
+				got, err := panel.GetCertificate(&tls.ClientHelloInfo{ServerName: name})
+				if err != nil {
+					t.Fatal(err)
+				}
+				return got.Leaf
+			}
+			old := leafOf(t, srv.Env().CertFile)
+			srv.notePinned()
+			if !show("").Equal(old) {
+				t.Fatal("at first the panel shows another certificate than its own")
+			}
+
+			list := domains.List{IPCert: c.domain == ""}
+			if c.domain != "" {
+				list.Domains = []domains.Domain{{Name: c.domain, Role: domains.Direct, Cert: true, Configs: true}}
+			}
+			domains.Save(st, list)
+			cert, key := newTestCA(t).issue(t, filepath.Join(dir, "issued"), c.names, time.Now().Add(-time.Hour), time.Now().Add(6*24*time.Hour))
+			for k, v := range map[string]string{"cert_mode": "acme", "cert_file": cert, "key_file": key} {
+				st.SetSetting(k, v)
+			}
+			env := srv.Env()
+			if env.SelfSigned || env.CertFile != cert {
+				t.Fatalf("the public certificate is not in use: %+v", env)
+			}
+			if got := env.OldCertFile != ""; got != c.stays {
+				t.Errorf("the old certificate stays: %v, want %v", got, c.stays)
+			}
+
+			// who asks for which name, and whether the new one is what they check
+			asks := map[string]bool{"": !c.stays, "neither.example": !c.stays}
+			for _, n := range c.names {
+				if asks[strings.Replace(n, "*", "any", 1)] = true; n == ip {
+					delete(asks, n) // nobody can ask for an address
+				}
+			}
+			for name, isNew := range asks {
+				want := old
+				if isNew {
+					want = leafOf(t, cert)
+				}
+				if !show(name).Equal(want) {
+					t.Errorf("asked for %q, the panel's port shows the other certificate", name)
+				}
+			}
+			if os.Getenv("DUNVEX_TEST_BIN") == "" {
+				return
+			}
+			p := protocol.Get("trojan-tls")
+			in := &store.Inbound{ID: 1, Preset: p.ID, Port: testPort(t), Enabled: true, Params: protocol.Defaults(p, nil, c.domain)}
+			env.Listen = "127.0.0.1"
+			ib, err := protocol.XrayInbound(p, in, []*store.User{{ID: 1, Name: "ali", Password: "pw", Enabled: true}}, env)
+			if err != nil {
+				t.Fatal(err)
+			}
+			openWithCore(t, "xray", map[string]any{"inbounds": []any{ib}, "outbounds": []any{map[string]any{"protocol": "freedom"}}}, in.Port)
+			for name, isNew := range asks {
+				if got := shownBy(t, in.Port, name); got.Equal(old) == isNew {
+					t.Errorf("asked for %q, Xray showed the certificate of %q", name, got.Subject.CommonName)
+				}
+			}
+		})
+	}
+}
+
+// The new certificate keeps the key that sing-box profiles pin for as long as
+// they may still pin it, also where the old certificate itself had to go, and
+// also when a certificate for an IP address is renewed every few days.
+func TestTheKeyStaysAsLongAsItIsPinned(t *testing.T) {
+	dir := t.TempDir()
+	st, err := store.Open(pgtest.DSN(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	st.SetSetting("host", "203.0.113.10")
+	srv := &Server{Home: dir, Version: "test", St: st, Sys: sysinfo.NewOfflineSampler()}
+	srv.dom.noKick = true
+	is := func(what, file string) {
+		t.Helper()
+		want := []byte(nil)
+		if file != "" {
+			want, _ = os.ReadFile(file)
+		}
+		if got := srv.keyToKeep(); !bytes.Equal(got, want) {
+			t.Errorf("%s: another key", what)
+		}
+	}
+	is("the first public certificate", srv.Env().KeyFile)
+	srv.notePinned()
+	domains.Save(st, domains.List{IPCert: true})
+	cert, key := newTestCA(t).issue(t, filepath.Join(dir, "issued"), []string{"203.0.113.10"}, time.Now().Add(-time.Hour), time.Now().Add(6*24*time.Hour))
+	for k, v := range map[string]string{"cert_mode": "acme", "cert_file": cert, "key_file": key} {
+		st.SetSetting(k, v)
+	}
+	is("its renewal", key)
+	st.SetSetting(certPinnedAt, strconv.FormatInt(time.Now().Add(-31*24*time.Hour).Unix(), 10))
+	is("a renewal after a month", "")
 }
 
 // What a node reports of its certificate's key reaches the sing-box profile;

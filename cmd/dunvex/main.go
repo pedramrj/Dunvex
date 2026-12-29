@@ -418,9 +418,7 @@ func serve(home string) error {
 		var err error
 		log.Printf("Dunvex %s panel on %s%s (tls=%v, shared with Reality by SNI)", Version, addr, st.GetSetting("panel_path", "/"), useTLS)
 		if useTLS {
-			// read again when the files change, so a renewed certificate needs no restart
-			// (and follow it when the Domains page issues one at another place)
-			hs.TLSConfig = &tls.Config{GetCertificate: (&tlsmgr.Reloader{Cert: cert, Key: key, Paths: srv.CertPaths}).GetCertificate}
+			hs.TLSConfig = &tls.Config{GetCertificate: srv.PanelCert().GetCertificate}
 			err = hs.ServeTLS(router.PanelListener(), "", "")
 		} else {
 			err = hs.Serve(router.PanelListener())

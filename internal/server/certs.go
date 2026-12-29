@@ -326,13 +326,22 @@ func (s *Server) notePinned() {
 	}
 }
 
+// keyToKeep is the key the next certificate is made for: the present one's
+// while apps pin it, so that they go on; nil for a new one.
+func (s *Server) keyToKeep() []byte {
+	pinned, _ := util.PinnedLately(s.CertDir(), s.St.GetSetting(certPinnedAt, ""))
+	if e := s.Env(); e.SelfSigned || pinned != "" {
+		key, _ := os.ReadFile(e.KeyFile)
+		return key
+	}
+	return nil
+}
+
 // issueCert asks for the certificate and puts it in place.
 func (s *Server) issueCert(o tlsmgr.Order) *certRun {
 	start := time.Now()
 	s.notePinned()
-	if e := s.Env(); e.SelfSigned || e.OldCertFile != "" {
-		o.Key, _ = os.ReadFile(e.KeyFile) // apps that pin the key go on with the new certificate
-	}
+	o.Key = s.keyToKeep()
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Minute)
 	defer cancel()
 	got, err := s.issuer().Issue(ctx, o)

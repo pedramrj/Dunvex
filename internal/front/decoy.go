@@ -13,6 +13,8 @@ import (
 	"os"
 	"sync"
 	"time"
+
+	"github.com/pedramrj/dunvex/internal/tlsmgr"
 )
 
 // Decoy is a plain HTTPS site on loopback: this server's real certificate and
@@ -51,13 +53,13 @@ func (d *Decoy) Apply(addr, certFile, keyFile string) error {
 	if err != nil {
 		return fmt.Errorf("the decoy site could not listen on %s: %v", addr, err)
 	}
-	rl := &reloader{cert: certFile, key: keyFile}
+	rl := &tlsmgr.Reloader{Cert: certFile, Key: keyFile}
 	srv := &http.Server{
 		Handler:           http.HandlerFunc(nginx404),
 		ReadHeaderTimeout: 15 * time.Second,
 		IdleTimeout:       60 * time.Second,
 		ErrorLog:          log.New(io.Discard, "", 0), // probes' broken handshakes are not news
-		TLSConfig:         &tls.Config{GetCertificate: rl.get, NextProtos: []string{"h2", "http/1.1"}},
+		TLSConfig:         &tls.Config{GetCertificate: rl.GetCertificate, NextProtos: []string{"h2", "http/1.1"}},
 	}
 	go srv.ServeTLS(ln, "", "")
 	d.srv, d.addr, d.cert, d.key = srv, addr, certFile, keyFile

@@ -84,10 +84,13 @@ core (Xray, sing-box) and the panel read the same files.
   authority or another ACME directory; a contact email.
 
 While no public authority has signed the certificate, links and profiles carry its hash, so an app that can check it
-takes no other certificate. When a public one takes its place, the old one stays beside it for 30 days: Xray shows it
-to connections that do not ask for the new certificate's name, and the new one is made for the same key, which
-sing-box profiles pin. So nearly every line goes on, and apps pick the change up at their next subscription update.
-TUIC and AnyTLS lines in Clash apps and in recent versions of v2rayN come back only with that update.
+takes no other certificate. When a public one takes its place, it is made for the same key, which sing-box profiles pin.
+The old one stays beside it for 30 days when links ask for a domain and the server was set up with its IP address or
+another name: Xray, the shared TLS ports and the panel's own port show it to connections that do not ask for a name of
+the new one. So nearly every line goes on, and apps pick the change up at their next subscription update. With a
+certificate for the IP address, or for the name the server was set up with, only the new one is shown, so that new links
+work at once; lines that pin the old one come back with that update. TUIC and AnyTLS lines in Clash apps and in recent
+versions of v2rayN always do.
 
 ### Warnings before the end
 
@@ -223,10 +226,12 @@ DNS only). رکوردهایی که به جای دیگر اشاره می‌کنن
   ACME؛ ایمیل تماس.
 
 تا وقتی گواهی را مرجعی عمومی امضا نکرده، لینک‌ها و پروفایل‌ها هش آن را همراه دارند و برنامه‌ای که بتواند بررسی کند
-هیچ گواهی دیگری را نمی‌پذیرد. وقتی گواهی عمومی جای آن را می‌گیرد، گواهی قبلی ۳۰ روز کنارش می‌ماند: Xray آن را به
-اتصال‌هایی نشان می‌دهد که نام گواهی تازه را نمی‌خواهند، و گواهی تازه برای همان کلیدی ساخته می‌شود که پروفایل‌های sing-box
-پین کرده‌اند. پس تقریباً همه خط‌ها ادامه می‌دهند و برنامه‌ها تغییر را با به‌روزرسانی بعدی اشتراک می‌گیرند. فقط خط‌های TUIC و
-AnyTLS در برنامه‌های Clash و نسخه‌های تازه v2rayN تا همان به‌روزرسانی قطع می‌مانند.
+هیچ گواهی دیگری را نمی‌پذیرد. وقتی گواهی عمومی جای آن را می‌گیرد، برای همان کلیدی ساخته می‌شود که پروفایل‌های sing-box پین
+کرده‌اند. اگر لینک‌ها دامنه داشته باشند و سرور با آی‌پی یا نام دیگری راه افتاده باشد، گواهی قبلی ۳۰ روز کنار تازه می‌ماند:
+Xray، پورت‌های مشترک TLS و پورت خود پنل آن را به اتصال‌هایی نشان می‌دهند که نام گواهی تازه را نمی‌خواهند. پس تقریباً همه
+خط‌ها ادامه می‌دهند و برنامه‌ها تغییر را با به‌روزرسانی بعدی اشتراک می‌گیرند. با گواهی آی‌پی، یا گواهی همان نامی که سرور با آن
+راه افتاده، فقط گواهی تازه نشان داده می‌شود تا لینک‌های تازه همان لحظه کار کنند؛ خط‌هایی که گواهی قبلی را پین کرده‌اند با همان
+به‌روزرسانی برمی‌گردند. خط‌های TUIC و AnyTLS در برنامه‌های Clash و نسخه‌های تازه v2rayN همیشه همین‌طورند.
 
 ### هشدار پیش از پایان
 
