@@ -37,6 +37,9 @@ type ovpnPart struct {
 func (o *ovpnPart) add(in *store.Inbound, ep obj, port int) {
 	rules, outs, users, names := protocol.OpenVPNAccounting(in, port)
 	o.endpoints = append(o.endpoints, ep)
+	if no := protocol.OpenVPNRefusal(in); no != nil {
+		o.rules = append(o.rules, no) // IPv6 out of the tunnel, ahead of the slots
+	}
 	o.rules = append(o.rules, rules...)
 	o.outbounds = append(o.outbounds, outs...)
 	o.names = append(o.names, names...)

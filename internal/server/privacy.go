@@ -1,0 +1,103 @@
+package server
+
+import (
+	"net/http"
+
+	"github.com/pedramrj/dunvex/internal/protocol"
+	"github.com/pedramrj/dunvex/internal/store"
+)
+
+// The privacy questions: gaps an update could close for the people who use
+// this panel today, but only on its owner's word, because a device or a saved
+// link may depend on the way it was. Each is asked once, on the Protocols
+// page; the answer is kept, and the question does not come back.
+
+// The questions, by key (the panel has a sentence and two buttons for each).
+const askOvpnIPv6 = "ovpn6" // OpenVPN lines from before let IPv6 past the VPN
+
+// privacyAsk is one open question: how many protocols it is about, and their names.
+type privacyAsk struct {
+	Key   string   `json:"key"`
+	Names []string `json:"names"`
+}
+
+// privacyAsks are the questions that wait for the owner.
+func (s *Server) privacyAsks() []privacyAsk {
+	out := []privacyAsk{}
+	ins, _ := s.St.Inbounds()
+	if l := ovpnUndecided(ins); len(l) > 0 {
+		out = append(out, privacyAsk{askOvpnIPv6, inboundNames(l)})
+	}
+	return out
+}
+
+// inboundNames are the names of ins as the owner knows them, each once.
+func inboundNames(ins []*store.Inbound) (names []string) {
+	seen := map[string]bool{}
+	for _, in := range ins {
+		name := in.Remark
+		if p := protocol.Get(in.Preset); name == "" && p != nil {
+			name = p.Name
+		}
+		if !seen[name] {
+			seen[name] = true
+			names = append(names, name)
+		}
+	}
+	return names
+}
+
+// ovpnUndecided are the OpenVPN inbounds made before OvpnIPv6 existed whose
+// owner has not picked yet.
+func ovpnUndecided(ins []*store.Inbound) (out []*store.Inbound) {
+	for _, in := range ins {
+		if _, decided := in.Params[protocol.OvpnIPv6]; protocol.IsOpenVPN(protocol.Get(in.Preset)) && !decided {
+			out = append(out, in)
+		}
+	}
+	return out
+}
+
+func (s *Server) getPrivacy(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, 200, map[string]any{"asks": s.privacyAsks()})
+}
+
+// answerPrivacy keeps the owner's answer to one question and puts it to work.
+func (s *Server) answerPrivacy(w http.ResponseWriter, r *http.Request) {
+	var a struct {
+		Key string `json:"key"`
+		Yes bool   `json:"yes"`
+	}
+	if err := readJSON(r, &a); err != nil {
+		fail(w, 400, "bad request")
+		return
+	}
+	ins, err := s.St.Inbounds()
+	if err != nil {
+		fail(w, 500, err.Error())
+		return
+	}
+	switch a.Key {
+	case askOvpnIPv6:
+		for _, in := range ovpnUndecided(ins) {
+			protocol.MarkOvpnFiles(in)
+			in.Params[protocol.OvpnIPv6] = a.Yes
+			if err := s.St.UpdateInbound(in); err != nil {
+				fail(w, 500, err.Error())
+				return
+			}
+		}
+	default:
+		fail(w, 400, "unknown question")
+		return
+	}
+	s.St.Log("inbound", "privacy question %s answered: %v", a.Key, a.Yes)
+	out := map[string]any{"asks": s.privacyAsks()}
+	s.KickNodes()
+	if s.Mgr != nil {
+		if err := s.Mgr.Apply(); err != nil {
+			out["warning"] = err.Error()
+		}
+	}
+	writeJSON(w, 200, out)
+}

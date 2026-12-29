@@ -13,6 +13,7 @@ import migrate from "./migrate";
 import money from "./money";
 import notify from "./notify";
 import passkeys from "./passkeys";
+import privacy from "./privacy";
 import regions from "./regions";
 import report from "./report";
 import safety from "./safety";
@@ -39,6 +40,7 @@ const zh: Dict = {
   ...money,
   ...notify,
   ...passkeys,
+  ...privacy,
   ...regions,
   ...report,
   ...safety,

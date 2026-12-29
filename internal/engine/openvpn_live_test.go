@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"encoding/json"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -126,6 +127,15 @@ func TestOpenVPNOnRealSingbox(t *testing.T) {
 	}
 	if n := len(cfg.Route.Rules); n < 2*protocol.OvpnClients {
 		t.Errorf("%d rules", n)
+	}
+	// each server draws IPv6 into its tunnel, and refuses it before anything else
+	for i, ep := range cfg.Endpoints {
+		if len(ep.Address) != 2 || ep.Address[1] != netip.PrefixFrom(protocol.OvpnSubnet6(ins[i].ID).Addr().Next(), 64).String() {
+			t.Errorf("%s addresses: %v", ep.Tag, ep.Address)
+		}
+	}
+	if r := cfg.Route.Rules[0]; r["action"] != "reject" || r["source_ip_cidr"] == nil {
+		t.Errorf("the first rule is %v", r)
 	}
 
 	target := func(in *store.Inbound, u *store.User) health.Target {

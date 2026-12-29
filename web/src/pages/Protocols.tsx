@@ -13,6 +13,7 @@ import { Badge, Button, ConfirmButton, Empty, Input, Label, SectionTitle, Select
 import { PageHead, navigate } from "../App";
 import { shortName } from "../components/NetworkMap";
 import { ErrText } from "../components/ErrText";
+import { PrivacyAsk } from "../components/PrivacyAsk";
 import { EntryCopies, EntryNetworksSection, useEntries } from "./EntryNetworks";
 
 /** the program that serves each engine, as shown on the cards */
@@ -106,6 +107,7 @@ export function ProtocolsPage({ arg }: { arg?: string }) {
           <Button variant="primary" icon={<Plus className="size-4" />} onClick={() => navigate("protocols", "add")}>{t("addProtocol")}</Button>
         </>}
       />
+      <PrivacyAsk onDone={load} />
       {!inbounds ? (
         <div className="grid sm:grid-cols-2 xl:grid-cols-3 gap-4">{[0, 1, 2].map((i) => <Skeleton key={i} className="h-40" />)}</div>
       ) : inbounds.length === 0 && presets.length === 0 ? (

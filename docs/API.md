@@ -68,6 +68,8 @@ Role: **R** any admin (resellers see only their own users), **A** admin or owner
 | PUT | `/inbounds/{id}` | A | Change an inbound. `params.names` picks the names that give configs (`["@direct","cdn2.example.com","@relay:3"]`; empty = all) |
 | GET | `/inbounds/{id}/names` | A | Every way to reach the inbound (`options`: `key`, `kind` `direct`/`cdn`/`mirror`/`name`/`relay`, `name`, `label`, `server`) and the keys it picked |
 | DELETE | `/inbounds/{id}` | A | Remove an inbound |
+| GET | `/privacy` | A | The privacy questions that wait for the owner (`asks`: `key`, `names`); empty when there is nothing to ask |
+| POST | `/privacy` | A | Answer one: `{"key":"ovpn6","yes":true}`; the answer is kept and the question does not come back |
 | POST | `/tools/sni` | A | Test Reality SNI candidates |
 | GET | `/tools/qr?text=…` | R | QR code (SVG) |
 | GET | `/cores` | A | Xray and sing-box versions and state |

@@ -9,6 +9,7 @@ import { sceneEn, sceneFa } from "./i18n-scene";
 import { shutdownEn, shutdownFa } from "./i18n-shutdown";
 import { migrateEn, migrateFa } from "./i18n-migrate";
 import { linesEn, linesFa } from "./i18n-lines";
+import { privacyEn, privacyFa } from "./i18n-privacy";
 import { reportEn, reportFa } from "./i18n-report";
 import { worldEn, worldFa } from "./i18n-world";
 import { errorsEn, errorsFa } from "./i18n-errors";
@@ -38,6 +39,7 @@ const fa = {
   ...shutdownFa,
   ...migrateFa,
   ...linesFa,
+  ...privacyFa,
   ...reportFa,
   ...notifyFa,
   ...clockFa,
@@ -1591,6 +1593,7 @@ const en: Dict = {
   ...shutdownEn,
   ...migrateEn,
   ...linesEn,
+  ...privacyEn,
   ...reportEn,
   ...notifyEn,
   ...clockEn,

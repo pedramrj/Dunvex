@@ -114,6 +114,7 @@ var (
 	fAWGVer    = Field{Key: "version", Label: "Version (3.1: newest apps · 2.0: older apps)", LabelFa: "نسخه (۳٫۱: برنامه‌های جدید · ۲٫۰: برنامه‌های قدیمی‌تر)", Type: "select", Options: []string{"3.1", "2.0"}}
 	fAWGDNS    = Field{Key: "dns", Label: "DNS for clients", LabelFa: "DNS برای کاربران", Type: "text", Advanced: true}
 	fOvpnDNS   = Field{Key: "dns", Label: "DNS for clients (IP addresses, separated by commas)", LabelFa: "DNS برای کاربران (آدرس‌های IP، جدا با ویرگول)", Type: "text", Advanced: true}
+	fOvpnIPv6  = Field{Key: OvpnIPv6, Label: "Keep IPv6 inside the VPN (without it, a device that has IPv6 opens IPv6 sites outside the VPN; a router or Linux device whose IPv6 is switched off cannot connect while this is on)", LabelFa: "IPv6 هم داخل VPN بماند (بدون آن، دستگاهی که IPv6 دارد سایت‌های IPv6 را بیرون از VPN باز می‌کند؛ روتر یا لینوکسی که IPv6 آن خاموش است، تا وقتی این روشن است وصل نمی‌شود)", Type: "bool"}
 	fAWGI1     = Field{Key: "i1", Label: "I1 signature packet (client side, optional)", LabelFa: "بستهٔ امضای I1 (سمت کاربر، اختیاری)", Type: "text", Advanced: true}
 	fSSHPub    = Field{Key: "hostKeyPub", Label: "Host key (apps pin it; it is made once, from the private key below)", LabelFa: "کلید میزبان (برنامه‌ها آن را ثابت نگه می‌دارند؛ یک بار از کلید خصوصی زیر ساخته می‌شود)", Type: "text", Advanced: true}
 	fSSHKey    = Field{Key: "hostKey", Label: "Host private key (clear it to make a new one; users then update their links)", LabelFa: "کلید خصوصی میزبان (برای ساخت کلید تازه خالی‌اش کنید؛ آن‌وقت کاربران لینکشان را به‌روز کنند)", Type: "secret", Advanced: true}
@@ -295,12 +296,12 @@ var presets = []*Preset{
 		Security: "none", Status: "beta", proto: "openvpn-server",
 		Desc:   "The classic VPN, for OpenVPN Connect, OpenVPN GUI, Tunnelblick and routers: each user imports the .ovpn file and signs in with their name and password. tls-crypt keeps the handshake from probes, yet filters still recognise OpenVPN by its packets, so where VPNs are filtered (Iran, China, Russia…) use it through a relay. The tunnel leaves through the same routing as the other protocols. Up to 253 devices at once; users with the family filter or a finished plan do not get it.",
 		DescFa: "VPN کلاسیک، برای OpenVPN Connect، OpenVPN GUI، Tunnelblick و روترها: هر کاربر فایل \u200e.ovpn را وارد می‌کند و با نام و رمز خودش وارد می‌شود. tls-crypt دست‌دهی را از کاوشگرها پنهان می‌کند، ولی فیلترها OpenVPN را از بسته‌هایش باز هم می‌شناسند؛ پس جایی که وی‌پی‌ان‌ها فیلتر می‌شوند (ایران، چین، روسیه…) از راه یک رله به کارش ببرید. ترافیک تونل از همان مسیریابی پروتکل‌های دیگر بیرون می‌رود. حداکثر ۲۵۳ دستگاه هم‌زمان؛ کاربرانی که فیلتر خانواده دارند یا بسته‌شان تمام شده آن را نمی‌گیرند.",
-		Fields: []Field{fOvpnDNS}},
+		Fields: []Field{fOvpnIPv6, fOvpnDNS}},
 	{ID: OvpnTCP, Name: "OpenVPN · TCP", Engine: "singbox", Group: "classic", Network: "tcp", DefaultPort: 1195,
 		Security: "none", Status: "beta", proto: "openvpn-server",
 		Desc:   "OpenVPN over TCP, for networks that drop UDP: the same .ovpn apps and sign-in, a little slower than UDP. Up to 253 devices at once; users with the family filter or a finished plan do not get it.",
 		DescFa: "OpenVPN روی TCP، برای شبکه‌هایی که UDP را می‌بندند: همان برنامه‌ها، فایل \u200e.ovpn و ورود، کمی کندتر از UDP. حداکثر ۲۵۳ دستگاه هم‌زمان؛ کاربرانی که فیلتر خانواده دارند یا بسته‌شان تمام شده آن را نمی‌گیرند.",
-		Fields: []Field{fOvpnDNS}},
+		Fields: []Field{fOvpnIPv6, fOvpnDNS}},
 	{ID: "vmess-kcp", Name: "VMess · mKCP", Engine: "xray", Group: "udp", Network: "udp", DefaultPort: 8390,
 		Security: "none", Status: "beta", proto: "vmess", transport: "kcp",
 		Desc: "UDP transport for unstable links.", DescFa: "ترابری UDP برای لینک‌های ناپایدار.",

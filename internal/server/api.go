@@ -149,6 +149,8 @@ func (s *Server) apiMux() http.Handler {
 	h("GET /entries", A, s.getEntries)
 	h("PUT /entries", A, s.putEntries)
 	h("POST /inbounds", A, s.createInbound)
+	h("GET /privacy", A, s.getPrivacy) // the privacy questions that wait for the owner (privacy.go)
+	h("POST /privacy", A, s.answerPrivacy)
 	h("PUT /inbounds/{id}", A, s.updateInbound)
 	h("DELETE /inbounds/{id}", A, s.deleteInbound)
 	h("POST /tools/sni", A, s.testSNI)
@@ -1460,6 +1462,7 @@ func (s *Server) updateInbound(w http.ResponseWriter, r *http.Request) {
 		ib.Enabled = *in.Enabled
 	}
 	if in.Params != nil {
+		protocol.MarkOvpnFiles(ib)
 		for k, v := range in.Params {
 			ib.Params[k] = v
 		}

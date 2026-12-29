@@ -99,6 +99,7 @@ func init() {
 		"page.openBot":       "Botu aç",
 		"page.orders":        "Yenilemeler ve siparişler",
 		"page.otherApp":      "Başka bir uygulama mı kullanıyorsunuz?",
+		"page.ovpnAgain":     "Bu dosyayı daha önce indirdiyseniz bir kez daha indirin: yenisi IPv6 ve DNS'i de VPN'in içinde tutar.",
 		"page.ovpnHint":      "Dosyayı OpenVPN Connect'e (veya OpenVPN GUI, Tunnelblick'e) aktarın; kullanıcı adı ve parola sorduğunda bunları girin:",
 		"page.ownAddTT":      "TrustTunnel'a ekle",
 		"page.ownFile":       "{f} dosyasını indir",

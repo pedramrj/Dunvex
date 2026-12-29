@@ -1,0 +1,39 @@
+import { useEffect, useState } from "react";
+import { ShieldQuestion } from "lucide-react";
+import { api } from "../lib/api";
+import { useI18n, type Key } from "../lib/i18n";
+import { Button, useToast } from "./ui";
+
+type Ask = { key: string; names: string[] };
+
+/** What an update could close for the people who use this panel today, asked
+ *  once: a sentence and two buttons per question, and gone when answered. */
+export function PrivacyAsk({ onDone }: { onDone: () => void }) {
+  const { t } = useI18n();
+  const toast = useToast();
+  const [asks, setAsks] = useState<Ask[]>([]);
+  const [busy, setBusy] = useState("");
+  useEffect(() => { api<{ asks: Ask[] }>("privacy").then((r) => setAsks(r.asks)).catch(() => {}); }, []);
+  if (asks.length === 0) return null;
+  const answer = (key: string, yes: boolean) => {
+    setBusy(key);
+    api<{ asks: Ask[]; warning?: string }>("privacy", { body: { key, yes } })
+      .then((r) => { setAsks(r.asks); toast(t("saved")); if (r.warning) toast(r.warning, "error"); onDone(); })
+      .catch((e) => toast(e.message, "error"))
+      .finally(() => setBusy(""));
+  };
+  return (
+    <section aria-label={t("pvTitle")} className="glass rounded-[20px] border border-udp/40 px-5 py-4 mb-5 space-y-4">
+      <h2 className="flex items-center gap-2 text-[14px] font-semibold"><ShieldQuestion className="size-4 text-udp" />{t("pvTitle")}</h2>
+      {asks.map((a) => (
+        <div key={a.key} className="space-y-2.5">
+          <p className="text-[13px] leading-6 text-ink2">{t(("pvAsk_" + a.key) as Key).replace("{names}", a.names.join(t("comma")))}</p>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="primary" disabled={!!busy} onClick={() => answer(a.key, true)}>{t(("pvYes_" + a.key) as Key)}</Button>
+            <Button disabled={!!busy} onClick={() => answer(a.key, false)}>{t(("pvNo_" + a.key) as Key)}</Button>
+          </div>
+        </div>
+      ))}
+    </section>
+  );
+}

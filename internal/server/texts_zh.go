@@ -99,6 +99,7 @@ func init() {
 		"page.openBot":       "打开机器人",
 		"page.orders":        "续费与订单",
 		"page.otherApp":      "使用其他应用？",
+		"page.ovpnAgain":     "如果您以前下载过此文件，请重新下载一次：新文件会让 IPv6 和 DNS 也留在 VPN 内。",
 		"page.ovpnHint":      "在 OpenVPN Connect（或 OpenVPN GUI、Tunnelblick）中导入此文件；要求输入用户名和密码时，填写以下内容：",
 		"page.ownAddTT":      "添加到 TrustTunnel",
 		"page.ownFile":       "下载 {f} 文件",

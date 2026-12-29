@@ -613,6 +613,9 @@ func (s *Server) subPage(w http.ResponseWriter, r *http.Request, u *store.User) 
 				}
 				if strings.HasSuffix(c.File, ".ovpn") {
 					ln.Hint, ln.NoQR = l.t("ovpnHint"), true
+					if in, err := s.St.InboundByID(c.InboundID); err == nil && protocol.OvpnOldFiles(in) {
+						ln.Hint = l.t("ovpnAgain") + " " + ln.Hint
+					}
 				}
 				continue
 			}

@@ -54,11 +54,41 @@ const ovpnServerName = "dunvex-openvpn"
 
 const ovpnSlotPrefix = "ovpn:"
 
+// OvpnIPv6 is the switch that keeps a device's IPv6 inside the tunnel: the
+// server gives the device an IPv6 address and routes all IPv6 to itself, where
+// it is refused (OpenVPNRefusal), so apps go on over IPv4. Without it a device
+// that has IPv6 reaches IPv6 sites past the VPN. It is on for new inbounds. One
+// saved before it existed has no value until its owner picks one (the server's
+// privacy questions): OpenVPN 2 on a device whose IPv6 is switched off, such as
+// some routers, ends with an error when it is given an IPv6 address.
+const OvpnIPv6 = "ipv6In"
+
 // IsOpenVPN reports whether p is one of the OpenVPN presets.
 func IsOpenVPN(p *Preset) bool { return p != nil && p.proto == "openvpn-server" }
 
+// ovpnOldFiles marks an inbound whose files went out before they held
+// block-ipv6 and block-outside-dns: its users are told to download them again.
+const ovpnOldFiles = "ovpnOldFiles"
+
+// OvpnOldFiles reports whether users may hold a file of in from before.
+func OvpnOldFiles(in *store.Inbound) bool {
+	_, decided := in.Params[OvpnIPv6]
+	return IsOpenVPN(Get(in.Preset)) && (!decided || in.Bool(ovpnOldFiles))
+}
+
+// MarkOvpnFiles keeps that in is from before, ahead of a change that gives it
+// OvpnIPv6.
+func MarkOvpnFiles(in *store.Inbound) {
+	if OvpnOldFiles(in) {
+		in.Params[ovpnOldFiles] = true
+	}
+}
+
 // ovpnDefaults fills an OpenVPN inbound's DNS and makes its keys once.
 func ovpnDefaults(params map[string]any) {
+	if _, decided := params[OvpnIPv6]; !decided && str(params["ovpnCA"]) == "" {
+		params[OvpnIPv6] = true // a new one: nobody holds a file of it yet
+	}
 	if str(params["dns"]) == "" {
 		params["dns"] = "1.1.1.1, 8.8.8.8"
 	}
@@ -156,17 +186,31 @@ func checkOvpnDNS(v string) ([]string, error) {
 	if len(out) > 4 {
 		return nil, fmt.Errorf("at most 4 DNS servers")
 	}
+	if len(only4(out)) == 0 {
+		return nil, fmt.Errorf("give at least one IPv4 address, such as 1.1.1.1: the tunnel carries IPv4, so an IPv6 one answers nobody in it")
+	}
 	return out, nil
+}
+
+// only4 are the IPv4 addresses of list.
+func only4(list []string) (out []string) {
+	for _, a := range list {
+		if ip, err := netip.ParseAddr(a); err == nil && ip.Is4() {
+			out = append(out, a)
+		}
+	}
+	return out
 }
 
 func isCGNAT(ip netip.Addr) bool {
 	return ip.Is4() && netip.MustParsePrefix("100.64.0.0/10").Contains(ip)
 }
 
-// ovpnDNS is the inbound's DNS servers ("1.1.1.1" when the field is unreadable).
+// ovpnDNS is the DNS servers the inbound sends: the IPv4 ones of its field,
+// since the tunnel carries nothing else ("1.1.1.1" when it has none).
 func ovpnDNS(in *store.Inbound) []string {
 	if list, err := checkOvpnDNS(in.Str("dns")); err == nil {
-		return list
+		return only4(list)
 	}
 	return []string{"1.1.1.1"}
 }
@@ -177,6 +221,23 @@ func ovpnDNS(in *store.Inbound) []string {
 func OvpnSubnet(id int64) netip.Prefix {
 	n := uint64(id) % (48 * 256)
 	return netip.PrefixFrom(netip.AddrFrom4([4]byte{10, byte(208 + n/256), byte(n % 256), 0}), 24)
+}
+
+// OvpnSubnet6 is the IPv6 network of the inbound's tunnel (OvpnIPv6): a private
+// /64 of its own. Nothing is reached from it; it only draws IPv6 in.
+func OvpnSubnet6(id int64) netip.Prefix {
+	return netip.PrefixFrom(netip.AddrFrom16([16]byte{0xfd, 0x64, 0x75, 0x6e, 0x76, 0x65, byte(id >> 8), byte(id)}), 64)
+}
+
+// OpenVPNRefusal is the routing rule that refuses what comes out of the tunnel
+// over IPv6 (nil: this inbound carries none). It belongs ahead of every other
+// rule: IPv6 has no slot to be counted in, and refusing it at once lets apps
+// go on over IPv4 without waiting.
+func OpenVPNRefusal(in *store.Inbound) obj {
+	if !in.Bool(OvpnIPv6) {
+		return nil
+	}
+	return obj{"inbound": []string{in.Tag()}, "source_ip_cidr": []string{OvpnSubnet6(in.ID).String()}, "action": "reject"}
 }
 
 // OvpnSlotName is the user the traffic of tunnel address .octet of inbound id
@@ -214,16 +275,21 @@ func OpenVPNEndpoint(p *Preset, in *store.Inbound, users []*store.User, env Env)
 	for _, u := range users {
 		us = append(us, obj{"username": u.Name, "password": u.Password})
 	}
-	server := OvpnSubnet(in.ID).Addr().Next()
+	address := []string{netip.PrefixFrom(OvpnSubnet(in.ID).Addr().Next(), 24).String()}
+	push := obj{"redirect_gateway": true, "dns": ovpnDNS(in), "block_outside_dns": true,
+		"ping_interval": "10s", "ping_restart": "60s"}
+	if in.Bool(OvpnIPv6) {
+		address = append(address, netip.PrefixFrom(OvpnSubnet6(in.ID).Addr().Next(), 64).String())
+		push["redirect_gateway_flags"] = []string{"def1", "ipv6"}
+	}
 	return obj{
 		"type": "openvpn-server", "tag": in.Tag(), "listen": or(env.Listen, "::"), "listen_port": in.Port,
-		"network": p.Network, "address": []string{netip.PrefixFrom(server, 24).String()}, "topology": "subnet",
+		"network": p.Network, "address": address, "topology": "subnet",
 		"max_clients": OvpnClients, "duplicate_cn": true, // one name on several devices; the device limit counts them
 		"users": us,
 		"tls": obj{"certificate": in.Str("ovpnCert"), "key": in.Str("ovpnKey"), "verify_client_certificate": "none",
 			"control_wrap": obj{"type": "tls_crypt", "key": in.Str("ovpnTLSCrypt")}},
-		"push": obj{"redirect_gateway": true, "dns": ovpnDNS(in), "block_outside_dns": true,
-			"ping_interval": "10s", "ping_restart": "60s"},
+		"push": push,
 		// a device gone without a word frees its address after two minutes
 		"ping_interval": "10s", "ping_restart": "120s",
 	}, nil
@@ -281,6 +347,12 @@ func OpenVPNProfile(p *Preset, in *store.Inbound, u *store.User, env Env, remark
 	if p.Network == "udp" {
 		line("explicit-exit-notify", "1") // frees the address on the server at once
 	}
+	// IPv6 and other networks' DNS stay out of the way, whatever the server
+	// sends: OpenVPN Connect and OpenVPN 2.5 and newer know block-ipv6, and
+	// Windows block-outside-dns. The first line lets the others pass them over.
+	line("ignore-unknown-option", "block-ipv6", "block-outside-dns")
+	line("block-ipv6")
+	line("block-outside-dns")
 	line("verb", "3")
 	b.WriteString("<ca>\n" + strings.TrimSpace(in.Str("ovpnCA")) + "\n</ca>\n")
 	b.WriteString("<tls-crypt>\n" + strings.TrimSpace(in.Str("ovpnTLSCrypt")) + "\n</tls-crypt>\n")
