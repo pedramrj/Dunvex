@@ -36,6 +36,6 @@ export default {
   pvSosSealV: "此中转无法读取",
   pvSosOpen: "其他线路",
   pvSosOpenV: "此中转可以读取",
-  pvSosWhen: "此中转和境外服务器都运行当前版本后，用户就会得到带 🔒 的线路。",
+  pvSosWhen: "境外服务器运行当前版本后，用户就会得到 HTTPS 🔒；此中转也运行当前版本后，还会得到 DNS 🔒。",
   pvSosPack: "以前保存过应急包的用户需要重新下载一次。",
 } satisfies Partial<Dict>;

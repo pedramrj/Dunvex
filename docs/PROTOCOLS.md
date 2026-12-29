@@ -8,7 +8,7 @@ Status: ✅ = built into Dunvex (passes the core config test) · 🧪 = experime
 ## What each protocol hides
 
 The panel shows two marks at every protocol. The user's page and the emergency pack mark the lines whose content others can
-read.
+read, except the lines a CDN can read, which only the panel marks.
 
 **Content: who else than your server can read what passes**
 
@@ -139,7 +139,8 @@ MASQUE is the IETF's VPN inside HTTP: CONNECT-IP ([RFC 9484](https://www.rfc-edi
 
 ## هر پروتکل چه چیزی را پنهان می‌کند
 
-پنل کنار هر پروتکل دو نشان می‌گذارد. صفحه کاربر و بسته اضطراری هم خط‌هایی را که دیگران می‌توانند محتوایشان را بخوانند علامت می‌زنند.
+پنل کنار هر پروتکل دو نشان می‌گذارد. صفحه کاربر و بسته اضطراری هم خط‌هایی را که دیگران می‌توانند محتوایشان را بخوانند علامت می‌زنند،
+جز خط‌هایی که CDN می‌تواند بخواند: آن‌ها فقط در پنل نشان دارند.
 
 **محتوا: جز سرور شما چه کسی می‌تواند بخواند**
 

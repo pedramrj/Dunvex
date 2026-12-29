@@ -39,7 +39,7 @@ export const privacyFa = {
   pvSosSealV: "این رله نمی‌تواند بخواند",
   pvSosOpen: "خط‌های بدون نشان",
   pvSosOpenV: "این رله می‌تواند بخواند",
-  pvSosWhen: "خط‌های 🔒 وقتی به کاربران داده می‌شوند که این رله و سرور خارج نسخه فعلی Dunvex را داشته باشند.",
+  pvSosWhen: "HTTPS 🔒 وقتی به کاربران داده می‌شود که سرور خارج نسخه فعلی Dunvex را داشته باشد، و DNS 🔒 وقتی که این رله هم آن را داشته باشد.",
   pvSosPack: "کاربرانی که بسته اضطراری را از قبل ذخیره کرده‌اند باید یک بار دیگر آن را بگیرند.",
 };
 
@@ -79,6 +79,6 @@ export const privacyEn: Record<keyof typeof privacyFa, string> = {
   pvSosSealV: "this relay cannot read them",
   pvSosOpen: "The other lines",
   pvSosOpenV: "this relay can read them",
-  pvSosWhen: "Users get the lines marked 🔒 once this relay and the server abroad run the current version.",
+  pvSosWhen: "Users get HTTPS 🔒 once the server abroad runs the current version, and DNS 🔒 once this relay does too.",
   pvSosPack: "Users who saved the emergency pack before need to download it again.",
 };

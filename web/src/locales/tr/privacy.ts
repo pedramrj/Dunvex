@@ -36,6 +36,6 @@ export default {
   pvSosSealV: "bu aktarıcı onları okuyamaz",
   pvSosOpen: "Diğer hatlar",
   pvSosOpenV: "bu aktarıcı onları okuyabilir",
-  pvSosWhen: "Kullanıcılar 🔒 işaretli hatları, bu aktarıcı ve yurt dışındaki sunucu güncel sürümü çalıştırınca alır.",
+  pvSosWhen: "Kullanıcılar HTTPS 🔒 hattını yurt dışındaki sunucu güncel sürümü çalıştırınca, DNS 🔒 hattını bu aktarıcı da çalıştırınca alır.",
   pvSosPack: "Acil durum paketini daha önce kaydedenlerin onu yeniden indirmesi gerekir.",
 } satisfies Partial<Dict>;
