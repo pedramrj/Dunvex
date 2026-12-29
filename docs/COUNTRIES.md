@@ -20,7 +20,7 @@ Oman, Egypt, Belarus, Vietnam, Uzbekistan, Kazakhstan, Venezuela, Cuba and Ethio
 | Part | Follows | What happens |
 | --- | --- | --- |
 | Config order | the user's country | Configs that carried traffic this week for users on the same operator still come first and the ones that barely move still come last. Among the configs in between, the presets the profile prefers come first and the ones it says are detected there go last. When the panel serves more than one country, the ones through a relay in another country come after the rest of them. Nothing is hidden. Off with Settings › Subscription › *Order subscriptions by the user's operator*. |
-| Sites that open directly | the user's country | With *Each user's own country's sites open directly on their devices* on (Routing), sing-box, Clash and Xray subscriptions send the country's own sites and addresses straight from the device, outside the VPN, resolved by the device's DNS; in China by AliDNS and DNSPod over HTTPS. |
+| Sites that open directly | the user's country | With *Each user's own country's sites open directly on their devices* on (Routing), sing-box, Clash and Xray subscriptions send the country's own sites and addresses straight from the device, outside the VPN, where the internet provider sees them. sing-box and Xray find their addresses with the device's own DNS, Clash with 1.1.1.1 and 8.8.8.8 over HTTPS, in China with AliDNS and DNSPod ([ROUTING.md](ROUTING.md#who-finds-a-sites-address-on-the-device)). |
 | Server routing | the countries served | Routing › *The countries' own sites* (direct, block or WARP) covers the own sites of every country the panel serves. |
 | Emergency configs | the user's country | The 🆘 configs in a subscription are those of the relays in the user's country. |
 | Emergency pack | the user's country | Names the country and its domain, with its own tips: past shutdowns, whitelists, mobile cuts, a poor CDN, blocked QUIC. |
@@ -136,8 +136,9 @@ licence; it names no penalty, and whether it makes using one a crime is disputed
 **Dunvex there:** Reality first (Vision, XHTTP, universal), then Hysteria2, AnyTLS, NaiveProxy and Trojan; WireGuard,
 OpenVPN, both Shadowsocks, VMess over WebSocket and mKCP, SOCKS and HTTP last. The CDN is mixed. Reality stealing the
 server's own name passes the SNI-to-DNS check. China's sites (`cn`, `.cn`, `.中国`, `.中國`, Chinese addresses) open
-directly, answered by AliDNS (`223.5.5.5`) and DNSPod (`1.12.12.12`) over HTTPS, by address so nothing has to be
-resolved first; Clash also sends Chinese addresses direct without resolving them.
+directly. Clash finds their addresses with AliDNS (`223.5.5.5`) and DNSPod (`1.12.12.12`) over HTTPS, which it reaches by
+address, so nothing has to be resolved first, and sends Chinese addresses direct without resolving them; sing-box and
+Xray ask the device's own DNS. Foreign names are asked through the VPN in all three.
 
 **Emergency configs:** a site served from mainland China needs an ICP filing, so a relay's own domain there needs one
 ([Cloudflare's docs](https://developers.cloudflare.com/china-network/concepts/icp/)); the relay's form says so.
@@ -438,7 +439,7 @@ Dunvex برای کاربرانِ هر کشوری است که اینترنت را
 | بخش | پیرو | چه می‌شود |
 | --- | --- | --- |
 | ترتیب کانفیگ‌ها | کشور کاربر | کانفیگ‌هایی که این هفته برای کاربرانِ همان اپراتور ترافیک رسانده‌اند هنوز اول می‌آیند و کم‌جان‌ها آخر. در میانهٔ فهرست، پریست‌هایی که پروفایل ترجیح می‌دهد اول و آن‌هایی که می‌گوید آن‌جا شناسایی می‌شوند آخر می‌روند. وقتی پنل به بیش از یک کشور سرویس می‌دهد، آن‌هایی که از رلهٔ کشوری دیگر می‌گذرند بعد از بقیهٔ آن‌ها می‌آیند. چیزی پنهان نمی‌شود. خاموش‌کردن: تنظیمات › اشتراک › *ترتیب اشتراک بر اساس اپراتور کاربر*. |
-| سایت‌هایی که مستقیم باز می‌شوند | کشور کاربر | وقتی *سایت‌های کشور هر کاربر روی دستگاه خودش مستقیم باز شوند* (مسیریابی) روشن است، اشتراک sing-box، Clash و Xray سایت‌ها و نشانی‌های خودِ آن کشور را مستقیم از دستگاه و بیرون از VPN می‌فرستد و با DNS خود دستگاه حل می‌کند؛ در چین با AliDNS و DNSPod روی HTTPS. |
+| سایت‌هایی که مستقیم باز می‌شوند | کشور کاربر | وقتی *سایت‌های کشور هر کاربر روی دستگاه خودش مستقیم باز شوند* (مسیریابی) روشن است، اشتراک sing-box، Clash و Xray سایت‌ها و نشانی‌های خودِ آن کشور را مستقیم از دستگاه و بیرون از VPN می‌فرستد و سرویس‌دهنده اینترنت آن‌ها را می‌بیند. sing-box و Xray نشانی این سایت‌ها را از DNS خود دستگاه می‌پرسند و Clash از 1.1.1.1 و 8.8.8.8 روی HTTPS، در چین از AliDNS و DNSPod ([ROUTING.md](ROUTING.md#who-finds-a-sites-address-on-the-device)). |
 | مسیریابی سرور | کشورهای سرویس‌گرفته | مسیریابی › *سایت‌های داخلی کشورها* (مستقیم، مسدود یا WARP) سایت‌های خودِ همهٔ کشورهایی را که پنل سرویس می‌دهد در بر می‌گیرد. |
 | کانفیگ‌های اضطراری | کشور کاربر | کانفیگ‌های 🆘 اشتراک مال رله‌های کشور خود کاربرند. |
 | بستهٔ اضطراری | کشور کاربر | نام کشور و دامنه‌اش را می‌برد و نکته‌های خودش را دارد: قطعی‌های گذشته، لیست سفید، قطع اینترنت همراه، CDN ضعیف، QUIC بسته. |
@@ -553,8 +554,9 @@ Reality که نام خودش را می‌دزدد، ECH، نشانی تازه پ
 **Dunvex آن‌جا:** اول Reality (Vision، XHTTP، همه‌کاره)، بعد Hysteria2، AnyTLS، NaiveProxy و Trojan؛ WireGuard،
 OpenVPN، هر دو Shadowsocks، VMess روی WebSocket و mKCP، SOCKS و HTTP آخر. CDN متوسط است. Reality که نام خود سرور را
 می‌دزدد از بررسی SNI با DNS رد می‌شود. سایت‌های چین (`cn`، `.cn`، `.中国`، `.中國`، نشانی‌های چین) مستقیم باز
-می‌شوند و AliDNS (`223.5.5.5`) و DNSPod (`1.12.12.12`) روی HTTPS جوابشان را می‌دهند، با نشانی تا چیزی از پیش حل
-نشود؛ Clash نشانی‌های چین را هم بی حل‌کردن مستقیم می‌فرستد.
+می‌شوند. Clash نشانی آن‌ها را از AliDNS (`223.5.5.5`) و DNSPod (`1.12.12.12`) روی HTTPS می‌پرسد و با آی‌پی به این دو وصل
+می‌شود تا چیزی از پیش حل نشود، و نشانی‌های چین را هم بی حل‌کردن مستقیم می‌فرستد؛ sing-box و Xray از DNS خود دستگاه
+می‌پرسند. نام سایت‌های خارجی در هر سه از داخل VPN پرسیده می‌شود.
 
 **کانفیگ‌های اضطراری:** سایتی که از خاک اصلی چین سرویس می‌گیرد ثبت ICP لازم دارد، پس دامنهٔ رله در آن‌جا هم
 ([مستندات کلادفلر](https://developers.cloudflare.com/china-network/concepts/icp/))؛ فرم رله این را می‌گوید.

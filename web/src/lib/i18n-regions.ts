@@ -129,7 +129,7 @@ export const regionsFa = {
   rgDomesticSites: "سایت‌های داخلی کشورها",
   rgDomesticBlockHint: "از داخل VPN باز نمی‌شوند؛ آی‌پی سرور هم به سایت‌های داخلی کشورها نشان داده نمی‌شود.",
   rgClientDomestic: "سایت‌های کشور هر کاربر روی دستگاه خودش مستقیم باز شوند",
-  rgClientDomesticHint: "در اشتراک‌های sing-box، Clash و Xray، سایت‌ها و آی‌پی‌های کشور کاربر بیرون از VPN می‌روند؛ بانک‌ها و سایت‌هایی که آی‌پی خارجی را نمی‌پذیرند باز می‌شوند. برای کاربران چین نام‌ها را DNS خود چین جواب می‌دهد.",
+  rgClientDomesticHint: "در اشتراک‌های sing-box، Clash و Xray سایت‌ها و آی‌پی‌های کشور کاربر بیرون از VPN باز می‌شوند، پس بانک‌ها و سایت‌هایی که آی‌پی خارجی را نمی‌پذیرند کار می‌کنند. سرویس‌دهنده اینترنت می‌بیند که کاربر کدام سایت‌های کشور خودش را باز می‌کند. اگر این را نمی‌خواهید، خاموشش کنید.",
   rgDomesticWarpServers: "روی سرورهایی که WARP را خاموش کرده‌اند، سایت‌های داخلی کشورها مستقیم می‌روند.",
   rgWarpAllHint: "همهٔ ترافیک با آی‌پی کلادفلر خارج می‌شود (کمی کندتر). سایت‌های داخلی کشورها اگر «مستقیم» باشند از آی‌پی سرور می‌روند.",
 
@@ -272,7 +272,7 @@ export const regionsEn: typeof regionsFa = {
   rgDomesticSites: "The countries' own sites",
   rgDomesticBlockHint: "They do not open through the VPN, and the countries' own sites never see the server's address.",
   rgClientDomestic: "Each user's own country's sites open directly on their devices",
-  rgClientDomesticHint: "In sing-box, Clash and Xray subscriptions, the sites and addresses of the user's country bypass the VPN, so banks and sites that refuse foreign addresses work. For users in China, China's own resolvers answer those names.",
+  rgClientDomesticHint: "In sing-box, Clash and Xray subscriptions, the sites and addresses of the user's country open outside the VPN, so banks and sites that refuse foreign addresses work. The internet provider sees which of the country's own sites a user opens. Turn this off if you do not want that.",
   rgDomesticWarpServers: "Servers with WARP turned off send the countries' own sites directly.",
   rgWarpAllHint: "All traffic leaves with a Cloudflare address (a little slower). The countries' own sites set to Direct still use the server's address.",
 

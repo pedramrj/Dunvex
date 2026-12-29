@@ -113,7 +113,7 @@ export default {
   rgDomesticSites: "Ülkelerin kendi siteleri",
   rgDomesticBlockHint: "VPN üzerinden açılmazlar ve ülkelerin kendi siteleri sunucunun adresini asla görmez.",
   rgClientDomestic: "Her kullanıcının kendi ülkesinin siteleri cihazlarında doğrudan açılır",
-  rgClientDomesticHint: "sing-box, Clash ve Xray aboneliklerinde kullanıcının ülkesinin siteleri ve adresleri VPN'i atlar; böylece bankalar ve yabancı adresleri reddeden siteler çalışır. Çin'deki kullanıcılar için bu adları Çin'in kendi çözümleyicileri yanıtlar.",
+  rgClientDomesticHint: "sing-box, Clash ve Xray aboneliklerinde kullanıcının ülkesinin siteleri ve adresleri VPN dışında açılır; böylece bankalar ve yabancı adresleri reddeden siteler çalışır. İnternet sağlayıcısı, kullanıcının kendi ülkesinin hangi sitelerini açtığını görür. Bunu istemiyorsanız kapatın.",
   rgDomesticWarpServers: "WARP'ı kapalı sunucular ülkelerin kendi sitelerini doğrudan gönderir.",
   rgWarpAllHint: "Tüm trafik bir Cloudflare adresiyle çıkar (biraz daha yavaş). Doğrudan olarak ayarlanan ülkelerin kendi siteleri yine sunucunun adresini kullanır.",
   rgRoleRelayHint: "Kullanıcılar buraya bağlanır ve trafikleri değiştirilmeden hedef sunucuya aktarılır; örneğin yurt dışındaki bir sunucunun önünde, sansür uygulayan bir ülkenin içindeki bir sunucu.",

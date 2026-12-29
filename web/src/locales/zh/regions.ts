@@ -113,7 +113,7 @@ export default {
   rgDomesticSites: "各国自己的网站",
   rgDomesticBlockHint: "它们不会经由 VPN 打开，各国自己的网站也永远看不到服务器的地址。",
   rgClientDomestic: "每个用户所在国家的网站在其设备上直连打开",
-  rgClientDomesticHint: "在 sing-box、Clash 和 Xray 订阅中，用户所在国家的网站和地址绕过 VPN，因此银行和拒绝境外地址的网站都能正常使用。对于中国的用户，这些域名由中国自己的解析服务器解析。",
+  rgClientDomesticHint: "在 sing-box、Clash 和 Xray 订阅中，用户所在国家的网站和地址在 VPN 之外打开，因此银行和拒绝境外地址的网站都能正常使用。网络运营商看得到用户打开了哪些本国网站。如果您不希望这样，请关闭。",
   rgDomesticWarpServers: "关闭了 WARP 的服务器直接发送各国自己的网站。",
   rgWarpAllHint: "所有流量都以 Cloudflare 的地址出去（稍慢一些）。设为“直连”的各国自己的网站仍使用服务器的地址。",
   rgRoleRelayHint: "用户连接到这里，他们的流量原样转发到目标服务器；例如在受审查国家境内的一台服务器，位于境外服务器之前。",

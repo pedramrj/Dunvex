@@ -35,10 +35,26 @@ be:
 
 **On users' devices** (on by default, *Each user's own country's sites open directly on their devices*): the
 sing-box, Clash and Xray JSON subscriptions send the sites and addresses of the user's own country (as the panel counts it,
-[COUNTRIES.md](COUNTRIES.md)) straight from the phone, outside the VPN, and resolve those names with the phone's own
-DNS; in China with AliDNS and DNSPod over HTTPS, and Clash sends Chinese addresses direct without resolving them.
-Banks and sites that refuse foreign addresses work, and that traffic does not use the server. Apps that only take
-links (v2rayNG, Hiddify, Streisand…) have their own per-country bypass setting (Hiddify's region, for example).
+[COUNTRIES.md](COUNTRIES.md)) straight from the phone, outside the VPN. Banks and sites that refuse foreign addresses
+work, and that traffic does not use the server. The internet provider sees these sites, as it does without a VPN;
+turn the switch off when nothing may go outside. Apps that only take links (v2rayNG, Hiddify, Streisand…) have their
+own per-country bypass setting (Hiddify's region, for example).
+
+### Who finds a site's address on the device
+
+| Names of | sing-box and Xray JSON | Clash |
+|---|---|---|
+| foreign sites | 1.1.1.1 over HTTPS, through the VPN (Xray also 8.8.8.8) | 1.1.1.1 and 8.8.8.8 over HTTPS, through the VPN |
+| the country's own sites, while they open directly | the phone's own DNS | 1.1.1.1 and 8.8.8.8 over HTTPS, outside the VPN (Stash: through it); in China AliDNS and DNSPod over HTTPS |
+| the VPN server | the phone's own DNS | the same as the country's own sites |
+
+- **Port 53 is caught** in the sing-box and Xray JSON profiles: a program that asks another resolver, the home router's
+  for example, is answered by the profile, through the VPN.
+- **Clash apps from before spring 2025** cannot send their questions through the VPN. They ask 1.1.1.1 and 8.8.8.8 over
+  HTTPS outside it: the internet provider sees no names, only that these two are asked.
+- **The server's own name** has to be found before there is a VPN, so the phone's own DNS sees it. With the server's IP
+  as its address (Settings › Server) there is no name to look up. An `.ovpn` file always tries the IP first.
+- **Apps that only take links** use the DNS set in the app itself.
 
 ## Cloudflare WARP
 

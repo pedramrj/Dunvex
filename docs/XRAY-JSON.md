@@ -12,8 +12,12 @@ Each config has:
 - SOCKS on `127.0.0.1:10808` and HTTP on `127.0.0.1:10809`, where those apps send the device's traffic;
 - routing: local networks direct, and, when **Routing → Each user's own country's sites open directly on their
   devices** is on, the sites and addresses of the user's country direct too (Iran's: `domain:ir` and its address
-  ranges), resolved by the device's own DNS. Rules are spelled out, so no geo file is needed on the device;
-- DNS over HTTPS (1.1.1.1 and 8.8.8.8) through the proxy;
+  ranges), resolved by the device's own DNS and seen by the internet provider. Rules are spelled out, so no geo file is
+  needed on the device;
+- DNS over HTTPS (1.1.1.1 and 8.8.8.8) through the proxy, for every other question on port 53, whichever resolver the
+  device sends it to. Names only the home network knows (one without a dot, `.lan`, `.local`) go to the device's own DNS,
+  and so does the server's own name, which has to be found before there is a proxy; with an IP as the server's address
+  there is none;
 - the **TLS fragment** (below) on every TCP config with TLS or Reality, VMess included;
 - **Mux.Cool** when multiplexing is on ([ANTI-CENSORSHIP.md](ANTI-CENSORSHIP.md));
 - the config's name in `remarks`, as in the other formats, with the usage line first when **Show data and days in the
