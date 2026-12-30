@@ -27,25 +27,35 @@ goes by itself.
 2. **At four.** A backup, the new program and a restart. That takes a few seconds, and connections come back by
    themselves. A backup, a restore or an import under way is waited for. The clock is the one of **Users' time zone** in
    the settings, or where none is chosen, that of the country the panel serves.
-3. **The new version proves itself.** It has three starts to come up. Then the database, the panel's port, the cores
-   and the configs that answered before have to answer again, within six minutes. Else the version before it comes back,
-   and with it the cores it ran with. No night tries that version on this server again: the next one is installed by
-   itself, and **Update now** still takes this one.
+3. **The new version proves itself.** It has three starts to come up; a restart that somebody asks for is not counted.
+   Then the database, the panel's port, the cores and the configs that answered before have to answer again, within six
+   minutes. A config counts against the version only when it fails twice, a minute apart, and one that leads over
+   somebody else (a CDN, a relay, a Bridge, WARP, an entry network) never does by itself. Else the version before it
+   comes back, and with it the cores it ran with. No night tries that version on this server again: the next one is
+   installed by itself, and **Update now** still takes this one. Until it has proved itself, `dunvex update`, the SSH
+   menu and the button say so and change nothing.
 4. **The other servers follow.** One of them goes first, alone. Once it has proved itself the others follow, three at a
-   time, and the relays inside a country go last, one after another. Where the first one fails, the others keep the
-   version they have. A server that cannot be reached gets the new version the next night.
+   time, and the relays inside a country go last, one after another. A server that the version does not get to is named
+   with the reason, the next one takes its place, and the night after it comes last. The others keep the version they
+   have only when the new one was installed on that first server, or on a relay, and did not prove itself there. A
+   server that cannot be reached gets the new version the next night.
 
-What is not done by seven o'clock waits for the next night, and so does a night the server was off. Nothing is made up
-by day.
+The night ends at seven, for the servers too. Whoever is left is named once and gets the new version the next night, and
+so does a server that was off. Nothing is made up by day.
 
-**Where GitHub is blocked** the panel goes through WARP, or one of its servers abroad fetches the files and passes them
-on. Whoever brings them, only the signature counts. The other servers get the program from the panel and fetch their
-cores themselves. A core that does not arrive stays as it is.
+**Where GitHub is blocked** the panel goes through WARP, or its servers abroad fetch the files and pass them on. It asks
+on every way what the newest release is, and the highest one with a valid signature counts, so an old answer from one
+server holds nobody up. Where no way leads to GitHub the panel says so once, without a sound. After a week it says it
+with one, and then once a week: turn on WARP or add a server abroad.
+
+The other servers get the program from the panel and fetch their cores themselves. A core that does not arrive stays as
+it is. The server tries again every night, and its card on the Servers page says which core is still the old one.
 
 ## What you see of it
 
 The Servers page and the SSH menu name the newer version soon after it is out. Afterwards one line in the events and in
-the Telegram bot says what went where, or what failed and why.
+the Telegram bot says what went where and which cores are new, or what failed and why. A night in which nothing went
+wrong is told without a sound.
 
 ## By hand
 
@@ -85,24 +95,34 @@ The next night brings the newest release again.
 2. **ساعت چهار.** یک پشتیبان گرفته می‌شود، برنامه عوض می‌شود و پنل دوباره راه می‌افتد. این کار چند ثانیه طول می‌کشد و
    اتصال‌ها خودشان برمی‌گردند. اگر پشتیبان‌گیری، بازگردانی یا انتقال کاربران در جریان باشد، پنل صبر می‌کند تا تمام شود.
    ساعت از گزینه **منطقه زمانی کاربران** در تنظیمات می‌آید و اگر خالی باشد ساعت کشوری است که پنل برایش کار می‌کند.
-3. **نسخه تازه خودش را ثابت می‌کند.** سه بار فرصت دارد بالا بیاید. بعد دیتابیس، پورت پنل، هسته‌ها و کانفیگ‌هایی که پیش از آن
-   جواب می‌دادند باید تا شش دقیقه دوباره جواب بدهند. اگر نشد، نسخه قبلی با هسته‌های خودش برمی‌گردد. شب‌های بعد آن نسخه روی این
-   سرور دوباره امتحان نمی‌شود. نسخه بعدی خودکار نصب می‌شود و دکمه **به‌روزرسانی اکنون** همین نسخه را هم نصب می‌کند.
+3. **نسخه تازه خودش را ثابت می‌کند.** سه بار فرصت دارد بالا بیاید. اگر خودتان سرور یا پنل را دوباره راه بیندازید، حساب
+   نمی‌شود. بعد دیتابیس، پورت پنل، هسته‌ها و کانفیگ‌هایی که پیش از آن جواب می‌دادند باید تا شش دقیقه دوباره جواب بدهند. یک
+   کانفیگ فقط وقتی به پای نسخه تازه نوشته می‌شود که دو بار با یک دقیقه فاصله جواب ندهد. کانفیگی که از راه دیگری می‌گذرد (CDN،
+   رله، Bridge، WARP یا شبکه ورودی) به تنهایی هیچ وقت حساب نمی‌شود. اگر نسخه تازه خودش را ثابت نکند، نسخه قبلی با هسته‌های
+   خودش برمی‌گردد. شب‌های بعد آن نسخه روی این سرور دوباره امتحان نمی‌شود. نسخه بعدی خودکار نصب می‌شود و دکمه
+   **به‌روزرسانی اکنون** همین نسخه را هم نصب می‌کند. تا وقتی امتحان تمام نشده، دستور `dunvex update`، منوی SSH و دکمه پنل
+   همین را می‌گویند و چیزی را عوض نمی‌کنند.
 4. **سرورهای دیگر.** اول فقط یک سرور به‌روز می‌شود. وقتی خودش را ثابت کرد بقیه سه تا سه تا به‌روز می‌شوند و رله‌های داخل کشور آخر
-   از همه، یکی پس از دیگری. اگر سرور اول موفق نشود، بقیه روی همان نسخه‌ای که دارند می‌مانند. سروری که در دسترس نباشد شب بعد
-   به‌روز می‌شود.
+   از همه، یکی پس از دیگری. اگر نسخه تازه به سروری نرسد، نام آن سرور با دلیلش گفته می‌شود، سرور بعدی جایش را می‌گیرد و خودش
+   شب بعد آخر از همه نوبت دارد. فقط وقتی نسخه تازه روی همان سرور اول یا روی یک رله نصب شود و خودش را آنجا ثابت نکند،
+   بقیه روی نسخه‌ای که دارند می‌مانند. سروری که در دسترس نباشد شب بعد به‌روز می‌شود.
 
-هر کاری که تا ساعت هفت تمام نشود به شب بعد می‌ماند. اگر سرور آن شب خاموش بوده باشد هم همین‌طور است. در روز چیزی جبران
-نمی‌شود.
+کار شبانه ساعت هفت تمام می‌شود، برای سرورهای دیگر هم. نام سروری که مانده باشد یک بار گفته می‌شود و شب بعد به‌روز می‌شود. سروری
+که آن شب خاموش بوده باشد هم همین‌طور. در روز چیزی جبران نمی‌شود.
 
-**جایی که گیت‌هاب بسته است** پنل از WARP می‌گذرد یا یکی از سرورهای خارج فایل‌ها را می‌گیرد و به پنل می‌دهد. فایل از هر راهی
-بیاید فقط امضا اعتبار دارد. سرورهای دیگر برنامه را از خود پنل می‌گیرند و هسته‌هایشان را خودشان دانلود می‌کنند. هسته‌ای که
-دانلود نشود عوض نمی‌شود.
+**جایی که گیت‌هاب بسته است** پنل از WARP می‌گذرد یا سرورهای خارج فایل‌ها را می‌گیرند و به پنل می‌دهند. پنل آخرین نسخه را از همه
+راه‌ها می‌پرسد و بالاترین نسخه‌ای را قبول می‌کند که امضایش درست باشد. پس جواب قدیمی یک سرور کسی را عقب نگه نمی‌دارد. اگر هیچ
+راهی به گیت‌هاب نباشد، پنل یک بار بی‌صدا خبر می‌دهد. بعد از یک هفته با صدا خبر می‌دهد و از آن به بعد هفته‌ای یک بار. در این
+حالت WARP را روشن کنید یا یک سرور خارج از کشور اضافه کنید.
+
+سرورهای دیگر برنامه را از خود پنل می‌گیرند و هسته‌هایشان را خودشان دانلود می‌کنند. هسته‌ای که دانلود نشود عوض نمی‌شود. سرور هر
+شب دوباره امتحان می‌کند و کارت آن در صفحه سرورها می‌گوید کدام هسته هنوز قدیمی است.
 
 ## چه می‌بینید
 
 صفحه سرورها و منوی SSH کمی بعد از آمدن نسخه تازه نامش را نشان می‌دهند. بعد از کار هم یک خط در رویدادها و در ربات تلگرام می‌گوید
-کدام نسخه روی کدام سرورها نصب شد یا چه چیزی انجام نشد و چرا.
+کدام نسخه روی کدام سرورها نصب شد و کدام هسته‌ها تازه‌اند، یا چه چیزی انجام نشد و چرا. اگر آن شب مشکلی نبوده باشد، این خبر بی‌صدا
+می‌آید.
 
 ## به‌روزرسانی دستی
 
