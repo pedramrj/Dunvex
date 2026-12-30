@@ -66,8 +66,9 @@ func TestPersianHasNoHamza(t *testing.T) {
 		rel, _ := filepath.Rel(root, path)
 		rel = filepath.ToSlash(rel)
 		if d.IsDir() {
-			switch d.Name() {
-			case ".git", ".dart_tool", ".gradle", "node_modules", "dist", "build", "testdata":
+			switch name := d.Name(); {
+			case rel == ".", name == ".github":
+			case name[0] == '.', name == "node_modules", name == "dist", name == "build", name == "testdata": // what tools keep here is no text of ours
 				return filepath.SkipDir
 			}
 			return nil
