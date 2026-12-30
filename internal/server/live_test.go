@@ -78,7 +78,8 @@ func TestLiveStream(t *testing.T) {
 	defer st.Close()
 	hash, _ := HashPassword("owner-pass-1")
 	st.UpsertAdmin("boss", hash)
-	srv := &Server{Home: dir, Version: "test", St: st, Sys: sysinfo.NewOfflineSampler()}
+	ending := make(chan struct{})
+	srv := &Server{Home: dir, Version: "test", St: st, Sys: sysinfo.NewOfflineSampler(), Ending: ending}
 	srv.Mgr = engine.NewManager(st, dir, filepath.Join(dir, "run"), func() protocol.Env { return srv.Env() })
 	ts := httptest.NewServer(srv.Handler())
 	t.Cleanup(ts.Close) // after the streams below are closed (cleanups run last first)
@@ -124,4 +125,9 @@ func TestLiveStream(t *testing.T) {
 		t.Fatalf("reseller got %q", e)
 	}
 	rnone(300 * time.Millisecond)
+
+	// a program that ends does not wait for the pages that are open
+	close(ending)
+	for e := next(); e != ""; e = next() { // what was still under way
+	}
 }

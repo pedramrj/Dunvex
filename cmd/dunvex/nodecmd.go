@@ -263,13 +263,13 @@ func nodeServe(home string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	toStop.Store((*func())(&stop))
-	restart := false
+	again := false
 	prober := relay.NewProber() // "seen from" the relay's country: idle until the panel sends a relay its targets
 
 	// a relay watches its own network for a shutdown; idle on other servers
 	netw := shutdownWiring(mgr, rl, cert, certDir)
 	agent := &node.Agent{Version: Version, St: st, Mgr: mgr, Sys: sys, Env: env, Relay: rl, Tunnels: tunnels, Prober: prober, Net: netw, CertDir: certDir,
-		Restart: func() { restart = true; selfupdate.Stopped(); stop() }} // systemd starts the new binary (Restart=always)
+		Restart: func() { again = true; selfupdate.Stopped(); stop() }}
 	if agent.Back = selfupdate.RolledBack(); agent.Back != nil { // the panel hears of it
 		st.Log("update", "Dunvex %s did not work on this server, so %s is back: %s", agent.Back.Version, agent.Back.To, agent.Back.Why)
 	}
@@ -311,9 +311,9 @@ func nodeServe(home string) error {
 	hs.Shutdown(sctx)
 	close(stopMgr)
 	<-mgrDone
-	if restart {
+	if again {
 		st.Close()
-		os.Exit(3)
+		startAgain()
 	}
 	return nil
 }

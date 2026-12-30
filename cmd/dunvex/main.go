@@ -42,6 +42,7 @@ import (
 	"github.com/pedramrj/dunvex/internal/relay"
 	"github.com/pedramrj/dunvex/internal/release"
 	"github.com/pedramrj/dunvex/internal/resolver"
+	"github.com/pedramrj/dunvex/internal/restart"
 	"github.com/pedramrj/dunvex/internal/selfupdate"
 	"github.com/pedramrj/dunvex/internal/server"
 	"github.com/pedramrj/dunvex/internal/store"
@@ -332,9 +333,10 @@ func serve(home string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	toStop.Store((*func())(&stop))
-	restartCode := 0
+	srv.Ending = ctx.Done()
+	again := false
 	srv.Restart = func() {
-		restartCode = 3 // systemd restarts us (Restart=always)
+		again = true
 		selfupdate.Stopped()
 		stop()
 	}
@@ -472,10 +474,18 @@ func serve(home string) error {
 	router.Close()
 	close(stopMgr)
 	<-mgrDone
-	if restartCode != 0 {
-		os.Exit(restartCode)
+	if again {
+		startAgain()
 	}
 	return nil
+}
+
+// startAgain starts Dunvex again, after an update the new one: at once and in
+// this process, since nobody is served until then. Where that does not work,
+// systemd does it two seconds later (Restart=always).
+func startAgain() {
+	log.Printf("Dunvex could not start itself again, systemd does it: %v", restart.Here())
+	os.Exit(3)
 }
 
 // followAddress puts right what depends on the server's address when the
