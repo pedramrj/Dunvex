@@ -245,7 +245,7 @@ func (s *Server) WentBack(b *selfupdate.Back) {
 func (s *Server) updateAndProve(ctx, inTime context.Context, n *store.Node, took func(nodeUpdateResult)) nodeUpdateResult {
 	before, has := s.underWay(n)
 	res := nodeUpdateResult{ID: n.ID, Name: n.Name, From: before.From}
-	if !has {
+	if !has || took != nil { // whoever presses its button waits for an answer
 		works := s.answeringNow(ctx, n)
 		before = sent{Version: s.Version, Configs: works.want, Direct: works.direct}
 		if v := s.viewNode(n, nil); v.Status != nil {
