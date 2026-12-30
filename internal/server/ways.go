@@ -36,7 +36,7 @@ func (s *Server) WaysToGitHub() []coremgr.Way {
 			break // when GitHub itself is down, not every server has to find that out
 		}
 		if !n.IsRelay() && s.viewNode(n, nil).Online && (at[n.ID] == "" || at[n.ID] != at[0]) {
-			ways = append(ways, coremgr.Way{Name: n.Name, Via: throughServer{s, n}})
+			ways = append(ways, coremgr.Way{Name: n.Name, Via: throughServer{s, n}, Passes: true})
 		}
 	}
 	return ways

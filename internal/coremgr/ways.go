@@ -4,6 +4,9 @@ package coremgr
 // the direct way first. Where that does not bring it, the other ways that this
 // Dunvex knows are tried: the panel's own way out, then its servers abroad.
 // Whoever brings a file, it counts only with its digest and the signed list.
+// The first two reach GitHub itself. What a server passes on is that server's
+// word, and it may have been broken into: that ends no question, names no
+// address and has a limit of size.
 
 import (
 	"context"
@@ -22,13 +25,22 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/pedramrj/dunvex/internal/release"
 )
 
 // A Way leads to GitHub.
 type Way struct {
-	Name string // what the errors call it
-	Via  http.RoundTripper
+	Name   string // what the errors call it
+	Via    http.RoundTripper
+	Passes bool // a server passes the answers on: they are its word, not GitHub's
 }
+
+// ErrOutOfReach: no way brought an answer.
+var ErrOutOfReach = errors.New("GitHub could not be reached")
+
+// site is where the files of Dunvex's releases lie.
+const site = "https://github.com/" + Repo + "/releases/download/"
 
 // Ways are the ways besides the direct one, the best first (nil: there are none).
 var Ways func() []Way
@@ -61,43 +73,80 @@ func (a answered) final() bool {
 	return a.code >= 400 && a.code < 500
 }
 
-// get fetches what is at an address of GitHub, by the first way that brings it
-// whole. is says whether it is what it has to be; body (or nil) sees it come in.
-func get(what string, header http.Header, body func(io.Reader, int64) io.Reader, is func([]byte) error) ([]byte, error) {
+// known are all ways, in the order in which they are tried.
+func known() []Way {
 	ways := []Way{{Via: Direct}}
 	if Ways != nil {
 		ways = append(ways, Ways()...)
 	}
 	lastWay.mu.Lock()
+	defer lastWay.mu.Unlock()
 	if i := slices.IndexFunc(ways, func(w Way) bool { return w.Name == lastWay.name }); i > 0 && time.Since(lastWay.at) < time.Hour {
 		w := ways[i]
 		ways = slices.Insert(slices.Delete(ways, i, i+1), 0, w)
 	}
-	lastWay.mu.Unlock()
-	var errs []error
+	return ways
+}
+
+// worked has a way go first for an hour.
+func (w Way) worked() {
+	lastWay.mu.Lock()
+	defer lastWay.mu.Unlock()
+	lastWay.name, lastWay.at = w.Name, time.Now()
+}
+
+// itself says that GitHub's own answer comes this way, and not somebody's word
+// for it. The owner's mirror passes files on too.
+func (w Way) itself(what string) bool { return !w.Passes && (w.Name != "" || proxyURL(what) == what) }
+
+// get fetches what is at an address of GitHub, by the first way that brings it
+// whole. is says whether it is what it has to be; body (or nil) sees it come
+// in; most is how long it can be (0: as long as such a thing gets).
+func get(ways []Way, what string, header http.Header, most int64, body func(io.Reader, int64) io.Reader, is func([]byte) error) ([]byte, error) {
+	if !takes(what) { // whoever names the address
+		return nil, fmt.Errorf("Dunvex takes nothing from %s", what)
+	}
+	var errs several
 	for _, w := range ways {
-		data, err := w.get(what, header, body)
+		data, err := w.get(what, header, body, most)
 		if err == nil {
 			err = is(data)
 		}
 		if err == nil {
-			lastWay.mu.Lock()
-			lastWay.name, lastWay.at = w.Name, time.Now()
-			lastWay.mu.Unlock()
+			w.worked()
 			return data, nil
 		}
-		if a := (answered{}); errors.As(err, &a) && a.final() {
+		if a := (answered{}); errors.As(err, &a) && a.final() && w.itself(what) {
 			return nil, err
 		}
-		if w.Name != "" {
-			err = fmt.Errorf("through %s: %w", w.Name, err)
-		}
-		errs = append(errs, err)
+		errs = append(errs, w.failed(err))
 	}
-	if len(errs) == 1 {
-		return nil, errs[0]
+	return nil, fmt.Errorf("%w: %w", ErrOutOfReach, errs)
+}
+
+func (w Way) failed(err error) error {
+	if w.Name == "" {
+		return err
 	}
-	return nil, several(errs)
+	return fmt.Errorf("through %s: %w", w.Name, err)
+}
+
+// longestFile is more than any program or core has.
+var longestFile int64 = 200 << 20
+
+// longest is how long what is at an address can be.
+func longest(what string) int64 {
+	switch {
+	case strings.HasPrefix(what, "https://api.github.com/"):
+		return 4 << 20
+	case strings.HasSuffix(what, "/"+release.SigName):
+		return release.MaxSig
+	case strings.HasSuffix(what, "/"+release.ListName):
+		return release.MaxList
+	case strings.HasSuffix(what, ".sha256"):
+		return 4 << 10
+	}
+	return longestFile
 }
 
 // several are the errors of one attempt each, on one line.
@@ -114,7 +163,10 @@ func (s several) Error() string {
 
 var errStalled = errors.New("nothing came in any more")
 
-func (w Way) get(what string, header http.Header, body func(io.Reader, int64) io.Reader) ([]byte, error) {
+func (w Way) get(what string, header http.Header, body func(io.Reader, int64) io.Reader, most int64) ([]byte, error) {
+	if limit := longest(what); most <= 0 || most > limit {
+		most = limit
+	}
 	if w.Name == "" {
 		what = proxyURL(what)
 	}
@@ -144,7 +196,11 @@ func (w Way) get(what string, header http.Header, body func(io.Reader, int64) io
 		if body != nil {
 			r = body(r, resp.ContentLength)
 		}
-		return io.ReadAll(r)
+		data, err := io.ReadAll(io.LimitReader(r, most+1))
+		if int64(len(data)) > most {
+			return nil, errors.New("it is longer than such a file can be")
+		}
+		return data, err
 	}()
 	if err != nil && errors.Is(context.Cause(ctx), errStalled) {
 		err = errStalled
@@ -209,7 +265,7 @@ func takes(what string) bool {
 	if err != nil || u.Scheme != "https" || u.User != nil || u.RawQuery != "" || u.RawPath != "" || path.Clean(u.Path) != u.Path {
 		return false
 	}
-	repos := []string{Repo}
+	repos := []string{Repo, upstreamSingBox}
 	for _, c := range cores {
 		if c.repo != "" {
 			repos = append(repos, c.repo)
@@ -270,7 +326,7 @@ func lend() (lent string, stop func()) {
 	go srv.Serve(l)
 	lent = "http://" + l.Addr().String() + strings.TrimSuffix(word, "/")
 	for _, w := range ways {
-		lent += " " + url.QueryEscape(w.Name)
+		lent += " " + map[bool]string{true: "*"}[w.Passes] + url.QueryEscape(w.Name)
 	}
 	return lent, func() { srv.Close() }
 }
@@ -280,8 +336,9 @@ func Borrowed() []Way {
 	f := strings.Fields(os.Getenv(lentWays))
 	var out []Way
 	for i := 1; i < len(f); i++ {
-		name, _ := url.QueryUnescape(f[i])
-		out = append(out, Way{name, borrowed(f[0] + "/" + strconv.Itoa(i-1))})
+		name, passes := strings.CutPrefix(f[i], "*")
+		name, _ = url.QueryUnescape(name)
+		out = append(out, Way{Name: name, Via: borrowed(f[0] + "/" + strconv.Itoa(i-1)), Passes: passes})
 	}
 	return out
 }

@@ -2,6 +2,7 @@ package coremgr
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -85,7 +86,7 @@ func TestAnotherWayToGitHub(t *testing.T) {
 		"something else comes in place": says(200, "<html>your provider says hello</html>"),
 	} {
 		t.Run(name, func(t *testing.T) {
-			taken := waysOf(t, direct, Way{"WARP", cut}, Way{"Frankfurt", hub})
+			taken := waysOf(t, direct, Way{Name: "WARP", Via: cut}, passing("Frankfurt", hub))
 			up, err := Newest()
 			if err != nil || up.Version != "v1.48.0" {
 				t.Fatalf("%+v %v", up, err)
@@ -104,7 +105,7 @@ func TestAnotherWayToGitHub(t *testing.T) {
 		})
 	}
 
-	taken := waysOf(t, hub, Way{"Frankfurt", hub})
+	taken := waysOf(t, hub, passing("Frankfurt", hub))
 	if _, err := Tagged("v1.99.0"); err == nil || !strings.Contains(err.Error(), "404") {
 		t.Errorf("there is no such release: %v", err)
 	}
@@ -112,11 +113,177 @@ func TestAnotherWayToGitHub(t *testing.T) {
 		t.Errorf("ways taken for something that is not there: %s", got)
 	}
 
-	taken = waysOf(t, cut, Way{"WARP", cut}, Way{"Frankfurt", says(502, "")})
+	taken = waysOf(t, cut, Way{Name: "WARP", Via: cut}, passing("Frankfurt", says(502, "")))
 	if _, err := Newest(); err == nil || !strings.Contains(err.Error(), "i/o timeout") || !strings.Contains(err.Error(), "WARP") || !strings.Contains(err.Error(), "Frankfurt") {
 		t.Errorf("no way works, and it says: %v", err)
 	}
 	taken()
+}
+
+// passing is a server that passes on what this carrier brings.
+func passing(name string, via http.RoundTripper) Way { return Way{Name: name, Via: via, Passes: true} }
+
+// What a server passes on is that server's word, and one of them may have been
+// broken into. So none of them ends the question what is newest: the highest
+// version whose signature holds counts, whatever the others say.
+func TestNoServerEndsTheQuestion(t *testing.T) {
+	hub, _ := github(t, "v1.47.0")
+	hub.Publish("v1.47.0", []byte("the old program"), []string{"linux/amd64"}, nil)
+	hub.Sign("v1.47.0")
+	before := map[string][]byte{} // what the hacked one kept of v1.47.0
+	for _, u := range []string{"https://api.github.com/repos/" + Repo + "/releases/latest", site + "v1.47.0/" + release.ListName, site + "v1.47.0/" + release.SigName} {
+		req, _ := http.NewRequest("GET", u, nil)
+		res, _ := hub.RoundTrip(req)
+		before[u], _ = io.ReadAll(res.Body)
+	}
+	hub.Publish("v1.48.0", []byte("the program"), []string{"linux/amd64"}, nil)
+	hub.Sign("v1.48.0")
+	cut := carrier(func(*http.Request) (*http.Response, error) { return nil, errors.New("i/o timeout") })
+	page := func(change func(*published)) carrier { // the true page, with something changed
+		return func(r *http.Request) (*http.Response, error) {
+			res, err := hub.RoundTrip(r)
+			if err != nil || !strings.Contains(r.URL.Path, "/repos/") {
+				return res, err
+			}
+			p := &published{}
+			json.NewDecoder(res.Body).Decode(p)
+			change(p)
+			b, _ := json.Marshal(p)
+			return says(200, string(b))(r)
+		}
+	}
+	for name, hacked := range map[string]http.RoundTripper{
+		"nothing":             says(200, "{}"),
+		"404":                 says(404, "Not Found"),
+		"a version of before": carrier(func(r *http.Request) (*http.Response, error) { return says(200, string(before[r.URL.String()]))(r) }),
+		"it is not signed":    page(func(p *published) { p.Assets = nil }),
+		"another version":     page(func(p *published) { p.Tag = "v1.99.0" }),
+		"another digest": page(func(p *published) {
+			for i := range p.Assets {
+				p.Assets[i].Digest = "sha256:" + strings.Repeat("0", 64)
+			}
+		}),
+		"another address": page(func(p *published) {
+			for i := range p.Assets {
+				p.Assets[i].URL = "http://127.0.0.1/admin?do=it"
+			}
+		}),
+	} {
+		for order, others := range map[string][]Way{
+			"first": {{Name: "WARP", Via: cut}, passing("hacked", hacked), passing("Frankfurt", hub)},
+			"last":  {{Name: "WARP", Via: cut}, passing("Frankfurt", hub), passing("hacked", hacked)},
+		} {
+			waysOf(t, cut, others...)
+			for night := 1; night <= 2; night++ {
+				up, err := Newest()
+				if err != nil || up.Version != "v1.48.0" {
+					t.Errorf("%s, and it is asked %s: %+v %v", name, order, up, err)
+					continue
+				}
+				if b, err := up.Program("linux", "amd64"); err != nil || string(b) != "the program" {
+					t.Errorf("%s, and it is asked %s: %q %v", name, order, b, err)
+				}
+			}
+			Home = folder(t) // without the list that was kept
+			if err := Offered("v1.48.0"); err != nil {
+				t.Errorf("%s, and it is asked %s: v1.48.0 is not offered any more: %v", name, order, err)
+			}
+			if up, err := Tagged("v1.48.0"); err != nil || up.List == nil {
+				t.Errorf("%s, and it is asked %s: %+v %v", name, order, up, err)
+			}
+		}
+	}
+
+	// what GitHub says itself, over WARP too, is the answer
+	hub.Unsign("v1.48.0")
+	stale := page(func(*published) {})
+	hub.Publish("v1.49.0", []byte("the next one"), []string{"linux/amd64"}, nil)
+	taken := waysOf(t, cut, Way{Name: "WARP", Via: hub}, passing("hacked", stale))
+	if up, err := Newest(); !errors.Is(err, release.ErrUnsigned) || taken() != "direct WARP" {
+		t.Errorf("%+v %v", up, err)
+	}
+	waysOf(t, cut, Way{Name: "WARP", Via: hub}, passing("Frankfurt", hub))
+	if _, err := Tagged("v1.99.0"); err == nil || !strings.Contains(err.Error(), "404") || errors.Is(err, ErrOutOfReach) {
+		t.Errorf("there is no such release: %v", err)
+	}
+	waysOf(t, cut, Way{Name: "WARP", Via: cut}, passing("Frankfurt", cut))
+	if _, err := Newest(); !errors.Is(err, ErrOutOfReach) {
+		t.Errorf("no way works: %v", err)
+	}
+}
+
+// Who brings an answer does not say how long it is. What is longer than such a
+// thing can be counts as an answer that did not come.
+func TestAnswersWithoutAnEnd(t *testing.T) {
+	hub, _ := github(t, "v1.47.0")
+	hub.Publish("v1.48.0", []byte("the program"), []string{"linux/amd64"}, nil)
+	hub.Sign("v1.48.0")
+	cut := carrier(func(*http.Request) (*http.Response, error) { return nil, errors.New("i/o timeout") })
+	was := longestFile
+	longestFile = 8 << 20
+	defer func() { longestFile = was }()
+	for _, what := range []string{"/releases/latest", release.ListName, release.SigName, ".tar.gz"} {
+		var came int64
+		endless := carrier(func(r *http.Request) (*http.Response, error) {
+			res, err := hub.RoundTrip(r)
+			if err == nil && strings.HasSuffix(r.URL.Path, what) {
+				res.Body, res.ContentLength = io.NopCloser(io.TeeReader(io.LimitReader(blanks{}, 60<<20), counts{&came})), -1
+			}
+			return res, err
+		})
+		waysOf(t, cut, passing("hacked", endless), passing("Frankfurt", hub))
+		up, err := Newest()
+		if err != nil {
+			t.Errorf("%s without an end: %v", what, err)
+			continue
+		}
+		if b, err := up.Program("linux", "amd64"); err != nil || string(b) != "the program" {
+			t.Errorf("%s without an end: %q %v", what, b, err)
+		}
+		if came > longestFile+1<<20 {
+			t.Errorf("%s without an end: it took %d MB of it", what, came>>20)
+		}
+	}
+}
+
+type blanks struct{}
+
+func (blanks) Read(p []byte) (int, error) {
+	for i := range p {
+		p[i] = ' '
+	}
+	return len(p), nil
+}
+
+type counts struct{ n *int64 }
+
+func (c counts) Write(p []byte) (int, error) { *c.n += int64(len(p)); return len(p), nil }
+
+// Dunvex asks for what it takes from GitHub and for nothing else, whoever names
+// the address.
+func TestNoOtherAddress(t *testing.T) {
+	hub, _ := github(t, "v1.47.0")
+	hub.Publish("v1.48.0", []byte("the program"), []string{"linux/amd64"}, nil)
+	hub.Sign("v1.48.0")
+	var asked []string
+	taken := waysOf(t, carrier(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Host != "api.github.com" && r.URL.Host != "github.com" {
+			asked = append(asked, r.URL.String())
+			return says(200, "")(r)
+		}
+		return hub.RoundTrip(r)
+	}))
+	for _, bad := range []string{"http://127.0.0.1:8080/admin?do=it", "https://192.168.1.1/", "file:///etc/passwd", "https://github.com/somebody/else/releases/download/v1/x"} {
+		if _, err := download(asset{Name: "x", URL: bad}); err == nil {
+			t.Errorf("it brought %s", bad)
+		}
+	}
+	if got := taken(); got != "" || len(asked) != 0 {
+		t.Errorf("it asked for %v", asked)
+	}
+	if p, err := pinned("sing-box", "windows", "amd64"); err != nil || !takes(p.url()) {
+		t.Errorf("a core for development: %v %v", p.url(), err)
+	}
 }
 
 // The way that worked last is not kept for ever: GitHub may be open again.
@@ -130,7 +297,7 @@ func TestTheDirectWayIsTriedAgain(t *testing.T) {
 			return hub.RoundTrip(r)
 		}
 		return nil, errors.New("i/o timeout")
-	}), Way{"Frankfurt", hub})
+	}), passing("Frankfurt", hub))
 	Newest()
 	taken()
 	open = true
@@ -146,7 +313,7 @@ func TestACarrierCannotForge(t *testing.T) {
 	hub.Publish("v1.48.0", []byte("something of theirs"), []string{"linux/amd64"}, nil)
 	list := hub.List("v1.48.0")
 	hub.Put("v1.48.0", list, make([]byte, 64))
-	waysOf(t, says(403, ""), Way{"Frankfurt", hub})
+	waysOf(t, says(403, ""), passing("Frankfurt", hub))
 	if up, err := Newest(); !errors.Is(err, release.ErrForged) {
 		t.Errorf("%+v %v", up, err)
 	}
@@ -212,14 +379,14 @@ func TestTheNewVersionBorrowsTheWays(t *testing.T) {
 	if err := r.fetch(exe); err != nil {
 		t.Fatal(err)
 	}
-	waysOf(t, hub, Way{"WARP", says(502, "")}, Way{"Frankfurt", hub})
+	waysOf(t, hub, Way{Name: "WARP", Via: says(502, "")}, passing("Frankfurt", hub))
 	given := filepath.Join(folder(t), "given")
 	t.Setenv("DUNVEX_TEST_GIVEN", given)
 	t.Setenv("DUNVEX_TEST_BORROWS", p.url())
 	if _, err := ReadyBy(context.Background(), nextTo(exe)); err != nil {
 		t.Fatal(err)
 	}
-	if got := read(t, given); !strings.Contains(got, "WARP: 502 Bad Gateway, Frankfurt: a core") {
+	if got := read(t, given); !strings.Contains(got, "WARP: 502 Bad Gateway, Frankfurt passes on: a core") {
 		t.Errorf("the new version could borrow: %q", got)
 	}
 	if back := Borrowed(); back != nil {

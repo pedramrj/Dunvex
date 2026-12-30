@@ -36,11 +36,11 @@ func TestMain(m *testing.M) {
 func borrows(what string) string {
 	var out []string
 	for _, w := range Borrowed() {
-		b, err := w.get(what, nil, nil)
+		b, err := w.get(what, nil, nil, 0)
 		if err != nil {
 			b = []byte(err.Error())
 		}
-		out = append(out, w.Name+": "+string(b))
+		out = append(out, w.Name+map[bool]string{true: " passes on"}[w.Passes]+": "+string(b))
 	}
 	return strings.Join(out, ", ")
 }

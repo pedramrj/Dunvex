@@ -95,14 +95,32 @@ var (
 	fileLine = regexp.MustCompile(`^([0-9a-f]{64})  ([A-Za-z0-9][A-Za-z0-9._-]{0,99}(?::[A-Za-z0-9][A-Za-z0-9._-]{0,99})?)$`)
 )
 
+// MaxSig is the most that a signature file holds: four signatures of 64 bytes,
+// one after another. One is the rule. While keys are being changed, the old one
+// and the new one both sign, so that a server which missed a release still
+// knows one of them.
+const MaxSig = 4 * ed25519.SignatureSize
+
+// signed says whether one of the signatures is by a key that this Dunvex knows.
+func signed(list, sigs []byte) bool {
+	if len(sigs) > MaxSig || len(sigs)%ed25519.SignatureSize != 0 {
+		return false
+	}
+	for sig := range slices.Chunk(sigs, ed25519.SignatureSize) {
+		if slices.ContainsFunc(keys, func(k ed25519.PublicKey) bool { return ed25519.Verify(k, list, sig) }) {
+			return true
+		}
+	}
+	return false
+}
+
 // Open checks the signature of a list and reads it. Nothing of a list is
 // looked at before its signature holds.
 func Open(list, sig []byte) (*List, error) {
 	if len(list) == 0 || len(sig) == 0 {
 		return nil, ErrUnsigned
 	}
-	if len(list) > MaxList || len(sig) != ed25519.SignatureSize ||
-		!slices.ContainsFunc(keys, func(k ed25519.PublicKey) bool { return ed25519.Verify(k, list, sig) }) {
+	if len(list) > MaxList || !signed(list, sig) {
 		return nil, ErrForged
 	}
 	lines := strings.Split(strings.TrimSuffix(string(list), "\n"), "\n")
