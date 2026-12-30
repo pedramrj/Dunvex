@@ -42,7 +42,8 @@ func (m *Manager) LastProof(version string) *Proof {
 
 // Works says what does not work here any more ("": everything does): the
 // database takes something, the port of this program answers, and the cores
-// that ran before run. One that has nothing to serve now is not missed.
+// that ran before run. One that has nothing to serve now is not missed, and
+// neither is WARP's: it needs Cloudflare to answer.
 func (m *Manager) Works(p *Proof, answers func() error) string {
 	if err := m.Store.SetSetting(proofSetting, m.Store.GetSetting(proofSetting, "")); err != nil {
 		return "the database takes nothing: " + err.Error()
@@ -55,7 +56,7 @@ func (m *Manager) Works(p *Proof, answers func() error) string {
 	}
 	var down []string
 	for _, c := range m.supervised() {
-		if slices.Contains(p.Cores, c.name()) && !c.Running() && !c.Status().Idle {
+		if c != supervisedCore(m.Usque) && slices.Contains(p.Cores, c.name()) && !c.Running() && !c.Status().Idle {
 			down = append(down, c.name())
 		}
 	}
