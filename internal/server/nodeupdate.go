@@ -156,10 +156,15 @@ type nodeUpdateResult struct {
 	bad  bool      // the new version was there, or may have been, and did not prove itself
 	back *wentBack // and the one before it is back
 	kept bool      // nobody tried it there, because it failed on another server
+	open bool      // it has the new version, and this panel stopped before it was proved
 }
 
 // never: the version did not get there. That says nothing about the version.
-func (r *nodeUpdateResult) never() bool { return r.Error != "" && !r.bad && !r.kept }
+func (r *nodeUpdateResult) never() bool { return r.Error != "" && !r.bad && !r.kept && !r.open }
+
+// oneLasts is the most that one server takes: a slow upload, its cores, and the
+// time to prove itself on both sides.
+const oneLasts = 90 * time.Minute
 
 // updateOne brings one node to the panel's version; it restarts by itself.
 func (s *Server) updateOne(ctx context.Context, n *store.Node) nodeUpdateResult {
@@ -232,17 +237,23 @@ func (s *Server) updateOne(ctx context.Context, n *store.Node) nodeUpdateResult 
 	return res
 }
 
-// updateNodeVersion updates one server (POST /nodes/{id}/update).
+// updateNodeVersion updates one server (POST /nodes/{id}/update). It answers
+// once the server has the program; the events hear how it went.
 func (s *Server) updateNodeVersion(w http.ResponseWriter, r *http.Request) {
 	n, err := s.St.NodeByID(pathID(r))
 	if err != nil {
 		fail(w, 404, "server not found")
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 30*time.Minute)
-	defer cancel()
-	res := s.updateOne(ctx, n)
-	s.report(adminOf(r).Username, false, []nodeUpdateResult{res}, nil)
+	who := adminOf(r).Username
+	took := make(chan nodeUpdateResult, 1)
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), oneLasts)
+		defer cancel()
+		res := s.updateAndProve(ctx, n, func(r nodeUpdateResult) { took <- r })
+		s.report(who, false, []nodeUpdateResult{res}, nil)
+	}()
+	res := <-took
 	if res.Error != "" {
 		fail(w, 400, res.Error)
 		return

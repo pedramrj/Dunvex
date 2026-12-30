@@ -274,6 +274,7 @@ type Back struct {
 	Version string `json:"version"` // the one that went
 	To      string `json:"to"`      // the one that is back
 	Why     string `json:"why"`
+	At      int64  `json:"at,omitempty"` // when it went
 }
 
 // RolledBack reports (and forgets) a rollback that happened at the last start.
@@ -291,7 +292,11 @@ func RolledBack() *Back {
 	var rest string
 	r.Version, rest, _ = strings.Cut(strings.TrimSpace(string(b)), " → ")
 	r.To, rest, _ = strings.Cut(rest, " at ")
-	_, r.Why, _ = strings.Cut(rest, ": ")
+	at, why, _ := strings.Cut(rest, ": ")
+	if t, err := time.Parse(time.RFC3339, at); err == nil {
+		r.At = t.Unix()
+	}
+	r.Why = why
 	return r
 }
 

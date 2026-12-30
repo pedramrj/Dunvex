@@ -54,7 +54,7 @@ func (s *Server) JobList(tick func()) ([]jobs.Periodic, []jobs.Task) {
 			return err
 		},
 	}, {
-		Name: "node.update", Attempts: 4, Timeout: 30 * time.Minute,
+		Name: "node.update", Attempts: 4, Timeout: oneLasts,
 		Run: func(ctx context.Context, payload json.RawMessage) error {
 			var j nodeUpdateJob
 			if err := json.Unmarshal(payload, &j); err != nil {
@@ -67,9 +67,12 @@ func (s *Server) JobList(tick func()) ([]jobs.Periodic, []jobs.Task) {
 			if v := s.viewNode(n, nil); v.Update == nil || v.Update.Newer {
 				return nil // up to date by now
 			}
-			res := s.updateOne(ctx, n)
-			if res.Error != "" {
-				return errors.New(res.Error)
+			if failedUpdates(s.St)[n.ID].Version == s.Version {
+				return nil // it was there meanwhile, and did not work
+			}
+			res := s.updateAndProve(ctx, n, nil)
+			if res.never() || res.open {
+				return errors.New(res.Error) // tried again
 			}
 			s.report(j.Who, false, []nodeUpdateResult{res}, nil)
 			return nil

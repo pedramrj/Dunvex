@@ -90,7 +90,7 @@ func TestRevert(t *testing.T) {
 	if Pending() != nil {
 		t.Error("the previous version has nothing to prove")
 	}
-	if b := RolledBack(); b == nil || b.Version != "v1.1" || b.Why != "two configs do not answer: a, b" {
+	if b := RolledBack(); b == nil || b.Version != "v1.1" || b.Why != "two configs do not answer: a, b" || time.Since(time.Unix(b.At, 0)) > time.Minute {
 		t.Errorf("noted: %+v", b)
 	}
 	if RolledBack() != nil {

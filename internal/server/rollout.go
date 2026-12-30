@@ -247,8 +247,9 @@ func (s *Server) updateEverything(w http.ResponseWriter, r *http.Request) {
 const canaryWait = selfupdate.ProveWithin + 3*time.Minute
 
 // waitBack waits for an updated server to answer again on the panel's version,
-// which has proved itself there. One that went back says why.
-func (s *Server) waitBack(ctx context.Context, n *store.Node) error {
+// which has proved itself there. One that went back says why; what it said
+// before this update (was) is no answer.
+func (s *Server) waitBack(ctx context.Context, n *store.Node, was selfupdate.Back) error {
 	for until := s.clock().Add(canaryWait); s.clock().Before(until); {
 		if !s.pause(ctx, 5*time.Second) {
 			return errors.New("the update was stopped")
@@ -262,7 +263,7 @@ func (s *Server) waitBack(ctx context.Context, n *store.Node) error {
 		case !v.Online:
 		case v.Update == nil && !v.Status.Proving:
 			return nil
-		case v.Update != nil && v.Status.Back != nil && v.Status.Back.Version == s.Version:
+		case v.Update != nil && v.Status.Back != nil && v.Status.Back.Version == s.Version && *v.Status.Back != was:
 			return &wentBack{v.Status.Back.Why, v.Status.Version}
 		}
 	}
@@ -305,8 +306,11 @@ func (s *Server) updateBehind(ctx context.Context, who string) []nodeUpdateResul
 
 	var mu sync.Mutex
 	send := func(n *store.Node) nodeUpdateResult {
-		res := s.updateAndProve(ctx, n)
+		res := s.updateAndProve(ctx, n, nil)
 		s.late(n.ID, !res.never())
+		if res.never() && who != nightly && !n.IsRelay() && s.Jobs != nil { // tried again soon; the night has its next night
+			s.Jobs.Enqueue(context.Background(), "node.update", nodeUpdateJob{Node: n.ID, Who: who})
+		}
 		mu.Lock()
 		defer mu.Unlock()
 		out = append(out, res)
@@ -334,9 +338,7 @@ func (s *Server) updateBehind(ctx context.Context, who string) []nodeUpdateResul
 			defer wg.Done()
 			limit <- struct{}{}
 			defer func() { <-limit }()
-			if res := send(n); res.Error != "" && who != nightly && s.Jobs != nil { // tried again later; the night has its next night
-				s.Jobs.Enqueue(context.Background(), "node.update", nodeUpdateJob{Node: n.ID, Who: who})
-			}
+			send(n)
 		}(n)
 	}
 	wg.Wait()
