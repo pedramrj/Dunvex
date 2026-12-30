@@ -461,9 +461,13 @@ func (s *Server) report(who string, here bool, res []nodeUpdateResult, err error
 		}
 		s.St.SetSetting(nightSaidSetting, line)
 	}
-	if line != "" {
-		s.St.Log("update", "%s: %s", who, line)
+	if line == "" {
+		return
 	}
+	if who != "" { // the button of a version before v1.47 leaves nobody's name
+		line = who + ": " + line
+	}
+	s.St.Log("update", "%s", line)
 }
 
 // didNotWorkLine: a version, a server, the version that is back there, and why.

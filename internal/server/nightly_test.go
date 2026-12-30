@@ -465,6 +465,11 @@ func TestOthersFollowThePanel(t *testing.T) {
 	if follow("boss"); len(n.updated) != 4 {
 		t.Errorf("after the button: %v", n.updated)
 	}
+
+	n, _ = servers(t) // the button of a version before v1.47 leaves nobody's name
+	if follow(""); len(n.updated) != 4 || !strings.HasPrefix(n.said("update"), "Dunvex v1.48.0 is on this server, ") {
+		t.Errorf("after the button of an older version: %v, said: %s", n.updated, n.said("update"))
+	}
 }
 
 // Work that an update would cut off is waited for, up to an hour.
