@@ -25,7 +25,8 @@ goes by itself.
 1. **Before.** As soon as the panel sees a new release it fetches it, checks it, runs it once beside the one in use and
    has it get its cores ready. Nobody notices.
 2. **At four.** A backup, the new program and a restart. That takes a few seconds, and connections come back by
-   themselves. A backup, a restore or an import under way is waited for.
+   themselves. A backup, a restore or an import under way is waited for. The clock is the one of **Users' time zone** in
+   the settings, or where none is chosen, that of the country the panel serves.
 3. **The new version proves itself.** It has three starts to come up. Then the database, the panel's port, the cores
    and the configs that answered before have to answer again, within six minutes. Else the version before it comes back,
    and with it the cores it ran with. No night tries that version on this server again: the next one is installed by
@@ -82,6 +83,7 @@ The next night brings the newest release again.
    هسته‌هایش را آماده می‌کند. کسی متوجه نمی‌شود.
 2. **ساعت چهار.** یک پشتیبان گرفته می‌شود، برنامه عوض می‌شود و پنل دوباره راه می‌افتد. این کار چند ثانیه طول می‌کشد و
    اتصال‌ها خودشان برمی‌گردند. اگر پشتیبان‌گیری، بازگردانی یا انتقال کاربران در جریان باشد، پنل صبر می‌کند تا تمام شود.
+   ساعت از گزینه **منطقه زمانی کاربران** در تنظیمات می‌آید و اگر خالی باشد ساعت کشوری است که پنل برایش کار می‌کند.
 3. **نسخه تازه خودش را ثابت می‌کند.** سه بار فرصت دارد بالا بیاید. بعد دیتابیس، پورت پنل، هسته‌ها و کانفیگ‌هایی که پیش از آن
    جواب می‌دادند باید تا شش دقیقه دوباره جواب بدهند. اگر نشد، نسخه قبلی با هسته‌های خودش برمی‌گردد. شب‌های بعد آن نسخه روی این
    سرور دوباره امتحان نمی‌شود. نسخه بعدی خودکار نصب می‌شود و دکمه **به‌روزرسانی اکنون** همین نسخه را هم نصب می‌کند.
