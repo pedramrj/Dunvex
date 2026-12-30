@@ -290,8 +290,9 @@ The design, the threat model and its limits are in [Dunvex Core](docs/CORE.md).
 - **Back to any moment.** Where pgBackRest can be installed, the panel's database can return to any second of the last
   one to two weeks. A second server can follow it live and take its place with `dunvex db promote`.
   [Database](docs/DATABASE.md)
-- **Updates that step back.** A release installs only if it matches its published SHA-256, and one that fails to start
-  three times in a row hands control back to the version before it. Each core can be updated from the panel on its own.
+- **Updates every night.** At 4 in the morning the panel brings itself and all its servers to the newest release. This is
+  always on. Only a release that Dunvex signed gets installed, and one that does not work on a server gives way to the
+  version before it. With v1.46.2 or older, press the update button one last time.
   [Updates](docs/UPDATES.md)
 - **PostgreSQL.** Set up by the installer on panels, servers and relays, with a password that never leaves the machine.
 - **Server clocks.** Where NTP is blocked, each server takes the time from well-known HTTPS sites, because a wrong clock

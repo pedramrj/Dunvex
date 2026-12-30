@@ -85,6 +85,9 @@ type Result struct {
 // itself goes through the tunnel, and no certificate on the way can fail it.
 var Probes = []string{"http://cp.cloudflare.com/generate_204", "http://www.gstatic.com/generate_204"}
 
+// tunnelUp is how long a tunnel (Target.Endpoints) may need to stand.
+const tunnelUp = 10 * time.Second
+
 // Runner runs the checks.
 type Runner struct {
 	BinDir   string        // where xray and sing-box are
@@ -127,6 +130,17 @@ func (r *Runner) Run(ctx context.Context, targets []Target) []Result {
 	}
 	wg.Wait()
 	return out
+}
+
+// Online says whether this server itself gets the test page, without a config.
+func (r *Runner) Online(ctx context.Context) bool {
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	_, err := r.fetch(ctx, func(u string) (*http.Response, error) {
+		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+		return http.DefaultClient.Do(req)
+	})
+	return err == nil
 }
 
 func (r *Runner) one(ctx context.Context, t Target) Result {
@@ -262,10 +276,20 @@ func (r *Runner) viaCore(ctx context.Context, t Target) (int, error) {
 	}
 	proxyURL, _ := url.Parse("socks5://" + addr)
 	hc := &http.Client{Transport: &http.Transport{Proxy: http.ProxyURL(proxyURL), DisableKeepAlives: true}}
-	ms, err := r.fetch(ctx, func(u string) (*http.Response, error) {
-		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
-		return hc.Do(req)
-	})
+	ask := func() (int, error) {
+		return r.fetch(ctx, func(u string) (*http.Response, error) {
+			req, _ := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+			return hc.Do(req)
+		})
+	}
+	begin := time.Now()
+	ms, err := ask()
+	// an OpenVPN client opens its port before its tunnel is up and refuses every
+	// connection until then: ask again for a while, unless it has given up
+	for err != nil && len(t.Endpoints) > 0 && ctx.Err() == nil && time.Since(begin) < tunnelUp && !strings.Contains(log(), "client terminated") {
+		time.Sleep(200 * time.Millisecond)
+		ms, err = ask()
+	}
 	if err != nil {
 		select {
 		case <-time.After(400 * time.Millisecond): // the client logs why a moment after it gives up

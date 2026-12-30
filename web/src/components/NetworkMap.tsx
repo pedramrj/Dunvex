@@ -11,7 +11,7 @@ import { Flag } from "./Flag";
 export const shortName: Record<string, string> = {
   "vless-xdns": "XDNS", "vless-xicmp": "xICMP", "dnstt": "dnstt", "slipstream": "Slipstream", "vaydns": "VayDNS", "mtproto": "Telegram", "amneziawg": "AmneziaWG", "mieru": "Mieru", "mieru-udp": "Mieru UDP", "trusttunnel": "TrustTunnel", "ssh": "SSH", "masque": "MASQUE",
   "vless-reality-vision": "Vision", "vless-reality-universal": "Vision U", "vless-reality-xhttp": "XHTTP", "vless-reality-grpc": "gRPC", "trojan-reality": "Trojan",
-  "vless-xhttp-tls": "XHTTP", "vless-ws-tls": "WS", "vless-httpupgrade-tls": "HTTPUpgrade", "vless-grpc-tls": "gRPC",
+  "vless-xhttp-tls": "XHTTP", "vless-xhttp-tls-enc": "XHTTP Enc", "vless-ws-tls": "WS", "vless-httpupgrade-tls": "HTTPUpgrade", "vless-grpc-tls": "gRPC",
   "trojan-ws-tls": "Trojan WS", "vmess-ws-tls": "VMess", "vmess-ws": "VMess WS", "trojan-tls": "Trojan", "vless-enc-xhttp": "PQ-XHTTP",
   hysteria2: "Hysteria2", tuic: "TUIC", "hysteria2-sb": "Hy2 Masq", wireguard: "WireGuard", anytls: "AnyTLS", shadowtls: "ShadowTLS",
   naive: "Naive", "shadowsocks-2022": "SS-2022", shadowsocks: "SS", "vmess-kcp": "mKCP", socks: "SOCKS5", http: "HTTP",

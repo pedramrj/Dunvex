@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -314,9 +315,35 @@ func (s *Server) startCert(force bool) bool {
 	return true
 }
 
+// certPinnedAt is when links pinned the self-signed certificate the last time.
+const certPinnedAt = "cert_pinned_at"
+
+// notePinned remembers that links pin the self-signed certificate now.
+func (s *Server) notePinned() {
+	if e := s.Env(); e.SelfSigned && e.CertFile == filepath.Join(s.CertDir(), "self.crt") {
+		s.St.SetSetting(certPinnedAt, strconv.FormatInt(time.Now().Unix(), 10))
+	}
+}
+
+// keyToKeep is the key the next certificate is made for, so that apps that pin
+// it go on; nil for a new one.
+func (s *Server) keyToKeep() []byte {
+	cert, key := s.CertPaths()
+	return tlsmgr.KeyToKeep(s.CertDir(), cert, key)
+}
+
+// certStays says that no public certificate is on its way for the self-signed
+// one: there is no name to certify, nor is the IP address to be.
+func (s *Server) certStays(domain string) bool {
+	l := domains.Load(s.St)
+	return domain == "" && !l.IPCert && len(l.CertNames()) == 0
+}
+
 // issueCert asks for the certificate and puts it in place.
 func (s *Server) issueCert(o tlsmgr.Order) *certRun {
 	start := time.Now()
+	s.notePinned()
+	o.Key = s.keyToKeep()
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Minute)
 	defer cancel()
 	got, err := s.issuer().Issue(ctx, o)
@@ -415,6 +442,7 @@ func (s *Server) RunCertRenewal(stop <-chan struct{}) {
 			case <-time.After(3 * time.Second):
 			}
 		}
+		s.notePinned()
 		s.startCert(false)
 		s.watchDomains()
 	}

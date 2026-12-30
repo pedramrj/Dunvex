@@ -970,6 +970,7 @@ function UserDetail({ u, onClose, onChanged, tagSuggest }: { u: User; onClose: (
                 <li key={i} className="rounded-xl bg-fg/[.03] border border-hair">
                   <div className="flex items-center gap-2 ps-3.5 pe-1 h-12">
                     <span data-log className="flex-1 min-w-0 truncate text-[13px]" dir="ltr"><FlagName name={c.name} /></span>
+                    {c.held && <Badge color="var(--color-warn)" className="shrink-0">{t("pvHeld")}</Badge>}
                     {!(c.file && !c.qr) && <IconButton label="QR" onClick={() => setOpenQr(openQr === i ? null : i)}><QrCode className="size-4" /></IconButton>}
                     {c.file && <IconButton label={`${t("download")} ${c.file}`} onClick={() => saveText(c.file!, c.link)}><Download className="size-4" /></IconButton>}
                     {c.note && <IconButton label={t(c.file ? "copySignIn" : c.preset === "masque" ? "copyMasqueDetails" : "copyTunnelDetails")} onClick={() => copyText(c.note!).then(() => toast(t("copied")))}><FileText className="size-4" /></IconButton>}

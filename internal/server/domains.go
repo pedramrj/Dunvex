@@ -101,6 +101,7 @@ func (s *Server) InitDomains() {
 // afterDomains is what follows a change of the domains: the cores (the main
 // name is in their TLS settings), the certificate, and the config check.
 func (s *Server) afterDomains() {
+	s.autoSeal() // the first CDN name of a new installation (privacy.go)
 	if s.Mgr != nil {
 		s.Mgr.RequestApply()
 	}
@@ -244,6 +245,28 @@ type serverInfo struct {
 type cfView struct {
 	Saved bool   `json:"saved"`
 	Hint  string `json:"hint,omitempty"` // the start and end of the kept token
+}
+
+// straightIP is the address name pointed at in its last check when that was the
+// server itself (node: that one, 0: this one). "": not known, or something else
+// answers there: a CDN, or a server that passes the traffic on.
+func (s *Server) straightIP(name string, node int64) string {
+	return straightIn(s.state().DNS, name, node)
+}
+
+func straightIn(checks map[string]*domains.Check, name string, node int64) string {
+	key := domains.Normalize(name)
+	if node != 0 {
+		key = "node:" + key
+	}
+	if c := checks[key]; c != nil && c.Points == "here" {
+		for _, a := range c.A {
+			if a.Here {
+				return a.IP
+			}
+		}
+	}
+	return ""
 }
 
 func (s *Server) serverAddrs() domains.Server {

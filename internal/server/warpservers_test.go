@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -12,6 +13,7 @@ import (
 	"github.com/pedramrj/dunvex/internal/node"
 	"github.com/pedramrj/dunvex/internal/pgtest"
 	"github.com/pedramrj/dunvex/internal/protocol"
+	"github.com/pedramrj/dunvex/internal/resolver"
 	"github.com/pedramrj/dunvex/internal/routing"
 	"github.com/pedramrj/dunvex/internal/store"
 	"github.com/pedramrj/dunvex/internal/sysinfo"
@@ -175,5 +177,90 @@ func TestWarpPerServer(t *testing.T) {
 	}
 	if own, _ := servers(out)[0]["own"].(map[string]any); own == nil || own["warp"] != "off" {
 		t.Errorf("this server now has WARP off of its own: %v", servers(out)[0])
+	}
+}
+
+// dnsOf stands for a server's resolver: its own DNS may have been chosen.
+type dnsOf []string
+
+func (d dnsOf) Port(string, map[int]bool) int { return 0 }
+func (d dnsOf) State(choice string) resolver.State {
+	switch choice {
+	case resolver.HTTPS:
+		return resolver.State{Secure: true}
+	case resolver.System:
+		return resolver.State{}
+	}
+	return resolver.State{Own: d}
+}
+
+// The Routing page shows which servers keep a DNS that may have been chosen,
+// and its switch goes to all of them. Whoever does not know the switch, an
+// older page or a script, leaves it as it is.
+func TestHowTheServersLookNamesUp(t *testing.T) {
+	st, err := store.Open(pgtest.DSN(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	hash, _ := HashPassword("owner-pass-1")
+	st.UpsertAdmin("boss", hash)
+	dir := t.TempDir()
+	srv := &Server{Home: dir, Version: "test", St: st, Sys: sysinfo.NewOfflineSampler()}
+	srv.Mgr = engine.NewManager(st, filepath.Join(dir, "bin"), filepath.Join(dir, "run"), func() protocol.Env { return srv.Env() })
+	srv.Mgr.Names = dnsOf{"203.0.113.53"}
+	fra := &store.Node{Name: "Frankfurt", Address: "198.51.100.8", AgentPort: 62050, Enabled: true, Role: store.RoleServer}
+	old := &store.Node{Name: "Helsinki", Address: "198.51.100.10", AgentPort: 62050, Enabled: true, Role: store.RoleServer}
+	for _, n := range []*store.Node{fra, old} {
+		if err := st.CreateNode(n); err != nil {
+			t.Fatal(err)
+		}
+	}
+	srv.hub().state(fra.ID).Status = &node.Status{Names: &resolver.State{Own: []string{"198.51.100.53"}}}
+	srv.hub().state(old.ID).Status = &node.Status{}
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+	owner := newClient(t, ts.URL)
+	if code, _ := owner.do("POST", "/login", map[string]string{"username": "boss", "password": "owner-pass-1"}); code != 200 {
+		t.Fatal("login")
+	}
+	read := func(code int, out map[string]any) (choice any, names []string) {
+		t.Helper()
+		if code != 200 {
+			t.Fatalf("%d %v", code, out)
+		}
+		for _, v := range out["servers"].([]any) {
+			b, _ := json.Marshal(v.(map[string]any)["names"])
+			names = append(names, string(b))
+		}
+		set, _ := out["settings"].(map[string]any)
+		return set["names"], names
+	}
+	put := func(names any) (any, []string) {
+		t.Helper()
+		set := map[string]any{"domestic": "direct", "warp": "off"}
+		if names != nil {
+			set["names"] = names
+		}
+		return read(owner.do("PUT", "/routing", map[string]any{"settings": set}))
+	}
+	choice, names := read(owner.do("GET", "/routing", nil))
+	if want := []string{`{"own":["203.0.113.53"],"secure":false}`, `{"own":["198.51.100.53"],"secure":false}`, `null`}; choice != "" || !reflect.DeepEqual(names, want) {
+		t.Errorf("before anybody chose: %v %v", choice, names)
+	}
+	if choice, names = put("https"); choice != "https" || names[0] != `{"secure":true}` || sentRouting(t, srv, fra).Names != "https" {
+		t.Errorf("switched on: %v %v, Frankfurt is sent %q", choice, names, sentRouting(t, srv, fra).Names)
+	}
+	if choice, _ = put(nil); choice != "https" {
+		t.Errorf("an older page changed the choice to %v", choice)
+	}
+	if code, out := owner.do("PUT", "/routing", map[string]any{"settings": map[string]any{"names": "maybe"}}); code != 400 {
+		t.Errorf("an unknown choice: %d %v", code, out)
+	}
+	if choice, names = put("system"); choice != "system" || names[0] != `{"secure":false}` || sentRouting(t, srv, fra).Names != "system" {
+		t.Errorf("switched off: %v %v", choice, names)
+	}
+	if choice, _ = put(""); choice != "" || sentRouting(t, srv, fra).Names != "" {
+		t.Errorf("left to the servers again: %v", choice)
 	}
 }

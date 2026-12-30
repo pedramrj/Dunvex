@@ -60,14 +60,16 @@ Role: **R** any admin (resellers see only their own users), **A** admin or owner
 | POST | `/users/{id}/reset` | R | Reset the user's usage |
 | POST | `/users/{id}/regenerate` | R | New keys for every protocol and a new subscription link. All from before ends, also the links of an old panel, but not what has one link for everybody (see [USERS.md](USERS.md#new-keys)) |
 | GET | `/users/{id}/usage` | R | Hourly usage history |
-| GET | `/users/{id}/configs` | R | Share links and subscription address |
-| GET | `/presets` | A | Every protocol preset and its fields |
+| GET | `/users/{id}/configs` | R | Share links and subscription address. `held`: a line that users do not get (SOCKS, HTTP); only the owner and the admins see it here, resellers and support do not. `content`: who else can read it (`relay` the server inside the country, `app`, `open`) |
+| GET | `/presets` | A | Every protocol preset and its fields, and what it hides: `content` (who else can read it: `cdn`, `app` whoever poses as the server, `open` everyone on the way, none: nobody) and `looks` (`web`, `odd`, `vpn`) |
 | GET | `/presets/ready` | A | What the server has for the protocols that depend on it: `{"domain":true}` once it has its own domain (the CDN protocols need it) |
 | GET | `/inbounds` | A | Inbounds with their errors |
 | POST | `/inbounds` | A | Add an inbound: `{"preset":"vless-reality-universal","port":443,"params":{"sni":"www.speedtest.net"},"nodeId":0}` (`nodeId`: the server, 0 = this one) |
 | PUT | `/inbounds/{id}` | A | Change an inbound. `params.names` picks the names that give configs (`["@direct","cdn2.example.com","@relay:3"]`; empty = all) |
 | GET | `/inbounds/{id}/names` | A | Every way to reach the inbound (`options`: `key`, `kind` `direct`/`cdn`/`mirror`/`name`/`relay`, `name`, `label`, `server`) and the keys it picked |
 | DELETE | `/inbounds/{id}` | A | Remove an inbound |
+| GET | `/privacy` | A | The privacy questions that wait for the owner (`asks`: `key`, `names`); empty when there is nothing to ask |
+| POST | `/privacy` | A | Answer one: `{"key":"ovpn6","yes":true}` (`ovpn6` IPv6 inside OpenVPN, `plain` users go on getting the SOCKS and HTTP lines, `cdnseal` a CDN line the CDN cannot read); the answer is kept and the question does not come back |
 | POST | `/tools/sni` | A | Test Reality SNI candidates |
 | GET | `/tools/qr?text=…` | R | QR code (SVG) |
 | GET | `/cores` | A | Xray and sing-box versions and state |
@@ -100,10 +102,10 @@ Role: **R** any admin (resellers see only their own users), **A** admin or owner
 | POST | `/migrate/import` | O | Bring the users of a read backup in: `{"id":"…","onClash":"link","answers":{"12":"rename"},"domains":true}` (`onClash`: `link`, `rename` or `skip`, for everybody in `asked`; `answers` says it for one of them, by their `user`; `domains` adds the old links' names with a certificate): all of them, or none; answers `created`, `linked`, `skipped`, `renamed` and `left` as it turned out. Their old links keep working |
 | DELETE | `/migrate/{id}` | O | Forget an import: its old links stop opening and the names kept only for them leave Domains. Whose links they were is remembered, so that the next backup of that panel finds the same people |
 | GET / POST | `/update` | O | Check for, or install, a new Dunvex version |
-| GET | `/versions` | A | Every server's version against the newest release (`?check=1` looks it up now) |
+| GET | `/versions` | A | Every server's version against the newest release (`?check=1` looks it up now); `night`: the next night brings what is behind up to date, `failed`: the newest one did not work on the panel's server |
 | POST | `/versions/update` | O | Update everything: this server first (it restarts, the others follow), else the others now |
 | POST | `/users/{id}/renew` | R | Renew a user with a plan: `{"planId":1}` |
-| GET / PUT | `/routing` | O | Blocking, the served countries' own sites (`domestic`, `clientDomestic`) and WARP; the rest is in [ROUTING.md](ROUTING.md) and the filtering in [FILTERING.md](FILTERING.md) |
+| GET / PUT | `/routing` | O | Blocking, the served countries' own sites (`domestic`, `clientDomestic`), how the servers look site names up (`names`) and WARP; the rest is in [ROUTING.md](ROUTING.md) and the filtering in [FILTERING.md](FILTERING.md) |
 | POST | `/routing/guard/update` | O | Download the security engine's threat lists now |
 | GET | `/notice/preview` | R | A notice page as users see it: `?kind=blocked\|ended\|warning&lang=fa\|en&mode=fear\|calm` |
 | GET | `/metrics` | A | Prometheus metrics (a read-only API key is enough); see [INTEGRATIONS.md](INTEGRATIONS.md) |

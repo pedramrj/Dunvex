@@ -6,7 +6,8 @@
 #
 #   bash <(curl -Ls https://raw.githubusercontent.com/pedramrj/Dunvex/main/install.sh)
 # Commands: install (default) | update | uninstall
-# Optional env: DUNVEX_VERSION=v1.0.0  DUNVEX_PORT=2096  DUNVEX_USER=admin  DUNVEX_PASS=secret
+# Optional env: DUNVEX_VERSION=v1.47.0  DUNVEX_PORT=2096  DUNVEX_USER=admin  DUNVEX_PASS=secret
+#                 (that version, also when it is older than the one here; up to v1.46.2 they are not signed)
 #               DUNVEX_GITHUB_PROXY=https://mirror.example/  (prefix for github.com downloads)
 #               DUNVEX_PLAIN=1 or NO_COLOR=1  (plain output, no animation)
 #               DUNVEX_BINARY=/root/dunvex  (install a binary already on this server, no download)
@@ -1262,6 +1263,8 @@ host_line() {
 need_deps() {
   NEED=()
   for c in curl tar; do command -v "$c" >/dev/null 2>&1 || NEED+=("$c"); done
+  # it reads the signature of a release; where Dunvex is already, that one can too
+  command -v openssl >/dev/null 2>&1 || [ -x "$BIN" ] || NEED+=(openssl)
   [ -e /etc/ssl/certs/ca-certificates.crt ] || [ -e /etc/pki/tls/certs/ca-bundle.crt ] || NEED+=(ca-certificates)
   # AmneziaWG (on by default) sends its clients out through NAT
   command -v iptables >/dev/null 2>&1 || command -v nft >/dev/null 2>&1 || NEED+=(nftables)
@@ -1304,17 +1307,70 @@ find_release() { # find_release [the version that is here]: the one to install, 
   if [ "$CON" = 1 ]; then con_begin RELEASE "latest release"; con_hear TAG latest_tag || true
   else STEP_N=$((STEP_N + 1)); TAG=$(latest_tag) || true; fi
   [ -n "${TAG:-}" ] || step_fail RELEASE "latest release" "Could not read the latest release from GitHub."
+  if [ -z "${DUNVEX_BINARY:-}" ]; then
+    is_version "$TAG" || step_fail RELEASE "latest release" "${DUNVEX_VERSION:+DUNVEX_VERSION: }${TAG:0:40} is no version of Dunvex. They are written like v1.47.0. Nothing was changed."
+    # whoever has the account at GitHub could point to an old version; only a person goes back to one
+    if [ -z "${DUNVEX_VERSION:-}" ] && is_version "${1:-}" && older "$TAG" "$1"; then
+      step_fail RELEASE "latest release" "GitHub names $TAG as the newest version, and it is older than $1, which is here. Nothing was changed."
+    fi
+  fi
   step_ok RELEASE "latest release" "${1:+$1 → }$TAG"
 }
+is_version() { [[ $1 =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; }
+older() { [ "$1" != "$2" ] && [ "$(printf '%s\n' "$1" "$2" | sort -V | tail -n1)" = "$2" ]; } # older A B: A came before B
 
 # keep_previous: the binary being replaced stays as $BIN.previous, with the marker
 # the new version clears once it has run for a while; one that keeps failing to
-# come up puts the previous one back by itself (internal/selfupdate)
+# come up puts the previous one back by itself (internal/selfupdate). While the one
+# that is here is itself still on trial, the one before it stays the kept one.
 keep_previous() {
   [ -x "$BIN" ] || return 0
-  cp -p "$BIN" "$BIN.previous"
-  printf '{"from":"%s","to":"%s","at":%s,"starts":0}' "$("$BIN" version 2>/dev/null | awk '{print $2}')" "${TAG:-}" "$(date +%s)" > "$BIN.rollback"
+  local from trial
+  from=$("$BIN" version 2>/dev/null | awk '{print $2}') || true
+  trial=$(cat "$BIN.rollback" 2>/dev/null) || trial=""
+  if [ -e "$BIN.previous" ] && [[ $trial == *"\"to\":\"$from\""* || $trial == *"\"to\":\"${TAG:-}\""* ]]; then
+    trial=${trial#*'"from":"'} from=${trial%%'"'*}
+  else cp -p "$BIN" "$BIN.previous"; fi
+  printf '{"from":"%s","to":"%s","at":%s,"starts":0}' "$from" "${TAG:-}" "$(date +%s)" > "$BIN.rollback"
   chmod 600 "$BIN.rollback"
+}
+
+# A release carries a list of its files and the signature of that list, made with a key that GitHub never sees. These
+# are the public halves (internal/release/keys): the key in use and the reserve.
+SIGNERS=("MCowBQYDK2VwAyEAQ1WJijtAz51Uig3Jr95jpFpQO9+GnhQxw6bVBO/AfBI=" "MCowBQYDK2VwAyEA3UD1hDsTfCSdd0rPpz9wYYTmnyAwWCdWArwq1TYbs7k=")
+reader() { # reader folder: who can read the signature in it: openssl from 3.0 on, else the Dunvex that is here, if it knows how
+  if [[ $(openssl pkeyutl -help 2>&1) == *-rawin* ]]; then echo openssl
+  elif [ -x "$BIN" ]; then
+    case $("$BIN" signed "$TAG" "$1/RELEASE-LIST.txt" "$1/RELEASE-LIST.txt.sig" 2>/dev/null) in signed | "not signed") echo dunvex ;; esac
+  fi
+}
+good_signature() { # good_signature folder reader: the signature file holds one to four of 64 bytes, one after another, and one of them is ours
+  local d=$1 list="$1/RELEASE-LIST.txt" k i n
+  if [ "$2" = dunvex ]; then [ "$("$BIN" signed "$TAG" "$list" "$list.sig" 2>/dev/null)" = signed ]; return; fi
+  n=$(($(wc -c <"$list.sig")))
+  [ $((n % 64)) = 0 ] && [ $n -ge 64 ] && [ $n -le 256 ] || return 1
+  for k in "${SIGNERS[@]}"; do
+    printf -- '-----BEGIN PUBLIC KEY-----\n%s\n-----END PUBLIC KEY-----\n' "$k" >"$d/signer.pem"
+    for ((i = 0; i < n / 64; i++)); do
+      dd if="$list.sig" of="$d/one.sig" bs=64 skip=$i count=1 2>/dev/null
+      openssl pkeyutl -verify -pubin -inkey "$d/signer.pem" -rawin -in "$list" -sigfile "$d/one.sig" >/dev/null 2>&1 && return 0
+    done
+  done
+  return 1
+}
+fetch_small() { # fetch_small name folder: a small file of the release
+  local url
+  url=$(gh_url "https://github.com/$REPO/releases/download/$TAG/$1")
+  if [ "$CON" = 1 ]; then con_hear _ curl -fsSL --max-time 20 -o "$2/$1" "$url"
+  else curl -fsSL --max-time 20 -o "$2/$1" "$url" 2>>"$LOG"; fi
+}
+check_files() { # check_files folder name [reader]: the checksum and, for a signed release, that its list names this very file
+  local d=$1 list="$1/RELEASE-LIST.txt"
+  (cd "$d" && sha256sum -c "$2.sha256") || return 1
+  [ -n "${3:-}" ] || return 0
+  [ "$3" = nobody ] || good_signature "$d" "$3" || { echo "The signature of $TAG is not Dunvex's. Nothing of it is installed."; return 1; }
+  grep -qxF "version $TAG" "$list" && grep -qxF "$(sha256sum "$d/$2" | cut -d' ' -f1)  $2" "$list" ||
+    { echo "$2 is not on the signed list of $TAG. It is not installed."; return 1; }
 }
 
 fetch_binary() { # download, verify and install the dunvex binary for $TAG ("stage": leave it as $BIN.new)
@@ -1328,15 +1384,21 @@ fetch_binary() { # download, verify and install the dunvex binary for $TAG ("sta
     return
   fi
   TMP=$(mktemp -d)
-  local name="dunvex-linux-$ARCH.tar.gz" url sum
+  local name="dunvex-linux-$ARCH.tar.gz" url note="sha256 match" by="" why="is not signed, so it is not installed."
   url=$(gh_url "https://github.com/$REPO/releases/download/$TAG/$name")
   download "$url" "$TMP/$name" FETCH "dunvex $TAG ($ARCH)"
-  sum=$(gh_url "https://github.com/$REPO/releases/download/$TAG/$name.sha256")
   # a release without its checksum is not installed: a damaged or altered file would go unseen
-  if [ "$CON" = 1 ]; then con_begin VERIFY "checksum"; con_hear _ curl -fsSL --max-time 20 -o "$TMP/$name.sha256" "$sum"
-  else curl -fsSL --max-time 20 -o "$TMP/$name.sha256" "$sum" 2>>"$LOG"; fi ||
-    step_fail VERIFY "checksum" "No checksum is published for $name in $TAG; not installing it."
-  TASK_NOTE="sha256 match" task VERIFY "checksum" bash -c "cd '$TMP' && sha256sum -c '$name.sha256'"
+  [ "$CON" = 0 ] || con_begin VERIFY "checksum"
+  fetch_small "$name.sha256" "$TMP" || step_fail VERIFY "checksum" "No checksum is published for $name in $TAG; not installing it."
+  # nor is one without its signed list. The versions before v1.47.0 have none: such a one goes in only where a person named it
+  if ! older "$TAG" v1.47.0 || [ "$TAG" != "${DUNVEX_VERSION:-}" ]; then
+    older "$TAG" v1.47.0 || why="is not signed yet, so it is not installed. Run this again in a few minutes."
+    fetch_small RELEASE-LIST.txt "$TMP" && fetch_small RELEASE-LIST.txt.sig "$TMP" || step_fail VERIFY "checksum" "$TAG $why"
+    by=$(reader "$TMP")
+    if [ -n "$by" ]; then note="signed, sha256 match"
+    else by=nobody note="sha256 match, on its list; the signature could not be checked (openssl here is too old)"; fi
+  fi
+  TASK_NOTE=$note task VERIFY "checksum" check_files "$TMP" "$name" $by
   [ "${1:-}" = stage ] || keep_previous
   task UNPACK "install binary" bash -c "tar -xzf '$TMP/$name' -C '$TMP' && install -m 0755 '$TMP/dunvex' '$BIN.new' $place"
   rm -rf "$TMP"; TMP=""
@@ -1354,6 +1416,7 @@ write_unit() {
 Description=Dunvex VPN $what (by Pedram)
 After=network-online.target postgresql.service
 Wants=network-online.target postgresql.service
+StartLimitIntervalSec=0
 
 [Service]
 Type=simple
@@ -1738,7 +1801,7 @@ do_uninstall() {
     backup="/root/dunvex-backup-$(date +%Y%m%d-%H%M%S).db"
     TASK_NOTE="$backup" task BACKUP "save database" copy_data "$backup"
   else STEP_N=$((STEP_N + 1)); step_ok BACKUP "save database" "nothing to save"; fi
-  task STOP "stop service" bash -c "systemctl disable --now dunvex >/dev/null 2>&1 || true; rm -f '$UNIT' /etc/sysctl.d/99-dunvex.conf /etc/profile.d/dunvex.sh; systemctl daemon-reload"
+  task STOP "stop service" bash -c "systemctl disable --now dunvex >/dev/null 2>&1 || true; rm -f '$UNIT' '$UNIT.d/starts.conf' /etc/sysctl.d/99-dunvex.conf /etc/profile.d/dunvex.sh; rmdir '$UNIT.d' 2>/dev/null; systemctl daemon-reload"
   [ ! -f "$HOME_DIR/db.dsn" ] || stop_archive >>"$LOG" 2>&1 || true
   task WIPE "remove files" rm -rf "$HOME_DIR" "$BIN"
   finale_uninstall "$backup"

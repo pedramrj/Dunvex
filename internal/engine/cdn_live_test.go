@@ -39,7 +39,7 @@ func TestCDNProbeWithRealXray(t *testing.T) {
 		t.Fatal(err)
 	}
 	env := protocol.Env{Host: "127.0.0.1", Domain: "cdn.example.com", CertFile: cert, KeyFile: key, SelfSigned: true, CertSHA256: util.CertSHA256(cert)}
-	presets := []string{"vless-ws-tls", "vless-httpupgrade-tls", "vless-grpc-tls", "vless-xhttp-tls", "trojan-ws-tls", "vmess-ws-tls", "vmess-ws"}
+	presets := []string{"vless-ws-tls", "vless-httpupgrade-tls", "vless-grpc-tls", "vless-xhttp-tls", "vless-xhttp-tls-enc", "trojan-ws-tls", "vmess-ws-tls", "vmess-ws"}
 	port := nextFree(44100)
 	for _, id := range presets {
 		p := protocol.Get(id)

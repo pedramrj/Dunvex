@@ -5,14 +5,20 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"strconv"
+	"sync/atomic"
 	"time"
+
+	"github.com/pedramrj/dunvex/internal/coremgr"
+	"github.com/pedramrj/dunvex/internal/release"
 )
 
 func hostPort(host string, port int) string { return net.JoinHostPort(host, strconv.Itoa(port)) }
@@ -115,30 +121,72 @@ func (c *Client) Push(ctx context.Context, s State) (Status, error) {
 	return st, err
 }
 
+// An update that broke off on the way. ErrNotSent: the node never got it, and
+// runs what it ran. ErrLost: it had all it needs, and only its answer did not
+// arrive, so it may run the new version by now.
+var (
+	ErrNotSent = errors.New("the program did not arrive")
+	ErrLost    = errors.New("the answer did not arrive")
+)
+
+// whole is a body that knows whether all of it went out.
+type whole struct {
+	io.Reader
+	sent atomic.Bool
+}
+
+func (b *whole) Read(p []byte) (int, error) {
+	n, err := b.Reader.Read(p)
+	if err == io.EOF {
+		b.sent.Store(true)
+	}
+	return n, err
+}
+
+func (b *whole) Close() error { return nil }
+
 // Update sends the node a Dunvex binary (bin, with its SHA-256) or, with bin
-// nil, the release version it downloads itself. The node restarts afterwards.
-func (c *Client) Update(ctx context.Context, bin []byte, sum, version string) (string, error) {
+// nil, the release version it downloads itself. The signed list of the release
+// goes along: the node looks at the signature itself. It restarts afterwards.
+func (c *Client) Update(ctx context.Context, bin []byte, sum, version string, l *release.List) (string, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://"+c.Addr+"/update", nil)
 	if err != nil {
 		return "", err
 	}
+	var body *whole
 	if bin != nil {
-		req.Body = io.NopCloser(bytes.NewReader(bin))
+		body = &whole{Reader: bytes.NewReader(bin)}
 		req.ContentLength = int64(len(bin))
 		req.Header.Set("Content-Type", "application/octet-stream")
 		req.Header.Set("X-Dunvex-SHA256", sum)
 		req.Header.Set("X-Dunvex-Version", version)
+		if l != nil {
+			list, sig := l.Raw()
+			req.Header.Set("X-Dunvex-List", base64.StdEncoding.EncodeToString(list))
+			req.Header.Set("X-Dunvex-Signature", base64.StdEncoding.EncodeToString(sig))
+		}
 	} else {
 		b, _ := json.Marshal(map[string]string{"version": version})
-		req.Body = io.NopCloser(bytes.NewReader(b))
+		body = &whole{Reader: bytes.NewReader(b)}
 		req.ContentLength = int64(len(b))
 		req.Header.Set("Content-Type", "application/json")
 	}
-	// a large upload to a slow server: longer than the usual calls
-	hc := &http.Client{Transport: c.hc.Transport, Timeout: 15 * time.Minute}
+	req.Body = body
+	// a large upload to a slow server, which then fetches the new version's
+	// cores: much longer than the usual calls. The server has to be done while
+	// somebody still listens, and before the night is over.
+	hc := &http.Client{Transport: c.hc.Transport, Timeout: 45 * time.Minute}
+	within := hc.Timeout
+	if end, ok := ctx.Deadline(); ok {
+		within = min(within, time.Until(end))
+	}
+	req.Header.Set("X-Dunvex-Within", strconv.Itoa(int((within - time.Minute).Seconds())))
 	res, err := hc.Do(req)
-	if err != nil {
-		return "", err
+	switch {
+	case err != nil && body.sent.Load():
+		return "", fmt.Errorf("%w: %w", ErrLost, err)
+	case err != nil:
+		return "", fmt.Errorf("%w: %w", ErrNotSent, err)
 	}
 	defer res.Body.Close()
 	var out struct {
@@ -147,12 +195,40 @@ func (c *Client) Update(ctx context.Context, bin []byte, sum, version string) (s
 	}
 	json.NewDecoder(io.LimitReader(res.Body, 1<<20)).Decode(&out)
 	if res.StatusCode != http.StatusOK {
-		if out.Error != "" {
-			return "", fmt.Errorf("%s", out.Error)
+		switch out.Error {
+		case "":
+			return "", fmt.Errorf("node answered %s", res.Status)
+		case ErrLate.Error():
+			return "", ErrLate
 		}
-		return "", fmt.Errorf("node answered %s", res.Status)
+		return "", errors.New(out.Error)
 	}
 	return out.Version, nil
+}
+
+// Back has the node put the version from before its update in place again.
+func (c *Client) Back(ctx context.Context, why string) error {
+	return c.call(ctx, http.MethodPost, "/back", map[string]string{"why": why}, nil, nil)
+}
+
+// Cores has the node fetch the cores again that it could not get before. It
+// puts them into use only within the time given.
+func (c *Client) Cores(ctx context.Context, within time.Duration) error {
+	return c.call(ctx, http.MethodPost, "/cores", nil, map[string]string{"X-Dunvex-Within": strconv.Itoa(int(within / time.Second))}, nil)
+}
+
+// Fetch has the node fetch something from GitHub and pass it on. The answer is
+// GitHub's.
+func (c *Client) Fetch(ctx context.Context, what string) (*http.Response, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://"+c.Addr+"/fetch?url="+url.QueryEscape(what), nil)
+	if err != nil {
+		return nil, err
+	}
+	res, err := (&http.Client{Transport: c.hc.Transport}).Do(req) // as long as it takes: ctx ends it
+	if err != nil {
+		return nil, err
+	}
+	return coremgr.Passed(res)
 }
 
 // Release tells the node it no longer belongs to this panel.

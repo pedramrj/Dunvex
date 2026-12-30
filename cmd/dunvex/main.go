@@ -12,14 +12,17 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"io/fs"
 	"log"
+	"maps"
 	"net/http"
 	"os"
 	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -37,6 +40,9 @@ import (
 	"github.com/pedramrj/dunvex/internal/pgbus"
 	"github.com/pedramrj/dunvex/internal/protocol"
 	"github.com/pedramrj/dunvex/internal/relay"
+	"github.com/pedramrj/dunvex/internal/release"
+	"github.com/pedramrj/dunvex/internal/resolver"
+	"github.com/pedramrj/dunvex/internal/restart"
 	"github.com/pedramrj/dunvex/internal/selfupdate"
 	"github.com/pedramrj/dunvex/internal/server"
 	"github.com/pedramrj/dunvex/internal/store"
@@ -82,13 +88,16 @@ func main() {
 		cmd, args = args[0], args[1:]
 	}
 	var err error
-	coremgr.Running = Version      // the rollback marker names the version an update came from
+	coremgr.Running = Version // no update brings an older one
+	selfupdate.Running = Version
+	coremgr.Home = home
+	sysinfo.AddressFile = filepath.Join(home, "run", "public-ip")
 	notice.Version = Version       // the blocked, plan-ended and warning pages sign with it
 	engine.SetCoreVersion(Version) // Dunvex Core's engines report the app version
 	store.Release = Version        // a backup says which version made it
 	switch cmd {
 	case "serve", "run":
-		selfupdate.Guard() // a new version that keeps failing to come up gives way to the previous one
+		guard(home)
 		err = serve(home)
 	case "setup":
 		err = setup(home, args)
@@ -124,7 +133,10 @@ func main() {
 	case "update":
 		var tag string
 		tag, err = coremgr.UpdateSelf()
-		if err == nil {
+		if errors.Is(err, coremgr.ErrHere) {
+			fmt.Println("Dunvex", tag, "is the newest version, and it is here already")
+			err = nil
+		} else if err == nil {
 			// the running service still has the old binary: restart it, as the
 			// menu's update does (a new file alone changes nothing until then)
 			if out, rerr := exec.Command("systemctl", "is-active", "dunvex").Output(); rerr == nil && strings.TrimSpace(string(out)) == "active" {
@@ -137,6 +149,8 @@ func main() {
 		}
 	case "version", "-v", "--version":
 		fmt.Println("Dunvex", Version, "by Pedram")
+	case "signed": // <version> <list> <signature>
+		os.Exit(signedCmd(args, os.Stdout))
 	case "help", "-h", "--help":
 		usage()
 	default:
@@ -149,6 +163,36 @@ func main() {
 	}
 }
 
+// guard counts the starts of a new version: one that keeps failing to come up
+// gives way to the previous one, and its cores to the ones that ran with that.
+func guard(home string) {
+	_, binDir, _ := paths(home)
+	undo := func(version string) { coremgr.PutCoresBack(binDir, version) }
+	selfupdate.Guard(undo)
+	if selfupdate.Pending() != nil {
+		asked := make(chan os.Signal, 1)
+		signal.Notify(asked, os.Interrupt, syscall.SIGTERM)
+		go heed(asked, os.Exit)
+	}
+	selfupdate.Overdue(15*time.Minute, func() bool { return setsUp(home) }, undo)
+}
+
+// signedCmd says for install.sh in one word whether the list of a release is
+// signed by Dunvex: it asks where the server's openssl is too old to read that.
+func signedCmd(args []string, out io.Writer) int {
+	if len(args) != 3 {
+		return 2
+	}
+	list, _ := os.ReadFile(args[1])
+	sig, _ := os.ReadFile(args[2])
+	if l, err := release.Open(list, sig); err != nil || l.Version != args[0] {
+		fmt.Fprintln(out, "not signed")
+		return 1
+	}
+	fmt.Fprintln(out, "signed")
+	return 0
+}
+
 func usage() {
 	fmt.Print(`Dunvex ` + Version + ` — VPN panel by Pedram
 
@@ -159,7 +203,7 @@ Usage: dunvex [--home DIR] <command>
   info                  show panel address and admin user
   admin <user> <pass>   reset the admin username and password
   set <key> <value>     change a setting (panel_port, panel_path, sub_path, domain, host)
-  core install          download/update Xray, sing-box and the GeoIP data
+  core install          download the cores that belong to this version, and the GeoIP data
   geoip [update]        show (or download) the offline country data for the map
   warp [on|check|off]   Cloudflare WARP for this server (choose what uses it in the panel: Routing)
   clock                 how this server's clock is kept (NTP, or Dunvex from HTTPS sites); changes nothing
@@ -273,28 +317,31 @@ func serve(home string) error {
 		log.Printf("first-run setup is waiting: run `dunvex info` on this server for the one-time setup link")
 	}
 	_, binDir, runDir := paths(home)
+	takeCores(st, binDir)
 	sys := sysinfo.NewSampler()
 	srv := &server.Server{Home: home, Version: Version, St: st, Sys: sys}
 	srv.Clock = clockkeeper.New(clockkeeper.Options{Config: srv.ClockConfig}) // started by RunClock
 	mgr := engine.NewManager(st, binDir, runDir, func() protocol.Env { return srv.Env() })
 	mgr.InstallUsque = func() error { _, err := coremgr.InstallUsque(binDir); return err }
+	mgr.Names = resolver.New(log.Printf)
 	srv.Mgr = mgr
+	coremgr.Ways = srv.WaysToGitHub // where the direct one is blocked
 	if ui, err := fs.Sub(web.Dist, "dist"); err == nil {
 		srv.UI = ui
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	restartCode := 0
+	toStop.Store((*func())(&stop))
+	srv.Ending = ctx.Done()
+	again := false
 	srv.Restart = func() {
-		restartCode = 3 // systemd restarts us (Restart=always)
+		again = true
+		selfupdate.Stopped()
 		stop()
 	}
 
-	// wait briefly for the public IP so links are right on the first apply
-	for i := 0; i < 30 && sys.PublicIP() == "" && st.GetSetting("host", "") == "" && st.GetSetting("domain", "") == ""; i++ {
-		time.Sleep(200 * time.Millisecond)
-	}
+	go followAddress(sys.PublicIP(), sys, st, mgr.RequestApply)
 	bill := &billing.Service{St: st, NewUser: srv.NewUser, Apply: mgr.RequestApply, ReceiptDir: srv.ReceiptDir()}
 	srv.Bill = bill
 	go bill.Run(ctx)
@@ -374,19 +421,11 @@ func serve(home string) error {
 	}
 	mgr.NoticeBrand = srv.NoticeBrand // the notice pages are signed with the panel's name, shop and support
 	go router.Serve()
-	// a new version proves itself by running with its database and its port: then it is kept
-	if rb := selfupdate.RolledBack(); rb != "" {
-		st.Log("update", "a new version did not come up, so the previous one came back (%s)", strings.TrimSpace(rb))
+	if b := selfupdate.RolledBack(); b != nil {
+		srv.WentBack(b)
 	}
-	go func() {
-		select {
-		case <-time.After(selfupdate.HealthyAfter):
-			selfupdate.MarkGood()
-		case <-ctx.Done():
-		}
-	}()
-
-	engine.EnsureHealthKey(st) // the config check's user, on this server and (synced) on the nodes
+	engine.EnsureHealthKey(st)                           // the config check's user, on this server and (synced) on the nodes
+	go srv.Prove(ctx.Done(), panelAnswers(addr, useTLS)) // a new version is kept once everything works again
 	stopMgr := make(chan struct{})
 	mgrDone := make(chan struct{})
 	go func() { mgr.Run(stopMgr); close(mgrDone) }()
@@ -398,6 +437,7 @@ func serve(home string) error {
 	// Bridge carriers that end on this server: its certificate, its DNS zone
 	panelShutdownWiring(mgr, srv.CertPaths)
 	go srv.RunNodes(stopMgr)
+	go srv.RunNightly(stopMgr)   // the update of this panel and its servers, every night at four
 	go srv.RunArchive(stopMgr)   // PostgreSQL's archive, so that it never fills the disk
 	go srv.RunClock(stopMgr)     // this server's clock, kept where NTP is blocked
 	go srv.RunAnalytics(stopMgr) // the notice pages' view counts, kept across restarts
@@ -417,9 +457,7 @@ func serve(home string) error {
 		var err error
 		log.Printf("Dunvex %s panel on %s%s (tls=%v, shared with Reality by SNI)", Version, addr, st.GetSetting("panel_path", "/"), useTLS)
 		if useTLS {
-			// read again when the files change, so a renewed certificate needs no restart
-			// (and follow it when the Domains page issues one at another place)
-			hs.TLSConfig = &tls.Config{GetCertificate: (&tlsmgr.Reloader{Cert: cert, Key: key, Paths: srv.CertPaths}).GetCertificate}
+			hs.TLSConfig = &tls.Config{GetCertificate: srv.PanelCert().GetCertificate}
 			err = hs.ServeTLS(router.PanelListener(), "", "")
 		} else {
 			err = hs.Serve(router.PanelListener())
@@ -436,10 +474,33 @@ func serve(home string) error {
 	router.Close()
 	close(stopMgr)
 	<-mgrDone
-	if restartCode != 0 {
-		os.Exit(restartCode)
+	if again {
+		startAgain()
 	}
 	return nil
+}
+
+// startAgain starts Dunvex again, after an update the new one: at once and in
+// this process, since nobody is served until then. Where that does not work,
+// systemd does it two seconds later (Restart=always).
+func startAgain() {
+	log.Printf("Dunvex could not start itself again, systemd does it: %v", restart.Here())
+	os.Exit(3)
+}
+
+// followAddress puts right what depends on the server's address when the
+// answer comes: the first one of a new server, or another one than before it. A
+// server that gets no answer works without it, and says what is missing.
+func followAddress(before string, sys *sysinfo.Sampler, st *store.Store, apply func()) {
+	<-sys.Asked()
+	ip := sys.PublicIP()
+	switch {
+	case st.GetSetting("host", "") != "" || st.GetSetting("domain", "") != "": // links carry that
+	case !sysinfo.Public(ip):
+		st.Log("settings", "the public address of this server is not known: the services that tell it do not answer from here. Links need it: enter it in Settings, under Server address")
+	case ip != before:
+		apply()
+	}
 }
 
 // goodSite tests a site for Reality's camouflage; tests stand in for it.
@@ -674,39 +735,26 @@ func set(home string, args []string) error {
 }
 
 func core(home string, args []string) error {
+	_, binDir, runDir := paths(home)
+	if len(args) > 0 && args[0] == "prepare" {
+		if len(args) > 1 { // what they have to leave free on the disk
+			coremgr.Leave, _ = strconv.ParseInt(args[1], 10, 64)
+		}
+		return prepareCores(binDir, runDir)
+	}
 	if len(args) == 0 || args[0] != "install" {
 		return errors.New("usage: dunvex core install")
 	}
-	_, binDir, _ := paths(home)
-	v, err := coremgr.InstallXray(binDir)
-	if err != nil {
-		return fmt.Errorf("xray: %w", err)
-	}
-	fmt.Println("✓ Xray", v)
-	v, err = coremgr.InstallSingBox(binDir)
-	if err != nil {
-		return fmt.Errorf("sing-box: %w", err)
-	}
-	fmt.Println("✓ sing-box", v)
-	if v, err := coremgr.InstallMTG(binDir); err != nil {
-		fmt.Println("! mtg:", err)
-	} else {
-		fmt.Println("✓ mtg", v)
-	}
-	if v, err := coremgr.InstallAWG(binDir); err != nil {
-		fmt.Println("! amneziawg-go:", err)
-	} else {
-		fmt.Println("✓ amneziawg-go", v)
-	}
-	if v, err := coremgr.InstallMita(binDir); err != nil {
-		fmt.Println("! mita:", err)
-	} else {
-		fmt.Println("✓ mita", v)
-	}
-	if v, err := coremgr.InstallTrustTunnel(binDir); err != nil {
-		fmt.Println("! trusttunnel:", err)
-	} else {
-		fmt.Println("✓ trusttunnel", v)
+	for _, p := range corePrograms {
+		v, err := p.install(binDir)
+		switch {
+		case err != nil && !p.optional:
+			return fmt.Errorf("%s: %w", p.name, err)
+		case err != nil:
+			fmt.Printf("! %s: %v\n", p.name, err)
+		default:
+			fmt.Println("✓", p.name, v)
+		}
 	}
 	if src, err := coremgr.InstallGeoIP(home); err != nil {
 		fmt.Println("! GeoIP:", err)
@@ -714,6 +762,30 @@ func core(home string, args []string) error {
 		fmt.Println("✓ GeoIP", src)
 	}
 	return nil
+}
+
+// prepareCores is what a running Dunvex asks of the one that is going to take
+// its place: to fetch the cores that belong to it and to try them with this
+// server's configs (coremgr.ReadyBy reads what it says). The database still
+// belongs to the other one, so it is not opened here.
+func prepareCores(binDir, runDir string) error {
+	coremgr.Ways = coremgr.Borrowed
+	left, err := coremgr.MakeReady(binDir, runDir, func(name, dir string) error { return engine.Try(name, dir, binDir, runDir) })
+	if err != nil {
+		return err
+	}
+	for _, name := range coremgr.Waiting(binDir) {
+		fmt.Println("ready", name)
+	}
+	for _, name := range slices.Sorted(maps.Keys(left)) {
+		fmt.Println("left", name, strings.Join(strings.Fields(left[name].Error()), " "))
+	}
+	return nil
+}
+
+// takeCores puts the cores that prepareCores fetched for this version into use.
+func takeCores(st *store.Store, binDir string) {
+	server.NewCores(st, Version, coremgr.TakeCores(binDir, Version))
 }
 
 // geoipCmd shows the offline country data, or downloads it with "update".

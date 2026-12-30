@@ -210,7 +210,7 @@ func (s *Server) subLinks(r *http.Request, u *store.User, now int64) []string {
 		if strings.HasPrefix(c.Link, "tg://") || strings.HasPrefix(c.Link, "slipnet://") || c.File != "" {
 			continue // Telegram proxies, SlipNet profiles and .conf files are not for these VPN apps (all are on the user page)
 		}
-		if skip(c.InboundID) {
+		if skip(c) {
 			continue // the app this address is for does not open it (apps.go)
 		}
 		if strings.HasPrefix(c.Via, entryVia) && !entryForHiddify(r, c.Via) {
@@ -240,7 +240,7 @@ func (s *Server) items(u *store.User) []profileItem {
 	var out []profileItem
 	seen := map[string]int{}
 	for _, in := range inbounds {
-		if !in.Enabled || !u.AllowsIn(in) {
+		if !in.Enabled || !u.AllowsIn(in) || protocol.Held(in) {
 			continue
 		}
 		p := protocol.Get(in.Preset)
@@ -284,6 +284,7 @@ func (s *Server) items(u *store.User) []profileItem {
 			}
 		}
 	}
+	s.unpinAtCDN(out)
 	return s.entryItems(u, out) // entries.go
 }
 
@@ -318,9 +319,10 @@ func (s *Server) clashProfile(r *http.Request, u *store.User, now int64) []byte 
 		}
 	}
 	region, _ := s.userRegion(r, u)
+	core, cut := clashCore(r), len(names) == 0
 	var b bytes.Buffer
 	b.WriteString("mixed-port: 7890\nallow-lan: false\nmode: rule\nlog-level: warning\nipv6: true\n")
-	b.WriteString("dns:\n  enable: true\n  enhanced-mode: fake-ip\n  nameserver: [" + strings.Join(clashDNS(region), ", ") + "]\n")
+	b.WriteString(clashDNS(core, region, cut))
 	b.WriteString("proxies:\n")
 	for _, p := range proxies {
 		j, _ := json.Marshal(p)
@@ -350,10 +352,11 @@ func (s *Server) clashProfile(r *http.Request, u *store.User, now int64) []byte 
 		b.WriteString("  - DOMAIN," + host + ",DIRECT\n") // the renewal page stays reachable
 	}
 	if dl := s.domesticDirect(region); dl != nil {
-		// the country's own sites go straight from the device; where its own
-		// resolvers answer the names, the address rule looks nothing up, so the
-		// names a user visits abroad are never sent to them
-		for _, line := range dl.clashRules(len(region.DNS) > 0) {
+		// the country's own sites go straight from the device, those on none of its
+		// lists by their address. The question for it goes through the VPN, or, from
+		// a core that cannot do that, over HTTPS beside it; in China the lists know
+		// the sites, and the answers abroad would mislead it
+		for _, line := range dl.clashRules(cut || len(region.DNS) > 0) {
 			b.WriteString("  - " + line + "\n")
 		}
 	}
@@ -385,10 +388,10 @@ func (s *Server) xrayProfile(r *http.Request, u *store.User, now int64) []byte {
 		if s.St.GetSetting("sub_info_entry", "true") == "true" {
 			placeholder(statusLine(u, now))
 		}
-		hops := s.entryHops(r, u, "xray")
+		hops, sealed := s.entryHops(r, u, "xray"), readsSealed(r)
 		for _, it := range s.orderedItems(r, u) {
-			if appLeavesOut(r, configKind(it.p, it.in)) {
-				continue // the app this address is for does not open it (apps.go)
+			if appLeavesOut(r, configKind(it.p, it.in)) || !sealed && isSealed(it) {
+				continue // the app this address is for, or that asks, does not open it (apps.go)
 			}
 			o, err := protocol.XrayOutbound(protocol.Link(it.p, it.in, u, it.env, it.name), "proxy")
 			if err != nil {
@@ -406,6 +409,11 @@ func (s *Server) xrayProfile(r *http.Request, u *store.User, now int64) []byte {
 			out = append(out, cfg)
 		}
 	}
+	if readsNested(r) {
+		for _, cfg := range out {
+			protocol.XrayNested(cfg["outbounds"].([]map[string]any))
+		}
+	}
 	b, _ := json.MarshalIndent(out, "", "  ")
 	return b
 }
@@ -414,7 +422,7 @@ func (s *Server) singboxProfile(r *http.Request, u *store.User, now int64) []byt
 	var outbounds, endpoints []obj
 	var tags []string
 	if s.cutReason(u, now) == "" {
-		gecko, ovpn := appOpensGecko(r, "singbox"), appOpensOpenVPN(r)
+		gecko, ovpn, pins := appOpensGecko(r, "singbox"), appOpensOpenVPN(r), singboxPinsKeys(r)
 		hops := s.entryHops(r, u, "singbox")
 		for _, it := range s.orderedItems(r, u) {
 			if protocol.IsGecko(it.p, it.in) && !gecko || protocol.IsOpenVPN(it.p) && !ovpn {
@@ -422,6 +430,9 @@ func (s *Server) singboxProfile(r *http.Request, u *store.User, now int64) []byt
 			}
 			if appLeavesOut(r, configKind(it.p, it.in)) {
 				continue // the app this address is for does not open it (apps.go)
+			}
+			if !pins {
+				it.env.CertKeySHA256 = ""
 			}
 			kind, items := protocol.SingboxOutbound(it.p, it.in, u, it.env, it.name)
 			if len(items) == 0 {
@@ -465,6 +476,7 @@ func (s *Server) singboxProfile(r *http.Request, u *store.User, now int64) []byt
 	rules := []obj{
 		{"action": "sniff"},
 		{"protocol": "dns", "action": "hijack-dns"},
+		{"port": 53, "action": "hijack-dns"}, // whatever else speaks to a resolver there, the home router's too
 		{"ip_is_private": true, "outbound": "direct"},
 	}
 	region, _ := s.userRegion(r, u)
@@ -601,6 +613,10 @@ func (s *Server) subPage(w http.ResponseWriter, r *http.Request, u *store.User) 
 	if len(entries) == 0 {
 		_, want = s.lineNodes(s.configsFor(u))
 	}
+	sealed := map[int64]bool{} // the relays with an emergency line they cannot read
+	for _, c := range entries {
+		sealed[c.RelayID] = sealed[c.RelayID] || c.Via == "emergency" && c.Content == ""
+	}
 	fill := func(lines []pageLine) {
 		for i := range lines {
 			c := entries[i]
@@ -613,6 +629,9 @@ func (s *Server) subPage(w http.ResponseWriter, r *http.Request, u *store.User) 
 				}
 				if strings.HasSuffix(c.File, ".ovpn") {
 					ln.Hint, ln.NoQR = l.t("ovpnHint"), true
+					if in, err := s.St.InboundByID(c.InboundID); err == nil && protocol.OvpnOldFiles(in) {
+						ln.Hint = l.t("ovpnAgain") + " " + ln.Hint
+					}
 				}
 				continue
 			}
@@ -628,6 +647,16 @@ func (s *Server) subPage(w http.ResponseWriter, r *http.Request, u *store.User) 
 				if c.Note != "" {
 					ln.Hint += l.t("slipByHand")
 				}
+			}
+			switch c.Content {
+			case "relay":
+				if ln.Read = []string{l.t("relayReads")}; sealed[c.RelayID] {
+					ln.Read = append(ln.Read, l.t("relaySealed"))
+				}
+			case protocol.ReadByAll:
+				ln.Read = []string{l.t("openReads")}
+			case protocol.ReadByPoser:
+				ln.Read = []string{l.t("appReads")}
 			}
 		}
 	}

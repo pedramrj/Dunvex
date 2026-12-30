@@ -4,11 +4,14 @@ import (
 	"errors"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/pedramrj/dunvex/internal/engine"
 	"github.com/pedramrj/dunvex/internal/pgtest"
 	"github.com/pedramrj/dunvex/internal/protocol"
+	"github.com/pedramrj/dunvex/internal/selfupdate"
 	"github.com/pedramrj/dunvex/internal/store"
 	"github.com/pedramrj/dunvex/internal/sysinfo"
 )
@@ -96,4 +99,68 @@ func TestVersions(t *testing.T) {
 	if st.GetSetting(pendingNodesSetting, "") != "" {
 		t.Error("the follow-up was not cleared")
 	}
+}
+
+// A release stands on GitHub for a while before it is signed, and a bad one
+// loses its signature again. Neither is a new version for anybody, and neither
+// is something that went wrong.
+func TestUnsignedReleaseIsNotAnnounced(t *testing.T) {
+	st, err := store.Open(pgtest.DSN(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	srv := &Server{Home: t.TempDir(), Version: "v1.47.0", St: st, Sys: sysinfo.NewOfflineSampler()}
+	hub := github(t, "v1.47.0")
+	look := func() versionsView { srv.rel.checked = time.Time{}; return srv.versionsState(true) }
+
+	hub.Publish("v1.48.0", []byte("x"), []string{"linux/amd64"}, nil)
+	if v := look(); v.Error != "" || v.Latest != "v1.47.0" || v.Behind != 0 {
+		t.Errorf("not signed yet: %+v", v)
+	}
+	hub.Sign("v1.48.0")
+	if v := look(); v.Error != "" || v.Latest != "v1.48.0" || v.Behind != 1 {
+		t.Errorf("signed: %+v", v)
+	}
+	hub.Unsign("v1.48.0")
+	if v := look(); v.Error != "" || v.Latest != "v1.47.0" || v.Behind != 0 {
+		t.Errorf("taken back: %+v", v)
+	}
+	// a forged signature is not passed over in silence
+	hub.Put("v1.48.0", hub.List("v1.48.0"), make([]byte, 64))
+	if v := look(); !strings.Contains(v.Error, "signature") || v.Behind != 0 {
+		t.Errorf("forged: %+v", v)
+	}
+}
+
+// The page says what the next night will do: what is behind comes at four by
+// itself, unless the version did not work there. The SSH menu, a program of
+// its own, reads the newest version from the settings.
+func TestVersionsSayWhatTheNightDoes(t *testing.T) {
+	n := newNight(t)
+	look := func() versionsView { n.rel.checked = time.Time{}; return n.versionsState(true) }
+	is := func(what string, night, failed bool, newest string) {
+		t.Helper()
+		if v := look(); v.Night != night || v.Failed != failed || n.St.GetSetting(newestSetting, "") != newest {
+			t.Errorf("%s: %+v, the menu reads %q", what, v, n.St.GetSetting(newestSetting, ""))
+		}
+	}
+	n.out(t, "v1.47.0", "")
+	is("nothing newer", false, false, "v1.47.0")
+	n.out(t, "v1.48.0", "")
+	is("a newer one", true, false, "v1.48.0")
+	n.WentBack(&selfupdate.Back{Version: "v1.48.0", To: "v1.47.0", Why: "xray does not run"})
+	is("it did not work here", false, true, "v1.48.0")
+	n.out(t, "v1.48.1", "")
+	is("the next one", true, false, "v1.48.1")
+	n.Version = "dev"
+	is("a development build", false, false, "v1.48.1")
+
+	// this server runs the newest, and others do not
+	n, all := servers(t)
+	is("servers are behind", true, false, "v1.48.0")
+	for _, x := range all {
+		n.didNotWork(x.ID, "v1.48.0", "it did not come up in 3 starts")
+	}
+	is("it worked on none of them", false, false, "v1.48.0")
 }

@@ -349,6 +349,8 @@ func (h *nodeHub) sync(n *store.Node) {
 
 	// links pin a self-signed certificate, never a real one (it changes at each renewal)
 	n.CertSHA256, n.RealCert = status.CertSHA256, status.RealCert && n.Domain != "" && status.Domain == n.Domain
+	n.CertKeySHA256 = status.CertKeySHA256
+	s.noteSeals(n.ID, status.Seals)
 	n.LastSeen = now
 	s.St.UpdateNode(n)
 
@@ -448,7 +450,10 @@ func (s *Server) envFor(in *store.Inbound, local protocol.Env, nodes map[int64]*
 		e.Mux = &m
 	}
 	if !n.RealCert {
-		e.SelfSigned, e.CertSHA256 = true, n.CertSHA256
+		e.SelfSigned, e.CertSHA256, e.CertKeySHA256 = true, n.CertSHA256, n.CertKeySHA256
+		// with a domain it gets a public one. A node that does not tell its key is
+		// not updated yet, and would keep neither the old one nor its key then
+		e.CertStays = n.Domain == "" && n.CertKeySHA256 != ""
 	}
 	return e
 }

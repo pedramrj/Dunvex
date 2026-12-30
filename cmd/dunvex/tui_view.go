@@ -1380,9 +1380,17 @@ func (m *model) viewBackups(w, h int) string {
 }
 
 // serviceDesc is what a service action does, the fullest text first; the
-// database says where it is and the login menu whether it is on.
+// update says when a newer version is out, the database where it is and the
+// login menu whether it is on.
 func (m *model) serviceDesc(a serviceAction) []string {
 	switch a.key {
+	case "u":
+		switch v := m.snap.newest; {
+		case v != "" && m.snap.newestFailed:
+			return []string{v + " did not work here · the next one comes by itself", v + " did not work here"}
+		case v != "":
+			return []string{v + " is out · otherwise it comes by itself at 4 in the morning", v + " is out · otherwise at 4 in the morning", v + " is out"}
+		}
 	case "d":
 		return databaseWords(m.st.ServerVersion(), m.st.Where())
 	case "m":

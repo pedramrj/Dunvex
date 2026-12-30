@@ -63,6 +63,33 @@ With the CDN on, each CDN protocol gives:
 Through the CDN, apps check the CDN's certificate as usual; the pinned certificate of the direct config is left out.
 Clash and sing-box profiles get the same configs.
 
+## What the CDN itself can read
+
+A CDN ends the TLS of what passes through it and opens a new one to your server. In between it holds the content in
+the clear, so what the protocol does not encrypt itself, the CDN can read:
+
+| Line | What the CDN sees |
+|---|---|
+| VLESS over XHTTP, WebSocket, HTTPUpgrade or gRPC; Trojan over WebSocket | Who connects (the user's key), where to, and everything that is not HTTPS itself |
+| **VLESS Encryption · XHTTP · TLS** | That somebody connects, when and how much. The rest is encrypted from the app to your server (ML-KEM-768 with X25519) |
+| VMess over WebSocket | The same; its encryption has no fresh key for each connection, so a user's key that leaks later opens recorded traffic |
+
+VLESS Encryption is a line of its own beside the others, on the same port. Only apps that open it get it: v2rayNG,
+v2rayN, Happ, and Hiddify 5.6 or newer. Clash and sing-box have no form of it, so for them the CDN can still read.
+
+- **A new installation** gets it by itself with the first line a CDN can read, once a CDN name is there.
+- **A panel from before** asks its owner once, on the Protocols page. Nothing changes until the answer, and the
+  present links stay as they are. Users get the new line with their next subscription update.
+- **With this server's own ECH on** it gets a port of its own that a CDN passes on: a shared port has no ECH, and the
+  links of the line there would stop working. When no such port is free, the panel says so and adds nothing.
+- **Who is limited to some protocols** (a user, a plan, the free trial) gets it too when one of those is a line that the
+  CDN can read.
+- **Cloudflare's named tunnel** counts like a CDN name. A quick tunnel carries one protocol and a Worker only WebSocket
+  lines, so with those alone the panel neither adds the line nor asks.
+
+The subscription address holds every user's keys. Behind the CDN the CDN can read those too, and with them the VMess
+lines: keep that name **DNS only** where you can.
+
 ## One port for every CDN protocol (v1.41)
 
 Several CDN protocols can use the same port, for example 443 or 2053: VLESS over WebSocket, HTTPUpgrade, XHTTP and

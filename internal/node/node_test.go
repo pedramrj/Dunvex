@@ -14,6 +14,7 @@ import (
 	"github.com/pedramrj/dunvex/internal/engine"
 	"github.com/pedramrj/dunvex/internal/pgtest"
 	"github.com/pedramrj/dunvex/internal/protocol"
+	"github.com/pedramrj/dunvex/internal/resolver"
 	"github.com/pedramrj/dunvex/internal/routing"
 	"github.com/pedramrj/dunvex/internal/store"
 	"github.com/pedramrj/dunvex/internal/sysinfo"
@@ -217,5 +218,41 @@ func TestNodeReportsItsWarp(t *testing.T) {
 	}
 	if routing.For(a.St, 0).UsesWarp() {
 		t.Error("a choice the panel did not send still applies")
+	}
+}
+
+// dnsOf stands for a server's resolver: its own DNS may have been chosen.
+type dnsOf []string
+
+func (d dnsOf) Port(string, map[int]bool) int { return 0 }
+func (d dnsOf) State(choice string) resolver.State {
+	if choice == resolver.HTTPS {
+		return resolver.State{Secure: true}
+	}
+	return resolver.State{Own: d}
+}
+
+// A node tells whether it keeps a DNS that its owner may have chosen, and
+// follows the choice the panel sends.
+func TestNodeReportsHowItLooksNamesUp(t *testing.T) {
+	a, tok, dir := startNode(t)
+	ctx := context.Background()
+	panel, _, _ := LoadOrCreateCert(filepath.Join(dir, "panel"), "panel-client", "dunvex-panel")
+	c := NewClient(tok.Addr, tok.Fingerprint, panel)
+	if err := c.Pair(ctx, tok.Secret); err != nil {
+		t.Fatal(err)
+	}
+	if n := a.Status().Names; n != nil {
+		t.Errorf("without a resolver there is nothing to tell: %+v", n)
+	}
+	a.Mgr.Names = dnsOf{"203.0.113.53"}
+	for _, choice := range []string{"", "https", ""} {
+		if _, err := c.Push(ctx, State{Settings: map[string]string{"routing": `{"domestic":"direct","warp":"off","names":"` + choice + `"}`}}); err != nil {
+			t.Fatal(err)
+		}
+		n := a.Status().Names
+		if n == nil || n.Secure != (choice == "https") || len(n.Own) != map[string]int{"": 1, "https": 0}[choice] {
+			t.Errorf("chosen %q, told %+v", choice, n)
+		}
 	}
 }

@@ -643,7 +643,7 @@ html.mo .led.live.boot{animation:boot .7s steps(1,end) .38s both,pulse 2.4s ease
           {{if .Desc}}<p class="hint">{{.Desc}}</p>{{end}}
           {{if .File}}<textarea class="copy" id="c{{.I}}" readonly rows="7">{{.Link}}</textarea><p class="hint">{{if .Hint}}{{.Hint}}{{else}}{{$.T.amneziaHint}}{{end}}</p>{{if .Note}}<textarea class="copy" readonly rows="2" style="white-space:pre-wrap;word-break:break-all">{{.Note}}</textarea>{{end}}
           {{else}}<div class="subrow"><input class="copy" id="c{{.I}}" readonly value="{{.Link}}" aria-label="{{.Name}}"></div>
-          {{if .Hint}}<p class="hint">{{.Hint}}</p>{{end}}{{if .Note}}<textarea class="copy" readonly rows="4" style="white-space:pre-wrap;word-break:break-all">{{.Note}}</textarea>{{end}}{{end}}
+          {{range .Read}}<p class="hint">{{.}}</p>{{end}}{{if .Hint}}<p class="hint">{{.Hint}}</p>{{end}}{{if .Note}}<textarea class="copy" readonly rows="4" style="white-space:pre-wrap;word-break:break-all">{{.Note}}</textarea>{{end}}{{end}}
           {{if not .NoQR}}<div class="qr" data-qr></div>{{end}}
         </div>
       </article>{{end}}

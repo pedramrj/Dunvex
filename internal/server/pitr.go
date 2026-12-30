@@ -186,10 +186,17 @@ func (s *Server) backupPITR(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	} else {
-		go c.Backup(in.Type)
+		go s.pitrBackup(c, in.Type)
 	}
 	s.St.Log("settings", "%s started a %s point-in-time backup", adminOf(r).Username, in.Type)
 	writeJSON(w, 202, map[string]bool{"ok": true})
+}
+
+// pitrBackup takes a point-in-time backup; an update waits until it is done.
+func (s *Server) pitrBackup(c pglocal.Cluster, kind string) error {
+	s.pitrRuns.Add(1)
+	defer s.pitrRuns.Add(-1)
+	return c.Backup(kind)
 }
 
 type pitrBackupJob struct {
@@ -206,6 +213,8 @@ func (s *Server) PITRTick(context.Context) error {
 	if reason != "" || s.archive.last().State != "on" {
 		return nil
 	}
+	s.pitrRuns.Add(1)
+	defer s.pitrRuns.Add(-1)
 	_, err := c.BackupTick(time.Now())
 	what := ""
 	if err != nil {

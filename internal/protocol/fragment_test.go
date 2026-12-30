@@ -134,9 +134,9 @@ func TestXrayClientConfig(t *testing.T) {
 	if outs := c["outbounds"].([]obj); outs[0]["tag"] != "proxy" || outs[1]["tag"] != "direct" {
 		t.Errorf("outbounds: %v", outs)
 	}
-	// without device routing: private networks only
+	// without device routing: DNS and private networks only
 	c = XrayClientConfig("x", proxy, nil, nil)
-	if rules := c["routing"].(obj)["rules"].([]obj); len(rules) != 1 {
+	if rules := c["routing"].(obj)["rules"].([]obj); len(rules) != 2 {
 		t.Errorf("rules: %v", rules)
 	}
 }

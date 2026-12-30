@@ -26,7 +26,7 @@ export default {
   dmAll: "Yalnızca TLS değil, tüm protokoller",
   dmAllHint: "Bu sunucunun başka bir IP'sini gösteren bir ad için; Reality ve UDP de bir kopya alır.",
   dmCert: "Bu sunucunun sertifikasında",
-  dmCertHint: "Tek bir Let's Encrypt sertifikası bu adların hepsini birlikte kapsar ve kendini yeniler.",
+  dmCertHint: "Tek bir Let's Encrypt sertifikası bu adların hepsini birlikte kapsar ve kendini yeniler. Bir sunucu ilk kez sertifika aldığında, Clash uygulamalarındaki TUIC ve AnyTLS hatları bir abonelik güncellemesinden sonra yeniden bağlanır.",
   dmCertCdnHint: "Kullanıcılar Cloudflare'in sertifikasını görür; sunucunun kendi sertifikası yalnızca Full (strict) için gerekir.",
   dmDns01: "Cloudflare DNS ile doğrula",
   dmDns01Hint: "80 portu gerekmez ve CDN arkasındaki bir ad için de çalışır. Bu sayfada saklanan bir Cloudflare token'ı gerekir.",

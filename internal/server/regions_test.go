@@ -341,14 +341,15 @@ func TestRelayCountry(t *testing.T) {
 		}
 		return strings.Join(out, " | ")
 	}
-	if got := names(alice); got != EmergencyPrefix+"Tehran · HTTPS" {
+	// each relay has two: the sealed one first, then the one from before
+	if got := names(alice); got != EmergencyPrefix+"Tehran · HTTPS 🔒 | "+EmergencyPrefix+"Tehran · HTTPS" {
 		t.Errorf("alice (Iran): %s", got)
 	}
-	if got := names(ivan); got != SOSPrefix+"Moscow · HTTPS" {
+	if got := names(ivan); got != SOSPrefix+"Moscow · HTTPS 🔒 | "+SOSPrefix+"Moscow · HTTPS" {
 		t.Errorf("ivan (Russia): %s", got)
 	}
 	// the configs through a relay in another country come after the user's own
-	// (the last is the emergency config)
+	// (the last two are the emergency configs)
 	via := func(u *store.User) string {
 		where := map[int64]string{0: "direct", tehran.ID: "Tehran", moscow.ID: "Moscow"}
 		var out []string
@@ -357,18 +358,18 @@ func TestRelayCountry(t *testing.T) {
 		}
 		return strings.Join(out, ",")
 	}
-	if got := via(alice); got != "direct,Tehran,Moscow,Tehran" {
+	if got := via(alice); got != "direct,Tehran,Moscow,Tehran,Tehran" {
 		t.Errorf("alice's order (Iran): %s", got)
 	}
-	if got := via(ivan); got != "direct,Moscow,Tehran,Moscow" {
+	if got := via(ivan); got != "direct,Moscow,Tehran,Moscow,Moscow" {
 		t.Errorf("ivan's order (Russia): %s", got)
 	}
-	// one country served: every relay's configs in the panel's order, as before
+	// one country served: every relay's configs in the panel's order, the sealed ones first
 	st.SetSetting(regions.ServedKey, "IR")
 	if got := names(ivan); !strings.Contains(got, "Tehran") || !strings.Contains(got, "Moscow") {
 		t.Errorf("one country: %s", got)
 	}
-	if got := via(ivan); got != "direct,Tehran,Moscow,Tehran,Moscow" {
+	if got := via(ivan); got != "direct,Tehran,Moscow,Tehran,Moscow,Tehran,Moscow" {
 		t.Errorf("one country's order: %s", got)
 	}
 

@@ -1,7 +1,42 @@
-# The cores every release is built from: exact tags and the commits they must
-# point at. Change them on purpose (and test the release), never by "latest":
-# the same Dunvex source then always ships the same cores.
+# The cores that belong to a release: exact versions, never "latest". A server runs
+# the ones that were tested with its Dunvex, and the same source always ships the same
+# cores. Change them on purpose and test the release: the program has this list built
+# in (scripts/cores.go), and every server is brought to it by the nightly update.
+#
+# These two are built from source with each release (scripts/build-release.sh), from the
+# commit that is named here. Their files are on the signed list of the release.
 SINGBOX_TAG=v1.14.4
 SINGBOX_COMMIT=c005f35300ce76427dc285481ec5695f5b179cd2
 AWG_TAG=v3.1.20261116
 AWG_COMMIT=08fe3d33bbb116be09a6183d02609311b8b0c9e8
+
+# These are fetched from their makers' releases, each file by its SHA-256.
+# Xray has no Go module tags, so the app requires the pseudo-version of the tagged
+# commit: XRAY_GOMOD must end in the first 12 characters of XRAY_COMMIT. The app builds
+# in the same Xray, sing-box, amneziawg-go, Mieru and VayDNS (clients/core/go.mod).
+XRAY_TAG=v26.11.9
+XRAY_COMMIT=676eaf66f8f0
+XRAY_GOMOD=v1.260327.1-0.20261109052709-676eaf66f8f0
+XRAY_SHA256_AMD64=b651f7e1d9966ee2c1b1ee1bf8b52c72771824d3065dce96bbc8bcc19ed95f82
+XRAY_SHA256_ARM64=64ed6858982a7f5eb85d88b811089063bd4f17561f4c8f44e0f1dc8e6f6430be
+MTG_TAG=v2.3.0
+MTG_SHA256_AMD64=11c038ea5eeebd5d49148048975c24f7b0c4fa4c1cf4f15a2410203e2da01812
+MTG_SHA256_ARM64=86e0fc6f50bfb453b7a6e8b91497c6661a7d64a3f607828e0e42f534d795ac5a
+MIERU_TAG=v3.39.0
+MIERU_SHA256_AMD64=ea35fdef84bef1378f32b74a2d5a883d508a49dd4e64dba9a3a8363beed5798c
+MIERU_SHA256_ARM64=853eb8c3221ce294afffd7d690dbece929c4e774ed3d81c209b71446b515d1c6
+TRUSTTUNNEL_TAG=v1.3.1
+TRUSTTUNNEL_SHA256_AMD64=29fd330eafab37eb8ab668dcbd57aa8f99b46e26b268e5dc9b416a483fadca97
+TRUSTTUNNEL_SHA256_ARM64=b82795893d50ea1ffe92fe5712d14282a024e87ee968cca25afdc4cb0aae6238
+USQUE_TAG=v4.2.1
+USQUE_SHA256_AMD64=4117e20695078af9c11edecd1a826c009bbc7ea0b7f64458612b4198910bc313
+USQUE_SHA256_ARM64=c88b061c2a567f30813d7505637d1fb6fe7ec5898b5b61fd05122409fa5ad925
+CLOUDFLARED_TAG=2026.11.2
+CLOUDFLARED_SHA256_AMD64=56f13335143ec0e22772963290683a84a04114a35ec64cbc794a4d39ff9bb8cf
+CLOUDFLARED_SHA256_ARM64=04a7b7f08bce85d56b26ffe1fdbfbb21a074495a363d16f0783c40e25b5c5281
+SLIPSTREAM_TAG=v0.1.1
+SLIPSTREAM_SHA256_AMD64=505f1809bc9feb682d2eb5716232c5aed0fcd34344ea1194b684629f1b7cbab8
+SLIPSTREAM_SHA256_ARM64=03a7e2b1fba5428f3bfee4b7a0c6ef58b044ea89b221cc8d13d72482a2bb586e
+VAYDNS_TAG=v0.2.8
+VAYDNS_SHA256_AMD64=2db606ab570743950ed5c67af2181199b7c619e5eb793bf6265e9a34729890d3
+VAYDNS_SHA256_ARM64=8755e68cc7a0b725da78d811f90670c7042375ad5a9abef400bf6fc1c8af959b

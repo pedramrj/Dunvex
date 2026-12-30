@@ -6,6 +6,7 @@ import { optional } from "../lib/digits";
 import { useI18n, type Key } from "../lib/i18n";
 import { isRTL } from "../lib/langs";
 import { countryName, sosPrefix, useRegions } from "../lib/regions";
+import { Facts } from "./PrivacyAsk";
 import { Badge, Dot, Input, Label, Select, Textarea, Toggle, useToast } from "./ui";
 
 // A bridge relay ready for a shutdown (docs/BRIDGE.md): it watches its own
@@ -230,6 +231,9 @@ export function ShutdownFields({ bridge, set, servers, country }: { bridge: Brid
       <div className="flex flex-col gap-3 rounded-xl border border-hair p-3">
         <div className="flex items-center gap-2 font-semibold text-[13.5px]"><Siren className="size-4 text-bad" />{t("emTitle")}</div>
         <p className="text-[12.5px] text-ink3">{say("rgSdEmNote", "sdEmNote")}</p>
+        <Facts rows={[{ label: t("pvSosSeal"), value: t("pvSosSealV"), ok: true }, { label: t("pvSosOpen"), value: t("pvSosOpenV"), ok: false }]} />
+        <p className="text-[12.5px] text-ink3">{t("pvSosWhen")}</p>
+        <p className="text-[12.5px] text-ink3">{t("pvSosPack")}</p>
         <label><Label hint={say("rgSdEmDomainHint", "sdEmDomainHint")}>{t("sdEmDomain")}</Label>
           <Input dir="ltr" className="mono" value={sd.emergencyDomain ?? ""} placeholder={"relay.example." + (profile?.tld ?? "ir")} onChange={(e) => up({ emergencyDomain: e.target.value.trim() })} /></label>
         {domain && (

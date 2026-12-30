@@ -150,6 +150,15 @@ func (s *Service) server() string {
 	return n
 }
 
+// Busy says whether a backup is being made now.
+func (s *Service) Busy() bool {
+	if !s.mu.TryLock() {
+		return true
+	}
+	s.mu.Unlock()
+	return false
+}
+
 // Make takes a backup now; offsite sends it to Telegram and the bucket too.
 func (s *Service) Make(reason string, offsite bool) Run {
 	s.mu.Lock()
@@ -197,6 +206,7 @@ func (s *Service) Make(reason string, offsite bool) Run {
 	}
 	path := filepath.Join(s.Dir, name)
 	if err := os.WriteFile(path, data, 0o600); err != nil {
+		os.Remove(path) // half of one is no backup, and the disk may be full
 		run.Error = err.Error()
 		return run
 	}

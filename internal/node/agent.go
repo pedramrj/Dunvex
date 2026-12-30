@@ -1,6 +1,7 @@
 package node
 
 import (
+	"context"
 	"crypto/subtle"
 	"crypto/tls"
 	"crypto/x509"
@@ -21,7 +22,9 @@ import (
 	"github.com/pedramrj/dunvex/internal/protocol"
 	"github.com/pedramrj/dunvex/internal/regions"
 	"github.com/pedramrj/dunvex/internal/relay"
+	"github.com/pedramrj/dunvex/internal/release"
 	"github.com/pedramrj/dunvex/internal/routing"
+	"github.com/pedramrj/dunvex/internal/selfupdate"
 	"github.com/pedramrj/dunvex/internal/store"
 	"github.com/pedramrj/dunvex/internal/sysinfo"
 	"github.com/pedramrj/dunvex/internal/util"
@@ -60,7 +63,7 @@ type Agent struct {
 	// the node's own certificate (CertDir holds it; Obtain is tlsmgr.Renew
 	// unless a test replaces it)
 	CertDir string
-	Obtain  func(certDir, domain, email string) (cert, key string, renewed bool, err error)
+	Obtain  func(certDir, domain, email string, given []byte) (cert, key string, renewed bool, err error)
 
 	// updates from the panel: Restart asks the service to start again (with
 	// the new binary); the rest are for tests (the defaults use the running
@@ -68,12 +71,18 @@ type Agent struct {
 	Restart     func()
 	Executable  string
 	CheckBinary func(path string) (string, error)
-	Download    func(version string) ([]byte, error)
+	Download    func(version string) ([]byte, *release.List, error)
+	Back        *selfupdate.Back // the version that gave way to this one at the last start (nil: none)
 
-	mu    sync.Mutex // one state push or stats batch at a time
-	upd   sync.Mutex // one update at a time
-	cert  certJob
-	fails int
+	// tests have a clock of their own (Prove)
+	now  func() time.Time
+	wait func(ctx context.Context, d time.Duration) bool
+
+	mu       sync.Mutex // one state push or stats batch at a time
+	upd      sync.Mutex // one update at a time
+	fetching sync.Mutex // held while cores are fetched that did not come before
+	cert     certJob
+	fails    int
 }
 
 type counters struct {
@@ -139,7 +148,10 @@ func (a *Agent) Handler() http.Handler {
 	mux.HandleFunc("POST /stats", a.paired(a.stats))
 	mux.HandleFunc("POST /release", a.paired(a.release))
 	mux.HandleFunc("POST /update", a.paired(a.update))
-	mux.HandleFunc("GET /join", a.paired(a.join)) // a server joining through its link: its code
+	mux.HandleFunc("POST /back", a.paired(a.back))
+	mux.HandleFunc("POST /cores", a.paired(a.cores))
+	mux.HandleFunc("GET /fetch", a.paired(coremgr.Pass)) // for a panel that cannot reach GitHub
+	mux.HandleFunc("GET /join", a.paired(a.join))        // a server joining through its link: its code
 	return mux
 }
 
@@ -224,14 +236,16 @@ func (a *Agent) Status() Status {
 	env := a.Env()
 	st := Status{
 		Version: a.Version, Epoch: a.St.GetSetting(keyEpoch, ""), Hostname: snap.Hostname, PublicIP: a.Sys.PublicIP(),
-		CertSHA256: env.CertSHA256, Cores: a.Mgr.CoreStatuses(),
+		CertSHA256: env.CertSHA256, CertKeySHA256: env.CertKeySHA256, Seals: true, Cores: a.Mgr.CoreStatuses(),
 		CoreErrors: cerr, InboundErrors: ierr, CPU: snap.CPU, MemUsed: snap.MemUsed, MemTotal: snap.MemTotal,
 		DiskUsed: snap.DiskUsed, DiskTotal: snap.DiskTotal, Uptime: snap.Uptime, NetUp: snap.NetUp, NetDown: snap.NetDown,
 		Users: len(users), Inbounds: len(inbounds), Time: time.Now().Unix(), OS: runtime.GOOS, Arch: runtime.GOARCH,
+		Proving: selfupdate.Pending() != nil, Back: a.Back,
 	}
 	a.certStatus(&st, env)
 	if a.Mgr != nil {
 		st.Warp = &WarpState{Device: routing.DeviceOf(routing.Account(a.St)), Error: a.Mgr.WarpError()}
+		st.Names = a.Mgr.NamesState()
 	}
 	if a.Relay != nil {
 		st.Forwards, st.Tunnel, st.Bridge = a.Relay.Stats(), a.Relay.TunnelStat(), a.Relay.BridgeStat()

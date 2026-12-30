@@ -173,8 +173,8 @@ func TestLiveUsersOnRealXray(t *testing.T) {
 	client, _ := json.Marshal(map[string]any{
 		"log":      map[string]any{"loglevel": "warning"},
 		"inbounds": []any{map[string]any{"listen": "127.0.0.1", "port": socks, "protocol": "socks", "settings": map[string]any{"udp": false}}},
-		"outbounds": []any{map[string]any{"protocol": "vmess", "settings": map[string]any{"vnext": []any{map[string]any{
-			"address": "127.0.0.1", "port": vmIn.Port, "users": []any{map[string]any{"id": bob.UUID, "security": "aes-128-gcm"}}}}},
+		"outbounds": []any{map[string]any{"protocol": "vmess", "settings": map[string]any{
+			"address": "127.0.0.1", "port": vmIn.Port, "id": bob.UUID, "security": "aes-128-gcm"},
 			"streamSettings": map[string]any{"network": "ws", "wsSettings": map[string]any{"path": vmIn.Str("path")}}}},
 	})
 	_ = vm

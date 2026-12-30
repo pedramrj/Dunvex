@@ -81,7 +81,8 @@ type pageLine struct {
 	Link, File     string
 	Download, Hint string
 	Note           string
-	NoQR           bool // an .ovpn: imported as a file, never scanned
+	NoQR           bool     // an .ovpn: imported as a file, never scanned
+	Read           []string // who else can read what passes on it, and what to use instead
 }
 
 // routeMap is the map of the visitor's own routes: the servers their lines

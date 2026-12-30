@@ -66,11 +66,12 @@
 <div class="ph"><h2 id="lines-h"><span class="pn">{{.N.lines}}</span>{{.T.routesTitle}}</h2><p>{{.T.routesIntro}}</p></div>
 {{if not .Ready}}<div class="alert"><span class="led am"></span><p>{{.T.noRoutes}}</p></div>{{end}}
 {{range .Groups}}<section class="grp" id="{{.ID}}" aria-labelledby="{{.ID}}-h">
-<div class="gh"><span class="rn">{{.Num}}</span><div class="gt"><h3 id="{{.ID}}-h">{{.Title}}</h3><span class="tag{{if .Warn}} warn{{end}}">{{if .Warn}}<span class="led am"></span>{{end}}{{.Tag}}</span><span class="gc">{{.Count}}</span></div><p>{{.Desc}}</p></div>
+<div class="gh"><span class="rn">{{.Num}}</span><div class="gt"><h3 id="{{.ID}}-h">{{.Title}}</h3><span class="tag{{if .Warn}} warn{{end}}">{{if .Warn}}<span class="led am"></span>{{end}}{{.Tag}}</span><span class="gc">{{.Count}}</span></div><p>{{.Desc}}</p>{{if .Seal}}<p>{{.Seal}}</p>{{end}}</div>
 {{range .Lines}}<details class="ln"><summary><span class="li">{{.Num}}</span><span class="lt"><b><bdi>{{.Name}}</bdi></b>{{if .Proto}}<span><bdi dir="ltr">{{.Proto}}</bdi></span>{{end}}</span>{{$.I.chev}}</summary>
 <div class="lb"><div class="lm">
 {{if .Why}}<p class="why"><span class="led on"></span><span>{{.Why}}</span></p>{{end}}
 <p class="apps">{{.Apps}}</p>
+{{if .Read}}<p class="why"><span class="led am"></span><span>{{.Read}}</span></p>{{end}}
 <textarea class="copy" id="{{.ID}}" readonly rows="{{if .File}}7{{else}}3{{end}}" dir="ltr" spellcheck="false" aria-label="{{$.T.link}}">{{.Link}}</textarea>
 <p class="plink" dir="ltr">{{.Link}}</p>
 <div class="acts"><button type="button" class="btn p cp" data-for="{{.ID}}" data-ok="{{$.T.copied}}">{{$.I.copy}}<span>{{$.T.copy}}</span></button>{{if .Download}}<a class="btn" download="{{.File}}" href="{{.Download}}">{{$.I.save}}<span>{{$.T.save}} <bdi dir="ltr">{{.File}}</bdi></span></a>{{end}}</div>

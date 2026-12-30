@@ -3,6 +3,7 @@
 package main
 
 import (
+	"crypto/ed25519"
 	"errors"
 	"fmt"
 	"os"
@@ -18,6 +19,8 @@ import (
 	"unicode/utf8"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/pedramrj/dunvex/internal/release"
 )
 
 // A first installation has the whole screen: its steps, the code at work, what
@@ -33,6 +36,7 @@ var conPrograms = map[string]string{
 	"hostname":     `echo istanbul`,
 	"nproc":        `echo 2`,
 	"sysctl":       `:`,
+	"openssl":      `exec /usr/bin/openssl "$@"`,
 	"iptables":     `:`,
 	"ufw":          `exit 1`,
 	"firewall-cmd": `exit 1`,
@@ -45,7 +49,8 @@ T=$W/dunvex-linux-$A.tar.gz; o="" u=""
 for a in "$@"; do [ "${p:-}" = -o ] && o=$a; p=$a; u=$a; done
 case " $* " in *" -fsSIL "*) printf 'HTTP/2 200\r\ncontent-length: %s\r\n' "$(stat -c %s "$T")"; exit 0 ;; esac
 case $u in
-*api.github.com*) echo '  "tag_name": "v1.46.0",' ;;
+*api.github.com*) echo '  "tag_name": "v1.47.0",' ;;
+*RELEASE-LIST.txt*) cp "$W/${u##*/}" "$o" ;;
 *.sha256) (cd "$W" && sha256sum "${T##*/}") >"$o" ;;
 *) head -c 2000 "$T" >"$o"; sleep 0.4; cp "$T" "$o" ;;
 esac`,
@@ -53,7 +58,7 @@ esac`,
 say() { [ "${DUNVEX_SHOW:-}" != 1 ] || printf '\x1e%s\n' "$@" >&2; }
 fails() { [[ " ${FAIL:-} " == *" $1 "* ]]; }
 case $1 in
-version) echo "Dunvex v1.46.0" ;;
+version) echo "Dunvex v1.47.0" ;;
 db)
   if [ "$2" = backup ]; then
     echo "dunvex db backup" >>"$W/calls"
@@ -143,7 +148,8 @@ func conWorld(t *testing.T) string {
 		}
 		src = strings.ReplaceAll(src, c[0], c[1])
 	}
-	put("install.sh", src, 0o755)
+	key, signer := instKey(t)
+	put("install.sh", regexp.MustCompile("(?m)^SIGNERS=.*$").ReplaceAllLiteralString(src, `SIGNERS=("`+signer+`")`), 0o755)
 	put("os-release", "ID=ubuntu\nVERSION_ID=\"24.04\"\nPRETTY_NAME=\"Ubuntu 24.04.5 LTS\"\n", 0o644)
 	put("tmp/.keep", "", 0o644)
 	put("bin/.keep", "", 0o644)
@@ -159,9 +165,17 @@ func conWorld(t *testing.T) string {
 	if out, _ := exec.Command("uname", "-m").Output(); strings.TrimSpace(string(out)) == "aarch64" {
 		arch = "arm64"
 	}
-	if out, err := exec.Command("tar", "-C", dir, "-czf", filepath.Join(dir, "dunvex-linux-"+arch+".tar.gz"), "dunvex").CombinedOutput(); err != nil {
+	name := "dunvex-linux-" + arch + ".tar.gz"
+	if out, err := exec.Command("tar", "-C", dir, "-czf", filepath.Join(dir, name), "dunvex").CombinedOutput(); err != nil {
 		t.Fatalf("%v: %s", err, out)
 	}
+	archive, err := os.ReadFile(filepath.Join(dir, name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	list := instList("v1.47.0", name, archive)
+	put(release.ListName, string(list), 0o644)
+	put(release.SigName, string(ed25519.Sign(key, list)), 0o644)
 	return dir
 }
 
@@ -966,6 +980,14 @@ func TestUninstallCopiesFirst(t *testing.T) {
 			if s, err := conInstall(t, dir, conRun{w: 80, h: 24, key: true}); err != nil {
 				t.Fatalf("%v\n%s", err, s.text())
 			}
+			unit := filepath.Join(dir, "dunvex.service")
+			if b, _ := os.ReadFile(unit); !strings.Contains(string(b), "\nStartLimitIntervalSec=0\n\n[Service]\n") {
+				t.Errorf("systemd may refuse to start it:\n%s", b)
+			}
+			own := filepath.Join(unit+".d", "starts.conf") // what Dunvex itself puts beside the service
+			if err := errors.Join(os.Mkdir(unit+".d", 0o755), os.WriteFile(own, []byte("[Unit]\nStartLimitIntervalSec=0\n"), 0o644)); err != nil {
+				t.Fatal(err)
+			}
 			calls := filepath.Join(dir, "calls")
 			os.Remove(calls)
 			o := conRun{w: 80, h: 24, key: true, args: []string{"uninstall"}}
@@ -984,6 +1006,9 @@ func TestUninstallCopiesFirst(t *testing.T) {
 			copied, stopped := strings.Index(string(b), "db backup"), strings.Index(string(b), "systemctl disable")
 			if err != nil || copied < 0 || stopped < copied || there == nil {
 				t.Errorf("%v, still there: %v\n%s\n%s", err, there == nil, b, s.text())
+			}
+			if _, err := os.Stat(unit + ".d"); err == nil {
+				t.Error("it left its settings for systemd")
 			}
 		})
 	}

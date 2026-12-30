@@ -580,13 +580,13 @@ func entryProxy(format, tag, kind, host string, port int, user, pass string) obj
 	case "xray":
 		srv := obj{"address": host, "port": port}
 		if user != "" {
-			srv["users"] = []obj{{"user": user, "pass": pass}}
+			srv["user"], srv["pass"] = user, pass
 		}
 		p := "socks"
 		if kind == "http" {
 			p = "http"
 		}
-		return obj{"tag": tag, "protocol": p, "settings": obj{"servers": []obj{srv}}}
+		return obj{"tag": tag, "protocol": p, "settings": srv}
 	}
 	return nil
 }
@@ -867,6 +867,9 @@ func (s *Server) putEntries(w http.ResponseWriter, r *http.Request) {
 	if err := s.St.SetSetting(entriesKey, string(b)); err != nil {
 		fail(w, 500, err.Error())
 		return
+	}
+	if s.autoSeal() && s.Mgr != nil { // a named tunnel: Cloudflare ends the TLS of what it carries (privacy.go)
+		s.Mgr.RequestApply()
 	}
 	s.kickTunnel()
 	s.St.PruneEntryWarps()

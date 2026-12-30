@@ -2,6 +2,8 @@ package node
 
 import (
 	"context"
+	"encoding/json"
+	"github.com/pedramrj/dunvex/internal/protocol"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -129,5 +131,29 @@ func TestJoinRefusesAnotherPanel(t *testing.T) {
 	a.St.SetSetting(keyPanel, strings.Repeat("12", 32))
 	if err := JoinWith(a.St, Join{URL: "https://p.example/x", Panel: strings.Repeat("34", 32), Code: strings.Repeat("c", 40)}); err == nil {
 		t.Fatal("a node of another panel joined a new one")
+	}
+}
+
+// A server that does not know its public address says so when it joins: the
+// panel then takes the one that the link comes from.
+func TestJoinWithoutAnAddress(t *testing.T) {
+	a, _, _ := startNode(t)
+	if err := JoinWith(a.St, Join{URL: "https://panel.example.com/p/api/node-link", Panel: strings.Repeat("a", 64), Code: strings.Repeat("k", 40)}); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct{ host, given, want string }{
+		{"203.0.113.9", "", "203.0.113.9"},
+		{"10.0.0.5", "", ""}, // what its network card has
+		{"127.0.0.1", "", ""},
+		{"10.0.0.5", "10.0.0.5", "10.0.0.5"}, // given by the owner: the panel is in the same network
+	} {
+		a.St.SetSetting("node_host", c.given)
+		a.Env = func() protocol.Env { return protocol.Env{Host: c.host} }
+		w := httptest.NewRecorder()
+		a.join(w, httptest.NewRequest("POST", "/", nil))
+		var rep JoinReply
+		if err := json.Unmarshal(w.Body.Bytes(), &rep); err != nil || rep.Code == "" || rep.Host != c.want {
+			t.Errorf("%+v: it says %q (%v)", c, rep.Host, err)
+		}
 	}
 }

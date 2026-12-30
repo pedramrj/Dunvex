@@ -35,19 +35,35 @@ be:
 
 **On users' devices** (on by default, *Each user's own country's sites open directly on their devices*): the
 sing-box, Clash and Xray JSON subscriptions send the sites and addresses of the user's own country (as the panel counts it,
-[COUNTRIES.md](COUNTRIES.md)) straight from the phone, outside the VPN, and resolve those names with the phone's own
-DNS; in China with AliDNS and DNSPod over HTTPS, and Clash sends Chinese addresses direct without resolving them.
-Banks and sites that refuse foreign addresses work, and that traffic does not use the server. Apps that only take
-links (v2rayNG, Hiddify, Streisand…) have their own per-country bypass setting (Hiddify's region, for example).
+[COUNTRIES.md](COUNTRIES.md)) straight from the phone, outside the VPN. Banks and sites that refuse foreign addresses
+work, and that traffic does not use the server. The internet provider sees these sites, as it does without a VPN;
+turn the switch off when nothing may go outside. Apps that only take links (v2rayNG, Hiddify, Streisand…) have their
+own per-country bypass setting (Hiddify's region, for example).
+
+### Who finds a site's address on the device
+
+| Names of | sing-box and Xray JSON | Clash |
+|---|---|---|
+| foreign sites | 1.1.1.1 over HTTPS, through the VPN (Xray also 8.8.8.8) | 1.1.1.1 and 8.8.8.8 over HTTPS, through the VPN |
+| the country's own sites, while they open directly | the phone's own DNS | 1.1.1.1 and 8.8.8.8 over HTTPS, outside the VPN (Stash: through it); in China AliDNS and DNSPod over HTTPS |
+| the VPN server | the phone's own DNS | the same as the country's own sites |
+
+- **Port 53 is caught** in the sing-box and Xray JSON profiles: a program that asks another resolver, the home router's
+  for example, is answered by the profile, through the VPN.
+- **Clash apps from before spring 2025**, and Stash before 3.6 (iPhone) or 4.3 (Mac), cannot send their questions
+  through the VPN and still find the server. They ask 1.1.1.1 and 8.8.8.8 over HTTPS outside it: the internet provider
+  sees no names, only that these two are asked.
+- **The server's own name** has to be found before there is a VPN, so the phone's own DNS sees it. With the server's IP
+  as its address (Settings › Server) there is no name to look up. An `.ovpn` file always tries the IP first.
+- **Apps that only take links** use the DNS set in the app itself.
 
 ## Cloudflare WARP
 
 **Turn WARP on** registers a free, anonymous WARP device with Cloudflare (no email or password) and keeps its
 WireGuard keys on the server. Then choose what goes through it:
 
-- **Chosen sites**: AI (ChatGPT, Gemini, Claude, Copilot), Google, YouTube, Netflix, Disney+, Spotify, Instagram /
-  Facebook / WhatsApp, X and Grok, plus your own domains. Useful for sites that refuse data-centre addresses or keep
-  showing captchas.
+- **Chosen sites**: AI sites, Google, YouTube, Netflix, Disney+, Spotify, Instagram / Facebook / WhatsApp and X, plus
+  your own domains. Useful for sites that refuse data-centre addresses or keep showing captchas.
 - **Everything**: all traffic leaves with a Cloudflare address. Domains in "never through WARP" and the countries' own
   sites set to Direct still use the server's address.
 
@@ -77,6 +93,39 @@ other servers keep theirs. **Remove WARP** turns WARP off on this server only an
 From SSH: `dunvex warp` shows the device, `dunvex warp on` registers it, `dunvex warp check` shows the address seen
 through WARP, `dunvex warp license <key>` adds a WARP+ key and `dunvex warp off` removes it.
 
+## How the server looks names up
+
+The server opens the sites for its users, so it has to find their addresses. Xray and sing-box ask a small resolver
+inside Dunvex, on loopback, and it asks 1.1.1.1 and 8.8.8.8 over HTTPS. The company the server is rented from then sees
+no names in its own DNS. It still sees which addresses the server connects to.
+
+- **A DNS that you may have chosen on purpose stays in use.** By itself the server asks over HTTPS only where its DNS is
+  an ordinary one: handed out by the data centre's network, at a private or link-local address inside that network, or on
+  Dunvex's list of open resolvers and hosting companies ([internal/resolver/ordinary.go](../internal/resolver/ordinary.go)).
+  A resolver on the server itself (AdGuard Home for example), in a container on it or at the other end of a tunnel, a DNS
+  that opens sites closed to your country, one that leaves sites out, and every other address stay.
+- **The switch** *Look up site names with encryption* on the Routing page goes for every server at once and works in
+  every case: on, names are asked over HTTPS, off, the server's own DNS is asked. Until you touch it, each server
+  decides by itself, and the page names the ones that keep their own DNS, with its addresses.
+- **`DUNVEX_DNS=system`** in the service's environment keeps the system's resolver on that server whatever the switch
+  says (`systemctl edit dunvex`, then `[Service]` and `Environment=DUNVEX_DNS=system`).
+- **Where 1.1.1.1 and 8.8.8.8 cannot be reached** (a server inside a filtered country) the system's own resolver
+  answers, without encryption, as before. That starts after three failures at least two seconds apart, so one short
+  break does not count. The service's log says so once, and HTTPS is tried again every five minutes.
+- **A name that HTTPS answers with an error** (a site whose own DNS servers fail or whose DNSSEC is broken) is asked
+  from the system's resolver too, so a site that opened before still opens.
+- **A server that gets IPv6 later**: Xray looks only once, when it starts, which of IPv4 and IPv6 the server has. Restart
+  it after adding IPv6, so that sites with an IPv6 address only open too.
+- **Names of the server itself** (those in `/etc/hosts`, a name without a dot, `.local`, `.lan`, `.internal`) always
+  go to the system.
+
+Not covered: Mieru and TrustTunnel while no routing rule is on, and the questions that a user's own device sends to
+1.1.1.1 or another resolver through the VPN on port 53 (AmneziaWG, OpenVPN and many apps that only take links). Those
+are hidden from the user's internet provider, and leave the server in the clear.
+
+**The cores' logs name no visited site.** Lines that only say that a name was looked up are not kept, and an error
+stands there without the name. The logs are the last 400 lines, in memory only.
+
 ## Where the lists come from
 
 The site and country lists are Xray's own `geosite.dat` and `geoip.dat`, installed and updated with Xray. sing-box
@@ -86,8 +135,8 @@ gets the same lists as rule-set files that Dunvex writes from them, so both core
 
 | Method | Path | Role | What it does |
 |---|---|---|---|
-| GET | `/routing` | O | The rules, this server's WARP device (without its keys), every server's WARP state and own choice (`servers`), and the site groups |
-| PUT | `/routing` | O | Save: `{"blockTorrent":true,"settings":{"blockAds":true,"domestic":"block","clientDomestic":true,"warp":"sites","warpGroups":["ai"],"warpDomains":["grok.com"],"blockDomains":[],"directDomains":[]},"servers":{"0":{"warp":"off"},"2":{"warp":"all","directDomains":["mybank.com"]}}}`. `servers` lists the servers with a choice of their own (`0` is this one); the others follow `settings`. `domestic` is the choice for the countries' own sites (`direct`, `block`, `warp`) and `clientDomestic` the device setting; GET also returns them under their older names `iran` and `clientIran`, and a PUT that has only the older names is still read, for agents and scripts written before. Leave it out to keep the choices as they are |
+| GET | `/routing` | O | The rules, this server's WARP device (without its keys), every server's WARP state, own choice and way of looking names up (`servers`; `names` there is `{"secure":true}`, or `{"secure":false,"own":["203.0.113.53"]}` where a DNS stays that may have been chosen, `"held":true` where `DUNVEX_DNS=system` is set, and `null` from an older server), and the site groups |
+| PUT | `/routing` | O | Save: `{"blockTorrent":true,"settings":{"blockAds":true,"domestic":"block","clientDomestic":true,"warp":"sites","warpGroups":["ai"],"warpDomains":["example.com"],"blockDomains":[],"directDomains":[]},"servers":{"0":{"warp":"off"},"2":{"warp":"all","directDomains":["mybank.com"]}}}`. `servers` lists the servers with a choice of their own (`0` is this one); the others follow `settings`. `domestic` is the choice for the countries' own sites (`direct`, `block`, `warp`) and `clientDomestic` the device setting; GET also returns them under their older names `iran` and `clientIran`, and a PUT that has only the older names is still read, for agents and scripts written before. `names` is how every server looks site names up: `""` by itself, `"https"` or `"system"`; without it the choice stays as it is. Leave `servers` out to keep those choices as they are |
 | POST | `/routing/warp` | O | Register this server's WARP device |
 | DELETE | `/routing/warp` | O | Turn WARP off on this server and remove its device; the other servers keep theirs |
 | POST | `/routing/warp/license` | O | Add a WARP+ key: `{"license":"…"}` |

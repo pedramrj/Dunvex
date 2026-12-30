@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"cmp"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -62,7 +63,7 @@ type serviceAction struct {
 var serviceActions = []serviceAction{
 	{"r", "Restart service", []string{"restart dunvex and its cores", "and its cores"}},
 	{"u", "Update Dunvex", []string{"download the latest release", "latest release"}},
-	{"c", "Update cores", []string{"fresh Xray and sing-box", "Xray, sing-box"}},
+	{"c", "Update cores", []string{"the ones that belong to this version", "Xray, sing-box"}},
 	{"p", "Change panel port", []string{"move the panel to another port", "to another port"}},
 	{"a", "Reset admin login", []string{"new username and password (turns 2FA off)", "new name and password, 2FA off", "turns 2FA off"}},
 	{"b", "Back up now", []string{"copy the database to /root", "a copy in /root"}},
@@ -112,6 +113,8 @@ type records struct {
 	events       []store.Event
 	nodes        []*store.Node
 	an           analyticsSnap
+	newest       string // a newer Dunvex than this one ("": none)
+	newestFailed bool   // it did not work on this server
 }
 
 type sampleMsg struct {
@@ -325,6 +328,7 @@ func (m *model) snapCmd() tea.Cmd {
 		s.needS = s.needS && canConnect > 0
 		s.top, _ = st.TopUsers(now.Add(-30*24*time.Hour).Unix(), 6)
 		s.events = st.Events(8)
+		s.newest, s.newestFailed = server.Newer(st, Version)
 		s.hourly, _ = st.UsageSeries(0, now.Add(-24*time.Hour).Unix())
 		midnight := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
 		u, d := st.TotalSince(midnight.Unix())
@@ -445,6 +449,9 @@ func (m *model) runService(i int) tea.Cmd {
 	case 1:
 		return m.busy("Updating Dunvex", func() (string, error) {
 			tag, err := coremgr.UpdateSelf()
+			if errors.Is(err, coremgr.ErrHere) {
+				return tag + " is the newest, and it is here already", nil
+			}
 			if err != nil {
 				return "", err
 			}
@@ -556,8 +563,10 @@ var corePrograms = []program{
 // then has systemd restart it, which goes on without the menu. A menu that stops
 // the service itself may not be there to start it again: it ends with the
 // connection, and the stop cuts off an owner who comes in through his own VPN.
+// Where every program is the right one already, nothing is started again.
 func updateCores(programs []program, binDir string, shell func(name string, args ...string) (string, error)) (string, error) {
 	var fresh, old []string
+	before := filesIn(binDir)
 	for _, p := range programs {
 		v, err := p.install(binDir)
 		switch {
@@ -577,8 +586,23 @@ func updateCores(programs []program, binDir string, shell func(name string, args
 	if len(old) > 0 {
 		note += " · not updated: " + strings.Join(old, ", ")
 	}
+	if filesIn(binDir) == before {
+		return note + " · in use already", nil
+	}
 	_, err := shell("systemctl", "restart", "dunvex")
 	return note, err
+}
+
+// filesIn is what lies in a folder: another text when one of the files changes.
+func filesIn(dir string) string {
+	var b strings.Builder
+	es, _ := os.ReadDir(dir)
+	for _, e := range es {
+		if fi, err := e.Info(); err == nil && !e.IsDir() {
+			fmt.Fprintln(&b, e.Name(), fi.Size(), fi.ModTime())
+		}
+	}
+	return b.String()
 }
 
 // databaseAction shows the database, or moves an old data.db into PostgreSQL:

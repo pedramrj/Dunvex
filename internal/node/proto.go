@@ -36,7 +36,9 @@ import (
 	"github.com/pedramrj/dunvex/internal/clockkeeper"
 	"github.com/pedramrj/dunvex/internal/engine"
 	"github.com/pedramrj/dunvex/internal/relay"
+	"github.com/pedramrj/dunvex/internal/resolver"
 	"github.com/pedramrj/dunvex/internal/routing"
+	"github.com/pedramrj/dunvex/internal/selfupdate"
 	"github.com/pedramrj/dunvex/internal/store"
 )
 
@@ -178,6 +180,8 @@ type Status struct {
 	Hostname      string                   `json:"hostname"`
 	PublicIP      string                   `json:"publicIp"`
 	CertSHA256    string                   `json:"certSha256"` // of the protocols' TLS certificate
+	CertKeySHA256 string                   `json:"certKeySha256,omitempty"`
+	Seals         bool                     `json:"seals,omitempty"` // it knows the emergency configs a relay cannot read
 	Cores         []engine.Status          `json:"cores"`
 	CoreErrors    map[string]string        `json:"coreErrors"`
 	InboundErrors map[int64]string         `json:"inboundErrors"`
@@ -212,6 +216,12 @@ type Status struct {
 	// its clock: where its time comes from and how far off it is (older
 	// nodes send none)
 	Clock *clockkeeper.State `json:"clock,omitempty"`
+	// how it looks up the names of the sites users open (older nodes send none)
+	Names *resolver.State `json:"names,omitempty"`
+	// after an update: this version has yet to prove itself, or one did not
+	// work on the server and gave way to this one
+	Proving bool             `json:"proving,omitempty"`
+	Back    *selfupdate.Back `json:"back,omitempty"`
 }
 
 // WarpState is a node's own WARP device and why it has none.

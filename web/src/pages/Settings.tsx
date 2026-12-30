@@ -6,6 +6,7 @@ import {
 import { api, VERSION, type Admin, type CoreStatus, type Role } from "../lib/api";
 import { digits, firstGap, gigabytesText, given, keptLimit, limitBytes, NO_NUMBER } from "../lib/digits";
 import { bytes, cx, date, duration } from "../lib/format";
+import { updateError } from "../lib/events";
 import { useI18n, type Calendar, type Key, type Lang } from "../lib/i18n";
 import { langInfo } from "../lib/langs";
 import { LangSelect, ZoneSelect } from "../components/LangPicker";
@@ -178,7 +179,9 @@ function OwnerSettings({ tab }: { tab: TabId }) {
                 <span className="text-[12.5px] text-primary2 shrink-0">{t("domains")}</span>
               </button>
             </div>
-            <label><Label hint={<span className="mono">{info.effectiveHost}</span>}>{t("host")}</Label><Input data-log dir="ltr" value={s.host ?? ""} placeholder={info.publicIp} onChange={(e) => set("host", e.target.value)} /></label>
+            <label><Label hint={<span className="mono">{info.effectiveHost}</span>}>{t("host")}</Label><Input data-log dir="ltr" value={s.host ?? ""} placeholder={info.publicIp} onChange={(e) => set("host", e.target.value)} />
+              {/[a-z]/i.test((s.host || info.effectiveHost || "").replace(/^\[.*\]$/, "")) && !(s.host || info.effectiveHost || "").includes(":")
+                ? <span className="block mt-1.5 text-[12px] text-ink3 leading-relaxed">{t("pvHostHint")}</span> : null}</label>
           </div>
           <div className="mt-5 flex flex-col gap-4">
             <label className="max-w-xs"><Label>{t("pauseMinutes")}</Label><Input type="number" min={1} inputMode="numeric" className="num" value={s.ip_pause_minutes ?? "10"} onChange={(e) => set("ip_pause_minutes", e.target.value)} /></label>
@@ -523,7 +526,7 @@ function CoresPanel() {
             ))}
           </dl>
           {upd && upd.latest && upd.latest !== VERSION && (
-            <div className="flex justify-end pt-4"><Button variant="primary" loading={busy === "self"} onClick={() => { setBusy("self"); api("update", { method: "POST", body: {} }).then(() => toast(t("restartPanel"))).catch((e) => toast(e.message, "error")).finally(() => setBusy("")); }}>{t("update")}</Button></div>
+            <div className="flex justify-end pt-4"><Button variant="primary" loading={busy === "self"} onClick={() => { setBusy("self"); api("update", { method: "POST", body: {} }).then(() => toast(t("restartPanel"))).catch((e) => toast(updateError(e.message, lang), "error")).finally(() => setBusy("")); }}>{t("update")}</Button></div>
           )}
         </Panel>
       )}

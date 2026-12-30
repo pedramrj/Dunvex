@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -16,7 +15,6 @@ import (
 	"golang.org/x/crypto/bcrypt"
 	"rsc.io/qr"
 
-	"github.com/pedramrj/dunvex/internal/backup"
 	"github.com/pedramrj/dunvex/internal/billing"
 	"github.com/pedramrj/dunvex/internal/coremgr"
 	"github.com/pedramrj/dunvex/internal/domains"
@@ -149,6 +147,8 @@ func (s *Server) apiMux() http.Handler {
 	h("GET /entries", A, s.getEntries)
 	h("PUT /entries", A, s.putEntries)
 	h("POST /inbounds", A, s.createInbound)
+	h("GET /privacy", A, s.getPrivacy) // the privacy questions that wait for the owner (privacy.go)
+	h("POST /privacy", A, s.answerPrivacy)
 	h("PUT /inbounds/{id}", A, s.updateInbound)
 	h("DELETE /inbounds/{id}", A, s.deleteInbound)
 	h("POST /tools/sni", A, s.testSNI)
@@ -252,7 +252,7 @@ func (s *Server) apiMux() http.Handler {
 	h("GET /update", O, s.checkUpdate)
 	h("GET /versions", A, s.getVersions)
 	h("POST /versions/update", O, s.updateEverything)
-	h("POST /update", O, s.selfUpdate)
+	h("POST /update", O, s.updateEverything)
 	return mux
 }
 
@@ -945,6 +945,12 @@ type ConfigEntry struct {
 	Via string `json:"via,omitempty"`
 	// what an app without this link type needs typed in (an open DNS tunnel)
 	Note string `json:"note,omitempty"`
+	// who else than the server it leads to can read what passes: "relay", the
+	// server inside the country that ends an emergency config; protocol.ReadByAll
+	// or protocol.ReadByPoser; "" nobody, or a CDN on the way (the panel says so)
+	Content string `json:"content,omitempty"`
+	// users do not get it (protocol.PlainHeld): only the owner and the admins see it
+	Held bool `json:"held,omitempty"`
 }
 
 // confName is a .conf file name that is also a valid interface name in the
@@ -973,7 +979,11 @@ func confNameSuffix(title, suffix string) string {
 	return base + suffix + ".conf"
 }
 
-func (s *Server) configsFor(u *store.User) []ConfigEntry {
+func (s *Server) configsFor(u *store.User) []ConfigEntry { return s.linesFor(u, false) }
+
+// linesFor are the lines users get, or with held those that stay with the
+// owner (protocol.Held).
+func (s *Server) linesFor(u *store.User, held bool) []ConfigEntry {
 	inbounds, _ := s.St.Inbounds()
 	local, nodes := s.Env(), s.nodeMap()
 	title := s.St.GetSetting("sub_title", "Dunvex")
@@ -982,7 +992,7 @@ func (s *Server) configsFor(u *store.User) []ConfigEntry {
 	out := []ConfigEntry{}
 	restricted := s.restricted(u)
 	for _, in := range inbounds {
-		if !in.Enabled || !u.AllowsIn(in) {
+		if !in.Enabled || !u.AllowsIn(in) || protocol.Held(in) != held {
 			continue
 		}
 		p := protocol.Get(in.Preset)
@@ -993,6 +1003,9 @@ func (s *Server) configsFor(u *store.User) []ConfigEntry {
 			continue // its server was removed
 		}
 		env := s.frontEnv(in, s.envFor(in, local, nodes), inbounds)
+		if protocol.IsOpenVPN(p) {
+			env.HostIP = s.straightIP(env.Host, in.NodeID)
+		}
 		relays := relaysFor(in, p, nodes)
 		fl := flags[in.NodeID] // the flag of the server its traffic leaves from, through a relay or the CDN too
 		straight := false      // the file straight to the server is given (one per route: its name is the inbound's)
@@ -1053,7 +1066,16 @@ func (s *Server) configsFor(u *store.User) []ConfigEntry {
 			}
 		}
 	}
-	return s.entryConfigs(u, out) // entries.go
+	if !held {
+		out = s.entryConfigs(u, out) // entries.go
+	}
+	for i, c := range out {
+		if p := protocol.Get(c.Preset); p != nil && (p.Content == protocol.ReadByAll || p.Content == protocol.ReadByPoser) {
+			out[i].Content = p.Content
+		}
+		out[i].Held = held
+	}
+	return out
 }
 
 // sshExtras is what an SSH config has besides its ssh:// link (the Hiddify
@@ -1065,7 +1087,7 @@ func sshExtras(c ConfigEntry, p *protocol.Preset, in *store.Inbound, u *store.Us
 		return nil
 	}
 	return []ConfigEntry{{InboundID: c.InboundID, Preset: c.Preset, Name: c.Name + " · SlipNet", RelayID: c.RelayID,
-		Link: protocol.SSHSlipNetLink(in, u, env, c.Name)}}
+		Link: protocol.SSHSlipNetLink(in, u, env, c.Name), Content: protocol.ReadByPoser}} // SlipNet checks no host key
 }
 
 func (s *Server) userConfigs(w http.ResponseWriter, r *http.Request) {
@@ -1073,7 +1095,11 @@ func (s *Server) userConfigs(w http.ResponseWriter, r *http.Request) {
 	if u == nil {
 		return
 	}
-	writeJSON(w, 200, map[string]any{"subUrl": s.SubURL(r, u), "configs": s.orderedConfigs(nil, u)})
+	list := s.orderedConfigs(nil, u)
+	if a := adminOf(r); a.Role == store.RoleOwner || a.Role == store.RoleAdmin {
+		list = append(list, s.linesFor(u, true)...) // who runs the lines; resellers and support send people their links
+	}
+	writeJSON(w, 200, map[string]any{"subUrl": s.SubURL(r, u), "configs": list})
 }
 
 // ---------------------------------------------------------------- inbounds
@@ -1265,6 +1291,7 @@ func (s *Server) createInbound(w http.ResponseWriter, r *http.Request) {
 		fail(w, code, msg)
 		return
 	}
+	s.autoSeal() // a new installation: a CDN line gets one the CDN cannot read beside it (privacy.go)
 	s.KickNodes()
 	if err := s.Mgr.Apply(); err != nil {
 		writeJSON(w, 200, map[string]any{"inbound": ib, "warning": err.Error()})
@@ -1295,6 +1322,9 @@ func (s *Server) addInbound(in inboundRequest) (*store.Inbound, int, string) {
 	// read before the defaults fill it in: did the owner choose the hostname?
 	given := in.Params["sni"] != nil && strings.TrimSpace(fmt.Sprint(in.Params["sni"])) != ""
 	params := protocol.Defaults(p, in.Params, s.domainOf(in.NodeID))
+	if _, said := params[protocol.PlainHeld]; protocol.IsPlain(p) && !said {
+		params[protocol.PlainHeld] = true // nobody has it yet: users get it only when the owner says so
+	}
 	if err := protocol.CheckParams(p, params); err != nil {
 		return nil, 400, err.Error()
 	}
@@ -1460,6 +1490,7 @@ func (s *Server) updateInbound(w http.ResponseWriter, r *http.Request) {
 		ib.Enabled = *in.Enabled
 	}
 	if in.Params != nil {
+		protocol.MarkOvpnFiles(ib)
 		for k, v := range in.Params {
 			ib.Params[k] = v
 		}
@@ -1758,7 +1789,7 @@ func (s *Server) cores(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// coreInstallers put the newest version of a core into a folder.
+// coreInstallers put this release's version of a core into a folder.
 var coreInstallers = map[string]func(binDir string) (string, error){
 	"xray": coremgr.InstallXray, "sing-box": coremgr.InstallSingBox, "mtg": coremgr.InstallMTG, "amneziawg": coremgr.InstallAWG,
 	"mita": coremgr.InstallMita, "trusttunnel": coremgr.InstallTrustTunnel, "slipstream-server": coremgr.InstallSlipstream, "vaydns-server": coremgr.InstallVaydns,
@@ -1766,7 +1797,7 @@ var coreInstallers = map[string]func(binDir string) (string, error){
 
 // installCore updates a core, or installs it. What runs goes on with its own file
 // until the new one is there: a download takes minutes on a slow line, and one that
-// fails changes nothing.
+// fails changes nothing. Where the core is the right one already, nobody is cut off.
 func (s *Server) installCore(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 	install := coreInstallers[name]
@@ -1774,30 +1805,26 @@ func (s *Server) installCore(w http.ResponseWriter, r *http.Request) {
 		fail(w, 404, "unknown core")
 		return
 	}
-	var core interface {
-		Stop()
-		ResetVersion()
-	} = s.Mgr.AWG
-	if name != "amneziawg" {
-		core = s.Mgr.CoreByName(name)
+	program := name
+	if name == "amneziawg" {
+		program = "amneziawg-go"
 	}
-	locked := runtime.GOOS == "windows" // the file of a program that runs
-	if locked {
-		core.Stop()
-	}
+	file := s.Mgr.CoreFile(program)
+	ran := s.Mgr.RunningCores()
+	before := coremgr.Sum(file)
 	ver, err := install(s.Mgr.Xray.BinDir)
-	if err == nil {
-		core.Stop()
-		core.ResetVersion()
-	}
-	if err == nil || locked {
-		s.Mgr.Apply() // starts it again
-	}
 	if err != nil {
 		fail(w, 500, err.Error())
 		return
 	}
-	s.St.Log("core", "%s updated to %s", name, ver)
+	if coremgr.Sum(file) != before {
+		if why := s.Mgr.Renewed([]string{program}, ran)[program]; why != nil {
+			s.St.Log("core", "%s %s did not run here, so the previous one came back: %s", name, ver, why)
+			fail(w, 500, fmt.Sprintf("%s %s does not run on this server, so the previous one is back: %v", name, ver, why))
+			return
+		}
+		s.St.Log("core", "%s updated to %s", name, ver)
+	}
 	writeJSON(w, 200, map[string]string{"version": ver})
 }
 
@@ -1961,29 +1988,9 @@ func (s *Server) backup(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) checkUpdate(w http.ResponseWriter, r *http.Request) {
 	latest, err := coremgr.LatestDunvex()
-	xr, _ := coremgr.LatestVersion("xray")
-	sb, _ := coremgr.LatestVersion("sing-box")
-	resp := map[string]any{"current": s.Version, "latest": latest, "xray": xr, "singbox": sb}
+	resp := map[string]any{"current": s.Version, "latest": latest, "xray": coremgr.CoreVersion("xray"), "singbox": coremgr.CoreVersion("sing-box")}
 	if err != nil {
 		resp["error"] = err.Error()
 	}
 	writeJSON(w, 200, resp)
-}
-
-func (s *Server) selfUpdate(w http.ResponseWriter, r *http.Request) {
-	// a backup first, kept here: an update that goes wrong can be rolled back
-	if run := s.backups().Make(backup.ReasonUpdate, false); run.Error != "" {
-		fail(w, 500, "no update: the backup before it failed: "+run.Error)
-		return
-	}
-	tag, err := coremgr.UpdateSelf()
-	if err != nil {
-		fail(w, 500, err.Error())
-		return
-	}
-	s.St.Log("update", "Dunvex updated to %s", tag)
-	writeJSON(w, 200, map[string]string{"version": tag})
-	if s.Restart != nil {
-		go func() { time.Sleep(time.Second); s.Restart() }()
-	}
 }

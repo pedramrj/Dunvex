@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, ChevronDown, CircleCheck, CircleSlash, CircleX, Globe2, Link2, Plus, Radar, RefreshCw, Server, Sparkles, Trash2 } from "lucide-react";
+import { AlertTriangle, ChevronDown, CircleCheck, CircleSlash, CircleX, Eye, Globe2, Link2, Lock, Plus, Radar, RefreshCw, ScanEye, Server, Sparkles, Trash2 } from "lucide-react";
 import { api, type Field, type Group, type HealthResult, type Inbound, type NodeView, type Preset } from "../lib/api";
 import { given, optional } from "../lib/digits";
 import { fill } from "../lib/errors";
@@ -13,6 +13,7 @@ import { Badge, Button, ConfirmButton, Empty, Input, Label, SectionTitle, Select
 import { PageHead, navigate } from "../App";
 import { shortName } from "../components/NetworkMap";
 import { ErrText } from "../components/ErrText";
+import { Facts, PrivacyAsk } from "../components/PrivacyAsk";
 import { EntryCopies, EntryNetworksSection, useEntries } from "./EntryNetworks";
 
 /** the program that serves each engine, as shown on the cards */
@@ -106,6 +107,7 @@ export function ProtocolsPage({ arg }: { arg?: string }) {
           <Button variant="primary" icon={<Plus className="size-4" />} onClick={() => navigate("protocols", "add")}>{t("addProtocol")}</Button>
         </>}
       />
+      <PrivacyAsk onDone={load} />
       {!inbounds ? (
         <div className="grid sm:grid-cols-2 xl:grid-cols-3 gap-4">{[0, 1, 2].map((i) => <Skeleton key={i} className="h-40" />)}</div>
       ) : inbounds.length === 0 && presets.length === 0 ? (
@@ -271,6 +273,26 @@ function PresetHelp({ id }: { id: string }) {
   return <p className="rounded-xl border border-hair bg-fg/[.03] px-3.5 py-3 text-[12.5px] text-ink2 leading-relaxed">{t(key)}</p>;
 }
 
+/** The two marks of a protocol: who can read what passes on it, and what it looks like on the way. */
+const contentKey = (p: Preset) => `pvContent_${p.content ?? "none"}` as Key;
+const looksOf = (p: Preset, params?: Record<string, any>) => (params && isOn(params.obfs) && p.fields.some((f) => f.key === "obfs") ? "odd" : p.looks);
+
+function PresetPrivacy({ p, params }: { p: Preset; params: Record<string, any> }) {
+  const { t } = useI18n();
+  const looks = looksOf(p, params);
+  const why: Key | null = p.content === "cdn" ? "pvCdnReads" : p.content === "app" ? "pvAppReads" : p.content === "open" ? "pvOpenReads" : p.id === "ssh" ? "pvSshSlip" : null;
+  return (
+    <div className="flex flex-col gap-2">
+      <Facts rows={[{ label: t("pvContent"), value: t(contentKey(p)), ok: !p.content }, { label: t("pvLooks"), value: t(`pvLooks_${looks}` as Key), ok: looks === "web" }]} />
+      {why && <p className="text-[12.5px] leading-6 text-ink2">{t(why)}</p>}
+      <p className="text-[12px] leading-5 text-ink3">{t("pvAlways")}</p>
+    </div>
+  );
+}
+
+/** What a new line of a protocol starts with. */
+const startParams = (p: Preset | null) => Object.fromEntries((p?.fields ?? []).filter((f) => f.on).map((f) => [f.key, true]));
+
 /** The server a protocol runs on, when there is more than one. */
 function ServerPick({ nodes, value, onChange }: { nodes: NodeView[]; value: string; onChange: (v: string) => void }) {
   const { t } = useI18n();
@@ -322,7 +344,7 @@ function AddSheet({ open, group, initial, presets, inbounds, nodes, hasDomain, o
   }, [pick]);
   useEffect(() => {
     // opened for one protocol (a slot on the page): straight to its form
-    if (open) { setPick(initial ? presets.find((p) => p.id === initial) ?? null : null); setPort(""); setRemark(""); setParams({}); setServer("0"); }
+    if (open) { const p = presets.find((p) => p.id === initial) ?? null; setPick(p); setPort(""); setRemark(""); setParams(startParams(p)); setServer("0"); }
   }, [open, initial, ready]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // what is already there: how many of each (copies on other servers aside), and
@@ -374,7 +396,7 @@ function AddSheet({ open, group, initial, presets, inbounds, nodes, hasDomain, o
                     const full = taken(p);
                     const tunnel = p.fields.some((f) => f.required);
                     return (
-                      <button key={p.id} onClick={() => setPick(p)} disabled={full}
+                      <button key={p.id} onClick={() => { setPick(p); setParams(startParams(p)); }} disabled={full}
                         className="text-start rounded-2xl border border-hair bg-fg/[.03] px-4 py-3.5 transition-[background-color,border-color] duration-200 enabled:hover:bg-fg/[.06] enabled:hover:border-hair2 disabled:opacity-55 disabled:cursor-not-allowed">
                         <div className="flex items-start gap-2">
                           <span aria-hidden className="mt-[7px] size-2 rounded-full shrink-0" style={{ background: g.color }} />
@@ -385,6 +407,10 @@ function AddSheet({ open, group, initial, presets, inbounds, nodes, hasDomain, o
                           </div>
                         </div>
                         <p className="text-[12.5px] text-ink2 mt-1 leading-relaxed line-clamp-3">{lang === "fa" ? p.descFa : p.desc}</p>
+                        <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11.5px]">
+                          <span className={cx("inline-flex items-center gap-1", p.content ? "text-warn" : "text-ink3")}>{p.content ? <Eye aria-hidden className="size-3.5" /> : <Lock aria-hidden className="size-3.5" />}{t(contentKey(p))}</span>
+                          <span className={cx("inline-flex items-center gap-1", p.looks === "vpn" ? "text-warn" : "text-ink3")}><ScanEye aria-hidden className="size-3.5" />{t(`pvLooks_${p.looks}` as Key)}</span>
+                        </div>
                         {(p.needsDomain || tunnel || count > 0) && (
                           <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11.5px]">
                             {p.needsDomain && <span className="inline-flex items-center gap-1 text-cdn"><Globe2 className="size-3.5" />{t("needsDomain")}</span>}
@@ -405,6 +431,7 @@ function AddSheet({ open, group, initial, presets, inbounds, nodes, hasDomain, o
         <div ref={top} className="flex flex-col gap-5">
           <p className="text-ink2 text-[13.5px] leading-relaxed -mt-1">{lang === "fa" ? pick.descFa : pick.desc}</p>
           <PresetHelp id={pick.id} />
+          <PresetPrivacy p={pick} params={params} />
           {noDomain && (
             <div className="flex flex-wrap items-center gap-3 rounded-xl border border-cdn/30 bg-cdn/[.06] px-3.5 py-3">
               <Globe2 className="size-4 shrink-0 text-cdn" />
@@ -476,6 +503,7 @@ function EditSheet({ inbound, preset, nodes, original, onClose, onDone }: { inbo
       <div className="flex flex-col gap-5">
         <p className="text-ink2 text-[13.5px] -mt-1">{lang === "fa" ? preset.descFa : preset.desc}</p>
         <PresetHelp id={preset.id} />
+        <PresetPrivacy p={preset} params={params} />
         {inbound.error && <div className="rounded-xl border border-bad/40 bg-bad/[.07] px-3 py-2"><ErrText raw={inbound.error} /></div>}
         {isCopy && (
           <div className="flex items-start gap-3 rounded-xl border border-cyan/30 bg-cyan/[.06] px-3.5 py-3">

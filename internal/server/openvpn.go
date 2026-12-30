@@ -44,6 +44,14 @@ func appOpensOpenVPN(r *http.Request) bool {
 	return compareVersions(uaVersion(ua, "sing-box ", "sing-box/", "sfa/", "sfi/", "sfm/", "sft/"), protocol.OvpnSingbox) >= 0
 }
 
+// singboxPinsKeys reports whether the app that fetched a sing-box profile is
+// known to pin a certificate's key (sing-box 1.13): an older one refuses the
+// whole profile over a field it does not know.
+func singboxPinsKeys(r *http.Request) bool {
+	ua := strings.ToLower(r.UserAgent())
+	return compareVersions(uaVersion(ua, "sing-box ", "sing-box/", "sfa/", "sfi/", "sfm/", "sft/"), "1.13.0") >= 0
+}
+
 // ovpnName is the .ovpn file of an inbound (rid: through that relay, 0
 // straight), named like the .conf files.
 func ovpnName(title string, id, rid int64) string {

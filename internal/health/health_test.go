@@ -17,8 +17,8 @@ import (
 )
 
 // serveSOCKS is a small SOCKS5 server: it connects to what it is asked, or
-// refuses everything when broken (a tunnel whose server is down).
-func serveSOCKS(l net.Listener, user, pass string, broken bool) {
+// refuses everything while broken (a tunnel that is not up).
+func serveSOCKS(l net.Listener, user, pass string, broken func() bool) {
 	for {
 		c, err := l.Accept()
 		if err != nil {
@@ -73,7 +73,7 @@ func serveSOCKS(l net.Listener, user, pass string, broken bool) {
 			pb := make([]byte, 2)
 			io.ReadFull(c, pb)
 			addr := net.JoinHostPort(host, strconv.Itoa(int(binary.BigEndian.Uint16(pb))))
-			if broken {
+			if broken() {
 				c.Write([]byte{5, 1, 0, 1, 0, 0, 0, 0, 0, 0})
 				return
 			}
@@ -114,7 +114,10 @@ func fakeCore(t *testing.T) func(ctx context.Context, kind string, cfg []byte) (
 		if err != nil {
 			t.Fatal(err)
 		}
-		go serveSOCKS(l, "", "", strings.Contains(s, "server-down"))
+		up := time.Now().Add(700 * time.Millisecond)
+		go serveSOCKS(l, "", "", func() bool {
+			return strings.Contains(s, "server-down") || strings.Contains(s, "slow-tunnel") && time.Now().Before(up)
+		})
 		log := "2026/11/24 10:00:01.123456 [Warning] [1234] app/proxyman/outbound: failed to process outbound traffic > dial tcp 203.0.113.10:443: i/o timeout\n"
 		return func() { l.Close() }, func() string { return log }, exited, nil
 	}
@@ -144,6 +147,7 @@ func TestRunWithClientCores(t *testing.T) {
 		xr(4, "will-not-start"),
 		{Config: Config{InboundID: 5, Preset: "mieru"}, Skip: "no Mieru client on the server"},
 		{Config: Config{InboundID: 6, Preset: "vless-reality-vision"}, Kind: KindXray, Broken: "a Reality link without its public key (pbk)"},
+		{Config: Config{InboundID: 7, Preset: "openvpn-udp"}, Kind: KindSingbox, Endpoints: []map[string]any{{"type": "openvpn-client", "tag": "slow-tunnel"}}},
 	}
 	res := r.Run(context.Background(), targets)
 	if res[0].Status != StatusOK || res[0].MS <= 0 || res[0].Name != "cfg proxy" {
@@ -163,6 +167,9 @@ func TestRunWithClientCores(t *testing.T) {
 	}
 	if res[5].Status != StatusFail || !strings.Contains(res[5].Error, "pbk") {
 		t.Errorf("broken link: %+v", res[5])
+	}
+	if res[6].Status != StatusOK { // an OpenVPN client opens its port before its tunnel is up
+		t.Errorf("a tunnel that needs a moment: %+v", res[6])
 	}
 
 	// a page that does not answer 204 is not a working tunnel (a block page, a portal)
@@ -222,7 +229,7 @@ func TestRunDNSTT(t *testing.T) {
 	key, _ := dnstt.DecodeKey(priv)
 	sl, _ := net.Listen("tcp", "127.0.0.1:0")
 	defer sl.Close()
-	go serveSOCKS(sl, "~health", "secret", false)
+	go serveSOCKS(sl, "~health", "secret", func() bool { return false })
 	pc, err := net.ListenPacket("udp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)

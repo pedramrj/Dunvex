@@ -238,7 +238,7 @@ export default {
   brutalReady: "Модуль Brutal на сервере готов.",
   brutalNotLinux: "TCP Brutal работает только на Linux-сервере; до тех пор он не попадает ни в один конфиг.",
   brutalNoModule: "Модуль tcp-brutal на этом сервере не установлен; пока его нет, Brutal не попадает ни в один конфиг. Выполните на сервере это и сохраните снова:",
-  muxNote: "Xray-приложения (v2rayNG, v2rayN, Streisand) получают это в подписке Xray JSON — для VLESS без Vision, VMess, Trojan и Shadowsocks поверх TCP, WebSocket, HTTPUpgrade и mKCP. Приложения sing-box, Clash и Hiddify получают это на sing-box-протоколах этого сервера (универсальные VLESS Reality и ShadowTLS), чьи серверы тоже это включают. Остальные подключаются как раньше.",
+  muxNote: "Xray-приложения (v2rayNG, v2rayN, Streisand) получают это в подписке Xray JSON — для VLESS без Vision и VMess поверх TCP, WebSocket, HTTPUpgrade и mKCP. Приложения sing-box, Clash и Hiddify получают это на sing-box-протоколах этого сервера (универсальные VLESS Reality и ShadowTLS), чьи серверы тоже это включают. Остальные подключаются как раньше.",
   noiseTitle: "Шум WireGuard",
   noiseSub: "Мусорные пакеты перед рукопожатием",
   noiseHelp: "Перед первым пакетом WireGuard приложение отправляет несколько случайных UDP-пакетов, и фильтр, знающий начало WireGuard-туннеля, сначала видит мусор. Сервер их отбрасывает, и ему ничего не нужно.",

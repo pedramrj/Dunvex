@@ -1,9 +1,12 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { ArrowRightLeft, CircleArrowUp, Cpu, Globe, HardDrive, LayoutGrid, Link2, List, MemoryStick, Network, Pencil, Plus, Power, RefreshCw, Server, Settings2, ShieldCheck, Trash2, TriangleAlert, Users as UsersIcon } from "lucide-react";
-import { api, type BridgeCarrierPref, type BridgeSettings, type CarrierStat, type ECHStatus, type Geo, type NodeView, type Overview, type RelayStat, type ServerVersion, type Versions } from "../lib/api";
+import { api, type BridgeCarrierPref, type BridgeSettings, type CarrierStat, type CoreStatus, type ECHStatus, type Geo, type NodeView, type Overview, type RelayStat, type ServerVersion, type Versions } from "../lib/api";
 import { firstGap, given } from "../lib/digits";
 import { ago, bytes, cx, date, duration, speed, dtf } from "../lib/format";
+import { fill, readable, whole } from "../lib/errors";
+import { updateError } from "../lib/events";
 import { useI18n, type Key } from "../lib/i18n";
+import { joinList } from "../lib/langs";
 import { Badge, Button, ConfirmButton, CopyField, Dialog, Dot, ErrorState, FillFirst, IconButton, Input, KV, Label, Needed, Panel, Segmented, Select, Skeleton, Textarea, Toggle, useToast } from "../components/ui";
 import { Spark } from "../components/charts";
 import { Logo } from "../components/Logo";
@@ -81,15 +84,15 @@ export function NodesPage() {
         if (r.restarting) { toast(t("verUpdatingPanel")); return; }
         const res = r.results ?? [];
         const bad = res.filter((x) => x.error);
-        bad.forEach((x) => toast(`${x.name}: ${x.error}`, "error"));
-        if (res.length > bad.length) toast(t("nodeUpdated"));
+        bad.forEach((x) => toast(`${x.name}: ${updateError(x.error ?? "", lang)}`, "error"));
+        if (res.length > bad.length) toast(t("verUpdated"));
         loadNodes();
       })
-      .catch((e) => toast(e.message, "error")).finally(() => setUpdatingAll(false));
+      .catch((e) => toast(updateError(e.message, lang), "error")).finally(() => setUpdatingAll(false));
   };
   const updateSelf = () => {
     setSelfBusy(true);
-    api("update", { method: "POST", body: {} }).then(() => toast(t("restartPanel"))).catch((e) => toast(e.message, "error")).finally(() => setSelfBusy(false));
+    api("update", { method: "POST", body: {} }).then(() => toast(t("restartPanel"))).catch((e) => toast(updateError(e.message, lang), "error")).finally(() => setSelfBusy(false));
   };
   const mainName = d.serverName || s.hostname || "Dunvex";
   const saveName = () => {
@@ -145,6 +148,7 @@ export function NodesPage() {
           <Badge key={c.name} color={c.running ? "var(--ok)" : "var(--text3)"}><Dot color={c.running ? "var(--ok)" : "var(--text3)"} size={6} /><span dir="ltr">{c.name} {c.version}</span></Badge>
         ))}
       </div>
+      <OldCores cores={d.cores} />
     </Panel>
   );
 
@@ -156,11 +160,17 @@ export function NodesPage() {
     <div>
       <PageHead title={t("nodes")} sub={t("nodesSub")} action={
         <div className="flex flex-wrap items-center gap-2">
-          {owner && canUpdate.length > 0 && <Button variant="soft" icon={<CircleArrowUp className="size-4" />} loading={updatingAll} onClick={updateAll}>{t("nodeUpdateAll")}{sep}{n(canUpdate.length)}</Button>}
           {owner && <Button variant="primary" icon={<Plus className="size-4" />} onClick={() => setAdding(true)}>{t("addServer")}</Button>}
           <Segmented value={mode} onChange={setMode} options={[{ value: "grid", label: <LayoutGrid className="size-4" /> }, { value: "list", label: <List className="size-4" /> }]} />
         </div>} />
-      {vers && <VersionStrip vers={vers} onCheck={() => loadVersions(true)} />}
+      {vers && (
+        <VersionStrip vers={vers} onCheck={() => loadVersions(true)}>
+          {owner && canUpdate.length > 0 && <>
+            <Button size="sm" variant="primary" loading={updatingAll} onClick={updateAll}>{t("nodeUpdateAll")}</Button>
+            {vers.night && !vers.pending && <span className="text-[12.5px] text-ink3">{t("verAtNight")}</span>}
+          </>}
+        </VersionStrip>
+      )}
       {mode === "grid" ? (
         <div className="grid gap-[var(--gap)] xl:grid-cols-2">
           {local}
@@ -254,28 +264,41 @@ function VersionBadge({ v, latest }: { v: ServerVersion; latest?: string }) {
   return latest ? <Badge color="var(--ok)">{t("verCurrent")}</Badge> : null;
 }
 
-/** The newest release, when it was looked up, and how many servers are behind. */
-function VersionStrip({ vers, onCheck }: { vers: Versions; onCheck: () => Promise<unknown> }) {
+/** The cores a server still has from before its Dunvex: the ones that belong to it did not come yet. */
+function OldCores({ cores }: { cores?: CoreStatus[] }) {
+  const { t, lang } = useI18n();
+  const old = (cores ?? []).filter((c) => c.old).map((c) => fill("{s}", lang, { s: `${c.name} ${c.version ?? ""}`.trim() }));
+  return old.length ? <p className="mt-3 text-[12px] text-warn">{t("coresOld").replace("{list}", joinList(lang, old))}</p> : null;
+}
+
+/** The newest release, when it was looked up, and how many servers are behind; children: what brings them up to date. */
+function VersionStrip({ vers, onCheck, children }: { vers: Versions; onCheck: () => Promise<unknown>; children?: ReactNode }) {
   const { t, n, lang } = useI18n();
   const [busy, setBusy] = useState(false);
   const all = vers.servers.length;
+  const newer = !vers.pending && vers.servers.some((v) => v.id === 0 && v.behind && v.can === "panel");
+  const why = vers.error ? readable(vers.error, lang) : null;
   return (
     <div className={cx("mb-[var(--gap)] flex flex-wrap items-center gap-x-4 gap-y-2 rounded-2xl border px-4 py-3 text-[13px]",
       vers.behind ? "border-warn/40 bg-warn/[.07]" : "border-hair bg-fg/[.025]")}>
       <CircleArrowUp className={cx("size-5 shrink-0", vers.behind ? "text-warn" : "text-ok")} />
       <span className="min-w-0">
         {vers.pending ? <>{t("verPending")} <bdi dir="ltr">{vers.pending}</bdi></>
+          : newer ? <bdi>{t("abNewer").replace("{v}", vers.latest)}</bdi>
           : vers.behind ? t("verSomeBehind").replace("{n}", n(vers.behind)).replace("{all}", n(all))
           : vers.latest ? t("verAllCurrent") : t("verUnknown")}
       </span>
       <span className="text-ink3 text-[12.5px]">
-        {vers.latest ? <>{t("verLatestIs")} <bdi dir="ltr" className="font-medium text-ink2">{vers.latest}</bdi></> : null}
-        {vers.checked ? <>{vers.latest ? " · " : ""}{t("verChecked")} {ago(vers.checked, lang)}</> : null}
-        {vers.error ? <span className="text-bad"> · {t("verCheckFailed")}</span> : null}
+        {vers.latest && !newer ? <>{t("verLatestIs")} <bdi dir="ltr" className="font-medium text-ink2">{vers.latest}</bdi></> : null}
+        {vers.checked ? <>{vers.latest && !newer ? " · " : ""}{t("verChecked")} {ago(vers.checked, lang)}</> : null}
+        {why ? <span className="text-bad"> · {why.known ? whole(why, lang) : t("verCheckFailed")}</span> : null}
       </span>
-      <span className="ms-auto" />
-      <Button size="sm" variant="quiet" icon={<RefreshCw className={cx("size-4", busy && "animate-spin")} />} disabled={busy}
-        onClick={() => { setBusy(true); onCheck().finally(() => setBusy(false)); }}>{t("verCheck")}</Button>
+      {vers.failed ? <span className="text-[12.5px] text-warn">{t("verFailedHere")}</span> : null}
+      <div className="ms-auto flex flex-wrap items-center gap-x-4 gap-y-2">
+        {children}
+        <Button size="sm" variant="quiet" icon={<RefreshCw className={cx("size-4", busy && "animate-spin")} />} disabled={busy}
+          onClick={() => { setBusy(true); onCheck().finally(() => setBusy(false)); }}>{t("verCheck")}</Button>
+      </div>
     </div>
   );
 }
@@ -299,9 +322,9 @@ function NodeCard({ node: x, ver, latest, servers, owner, onChange, iran, onRese
   const st = !x.enabled ? { c: "var(--text3)", k: "nodeOff" as const }
     : !x.paired ? { c: "var(--warn)", k: "nodePairing" as const }
     : x.online ? { c: "var(--ok)", k: "nodeOnline" as const } : { c: "var(--bad)", k: "nodeOffline" as const };
-  const act = (key: string, p: Promise<unknown>, ok?: string) => {
+  const act = (key: string, p: Promise<unknown>, ok?: string, why = (m: string) => m) => {
     setBusy(key);
-    p.then(() => { if (ok) toast(ok); onChange(); }).catch((e) => toast(e.message, "error")).finally(() => setBusy(""));
+    p.then(() => { if (ok) toast(ok); onChange(); }).catch((e) => toast(why(e.message), "error")).finally(() => setBusy(""));
   };
   const coreErr = ns ? Object.entries(ns.coreErrors ?? {}) : [];
 
@@ -361,7 +384,7 @@ function NodeCard({ node: x, ver, latest, servers, owner, onChange, iran, onRese
           </span>
           {owner && up.via && !up.newer && (
             <Button size="sm" variant="primary" loading={busy === "update"}
-              onClick={() => act("update", api(`nodes/${x.id}/update`, { method: "POST" }), t("nodeUpdated"))}>{t("nodeUpdate")}</Button>
+              onClick={() => act("update", api(`nodes/${x.id}/update`, { method: "POST" }), t("nodeUpdated"), (m) => updateError(m, lang))}>{t("nodeUpdate")}</Button>
           )}
         </div>
       )}
@@ -420,6 +443,7 @@ function NodeCard({ node: x, ver, latest, servers, owner, onChange, iran, onRese
               ))}
             </div>
           )}
+          <OldCores cores={ns.cores} />
           {coreErr.length > 0 && (
             <ul className="mt-3 flex flex-col gap-1 text-[12px] text-bad">
               {coreErr.map(([k, v]) => <li key={k}><ErrText raw={v.includes(k) ? v : `${k}: ${v}`} compact /></li>)}

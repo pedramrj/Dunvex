@@ -8,6 +8,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"log"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -35,6 +36,10 @@ type Core struct {
 	Live func(old, cfg []byte) bool
 	// OnLine sees every log line; returning true keeps the line out of Logs().
 	OnLine func(line string) bool
+	// Reserve puts this release's own version in the place of a newer one, and
+	// reports whether there was one. It is asked when the core in use does not
+	// take the config, or dies at its start.
+	Reserve func() bool
 
 	opMu      sync.Mutex // serialises Apply/Restart/Stop so only one process ever runs
 	mu        sync.Mutex
@@ -72,50 +77,9 @@ func (c *Core) Version() string {
 	if v != "" || !c.Installed() {
 		return v
 	}
-	if c.Name == "vaydns-server" {
-		return strings.TrimPrefix(coremgr.VaydnsVersion, "v") // it has no version command; the build is pinned
-	}
-	args := []string{"version"}
-	if c.Name == "mtg" || c.Name == "trusttunnel" || c.Name == "slipstream-server" {
-		args = []string{"--version"}
-	}
-	if c.Name == "usque" {
-		args = []string{"-c", c.ConfigPath, "version"}
-	}
-	out, err := exec.Command(c.Bin(), args...).CombinedOutput()
-	if err != nil {
+	v, tags := coremgr.Says(c.Name, c.BinDir, filepath.Dir(c.ConfigPath))
+	if v == "" {
 		return ""
-	}
-	lines := strings.Split(strings.ReplaceAll(string(out), "\r", ""), "\n")
-	if c.Name == "usque" {
-		for _, l := range lines {
-			if v, ok := strings.CutPrefix(strings.TrimSpace(l), "usque version: "); ok {
-				lines = []string{"usque version " + strings.TrimPrefix(v, "v")}
-			}
-		}
-	}
-	var tags []string
-	for _, l := range lines {
-		if strings.HasPrefix(strings.TrimSpace(l), "Tags:") {
-			for _, t := range strings.Split(strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(l), "Tags:")), ",") {
-				tags = append(tags, strings.TrimSpace(t))
-			}
-		}
-	}
-	f := strings.Fields(lines[0])
-	switch {
-	case c.Name == "mtg" && len(f) >= 1:
-		v = f[0] // "2.3.0 (go1.x, …)"
-	case c.Name == "trusttunnel" && len(f) >= 1:
-		v = f[len(f)-1] // "1.3.1"
-	case c.Name == "mita" && len(f) >= 1:
-		v = f[len(f)-1] // a log line ending in "3.39.0"
-	case c.Name == "xray" && len(f) >= 2:
-		v = f[1]
-	case len(f) >= 3:
-		v = f[2]
-	case len(f) > 0:
-		v = f[len(f)-1]
 	}
 	c.mu.Lock()
 	c.version, c.tags = v, tags
@@ -170,24 +134,51 @@ func (c *Core) Test(cfg []byte) error {
 		return err
 	}
 	defer os.Remove(tmp)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
 	var cmd *exec.Cmd
 	switch c.Name {
 	case "xray":
-		cmd = exec.Command(c.Bin(), "run", "-test", "-c", tmp)
+		cmd = exec.CommandContext(ctx, c.Bin(), "run", "-test", "-c", tmp)
 	case "mtg", "mita", "trusttunnel", "usque", "slipstream-server", "vaydns-server", "cloudflared":
 		return nil // no check command; Dunvex writes these small configs itself
 	default:
-		cmd = exec.Command(c.Bin(), "check", "-c", tmp)
+		cmd = exec.CommandContext(ctx, c.Bin(), "check", "-c", tmp)
 	}
 	cmd.Env = c.env()
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-	defer cancel()
-	_ = ctx
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		return fmt.Errorf("%s rejected the config: %s", c.Name, lastLines(string(out), 6))
 	}
 	return nil
+}
+
+// Try tries a core that lies in dir and is not in use yet: whether it runs on
+// this server, and takes the config that the one in bin runs now. run is the
+// folder with the configs.
+func Try(name, dir, bin, run string) error {
+	if v, _ := coremgr.Says(name, dir, run); v == "" {
+		return fmt.Errorf("%s does not run on this server", name)
+	}
+	cfg, err := os.ReadFile(filepath.Join(run, name+".json"))
+	if err != nil {
+		return nil // nothing to run yet, or no config that can be tested
+	}
+	if name == "xray" { // it looks for all lists beside its own
+		lists, _ := filepath.Glob(filepath.Join(bin, "*.dat"))
+		for _, l := range lists {
+			to := filepath.Join(dir, filepath.Base(l))
+			if _, err := os.Stat(to); err == nil {
+				continue
+			}
+			b, err := os.ReadFile(l)
+			if err != nil || os.WriteFile(to, b, 0o600) != nil {
+				return fmt.Errorf("the list %s cannot be read", filepath.Base(l))
+			}
+			defer os.Remove(to)
+		}
+	}
+	return (&Core{Name: name, BinDir: dir, ConfigPath: filepath.Join(dir, name)}).Test(cfg)
 }
 
 // Apply tests a config, writes it and (re)starts the core. An empty cfg stops it.
@@ -196,19 +187,27 @@ func (c *Core) Apply(cfg []byte) error {
 	defer c.opMu.Unlock()
 	if cfg == nil {
 		c.stop()
+		c.mu.Lock()
+		c.lastErr = "" // what went wrong with a core that nothing needs is over
+		c.mu.Unlock()
 		return nil
 	}
 	old, _ := os.ReadFile(c.ConfigPath)
 	if bytes.Equal(old, cfg) && c.Running() {
 		return nil
 	}
-	if err := c.Test(cfg); err != nil {
+	err := c.Test(cfg)
+	other := err != nil && c.reserve(err.Error())
+	if other {
+		err = c.Test(cfg)
+	}
+	if err != nil {
 		c.mu.Lock()
 		c.lastErr = err.Error()
 		c.mu.Unlock()
 		return err
 	}
-	if c.Live != nil && old != nil && c.Running() && c.Live(old, cfg) {
+	if !other && c.Live != nil && old != nil && c.Running() && c.Live(old, cfg) {
 		return os.WriteFile(c.ConfigPath, cfg, 0o600)
 	}
 	if err := os.WriteFile(c.ConfigPath, cfg, 0o600); err != nil {
@@ -217,6 +216,19 @@ func (c *Core) Apply(cfg []byte) error {
 	c.stop()
 	return c.start()
 }
+
+// reserve goes over to this release's own version of the core.
+func (c *Core) reserve(why string) bool {
+	if c.Reserve == nil || !c.Reserve() {
+		return false
+	}
+	c.ResetVersion()
+	log.Printf("%s: this release's own version takes over: %s", c.Name, why)
+	return true
+}
+
+// diesAtStart is how soon after its start a core that ends was not able to run.
+const diesAtStart = 10 * time.Second
 
 // MitaMetricsDump is where mita keeps its counters between starts.
 var MitaMetricsDump = "/var/lib/mita/metrics.pb"
@@ -291,6 +303,7 @@ func (c *Core) start() error {
 	os.WriteFile(c.ConfigPath+".pid", []byte(strconv.Itoa(cmd.Process.Pid)), 0o600)
 	done := make(chan struct{})
 	c.done = done
+	began := c.startedAt
 	go c.readLogs(pr)
 	go func() {
 		err := cmd.Wait()
@@ -310,6 +323,9 @@ func (c *Core) start() error {
 			still := c.wanted && c.cmd == cmd
 			c.mu.Unlock()
 			if still {
+				if logs := strings.Join(c.Logs(), "\n"); time.Since(began) < diesAtStart+3*time.Second && !bindRe.MatchString(logs) {
+					c.reserve(fmt.Sprintf("the newer one ended right after its start (%v)", err))
+				}
 				c.start()
 			}
 			c.opMu.Unlock()
@@ -355,6 +371,9 @@ func (c *Core) readLogs(r io.Reader) {
 		if c.OnLine != nil && c.OnLine(line) {
 			continue
 		}
+		if line = quiet(line); line == "" {
+			continue
+		}
 		c.mu.Lock()
 		c.logs = append(c.logs, line)
 		if len(c.logs) > 400 {
@@ -382,6 +401,7 @@ type Status struct {
 	Error     string `json:"error"`
 	Idle      bool   `json:"idle,omitempty"`    // nothing to serve, so it is stopped on purpose
 	BuiltIn   bool   `json:"builtIn,omitempty"` // part of Dunvex itself (nothing to install)
+	Old       bool   `json:"old,omitempty"`     // older than the one that belongs to this Dunvex: that one did not come yet
 }
 
 // Status returns the current state.
@@ -395,6 +415,7 @@ func (c *Core) Status() Status {
 		s.Uptime = int64(time.Since(c.startedAt).Seconds())
 	}
 	s.Idle = !s.Running && !c.wanted && c.lastErr == ""
+	s.Old = coremgr.Older(c.Name, v)
 	return s
 }
 
@@ -426,6 +447,7 @@ func (c *Core) killStale() {
 	if err != nil {
 		return
 	}
+	exe = strings.TrimSuffix(exe, " (deleted)") // Linux adds it when an update has replaced the file since
 	want, _ := filepath.Abs(c.Bin())
 	if strings.EqualFold(filepath.Clean(exe), filepath.Clean(want)) {
 		p.Kill()
@@ -435,18 +457,9 @@ func (c *Core) killStale() {
 
 var bindRe = regexp.MustCompile(`(?i)listen (?:tcp|udp)[46]? [^ ]*:(\d+).*(?:bind|address already in use|only one usage)`)
 
-// BindFailure waits briefly after a start and, when the process died because a
-// port was busy, returns that port.
-func (c *Core) BindFailure(started bool) int {
-	if !started {
-		return 0
-	}
-	for i := 0; i < 15; i++ {
-		time.Sleep(100 * time.Millisecond)
-		if !c.Running() {
-			break
-		}
-	}
+// busyPort is the port that the core did not get when it ended because another
+// program holds it (0: it runs, or ended for something else).
+func (c *Core) busyPort() int {
 	if c.Running() {
 		return 0
 	}

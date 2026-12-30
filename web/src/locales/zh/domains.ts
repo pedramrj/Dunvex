@@ -26,7 +26,7 @@ export default {
   dmAll: "所有协议，不只是 TLS",
   dmAllHint: "适用于指向本服务器另一个 IP 的名称；Reality 和 UDP 也会得到一份副本。",
   dmCert: "包含在本服务器的证书中",
-  dmCertHint: "一张 Let's Encrypt 证书同时覆盖所有这些名称，并会自动续期。",
+  dmCertHint: "一张 Let's Encrypt 证书同时覆盖所有这些名称，并会自动续期。服务器首次获得证书时，Clash 类应用中的 TUIC 和 AnyTLS 线路需要更新一次订阅后才能重新连接。",
   dmCertCdnHint: "用户看到的是 Cloudflare 的证书；只有 Full (strict) 模式才需要服务器自己的证书。",
   dmDns01: "通过 Cloudflare DNS 验证",
   dmDns01Hint: "不需要 80 端口，CDN 后面的名称也能用。需要在本页保存 Cloudflare 令牌。",

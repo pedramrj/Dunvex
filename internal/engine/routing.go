@@ -38,6 +38,7 @@ type routePlan struct {
 	warpTest int           // port of the WARP check inbound
 	usque    int           // port of the MASQUE SOCKS proxy (usque)
 	serves   bool          // this server runs protocols the routing applies to
+	names    int           // loopback port that looks names up (0: the system's resolver does)
 
 	// filtering per user (filter.go): the notice server's ports, what users on
 	// the notice may still open, and children's and notice users' names in
@@ -157,7 +158,7 @@ func (rp *routePlan) xrayRouting(blockTorrent bool, mitaOrTT bool) (rules []obj,
 		w := rp.acct.XrayOutbound(warpTag)
 		if rp.acct.Masque() {
 			// usque carries WARP; Xray hands it the traffic over local SOCKS
-			w = obj{"protocol": "socks", "tag": warpTag, "settings": obj{"servers": []obj{{"address": "127.0.0.1", "port": rp.usque}}}}
+			w = obj{"protocol": "socks", "tag": warpTag, "settings": obj{"address": "127.0.0.1", "port": rp.usque}}
 		}
 		if rp.warp() && rp.set.Warp == routing.WarpAll {
 			outbounds = append([]obj{w, direct, block}, rp.xrayNoticeOutbounds()...) // the first outbound takes what no rule matched

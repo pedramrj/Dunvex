@@ -216,7 +216,11 @@ export interface ServerVersion {
   can: "" | "panel" | "node";
   reason?: string;
 }
-export interface Versions { latest: string; checked: number; error?: string; servers: ServerVersion[]; behind: number; pending?: string }
+export interface Versions { latest: string; checked: number; error?: string; servers: ServerVersion[]; behind: number; pending?: string;
+  /** the next night brings what is behind up to date */
+  night?: boolean;
+  /** the newest one did not work on this server: no night tries it again */
+  failed?: boolean }
 
 export interface Geo {
   ip: string;
@@ -273,6 +277,8 @@ export interface Field {
   placeholder?: string;
   /** the protocol does nothing until this is filled in (a DNS tunnel's domain) */
   required?: boolean;
+  /** a new line starts with this switch on */
+  on?: boolean;
   /** what goes into the field (or that box) */
   hint?: string;
   hintFa?: string;
@@ -296,6 +302,8 @@ export interface Preset {
   status: "ready" | "beta";
   recommended: boolean;
   fields: Field[];
+  content?: "cdn" | "app" | "open"; // who else than the server can read what passes: a CDN, whoever poses as the server, everyone on the way
+  looks: "web" | "odd" | "vpn"; // what somebody on the way takes it for: a website, nothing with a name, what it is
 }
 
 /** The free trial the Telegram bot gives (Settings › Telegram). */
@@ -978,6 +986,8 @@ export interface CoreStatus {
   idle?: boolean;
   /** part of Dunvex itself: nothing to install or update */
   builtIn?: boolean;
+  /** older than the one that belongs to the server's Dunvex: that one did not come yet */
+  old?: boolean;
 }
 
 export interface SystemInfo {
@@ -1044,6 +1054,8 @@ export interface ConfigEntry {
   qr?: string;
   /** what an app without this link type needs typed in (an open DNS tunnel) */
   note?: string;
+  /** only the owner gets it: a line without encryption, never in what users get */
+  held?: boolean;
 }
 
 /** saves text as a file in the browser */

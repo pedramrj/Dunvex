@@ -4,18 +4,21 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"os"
-	"path/filepath"
 	"runtime"
-	"strconv"
 	"strings"
 	"time"
 
 	"github.com/pedramrj/dunvex/internal/cdn"
+	"github.com/pedramrj/dunvex/internal/coremgr"
 	"github.com/pedramrj/dunvex/internal/node"
 	"github.com/pedramrj/dunvex/internal/protocol"
+	"github.com/pedramrj/dunvex/internal/release"
+	"github.com/pedramrj/dunvex/internal/selfupdate"
 	"github.com/pedramrj/dunvex/internal/store"
 )
 
@@ -96,47 +99,7 @@ var updateReasons = map[string]string{
 
 // compareVersions compares "v1.17.0"-style versions (-1, 0, 1); anything
 // else (a development build) counts as older than a release.
-func compareVersions(a, b string) int {
-	pa, oka := parseVersion(a)
-	pb, okb := parseVersion(b)
-	switch {
-	case !oka && !okb:
-		return 0
-	case !oka:
-		return -1
-	case !okb:
-		return 1
-	}
-	for i := 0; i < 3; i++ {
-		if pa[i] != pb[i] {
-			if pa[i] < pb[i] {
-				return -1
-			}
-			return 1
-		}
-	}
-	return 0
-}
-
-func parseVersion(v string) ([3]int, bool) {
-	var out [3]int
-	v = strings.TrimPrefix(v, "v")
-	if i := strings.IndexAny(v, "-+"); i >= 0 {
-		v = v[:i]
-	}
-	parts := strings.Split(v, ".")
-	if len(parts) != 3 {
-		return out, false
-	}
-	for i, p := range parts {
-		n, err := strconv.Atoi(p)
-		if err != nil {
-			return out, false
-		}
-		out[i] = n
-	}
-	return out, true
-}
+func compareVersions(a, b string) int { return release.Compare(a, b) }
 
 // selfBinary is the panel's own executable and its SHA-256.
 func (s *Server) selfBinary() ([]byte, string, error) {
@@ -146,10 +109,8 @@ func (s *Server) selfBinary() ([]byte, string, error) {
 		b, err = s.SelfBinary()
 	} else {
 		var p string
-		if p, err = os.Executable(); err == nil {
-			if p, err = filepath.EvalSymlinks(p); err == nil {
-				b, err = os.ReadFile(p)
-			}
+		if p, err = selfupdate.Exe(); err == nil {
+			b, err = os.ReadFile(p)
 		}
 	}
 	if err != nil {
@@ -159,16 +120,57 @@ func (s *Server) selfBinary() ([]byte, string, error) {
 	return b, hex.EncodeToString(sum[:]), nil
 }
 
+// signedList is the signed list of the version this panel runs, kept since its
+// own update or fetched now. A development build has none.
+func (s *Server) signedList() (*release.List, error) {
+	if !release.IsRelease(s.Version) {
+		return nil, nil
+	}
+	r, err := coremgr.Tagged(s.Version)
+	if err != nil {
+		return nil, fmt.Errorf("the signed list of %s could not be fetched: %w", s.Version, plain(err))
+	}
+	return r.List, nil
+}
+
+// binaryFor is the program of the version this panel runs for another system,
+// with its SHA-256 and the signed list that vouches for it.
+func (s *Server) binaryFor(goos, goarch string) ([]byte, string, *release.List, error) {
+	r, err := coremgr.Tagged(s.Version)
+	if err != nil {
+		return nil, "", nil, err
+	}
+	b, err := r.Program(goos, goarch)
+	sum := sha256.Sum256(b)
+	return b, hex.EncodeToString(sum[:]), r.List, err
+}
+
 type nodeUpdateResult struct {
 	ID      int64  `json:"id"`
 	Name    string `json:"name"`
 	From    string `json:"from"`
 	Version string `json:"version,omitempty"`
 	Error   string `json:"error,omitempty"`
+
+	lost bool      // it had the program, and its answer got lost: it may run the new version
+	bad  bool      // the new version was there, or may have been, and did not prove itself
+	back *wentBack // and the one before it is back
+	kept bool      // nobody tried it there, because it failed on another server
+	left bool      // there was no time left for it
+	open bool      // it has the new version, and this panel stopped before it was proved
 }
 
-// updateNode brings one node to the panel's version; it restarts by itself.
-func (s *Server) updateOne(ctx context.Context, n *store.Node, who string) nodeUpdateResult {
+// never: the version did not get there. That says nothing about the version.
+func (r *nodeUpdateResult) never() bool {
+	return r.Error != "" && !r.bad && !r.kept && !r.left && !r.open
+}
+
+// oneLasts is the most that one server takes: a slow upload, its cores, and the
+// time to prove itself on both sides.
+const oneLasts = 90 * time.Minute
+
+// updateOne brings one node to the panel's version; it restarts by itself.
+func (s *Server) updateOne(ctx context.Context, n *store.Node) nodeUpdateResult {
 	v := s.viewNode(n, nil)
 	res := nodeUpdateResult{ID: n.ID, Name: n.Name}
 	if v.Status != nil {
@@ -193,21 +195,44 @@ func (s *Server) updateOne(ctx context.Context, n *store.Node, who string) nodeU
 		res.Error = err.Error()
 		return res
 	}
+	send := func(bin []byte, sum string, list *release.List) {
+		var err error
+		res.Version, err = c.Update(ctx, bin, sum, s.Version, list)
+		res.Error, res.lost = "", errors.Is(err, node.ErrLost)
+		res.left = errors.Is(err, node.ErrLate) || errors.Is(err, node.ErrNotSent) && ctx.Err() != nil
+		for _, broke := range []error{node.ErrNotSent, node.ErrLost} {
+			if errors.Is(err, broke) { // the rest of it, with ports that are others each time, tells the reader nothing
+				log.Printf("update: %s: %v", n.Name, err)
+				err = broke
+			}
+		}
+		if err = selfupdate.Full(err); err != nil {
+			res.Error = err.Error()
+		}
+	}
 	if v.Update.Via == "panel" {
 		bin, sum, err := s.selfBinary()
 		if err != nil {
 			res.Error = "cannot read this panel's binary: " + err.Error()
 			return res
 		}
-		res.Version, err = c.Update(ctx, bin, sum, s.Version)
-		if err != nil {
-			res.Error = err.Error()
+		// the server looks at the signature itself; one from before the signed
+		// releases takes the program without
+		list, unsigned := s.signedList()
+		if send(bin, sum, list); res.Error != "" && !res.lost && unsigned != nil {
+			res.Error += " (" + unsigned.Error() + ")"
 		}
-	} else if res.Version, err = c.Update(ctx, nil, "", s.Version); err != nil {
-		res.Error = err.Error()
+	} else if send(nil, "", nil); strings.Contains(res.Error, "could not download Dunvex") { // it cannot reach GitHub: this panel can, or knows a way
+		if bin, sum, list, err := s.binaryFor(v.Status.OS, v.Status.Arch); errors.Is(err, coremgr.ErrOutOfReach) {
+			log.Printf("update: %s: %s", n.Name, res.Error)
+			res.Error = plain(err).Error()
+		} else if err != nil {
+			res.Error += "; nor could this panel: " + err.Error()
+		} else {
+			send(bin, sum, list)
+		}
 	}
-	if res.Error == "" {
-		s.St.Log("update", "%s updated the server %s from %s to %s", who, n.Name, res.From, res.Version)
+	if res.Error == "" || res.lost {
 		// it restarts with the new binary; look again once it is back
 		go func() {
 			for _, d := range []time.Duration{5, 10, 20} {
@@ -215,32 +240,34 @@ func (s *Server) updateOne(ctx context.Context, n *store.Node, who string) nodeU
 				s.KickNodes()
 			}
 		}()
-	} else {
-		s.St.Log("update", "server %s could not be updated: %s", n.Name, res.Error)
 	}
 	return res
 }
 
+// updateNodeVersion updates one server (POST /nodes/{id}/update). It answers
+// once the server has the program; the events hear how it went.
 func (s *Server) updateNodeVersion(w http.ResponseWriter, r *http.Request) {
 	n, err := s.St.NodeByID(pathID(r))
 	if err != nil {
 		fail(w, 404, "server not found")
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Minute)
-	defer cancel()
-	res := s.updateOne(ctx, n, adminOf(r).Username)
+	if err := selfupdate.Unproved(); err != nil {
+		fail(w, 409, err.Error())
+		return
+	}
+	who := adminOf(r).Username
+	took := make(chan nodeUpdateResult, 1)
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), oneLasts)
+		defer cancel()
+		res := s.updateAndProve(ctx, ctx, n, func(r nodeUpdateResult) { took <- r })
+		s.report(who, false, []nodeUpdateResult{res}, nil)
+	}()
+	res := <-took
 	if res.Error != "" {
 		fail(w, 400, res.Error)
 		return
 	}
 	writeJSON(w, 200, res)
-}
-
-// updateAllNodes updates every reachable node that is behind the panel, a
-// few at a time.
-func (s *Server) updateAllNodes(w http.ResponseWriter, r *http.Request) {
-	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Minute)
-	defer cancel()
-	writeJSON(w, 200, map[string]any{"results": s.updateBehind(ctx, adminOf(r).Username)})
 }

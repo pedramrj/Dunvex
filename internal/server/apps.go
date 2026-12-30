@@ -101,7 +101,7 @@ func configKind(p *protocol.Preset, in *store.Inbound) string {
 		switch {
 		case p.Transport() == "xdns":
 			return "xdns"
-		case protocol.VLESSEncrypted(p.ID):
+		case protocol.Encrypted(p, in):
 			return "vlessenc"
 		case p.Transport() == "xhttp":
 			return "xhttp"
@@ -276,7 +276,7 @@ var subApps = []*subApp{
 			"android": "https://sing-box.sagernet.org/clients/android/"},
 		Kinds: opensKinds("reality vless trojan vmess hy2 hy2gecko@1.14.0 tuic wg anytls shadowtls naive ss2022 ss ssh socks http ovpn@1.14.0",
 			"reality-xray xhttp vlessenc kcp mieru tt"),
-		Note: [2]string{"نسخهٔ رسمی آیفون فعلاً فقط از TestFlight به‌روز می‌شود.", "On iPhone the official app updates only through TestFlight for now."}},
+		Note: [2]string{"نسخه رسمی آیفون فعلاً فقط از TestFlight به‌روز می‌شود.", "On iPhone the official app updates only through TestFlight for now."}},
 	{ID: "v2rayng", Name: "v2rayNG", Mark: "vN", Tint: "#4361d6", Format: "links",
 		Scheme: func(sub, n string) string { return "v2rayng://install-config?url=" + qv(sub) + "#" + url.PathEscape(n) },
 		Get:    map[string]string{"android": "https://github.com/2dust/v2rayNG/releases/latest"},
@@ -386,18 +386,53 @@ func appLeavesOut(r *http.Request, k string) bool {
 	return f.strict && (!known || v == "n")
 }
 
-// appSkips is appLeavesOut for a request's configs, by their inbound.
-func (s *Server) appSkips(r *http.Request) func(inbound int64) bool {
-	if appOf(r) == nil {
-		return func(int64) bool { return false }
+// readsSealed reports whether the app that asks is known to open the CDN line
+// the CDN cannot read (VLESS Encryption): on its own address by the table
+// above, on the plain one by the name it gives itself. Any other app gets only
+// the ordinary line, which stands beside it.
+func readsSealed(r *http.Request) bool {
+	if f := appOf(r); f != nil {
+		v := f.app.Kinds["vlessenc"]
+		return v == "y" || v != "" && v != "n" && compareVersions(f.ver, v) >= 0
 	}
-	kinds := map[int64]string{}
-	if ins, err := s.St.Inbounds(); err == nil {
-		for _, in := range ins {
-			kinds[in.ID] = configKind(protocol.Get(in.Preset), in)
+	return r != nil && containsAny(strings.ToLower(r.UserAgent()), "dunvex/", "v2rayng/", "v2rayn/", "happ/")
+}
+
+// readsNested reports whether the app that asks for the Xray JSON is one whose
+// Xray needs the older form of an outbound (protocol.XrayNested). No form is
+// read by every Xray. Only v2rayNG and v2rayN say a version so old; any other
+// app gets the form that Xray has read since October 2025.
+func readsNested(r *http.Request) bool {
+	ua := strings.ToLower(r.UserAgent())
+	for app, first := range map[string]string{"v2rayng/": "1.10.24", "v2rayn/": "7.15.4"} {
+		if v := uaVersion(ua, app); v != "" && compareVersions(v, first) < 0 {
+			return true
 		}
 	}
-	return func(id int64) bool { return appLeavesOut(r, kinds[id]) }
+	return false
+}
+
+// isSealed reports whether a config is one that only those apps get.
+func isSealed(it profileItem) bool {
+	return it.p.ID == protocol.SealedCDN || it.via == "emergency" && it.in.Str("encryption") != ""
+}
+
+// appSkips tells which of the user's configs a request leaves out: what its
+// app does not open (appLeavesOut, readsSealed).
+func (s *Server) appSkips(r *http.Request) func(c ConfigEntry) bool {
+	skip := map[int64]bool{}
+	sealed := readsSealed(r)
+	if ins, err := s.St.Inbounds(); err == nil {
+		for _, in := range ins {
+			skip[in.ID] = in.Preset == protocol.SealedCDN && !sealed || appLeavesOut(r, configKind(protocol.Get(in.Preset), in))
+		}
+	}
+	return func(c ConfigEntry) bool {
+		if c.Via == "emergency" { // a relay's own, no inbound here
+			return c.Content == "" && c.Preset == "vless-ws-tls" && !sealed
+		}
+		return skip[c.InboundID]
+	}
 }
 
 // isHiddify reports whether a lower-cased User-Agent is the Hiddify app's.
@@ -495,7 +530,7 @@ func (s *Server) userKinds(u *store.User) []string {
 	seen := map[string]bool{}
 	var out []string
 	for _, in := range inbounds {
-		if !in.Enabled || !u.AllowsIn(in) {
+		if !in.Enabled || !u.AllowsIn(in) || protocol.Held(in) {
 			continue
 		}
 		p := protocol.Get(in.Preset)

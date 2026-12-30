@@ -6,13 +6,13 @@ import (
 	"flag"
 	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
 	"os/signal"
 	"path/filepath"
 	"strconv"
-	"strings"
 	"syscall"
 	"time"
 
@@ -22,6 +22,7 @@ import (
 	"github.com/pedramrj/dunvex/internal/node"
 	"github.com/pedramrj/dunvex/internal/protocol"
 	"github.com/pedramrj/dunvex/internal/relay"
+	"github.com/pedramrj/dunvex/internal/resolver"
 	"github.com/pedramrj/dunvex/internal/selfupdate"
 	"github.com/pedramrj/dunvex/internal/store"
 	"github.com/pedramrj/dunvex/internal/sysinfo"
@@ -39,7 +40,7 @@ func nodeCmd(home string, args []string) error {
 	case "init":
 		return nodeInit(home, args)
 	case "serve", "run":
-		selfupdate.Guard() // a new version that keeps failing to come up gives way to the previous one
+		guard(home)
 		return nodeServe(home)
 	case "token":
 		return nodeToken(home, false)
@@ -67,11 +68,13 @@ func nodePort(st *store.Store) int {
 	return p
 }
 
-func nodeHost(st *store.Store) string {
+// nodeHost is where the panel reaches this server: the address that was given,
+// else the public one as far as ip knows it.
+func nodeHost(st *store.Store, ip func() string) string {
 	if h := st.GetSetting("node_host", ""); h != "" {
 		return h
 	}
-	if ip := sysinfo.DetectPublicIP(); ip != "" {
+	if ip := ip(); ip != "" {
 		return ip
 	}
 	return "127.0.0.1"
@@ -92,12 +95,17 @@ func printJoin(j node.Join) {
 	fmt.Println()
 }
 
-func printToken(tok node.Token) {
+func printToken(st *store.Store, tok node.Token) {
 	fmt.Println()
 	fmt.Println("  ╭──────────────── Dunvex node ────────────────╮")
 	fmt.Println("    Agent:    ", tok.Addr)
 	fmt.Println("    Token:    ", tok.String())
 	fmt.Println("    Next:      panel › Servers › Add server, paste the token")
+	if h, _, _ := net.SplitHostPort(tok.Addr); st.GetSetting("node_host", "") == "" && !sysinfo.Public(h) {
+		fmt.Println("    Note:      the public address of this server is not known. A panel")
+		fmt.Println("               elsewhere cannot reach", h+": give the public one with")
+		fmt.Println("               dunvex node init --no-cores --host ADDRESS")
+	}
 	fmt.Println("  ╰──────────────────────────────────────────────╯")
 	fmt.Println()
 }
@@ -175,7 +183,7 @@ func nodeInit(home string, args []string) error {
 			fmt.Println("  ✓ trusttunnel", v)
 		}
 	}
-	tok, err := node.Init(st, filepath.Join(home, "certs"), nodeHost(st), nodePort(st), false)
+	tok, err := node.Init(st, filepath.Join(home, "certs"), nodeHost(st, sysinfo.DetectPublicIP), nodePort(st), false)
 	if err != nil {
 		return err
 	}
@@ -190,7 +198,7 @@ func nodeInit(home string, args []string) error {
 		fmt.Println("This node is already paired with a panel. To pair it with another one: dunvex node reset")
 		return nil
 	}
-	printToken(tok)
+	printToken(st, tok)
 	return nil
 }
 
@@ -207,14 +215,14 @@ func nodeToken(home string, reset bool) error {
 		fmt.Println("This node is paired with a panel. To pair it with another one: dunvex node reset")
 		return nil
 	}
-	tok, err := node.Init(st, filepath.Join(home, "certs"), nodeHost(st), nodePort(st), reset)
+	tok, err := node.Init(st, filepath.Join(home, "certs"), nodeHost(st, sysinfo.DetectPublicIP), nodePort(st), reset)
 	if err != nil {
 		return err
 	}
 	if reset {
 		fmt.Println("The old panel can no longer reach this node.")
 	}
-	printToken(tok)
+	printToken(st, tok)
 	return nil
 }
 
@@ -236,12 +244,16 @@ func nodeServe(home string) error {
 		return err
 	}
 	_, binDir, runDir := paths(home)
+	takeCores(st, binDir)
 	sys := sysinfo.NewSampler()
 	// protocols that need TLS use the node's Let's Encrypt certificate once it
 	// has a domain and one was issued; until then a self-signed one links pin
-	env := func() protocol.Env { return node.EnvFor(st, certDir, nodeHost(st), os.Getenv("DUNVEX_LISTEN")) }
+	env := func() protocol.Env {
+		return node.EnvFor(st, certDir, nodeHost(st, sys.PublicIP), os.Getenv("DUNVEX_LISTEN"))
+	}
 	mgr := engine.NewManager(st, binDir, runDir, env)
 	mgr.InstallUsque = func() error { _, err := coremgr.InstallUsque(binDir); return err }
+	mgr.Names = resolver.New(log.Printf)
 	rl := relay.New(map[int]string{nodePort(st): "the Dunvex agent"})
 	defer rl.Close()
 	rl.SetCert(cert) // a reverse tunnel serves the agent's certificate, which the panel pins
@@ -250,13 +262,17 @@ func nodeServe(home string) error {
 	mgr.Alias = tunnels.ResolveAlias // users through a relay are seen at their own address
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	restart := false
+	toStop.Store((*func())(&stop))
+	again := false
 	prober := relay.NewProber() // "seen from" the relay's country: idle until the panel sends a relay its targets
 
 	// a relay watches its own network for a shutdown; idle on other servers
 	netw := shutdownWiring(mgr, rl, cert, certDir)
 	agent := &node.Agent{Version: Version, St: st, Mgr: mgr, Sys: sys, Env: env, Relay: rl, Tunnels: tunnels, Prober: prober, Net: netw, CertDir: certDir,
-		Restart: func() { restart = true; stop() }} // systemd starts the new binary (Restart=always)
+		Restart: func() { again = true; selfupdate.Stopped(); stop() }}
+	if agent.Back = selfupdate.RolledBack(); agent.Back != nil { // the panel hears of it
+		st.Log("update", "Dunvex %s did not work on this server, so %s is back: %s", agent.Back.Version, agent.Back.To, agent.Back.Why)
+	}
 	agent.RestoreForwards()
 	// the server's clock, kept from HTTPS sites where NTP is blocked: as the
 	// panel said last until it calls (in a shutdown it may not)
@@ -288,26 +304,16 @@ func nodeServe(home string) error {
 			stop()
 		}
 	}()
-	// a new version proves itself by running with its database and its port: then it is kept
-	if rb := selfupdate.RolledBack(); rb != "" {
-		st.Log("update", "a new version did not come up, so the previous one came back (%s)", strings.TrimSpace(rb))
-	}
-	go func() {
-		select {
-		case <-time.After(selfupdate.HealthyAfter):
-			selfupdate.MarkGood()
-		case <-ctx.Done():
-		}
-	}()
+	go agent.Prove(ctx.Done(), agentAnswers(addr)) // a new version is kept once everything works again
 	<-ctx.Done()
 	sctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	hs.Shutdown(sctx)
 	close(stopMgr)
 	<-mgrDone
-	if restart {
+	if again {
 		st.Close()
-		os.Exit(3)
+		startAgain()
 	}
 	return nil
 }

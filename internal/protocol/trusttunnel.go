@@ -219,6 +219,10 @@ func fileDigest(path string) string {
 	return hex.EncodeToString(s[:])
 }
 
+// ttDNS is the resolver the apps ask, through the tunnel and in encrypted form,
+// when the owner names none: without one they ask the network the device is on.
+const ttDNS = "tls://1.1.1.1"
+
 // ttLink is the tt:// deep link the TrustTunnel apps import (format version 2).
 func ttLink(in *store.Inbound, u *store.User, env Env, remark string) string {
 	var b []byte
@@ -254,9 +258,10 @@ func ttLink(in *store.Inbound, u *store.User, env Env, remark string) string {
 			dns = append(dns, d...)
 		}
 	}
-	if len(dns) > 0 {
-		tlv(0x0D, dns)
+	if len(dns) == 0 {
+		dns = append(quicVarint(nil, uint64(len(ttDNS))), ttDNS...)
 	}
+	tlv(0x0D, dns)
 	if TTHide(in, env) {
 		tlv(0x0F, []byte(in.Str("ttAuthKey"))) // client_random_auth_key, hex
 	}

@@ -133,8 +133,8 @@ func TestSharedRealityOnRealXray(t *testing.T) {
 	client, _ := json.Marshal(map[string]any{
 		"log":      map[string]any{"loglevel": "warning"},
 		"inbounds": []any{map[string]any{"listen": "127.0.0.1", "port": socks, "protocol": "socks", "settings": map[string]any{"udp": false}}},
-		"outbounds": []any{map[string]any{"protocol": "vless", "settings": map[string]any{"vnext": []any{map[string]any{
-			"address": ip, "port": shared, "users": []any{map[string]any{"id": bob.UUID, "encryption": "none", "flow": "xtls-rprx-vision"}}}}},
+		"outbounds": []any{map[string]any{"protocol": "vless", "settings": map[string]any{
+			"address": ip, "port": shared, "id": bob.UUID, "encryption": "none", "flow": "xtls-rprx-vision"},
 			"streamSettings": map[string]any{"network": "raw", "security": "reality", "realitySettings": map[string]any{
 				"serverName": in.Str("sni"), "fingerprint": "chrome", "password": in.Str("publicKey"), "shortId": in.Str("shortId")}}}},
 	})

@@ -238,7 +238,7 @@ export default {
   brutalReady: "وحدة Brutal جاهزة على الخادم.",
   brutalNotLinux: "يعمل TCP Brutal على خادم Linux فقط؛ وحتى ذلك الحين لا يدخل في أي إعداد.",
   brutalNoModule: "وحدة tcp-brutal غير مثبّتة على هذا الخادم؛ وإلى أن تُثبَّت لا يدخل Brutal في أي إعداد. شغّل هذا على الخادم ثم احفظ من جديد:",
-  muxNote: "تحصل تطبيقات Xray (v2rayNG و v2rayN و Streisand) عليه في اشتراك Xray JSON، لـ VLESS دون Vision و VMess و Trojan و Shadowsocks فوق TCP و WebSocket و HTTPUpgrade و mKCP. وتحصل عليه تطبيقات sing-box و Clash و Hiddify في بروتوكولات sing-box على هذا الخادم (VLESS Reality العام و ShadowTLS)، التي تفعّله خوادمها أيضًا. وتتصل التطبيقات الأخرى كما من قبل.",
+  muxNote: "تحصل تطبيقات Xray (v2rayNG و v2rayN و Streisand) عليه في اشتراك Xray JSON، لـ VLESS دون Vision و VMess فوق TCP و WebSocket و HTTPUpgrade و mKCP. وتحصل عليه تطبيقات sing-box و Clash و Hiddify في بروتوكولات sing-box على هذا الخادم (VLESS Reality العام و ShadowTLS)، التي تفعّله خوادمها أيضًا. وتتصل التطبيقات الأخرى كما من قبل.",
   noiseTitle: "ضجيج WireGuard",
   noiseSub: "حزم عشوائية قبل المصافحة",
   noiseHelp: "قبل أول حزمة في WireGuard يرسل التطبيق بضع حزم UDP عشوائية، فيرى المرشِّح الذي يعرف بداية نفق WireGuard حزمًا عشوائية أولًا. ويُسقطها الخادم ولا يحتاج إلى شيء.",

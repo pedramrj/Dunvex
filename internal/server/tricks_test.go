@@ -174,7 +174,7 @@ func TestTrickSettings(t *testing.T) {
 	for _, c := range list[1:] {
 		_, has := c.Outbounds[0]["mux"]
 		ss, _ := c.Outbounds[0]["streamSettings"].(map[string]any)
-		want := ss != nil && (ss["network"] == "ws" || (ss["network"] == "raw" && ss["security"] == "tls"))
+		want := ss != nil && ss["network"] == "ws" && c.Outbounds[0]["protocol"] != "trojan"
 		if has != want {
 			t.Errorf("%s: Mux.Cool %v", c.Remarks, has)
 		}

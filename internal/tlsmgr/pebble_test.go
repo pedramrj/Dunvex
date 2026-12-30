@@ -8,13 +8,60 @@ import (
 	"crypto/tls"
 	"errors"
 	"net"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/pedramrj/dunvex/internal/tlsmgr/pebbletest"
+	"github.com/pedramrj/dunvex/internal/util"
 )
+
+// The one certificate of a server without the Domains page (a node): for the
+// key it is given, again at its renewal, and with a plain reason when it fails.
+func TestPebbleOneForAGivenKey(t *testing.T) {
+	p := pebbletest.Start(t)
+	dir := t.TempDir()
+	self, selfKey, err := util.SelfSignedCert(dir, "203.0.113.10")
+	if err != nil {
+		t.Fatal(err)
+	}
+	given, _ := os.ReadFile(selfKey)
+	is := &Issuer{Directory: p.Dir, HTTPClient: p.HTTP, KeyFile: filepath.Join(dir, ".acme", "acme_account+key"), HTTP01: &HTTP01{Addr: "127.0.0.1" + p.HTTP01}, Timeout: 40 * time.Second}
+	cert, key := Paths(dir, "vpn.dunvex.test")
+	for _, what := range []string{"the first", "its renewal"} {
+		if err := is.one("vpn.dunvex.test", cert, key, given); err != nil {
+			t.Fatalf("%s: %v", what, err)
+		}
+		if _, err := tls.LoadX509KeyPair(cert, key); err != nil {
+			t.Fatalf("%s: %v", what, err)
+		}
+		if ok, _ := Valid(cert, "vpn.dunvex.test", 0); !ok || util.CertKeySHA256(cert) != util.CertKeySHA256(self) {
+			t.Fatalf("%s is not for the name and the key given", what)
+		}
+		if kept := KeyToKeep(dir, cert, key); util.CertKeySHA256(cert) == "" || string(kept) != string(given) {
+			t.Fatalf("%s: the next one gets another key", what)
+		}
+	}
+	if err := p.Do("/set-servfail", map[string]any{"host": "broken.dunvex.test."}); err != nil {
+		t.Fatal(err)
+	}
+	if err := is.one("broken.dunvex.test", cert, key, given); err == nil || !strings.HasPrefix(err.Error(), "connection: ") { // (Pebble's word for it)
+		t.Errorf("a name whose DNS does not answer: %v", err)
+	}
+	ln, err := net.Listen("tcp", "127.0.0.1"+p.HTTP01)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	if err := is.one("vpn3.dunvex.test", cert, key, given); err == nil || !strings.HasPrefix(err.Error(), "port 80 is busy") {
+		t.Errorf("port 80 taken: %v", err)
+	}
+	if ok, _ := Valid(cert, "vpn.dunvex.test", 0); !ok {
+		t.Error("a failure touched the certificate that was there")
+	}
+}
 
 func TestPebbleIssue(t *testing.T) {
 	p := pebbletest.Start(t)

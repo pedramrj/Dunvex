@@ -350,6 +350,21 @@ func TestRefusedSettingsHaveTexts(t *testing.T) {
 	haveTexts(t, "anywhere", map[string]string{"the hours between two updates of a subscription are a whole number up to 8760": "errUpdateHours"})
 }
 
+// Why an update did not go through, in the words of internal/server (rollout.go, proof.go), selfupdate and release.
+func TestUpdateReasonsHaveTexts(t *testing.T) {
+	haveTexts(t, "rules", map[string]string{
+		"it did not come back on v1.48.0 within 9m0s":               "errUpGone",
+		"no answer any more from Reality; Hysteria2; and 2 more":    "errUpConfigs",
+		"xray, sing-box does not run":                               "errUpCore",
+		"it did not come up in 3 starts":                            "errUpStarts",
+		"a restore is under way":                                    "errUpBusy",
+		"an import is under way":                                    "errUpBusy",
+		"a backup is being made":                                    "errUpBusy",
+		"a point-in-time backup is being made":                      "errUpBusy",
+		"the signature is not Dunvex's: nothing of it is installed": "errUpForged",
+	})
+}
+
 // How a restore went reaches the panel in the words of the server's log.
 func TestRestoreOutcomesHaveTexts(t *testing.T) {
 	const unusable = "the panel cannot use the database as it was at that moment: "

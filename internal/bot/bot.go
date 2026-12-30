@@ -1020,7 +1020,7 @@ func tlsWarning(msg string) bool {
 
 // onEvent forwards important events to the admins.
 func (b *Bot) onEvent(kind, msg string) {
-	important := kind == "limit" || kind == "core" || kind == "auth" || kind == "health" || kind == "backup" ||
+	important := kind == "limit" || kind == "core" || kind == "auth" || kind == "health" || kind == "backup" || kind == "update" ||
 		(kind == "user" && (strings.Contains(msg, " is now ") || strings.Contains(msg, "first time"))) ||
 		(kind == "tls" && tlsWarning(msg))
 	if !important {
@@ -1046,10 +1046,15 @@ func (b *Bot) onEvent(kind, msg string) {
 	b.sent = append(b.sent, now)
 	admins := b.adminList()
 	b.mu.Unlock()
-	icon := map[string]string{"limit": "📱", "core": "⚙️", "auth": "🔐", "user": "👤", "tls": "🔏"}[kind]
+	icon := map[string]string{"limit": "📱", "core": "⚙️", "auth": "🔐", "user": "👤", "tls": "🔏", "update": "⬆️"}[kind]
+	text, quiet := esc(msg), false
+	if kind == "update" {
+		text, quiet = updateText(b.language(), msg)
+	}
 	go func() {
 		for _, id := range admins {
-			b.send(id, icon+" "+esc(msg), nil)
+			b.call("sendMessage", map[string]any{"chat_id": id, "text": icon + " " + text, "parse_mode": "HTML",
+				"disable_web_page_preview": true, "disable_notification": quiet}) // nobody is woken at four because all is well
 		}
 	}()
 }

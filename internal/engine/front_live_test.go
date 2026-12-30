@@ -49,7 +49,7 @@ func TestSharedCDNPortOnRealXray(t *testing.T) {
 	}
 	env := protocol.Env{Host: "127.0.0.1", Domain: "cdn.example.com", CertFile: cert, KeyFile: key, SelfSigned: true, CertSHA256: util.CertSHA256(cert)}
 	port := nextFree(45100)
-	presets := []string{"vless-ws-tls", "vless-httpupgrade-tls", "vless-grpc-tls", "vless-xhttp-tls", "trojan-ws-tls", "vmess-ws-tls"}
+	presets := []string{"vless-ws-tls", "vless-httpupgrade-tls", "vless-grpc-tls", "vless-xhttp-tls", "vless-xhttp-tls-enc", "trojan-ws-tls", "vmess-ws-tls"}
 	for _, id := range presets {
 		if err := st.CreateInbound(&store.Inbound{Preset: id, Port: port, Enabled: true, Params: protocol.Defaults(protocol.Get(id), nil, "cdn.example.com")}); err != nil {
 			t.Fatal(err)

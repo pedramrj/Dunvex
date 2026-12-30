@@ -117,7 +117,7 @@ func Link(p *Preset, in *store.Inbound, u *store.User, env Env, remark string) s
 	switch p.proto {
 	case "vless":
 		q.Set("encryption", "none")
-		if VLESSEncrypted(p.ID) && in.Str("encryption") != "" {
+		if Encrypted(p, in) && in.Str("encryption") != "" {
 			q.Set("encryption", in.Str("encryption"))
 		}
 		if p.flow != "" {
@@ -163,8 +163,9 @@ func Link(p *Preset, in *store.Inbound, u *store.User, env Env, remark string) s
 		addFragment()
 		return "trojan://" + url.PathEscape(u.Password) + "@" + hostPort(host, in.Port) + "?" + q.Encode() + frag
 	case "vmess":
+		// the cipher by name: "auto" is none at all over TLS in the apps built on sing-box
 		v := obj{"v": "2", "ps": remark, "add": host, "port": strconv.Itoa(in.Port), "id": u.UUID, "aid": "0",
-			"scy": "auto", "net": p.transport, "type": "none", "path": in.Str("path"), "host": in.Str("host"), "tls": ""}
+			"scy": vmessCipher, "net": p.transport, "type": "none", "path": in.Str("path"), "host": in.Str("host"), "tls": ""}
 		if p.transport == "ws" && in.Str("host") == "" && env.Domain != "" {
 			v["host"] = env.Domain
 		}
@@ -220,12 +221,19 @@ func Link(p *Preset, in *store.Inbound, u *store.User, env Env, remark string) s
 		if env.SelfSigned {
 			q.Set("allow_insecure", "1")
 			q.Set("insecure", "1")
+			if env.CertStays && env.CertSHA256 != "" {
+				q.Set("pcs", env.CertSHA256) // v2rayN and the Dunvex app take no other certificate; the rest pass it over
+			}
 		}
 		return "tuic://" + u.UUID + ":" + url.PathEscape(u.Password) + "@" + hostPort(host, in.Port) + "?" + q.Encode() + frag
 	case "anytls":
 		q.Set("sni", sni(in, env))
 		if env.SelfSigned {
 			q.Set("insecure", "1")
+			if env.CertStays && env.CertSHA256 != "" {
+				q.Set("pcs", env.CertSHA256)
+				q.Set("hpkp", env.CertSHA256) // the same for the apps built on mihomo
+			}
 		}
 		if env.Fragment != nil {
 			q.Set("fragment", hiddifyFragment(env.Fragment)) // Hiddify; its ECH is in the sing-box profile only
@@ -252,6 +260,41 @@ func Link(p *Preset, in *store.Inbound, u *store.User, env Env, remark string) s
 
 // --------------------------------------------------------------------------- Clash Meta (mihomo)
 
+// vmessCipher is the one cipher every VMess client and this server share.
+const vmessCipher = "aes-128-gcm"
+
+// clashPin has a self-signed certificate that stays checked by its hash: mihomo
+// does that whatever skip-cert-verify says, and an app that knows no
+// fingerprint goes on as before.
+func clashPin(c obj, env Env) {
+	if !env.SelfSigned {
+		return
+	}
+	c["skip-cert-verify"] = true
+	if env.CertStays && env.CertSHA256 != "" {
+		c["fingerprint"] = env.CertSHA256
+	}
+}
+
+// singboxPin has a self-signed certificate checked by its key (sing-box 1.13);
+// an app that does not know that field is told not to check.
+func singboxPin(tls obj, env Env) {
+	switch {
+	case !env.SelfSigned:
+	case env.CertKeySHA256 != "":
+		tls["certificate_public_key_sha256"] = []string{env.CertKeySHA256}
+	default:
+		tls["insecure"] = true
+	}
+}
+
+// Encrypted says whether a line is encrypted from the app to its server with
+// VLESS Encryption, whatever carries it: by its preset, or, for a relay's
+// emergency line (made for each user and never stored), by the key it has.
+func Encrypted(p *Preset, in *store.Inbound) bool {
+	return VLESSEncrypted(p.ID) || p.proto == "vless" && in != nil && in.ID == 0 && in.Str("encryption") != ""
+}
+
 // Clash returns a mihomo proxy entry, or nil when unsupported.
 func Clash(p *Preset, in *store.Inbound, u *store.User, env Env, name string) obj {
 	host := LinkHost(in, env)
@@ -267,9 +310,7 @@ func Clash(p *Preset, in *store.Inbound, u *store.User, env Env, name string) ob
 			c["tls"] = true
 			c["servername"] = sni(in, env)
 			c["client-fingerprint"] = or(in.Str("fp"), "chrome")
-			if env.SelfSigned {
-				c["skip-cert-verify"] = true
-			}
+			clashPin(c, env)
 			if ech := echFor(p, env); ech != "" {
 				c["ech-opts"] = obj{"enable": true, "config": ech}
 			}
@@ -300,6 +341,9 @@ func Clash(p *Preset, in *store.Inbound, u *store.User, env Env, name string) ob
 	}
 	switch p.proto {
 	case "vless":
+		if Encrypted(p, in) { // the ordinary line beside it is for these apps
+			return nil
+		}
 		c["type"], c["uuid"] = "vless", u.UUID
 		if p.flow != "" {
 			c["flow"] = p.flow
@@ -312,7 +356,7 @@ func Clash(p *Preset, in *store.Inbound, u *store.User, env Env, name string) ob
 			c["smux"] = env.Mux.clash()
 		}
 	case "vmess":
-		c["type"], c["uuid"], c["alterId"], c["cipher"] = "vmess", u.UUID, 0, "aes-128-gcm"
+		c["type"], c["uuid"], c["alterId"], c["cipher"] = "vmess", u.UUID, 0, vmessCipher
 		if !netOpts() {
 			return nil
 		}
@@ -336,9 +380,7 @@ func Clash(p *Preset, in *store.Inbound, u *store.User, env Env, name string) ob
 		}
 	case "hysteria", "hysteria2":
 		c["type"], c["password"], c["sni"] = "hysteria2", u.Password, sni(in, env)
-		if env.SelfSigned {
-			c["skip-cert-verify"] = true
-		}
+		clashPin(c, env)
 		if kind := ObfsKind(in); kind != "" {
 			c["obfs"], c["obfs-password"] = kind, in.Str("obfsPassword")
 			if kind == ObfsGecko {
@@ -352,15 +394,11 @@ func Clash(p *Preset, in *store.Inbound, u *store.User, env Env, name string) ob
 		c["type"], c["uuid"], c["password"], c["sni"] = "tuic", u.UUID, u.Password, sni(in, env)
 		c["alpn"] = []string{"h3"}
 		c["congestion-controller"] = or(in.Str("congestion"), "bbr")
-		if env.SelfSigned {
-			c["skip-cert-verify"] = true
-		}
+		clashPin(c, env)
 	case "anytls":
 		c["type"], c["password"], c["sni"] = "anytls", u.Password, sni(in, env)
 		c["client-fingerprint"] = "chrome"
-		if env.SelfSigned {
-			c["skip-cert-verify"] = true
-		}
+		clashPin(c, env)
 	case "shadowtls":
 		c["type"], c["cipher"] = "ss", "2022-blake3-aes-128-gcm"
 		c["password"] = in.Str("ssKey") + ":" + util.SSKeyFrom(u.UUID, 16)
@@ -406,9 +444,7 @@ func SingboxOutbound(p *Preset, in *store.Inbound, u *store.User, env Env, tag s
 				"reality": obj{"enabled": true, "public_key": in.Str("publicKey"), "short_id": in.Str("shortId")}}
 		case "tls":
 			t := obj{"enabled": true, "server_name": sni(in, env), "utls": obj{"enabled": true, "fingerprint": or(in.Str("fp"), "chrome")}}
-			if env.SelfSigned {
-				t["insecure"] = true
-			}
+			singboxPin(t, env)
 			singboxTLSTricks(t, p, env)
 			return t
 		}
@@ -437,14 +473,12 @@ func SingboxOutbound(p *Preset, in *store.Inbound, u *store.User, env Env, tag s
 	}
 	quicTLS := func() obj {
 		t := obj{"enabled": true, "server_name": sni(in, env), "alpn": []string{"h3"}}
-		if env.SelfSigned {
-			t["insecure"] = true
-		}
+		singboxPin(t, env)
 		return t
 	}
 	switch p.proto {
 	case "vless", "vmess", "trojan":
-		if VLESSEncrypted(p.ID) { // sing-box has no VLESS Encryption
+		if Encrypted(p, in) { // sing-box has no VLESS Encryption
 			return "", nil
 		}
 		// Xray ≥ 26.9.8 REALITY servers require an X25519MLKEM768 key share that
@@ -466,7 +500,7 @@ func SingboxOutbound(p *Preset, in *store.Inbound, u *store.User, env Env, tag s
 			}
 		case "vmess":
 			// "auto" lets sing-box pick a mode Xray 26 refuses over TLS
-			o["uuid"], o["security"], o["alter_id"] = u.UUID, "aes-128-gcm", 0
+			o["uuid"], o["security"], o["alter_id"] = u.UUID, vmessCipher, 0
 		case "trojan":
 			o["password"] = u.Password
 		}
@@ -500,9 +534,7 @@ func SingboxOutbound(p *Preset, in *store.Inbound, u *store.User, env Env, tag s
 	case "anytls":
 		o["type"], o["password"] = "anytls", u.Password
 		t := obj{"enabled": true, "server_name": sni(in, env), "utls": obj{"enabled": true, "fingerprint": "chrome"}}
-		if env.SelfSigned {
-			t["insecure"] = true
-		}
+		singboxPin(t, env)
 		singboxTLSTricks(t, p, env)
 		o["tls"] = t
 	case "naive":

@@ -1,6 +1,7 @@
-import { fill, readable, readableTail } from "./errors";
+import { fill, readable, readableTail, whole } from "./errors";
 import { textIn, textOf, type Key } from "./i18n";
-import { isRTL, type Lang } from "./langs";
+import { isRTL, joinList, semicolon, type Lang } from "./langs";
+import { updateSaid } from "./updates";
 
 // Panel events are stored in English by the server. This turns the known
 // messages into the panel's language; anything unknown is shown as it is,
@@ -54,7 +55,9 @@ const rules: Rule[] = [
   [/^(.+) turned off two-step login$/, "ev2faOff", ["i"]],
   [/^(.+) was still connected after losing access; Xray restarted to disconnect it$/, "evKicked", ["i"]],
   [/^(.+): port (\d+) is busy, that protocol was paused$/, "evPortBusy", ["i", "i"]],
+  [/^the public address of this server is not known: /, "evNoAddress", []],
   [/^(.+) updated to (.+)$/, "evUpdated", ["i", "i"]],
+  [/^(?:the new )?(.+?) did not run here, so the previous one came back: (.+)$/s, "evCoreBack", ["i", "err"]],
   [/^(.+) added on port (\d+)$/, "evInboundAdd", ["i", "i"]],
   [/^inbound on port (\d+) removed$/, "evInboundDel", ["i"]],
   [/^(.+) used (\d+) devices at once \(limit (\d+)\) and is paused for (\d+) minutes$/, "evDevices", ["i", "n", "n", "n"]],
@@ -111,11 +114,39 @@ const rules: Rule[] = [
   [/^user (.+) deleted$/, "evUserDel", ["i"]],
 ];
 
+// The line about an update: what went where, or what failed and why, part by part.
+function updateText(message: string, lang: Lang): { text: string; dir: "rtl" | "ltr" } | null {
+  const u = updateSaid(message);
+  if (!u) return null;
+  const l = textIn(lang, "evUpOn") ? lang : "en"; // where the texts are missing, all of it is English
+  const name = (s: string) => (s === "this server" ? textOf(l, "evUpHere") : fill("{s}", l, { s }));
+  const says = u.says.map(({ key, with: list }) => {
+    const v = list.map((x) => {
+      if (Array.isArray(x)) return joinList(l, x.map(name));
+      const why = readable(x, l);
+      return why.known ? why.text : name(x);
+    });
+    return key ? textOf(l, key).replace(/\{(\d)\}/g, (_, i: string) => v[Number(i) - 1]) : v[0];
+  });
+  const who = u.who === "nightly update" ? textOf(l, "evUpNight") : name(u.who);
+  return { text: (u.who && who + (l === "zh" ? "：" : ": ")) + says.join(semicolon(l)), dir: isRTL(l) ? "rtl" : "ltr" };
+}
+
+/** Why an update's button did nothing: a reason with what to do about it, or a line as the events have it. */
+export function updateError(raw: string, lang: Lang): string {
+  const r = readable(raw, lang);
+  if (!r.known) return updateText(raw, lang)?.text ?? raw;
+  const text = whole(r, lang);
+  return text.charAt(0).toLocaleUpperCase(lang) + text.slice(1); // in an event it stands behind a colon
+}
+
 /** The event text for the current language, and the direction to show it in. */
 /** aboutSupport tells an event that says who wrote to support, and what: presentation mode covers it whole. */
 export const aboutSupport = (message: string) => / wrote to support(?: on the subscription page)?: /.test(message);
 
 export function eventText(message: string, lang: Lang): { text: string; dir: "rtl" | "ltr" } {
+  const update = updateText(message, lang);
+  if (update) return update;
   if (lang !== "en") {
     for (const [re, key, parts] of rules) {
       const m = re.exec(message);

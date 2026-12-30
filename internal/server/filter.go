@@ -77,7 +77,7 @@ func (s *Server) noticeLinks(r *http.Request, u *store.User, reason string) []st
 	out := []string{dummyLink(reason)}
 	skip := s.appSkips(r)
 	for _, c := range s.orderedConfigs(r, u) {
-		if strings.HasPrefix(c.Link, "tg://") || strings.HasPrefix(c.Link, "slipnet://") || c.File != "" || skip(c.InboundID) {
+		if strings.HasPrefix(c.Link, "tg://") || strings.HasPrefix(c.Link, "slipnet://") || c.File != "" || skip(c) {
 			continue
 		}
 		if strings.HasPrefix(c.Via, entryVia) && !entryForHiddify(r, c.Via) {

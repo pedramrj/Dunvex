@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/pedramrj/dunvex/internal/guard"
+	"github.com/pedramrj/dunvex/internal/resolver"
 	"github.com/pedramrj/dunvex/internal/routing"
 	"github.com/pedramrj/dunvex/internal/warp"
 )
@@ -25,6 +26,7 @@ type warpServer struct {
 	Error    string          `json:"error,omitempty"` // why it has none
 	Reported bool            `json:"reported"`        // it tells its device (nodes from before v1.44.2 do not)
 	Online   bool            `json:"online"`
+	Names    *resolver.State `json:"names"` // how it looks up the names of the sites users open (nil: it does not tell)
 }
 
 type routingView struct {
@@ -55,7 +57,7 @@ func (s *Server) warpServers() []warpServer {
 	}
 	here := warpServer{ID: 0, Name: s.mainName(), CC: s.ccOf(0), Own: own(0), Device: routing.DeviceOf(routing.Account(s.St)), Reported: true, Online: true}
 	if s.Mgr != nil {
-		here.Error = s.Mgr.WarpError()
+		here.Error, here.Names = s.Mgr.WarpError(), s.Mgr.NamesState()
 	}
 	out := []warpServer{here}
 	nodes, _ := s.St.Nodes()
@@ -67,6 +69,9 @@ func (s *Server) warpServers() []warpServer {
 		v := warpServer{ID: n.ID, Name: n.Name, CC: s.ccOf(n.ID), Own: own(n.ID), Online: liveOnline(n, l)}
 		if l.Status != nil && l.Status.Warp != nil {
 			v.Reported, v.Device, v.Error = true, l.Status.Warp.Device, l.Status.Warp.Error
+		}
+		if l.Status != nil {
+			v.Names = l.Status.Names
 		}
 		out = append(out, v)
 	}
@@ -140,6 +145,7 @@ func (s *Server) putRouting(w http.ResponseWriter, r *http.Request) {
 		// left out, the choices stay as they are
 		Servers map[int64]*routing.Choice `json:"servers"`
 	}
+	in.Settings.Names = routing.Load(s.St).Names // whoever does not know this choice leaves it as it is
 	if err := readJSON(r, &in); err != nil {
 		fail(w, 400, "bad request")
 		return

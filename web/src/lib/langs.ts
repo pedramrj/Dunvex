@@ -155,6 +155,9 @@ export function joinList(l: Lang, names: string[], or = false): string {
   return names.slice(0, -1).join(comma) + (or ? either : and) + names[names.length - 1];
 }
 
+/** The language's semicolon with the space after it (Semicolon in internal/i18n/text.go). */
+export const semicolon = (l: Lang) => (l === "zh" ? "；" : l === "fa" || l === "ar" || l === "ur" ? "؛ " : "; ");
+
 /** The weekday a week starts on (0 = Sunday): Saturday in Persian and Arabic, Sunday in Burmese, Monday elsewhere. */
 export const weekStart = (l: Lang) => (l === "fa" || l === "ar" ? 6 : l === "my" ? 0 : 1);
 

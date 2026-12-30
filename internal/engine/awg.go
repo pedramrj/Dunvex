@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/pedramrj/dunvex/internal/awg"
+	"github.com/pedramrj/dunvex/internal/coremgr"
 	"github.com/pedramrj/dunvex/internal/protocol"
 	"github.com/pedramrj/dunvex/internal/store"
 )
@@ -118,6 +119,7 @@ func (m *Manager) awgStatus() Status {
 	m.mu.Unlock()
 	st := Status{Name: s.Name, Installed: s.Installed(), Running: s.Running(), Version: s.Version(), Uptime: s.Uptime(), Error: s.LastError()}
 	st.Idle = idle && !st.Running && st.Error == ""
+	st.Old = coremgr.Older("amneziawg-go", st.Version)
 	return st
 }
 

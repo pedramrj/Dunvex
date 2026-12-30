@@ -209,7 +209,7 @@ bash <(curl -Ls https://raw.githubusercontent.com/pedramrj/Dunvex/main/install.s
 
 - **备份。** 每六小时一次，留在服务器上，同时发送到你的 Telegram 机器人和你接入的任意 S3 兼容存储桶，可选加密。从面板更新之前会先备份一次。恢复时要么全部完成，要么什么都不改动。[备份](docs/BACKUP.md)
 - **恢复到任意时刻。** 在能安装 pgBackRest 的系统上，面板的数据库可以恢复到最近一到两周内的任意一秒。另一台服务器可以实时同步这个数据库，并用 `dunvex db promote` 接替它。[数据库](docs/DATABASE.md)
-- **更新失败自动回滚。** 只有与公布的 SHA-256 一致的版本才会安装；新版本连续三次启动失败，就自动回滚到上一个版本。每个内核也可以在面板里单独更新。[更新](docs/UPDATES.md)
+- **每晚自动更新。** 每天凌晨 4 点，面板会把自己和所有服务器更新到最新版本，这项功能始终开启。只安装带有 Dunvex 签名的版本；新版本在某台服务器上无法正常工作时，会自动回到上一个版本。如果你的版本是 v1.46.2 或更早，请最后再按一次更新按钮。[更新](docs/UPDATES.md)
 - **PostgreSQL。** 由安装程序在面板、服务器和中转上配置好，密码绝不离开本机。
 - **服务器时钟。** 在 NTP 被封锁的地方，每台服务器会从知名的 HTTPS 网站获取时间，因为时钟不准会让连接中断。[服务器时钟](docs/CLOCK.md)
 - **Webhook 与指标。** 每个事件都可以用签名的 JSON 发出，或发到 Slack 和 Discord；`/api/metrics` 供 Prometheus 使用。[集成](docs/INTEGRATIONS.md)

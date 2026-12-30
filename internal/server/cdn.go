@@ -190,6 +190,33 @@ func (c cdnLinks) atMirrors(in *store.Inbound, p *protocol.Preset, title string,
 	return out
 }
 
+// unpinAtCDN takes this server's pins from the lines whose TLS a CDN may end:
+// it shows a certificate of its own, which an app that pins this server's would
+// refuse. The owner need not have given any name the CDN's role for that: the
+// protocol's own address for links may lead there, and so may the main domain.
+// So a line that a CDN can carry is pinned only at the server's address and at a
+// name last seen pointing at it. A relay passes the TLS on as it is.
+func (s *Server) unpinAtCDN(items []profileItem) {
+	var dns map[string]*domains.Check
+	for i := range items {
+		it := &items[i]
+		if it.p.Group != "cdn" || !it.env.SelfSigned || it.relay != 0 {
+			continue
+		}
+		if dns == nil {
+			dns = s.state().DNS
+		}
+		at, node := protocol.LinkHost(it.in, it.env), it.in.NodeID
+		ends := straightIn(dns, at, node) != ""
+		if ip := net.ParseIP(at); ip != nil {
+			ends = !cdn.IsCloudflare(ip) && (at == it.env.Host || at == straightIn(dns, it.env.Host, node))
+		}
+		if !ends {
+			it.env.CertKeySHA256, it.env.CertStays = "", false
+		}
+	}
+}
+
 // withParam is a copy of an inbound with one parameter changed.
 func withParam(in *store.Inbound, k string, v any) *store.Inbound {
 	c := *in
@@ -228,6 +255,7 @@ type cdnInboundView struct {
 	Enabled   bool   `json:"enabled"`
 	PortOK    bool   `json:"portOK"`         // Cloudflare proxies this port (with TLS or without, as it needs)
 	Host      string `json:"host,omitempty"` // a Host the server insists on
+	Read      bool   `json:"read"`           // the CDN can read what passes (protocol.Preset.Content)
 	Port443   bool   `json:"-"`              // on 443 (Flexible SSL speaks plain HTTP there)
 	inbound   *store.Inbound
 }
@@ -280,7 +308,7 @@ func (s *Server) cdnStateFor(name string) cdnView {
 			name = p.Name
 		}
 		tls := p.Security == "tls"
-		v.Inbounds = append(v.Inbounds, cdnInboundView{ID: in.ID, Name: name, Port: in.Port, Transport: p.Transport(), TLS: tls, Enabled: in.Enabled,
+		v.Inbounds = append(v.Inbounds, cdnInboundView{ID: in.ID, Name: name, Port: in.Port, Transport: p.Transport(), TLS: tls, Enabled: in.Enabled, Read: p.Content == "cdn",
 			PortOK: cdn.ProxiedPort(in.Port, tls), Host: strings.TrimSpace(in.Str("host")), Port443: in.Port == 443 && tls, inbound: in})
 	}
 	return v
