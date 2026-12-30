@@ -13,6 +13,13 @@ step() { echo "== $*"; }
 pack() { # pack <folder> <archive> <file>...   who packs it and when leaves no trace
   tar -C "$1" --owner=0 --group=0 --numeric-owner --mode=0755 --mtime=@0 -czf "$2" "${@:3}"
 }
+fetch() { # fetch <repository> <tag> <folder>   three times: a line that breaks would cost all that is built already
+  step "$1 from GitHub"
+  for _ in 1 2 3; do
+    git clone -q -c core.autocrlf=false --depth 1 --branch "$2" "https://github.com/$1.git" "$3" && return
+  done
+  return 1
+}
 
 # the exact tools. Of this computer's settings only where Go fetches and keeps its files counts
 # shellcheck source=tools.lock
@@ -53,7 +60,7 @@ check_commit() { # check_commit <dir> <tag> <lock tag> <lock commit>
   [ "$got" = "$4" ] || { echo "$2 is commit $got, but cores.lock pins $4: refusing to build" >&2; exit 1; }
 }
 src=$(mktemp -d)
-git clone -q -c core.autocrlf=false --depth 1 --branch "$SINGBOX_TAG" https://github.com/SagerNet/sing-box.git "$src"
+fetch SagerNet/sing-box "$SINGBOX_TAG" "$src"
 check_commit "$src" "$SINGBOX_TAG" "$LOCK_SINGBOX_TAG" "$SINGBOX_COMMIT"
 TAGS="with_gvisor,with_quic,with_dhcp,with_wireguard,with_utls,with_acme,with_clash_api,with_v2ray_api,with_openvpn,badlinkname,tfogo_checklinkname0"
 LD="-s -w -buildid= -X github.com/sagernet/sing-box/constant.Version=${SINGBOX_TAG#v} -X runtime.godebugDefault=multipathtcp=0,tlssha1=1 -checklinkname=0"
@@ -70,7 +77,7 @@ rm -rf "$src"
 #    releases: the panel speaks their control protocol. The binary prints an old
 #    built-in version, so the real tag travels next to it.
 src=$(mktemp -d)
-git clone -q -c core.autocrlf=false --depth 1 --branch "$AWG_TAG" https://github.com/amnezia-vpn/amneziawg-go.git "$src"
+fetch amnezia-vpn/amneziawg-go "$AWG_TAG" "$src"
 check_commit "$src" "$AWG_TAG" "$LOCK_AWG_TAG" "$AWG_COMMIT"
 for arch in amd64 arm64; do
   step "amneziawg-go for $arch"
