@@ -9,6 +9,7 @@ package server
 // others come to that version the next night.
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -269,9 +270,11 @@ func (s *Server) waitBack(ctx context.Context, n *store.Node) error {
 }
 
 // updateBehind brings every server in reach that is behind this one up to it:
-// one alone, and the rest, a few at a time, only once that one is back on the
-// new version. The relays go last, one after another: they are the way in for
-// the people inside a country. Where one does not come back, it ends.
+// one alone, and the rest, a few at a time, only once the version has proved
+// itself there. The relays go last, one after another: they are the way in for
+// the people inside a country. Where the version did not prove itself, it ends.
+// A server that it never got to says nothing about it: the next one is the
+// first then.
 func (s *Server) updateBehind(ctx context.Context, who string) []nodeUpdateResult {
 	out := []nodeUpdateResult{}
 	var due, relays []*store.Node
@@ -295,6 +298,20 @@ func (s *Server) updateBehind(ctx context.Context, who string) []nodeUpdateResul
 		log.Printf("update: %s was taken back; no other server gets it", s.Version)
 		return out
 	}
+	late := lateServers(s.St)
+	last := func(a, b *store.Node) int { return cmp.Compare(slices.Index(late, a.ID), slices.Index(late, b.ID)) }
+	slices.SortStableFunc(due, last)
+	slices.SortStableFunc(relays, last)
+
+	var mu sync.Mutex
+	send := func(n *store.Node) nodeUpdateResult {
+		res := s.updateAndProve(ctx, n)
+		s.late(n.ID, !res.never())
+		mu.Lock()
+		defer mu.Unlock()
+		out = append(out, res)
+		return res
+	}
 	stopped := func(at *store.Node, rest []*store.Node) []nodeUpdateResult {
 		for _, n := range rest {
 			out = append(out, nodeUpdateResult{ID: n.ID, Name: n.Name, Error: "not updated, because it failed on " + at.Name, kept: true})
@@ -302,36 +319,29 @@ func (s *Server) updateBehind(ctx context.Context, who string) []nodeUpdateResul
 		return out
 	}
 
-	if len(due) > 0 {
-		first := s.updateAndProve(ctx, due[0])
-		out = append(out, first)
-		if first.Error != "" {
+	for proved := false; len(due) > 0 && !proved; due = due[1:] {
+		res := send(due[0])
+		if res.bad {
 			return stopped(due[0], append(due[1:], relays...))
 		}
-		var mu sync.Mutex
-		var wg sync.WaitGroup
-		limit := make(chan struct{}, 3)
-		for _, n := range due[1:] {
-			wg.Add(1)
-			go func(n *store.Node) {
-				defer wg.Done()
-				limit <- struct{}{}
-				defer func() { <-limit }()
-				res := s.updateAndProve(ctx, n)
-				if res.Error != "" && who != nightly && s.Jobs != nil { // tried again later; the night has its next night
-					s.Jobs.Enqueue(context.Background(), "node.update", nodeUpdateJob{Node: n.ID, Who: who})
-				}
-				mu.Lock()
-				out = append(out, res)
-				mu.Unlock()
-			}(n)
-		}
-		wg.Wait()
+		proved = res.Error == ""
 	}
+	var wg sync.WaitGroup
+	limit := make(chan struct{}, 3)
+	for _, n := range due {
+		wg.Add(1)
+		go func(n *store.Node) {
+			defer wg.Done()
+			limit <- struct{}{}
+			defer func() { <-limit }()
+			if res := send(n); res.Error != "" && who != nightly && s.Jobs != nil { // tried again later; the night has its next night
+				s.Jobs.Enqueue(context.Background(), "node.update", nodeUpdateJob{Node: n.ID, Who: who})
+			}
+		}(n)
+	}
+	wg.Wait()
 	for i, n := range relays {
-		res := s.updateAndProve(ctx, n)
-		out = append(out, res)
-		if res.Error != "" {
+		if send(n).bad {
 			return stopped(n, relays[i+1:])
 		}
 	}

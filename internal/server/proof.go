@@ -201,9 +201,10 @@ func (s *Server) WentBack(b *selfupdate.Back) {
 func (s *Server) updateAndProve(ctx context.Context, n *store.Node) nodeUpdateResult {
 	before := s.answeringNow(ctx, n)
 	res := s.updateOne(ctx, n)
-	if res.Error != "" {
+	if res.Error != "" && !res.lost {
 		return res
 	}
+	res.Error = "" // an answer that got lost: whether it took the version shows now
 	err := s.waitBack(ctx, n)
 	if err == nil {
 		if err = s.answersAgain(ctx, n, before); err != nil {
@@ -219,11 +220,38 @@ func (s *Server) updateAndProve(ctx context.Context, n *store.Node) nodeUpdateRe
 		}
 	}
 	if err != nil && ctx.Err() == nil {
-		res.Error = err.Error()
+		res.Error, res.bad = err.Error(), true
 		errors.As(err, &res.back)
 		s.didNotWork(n.ID, s.Version, res.Error)
 	}
 	return res
+}
+
+// ---------------------------------------------------------------- servers that cannot take a program
+
+const lateSetting = "update_late" // JSON: their ids
+
+func lateServers(st *store.Store) (ids []int64) {
+	json.Unmarshal([]byte(st.GetSetting(lateSetting, "")), &ids)
+	return ids
+}
+
+// late notes that a server could not take the program, or that it could: the
+// one that could not is the last in line the next time.
+func (s *Server) late(id int64, could bool) {
+	s.roll.fail.Lock()
+	defer s.roll.fail.Unlock()
+	ids := lateServers(s.St)
+	if slices.Contains(ids, id) != could {
+		return
+	}
+	if could {
+		ids = slices.DeleteFunc(ids, func(x int64) bool { return x == id })
+	} else {
+		ids = append(ids, id)
+	}
+	b, _ := json.Marshal(ids)
+	s.St.SetSetting(lateSetting, string(b))
 }
 
 // wentBack: the new version did not work on a server, so the one before it is

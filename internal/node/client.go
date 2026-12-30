@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"sync/atomic"
 	"time"
 
 	"github.com/pedramrj/dunvex/internal/coremgr"
@@ -120,6 +121,30 @@ func (c *Client) Push(ctx context.Context, s State) (Status, error) {
 	return st, err
 }
 
+// An update that broke off on the way. ErrNotSent: the node never got it, and
+// runs what it ran. ErrLost: it had all it needs, and only its answer did not
+// arrive, so it may run the new version by now.
+var (
+	ErrNotSent = errors.New("the program did not arrive")
+	ErrLost    = errors.New("the answer did not arrive")
+)
+
+// whole is a body that knows whether all of it went out.
+type whole struct {
+	io.Reader
+	sent atomic.Bool
+}
+
+func (b *whole) Read(p []byte) (int, error) {
+	n, err := b.Reader.Read(p)
+	if err == io.EOF {
+		b.sent.Store(true)
+	}
+	return n, err
+}
+
+func (b *whole) Close() error { return nil }
+
 // Update sends the node a Dunvex binary (bin, with its SHA-256) or, with bin
 // nil, the release version it downloads itself. The signed list of the release
 // goes along: the node looks at the signature itself. It restarts afterwards.
@@ -128,8 +153,9 @@ func (c *Client) Update(ctx context.Context, bin []byte, sum, version string, l 
 	if err != nil {
 		return "", err
 	}
+	var body *whole
 	if bin != nil {
-		req.Body = io.NopCloser(bytes.NewReader(bin))
+		body = &whole{Reader: bytes.NewReader(bin)}
 		req.ContentLength = int64(len(bin))
 		req.Header.Set("Content-Type", "application/octet-stream")
 		req.Header.Set("X-Dunvex-SHA256", sum)
@@ -141,16 +167,20 @@ func (c *Client) Update(ctx context.Context, bin []byte, sum, version string, l 
 		}
 	} else {
 		b, _ := json.Marshal(map[string]string{"version": version})
-		req.Body = io.NopCloser(bytes.NewReader(b))
+		body = &whole{Reader: bytes.NewReader(b)}
 		req.ContentLength = int64(len(b))
 		req.Header.Set("Content-Type", "application/json")
 	}
+	req.Body = body
 	// a large upload to a slow server, which then fetches the new version's
 	// cores: much longer than the usual calls
 	hc := &http.Client{Transport: c.hc.Transport, Timeout: 45 * time.Minute}
 	res, err := hc.Do(req)
-	if err != nil {
-		return "", err
+	switch {
+	case err != nil && body.sent.Load():
+		return "", fmt.Errorf("%w: %w", ErrLost, err)
+	case err != nil:
+		return "", fmt.Errorf("%w: %w", ErrNotSent, err)
 	}
 	defer res.Body.Close()
 	var out struct {

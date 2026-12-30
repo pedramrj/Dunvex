@@ -102,7 +102,8 @@ type night struct {
 	restarts atomic.Int32
 
 	order   sync.Mutex
-	updated []string // the servers that took an update, in that order
+	asked   []string // the servers that an update was sent to, in that order
+	updated []string // those that took it, in that order
 	proving *aServer // the one that still has to prove itself
 	fetched []string // the servers that were asked to fetch something from GitHub
 }
@@ -230,6 +231,9 @@ type aServer struct {
 	blocked bool             // it cannot reach GitHub
 	arch    string           // its system ("": the panel's)
 	got     string           // the program that the panel sent
+	refuses string           // it does not take the program, because
+	breaks  bool             // the connection breaks off while the program is on its way
+	mute    bool             // it takes the program, and its answer gets lost
 }
 
 func (n *night) server(t *testing.T, name, role, version string) *aServer {
@@ -248,7 +252,19 @@ func (n *night) server(t *testing.T, name, role, version string) *aServer {
 		}
 		switch r.URL.Path {
 		case "/update":
+			n.order.Lock()
+			n.asked = append(n.asked, name)
+			n.order.Unlock()
+			if x.breaks {
+				io.CopyN(io.Discard, r.Body, 1<<20)
+				panic(http.ErrAbortHandler)
+			}
 			body, _ := io.ReadAll(r.Body)
+			if x.refuses != "" {
+				w.WriteHeader(422)
+				json.NewEncoder(w).Encode(map[string]string{"error": x.refuses})
+				return
+			}
 			version := r.Header.Get("X-Dunvex-Version")
 			if version != "" {
 				x.got = string(body)
@@ -274,6 +290,9 @@ func (n *night) server(t *testing.T, name, role, version string) *aServer {
 				n.proving = x
 			}
 			n.order.Unlock()
+			if x.mute {
+				panic(http.ErrAbortHandler)
+			}
 			json.NewEncoder(w).Encode(map[string]string{"version": x.version})
 		case "/fetch":
 			n.order.Lock()
@@ -403,6 +422,65 @@ func TestOneDoesNotComeBack(t *testing.T) {
 	n.until(4, 0)
 	if got := strings.Join(n.updated, " "); got != "Frankfurt Helsinki Tehran" {
 		t.Errorf("updated: %s", got)
+	}
+}
+
+// A server that cannot take the program says nothing about the version: it is
+// named with its reason, and all the others get the version. With the next
+// version it is the last in line.
+func TestAServerThatCannotTakeIt(t *testing.T) {
+	const full = "cannot write the new binary: no space left on device"
+	for _, c := range []struct{ name, next string }{
+		{"Frankfurt", "Helsinki Frankfurt Tehran Shiraz"},
+		{"Tehran", "Frankfurt Helsinki Shiraz Tehran"},
+	} {
+		n, all := servers(t)
+		all[c.name].refuses = full
+		n.until(4, 0)
+		for name, x := range all {
+			if v := x.runs(); name != c.name && name != "Vienna" && v != "v1.48.0" {
+				t.Errorf("%s stays on %s, because %s cannot take the program", name, v, c.name)
+			}
+		}
+		if s := n.said("update"); !strings.Contains(s, "; the update of "+c.name+" failed: "+full+"; not in reach: Vienna\n") {
+			t.Errorf("said: %s", s)
+		}
+
+		n.Version, coremgr.Running, n.asked = "v1.49.0", "v1.49.0", nil
+		n.out(t, "v1.49.0", "")
+		n.until(4, 0)
+		if got := strings.Join(n.asked, " "); got != c.next {
+			t.Errorf("the next version was sent to %s, want %s", got, c.next)
+		}
+	}
+}
+
+// The same holds where the program does not arrive. Where only the answer got
+// lost, the server may have the new version, and it has to prove itself.
+func TestTheConnectionBreaksOff(t *testing.T) {
+	n, all := servers(t)
+	n.SelfBinary = func() ([]byte, error) { return make([]byte, 64<<20), nil }
+	all["Frankfurt"].breaks = true
+	n.until(4, 0)
+	if got := strings.Join(n.updated, " "); got != "Helsinki Tehran Shiraz" {
+		t.Errorf("without Frankfurt: %s", got)
+	}
+	if s := n.said("update"); !strings.Contains(s, "the update of Frankfurt failed: ") || strings.Contains(s, "127.0.0.1") {
+		t.Errorf("said: %s", s)
+	}
+
+	n, all = servers(t)
+	all["Frankfurt"].mute = true
+	n.until(4, 0)
+	if s := n.said("update"); !strings.Contains(s, "is on Frankfurt, Helsinki, Tehran, Shiraz") {
+		t.Errorf("Frankfurt runs %s, and it said: %s", all["Frankfurt"].runs(), s)
+	}
+
+	n, all = servers(t)
+	all["Frankfurt"].mute, all["Frankfurt"].dies = true, true
+	n.until(4, 0)
+	if s := n.said("update"); !strings.Contains(s, "it did not come back on v1.48.0 within 9m0s; so it was not sent to Helsinki, Tehran, Shiraz") {
+		t.Errorf("updated %v, and it said: %s", n.updated, s)
 	}
 }
 

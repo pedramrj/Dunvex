@@ -4,7 +4,9 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"os"
 	"runtime"
@@ -150,9 +152,14 @@ type nodeUpdateResult struct {
 	Version string `json:"version,omitempty"`
 	Error   string `json:"error,omitempty"`
 
-	back *wentBack // the new version was there and did not work
+	lost bool      // it had the program, and its answer got lost: it may run the new version
+	bad  bool      // the new version was there, or may have been, and did not prove itself
+	back *wentBack // and the one before it is back
 	kept bool      // nobody tried it there, because it failed on another server
 }
+
+// never: the version did not get there. That says nothing about the version.
+func (r *nodeUpdateResult) never() bool { return r.Error != "" && !r.bad && !r.kept }
 
 // updateOne brings one node to the panel's version; it restarts by itself.
 func (s *Server) updateOne(ctx context.Context, n *store.Node) nodeUpdateResult {
@@ -180,6 +187,20 @@ func (s *Server) updateOne(ctx context.Context, n *store.Node) nodeUpdateResult 
 		res.Error = err.Error()
 		return res
 	}
+	send := func(bin []byte, sum string, list *release.List) {
+		var err error
+		res.Version, err = c.Update(ctx, bin, sum, s.Version, list)
+		res.Error, res.lost = "", errors.Is(err, node.ErrLost)
+		for _, broke := range []error{node.ErrNotSent, node.ErrLost} {
+			if errors.Is(err, broke) { // the rest of it, with ports that are others each time, tells the reader nothing
+				log.Printf("update: %s: %v", n.Name, err)
+				err = broke
+			}
+		}
+		if err != nil {
+			res.Error = err.Error()
+		}
+	}
 	if v.Update.Via == "panel" {
 		bin, sum, err := s.selfBinary()
 		if err != nil {
@@ -189,26 +210,17 @@ func (s *Server) updateOne(ctx context.Context, n *store.Node) nodeUpdateResult 
 		// the server looks at the signature itself; one from before the signed
 		// releases takes the program without
 		list, unsigned := s.signedList()
-		res.Version, err = c.Update(ctx, bin, sum, s.Version, list)
-		if err != nil {
-			res.Error = err.Error()
-			if unsigned != nil {
-				res.Error += " (" + unsigned.Error() + ")"
-			}
+		if send(bin, sum, list); res.Error != "" && !res.lost && unsigned != nil {
+			res.Error += " (" + unsigned.Error() + ")"
 		}
-	} else if res.Version, err = c.Update(ctx, nil, "", s.Version, nil); err != nil {
-		res.Error = err.Error()
-		if strings.Contains(res.Error, "could not download Dunvex") { // it cannot reach GitHub: this panel can, or knows a way
-			if bin, sum, list, err := s.binaryFor(v.Status.OS, v.Status.Arch); err != nil {
-				res.Error += "; nor could this panel: " + err.Error()
-			} else if res.Version, err = c.Update(ctx, bin, sum, s.Version, list); err != nil {
-				res.Error = err.Error()
-			} else {
-				res.Error = ""
-			}
+	} else if send(nil, "", nil); strings.Contains(res.Error, "could not download Dunvex") { // it cannot reach GitHub: this panel can, or knows a way
+		if bin, sum, list, err := s.binaryFor(v.Status.OS, v.Status.Arch); err != nil {
+			res.Error += "; nor could this panel: " + err.Error()
+		} else {
+			send(bin, sum, list)
 		}
 	}
-	if res.Error == "" {
+	if res.Error == "" || res.lost {
 		// it restarts with the new binary; look again once it is back
 		go func() {
 			for _, d := range []time.Duration{5, 10, 20} {
