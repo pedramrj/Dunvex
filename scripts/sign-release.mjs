@@ -16,8 +16,8 @@
 //
 //   --key <file>    the private key (else the one in ~/.dunvex/signing that belongs to internal/release/keys). Up to four
 //                   times: the signature of each key stands behind the one before
-//   --app <folder>  the finished packages of the app (Dunvex-App-*). They are built on this computer and cannot be made
-//                   again to the byte, so the published ones have to be the ones in this folder
+//   --app <folder>  the finished files of the app, with their names in a release (Dunvex-App-*, Dunvex-App.json). They are
+//                   made on this computer and cannot be made again to the byte, so the published ones have to be these
 //   --dry-run       everything but the upload, with any key; says where the two files lie
 //   --take-back     takes the signature away again: whoever has not installed the release yet will not install it
 //   --dir <folder>  a trial: signs a folder on this computer as it is, with a key that no server knows
@@ -58,7 +58,10 @@ if (!/^v\d+\.\d+\.\d+$/.test(tag ?? "")) stop("name the release first, like v1.4
 function ask(program, ...args) {
   try {
     return execFileSync(program, args, { cwd: root, stdio: ["ignore", "pipe", "pipe"] }).toString().trim();
-  } catch (e) { return stop(`${program} ${args.slice(0, 2).join(" ")}: ${e.stderr?.toString().trim() || e.message}`); }
+  } catch (e) {
+    if (e.code === "ENOENT") return stop(`${program} is not installed, or not in the PATH`);
+    return stop(`${program} ${args.slice(0, 2).join(" ")}: ${e.stderr?.toString().trim() || e.message}`);
+  }
 }
 
 if (option["take-back"]) {
@@ -73,7 +76,7 @@ let builder;
 process.on("exit", () => {
   try { rmSync(work, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); } catch (e) { console.error(`${work} is still there: ${e.message}`); }
 });
-for (const signal of ["SIGINT", "SIGTERM"]) {
+for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) {
   process.on(signal, () => {
     if (windows && builder) spawnSync("taskkill", ["/pid", String(builder.pid), "/t", "/f"]);
     else builder?.kill();
@@ -140,8 +143,8 @@ const { head, sums } = manifest(read(MANIFEST));
 const [, version, commit] = head.match(/^dunvex (\S+) \(([0-9a-f]{40})\)/) ?? stop(`${MANIFEST} does not begin with a version and a commit`);
 if (version !== tag) stop(`${MANIFEST} is that of ${version}`);
 if (!trial && commit !== here) stop(`it was built from the commit ${commit}, and ${tag} is ${here} here`);
-const built = new Map(sums.map(([, s, name]) => [name, s]));
-for (const [name, want] of built) {
+const built = new Set(sums.map(([, , name]) => name));
+for (const [, want, name] of sums) {
   if (!published.has(name)) stop(`${name} was built and is not in the release`);
   if (published.get(name) !== want) stop(`${name} is not the file that was built`);
 }
