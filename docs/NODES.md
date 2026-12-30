@@ -69,15 +69,17 @@ The same dialog takes more names on the node's address, each with configs on or 
 (`{"names":[{"name":"…","role":"direct|cdn","label":"…","configs":true}],"namesOnly":false}`), `POST /nodes/{id}/point`
 makes one record (`{"name":"…","replace":false}`).
 
-## Updates in one click (v1.18)
+## Updates, every night or in one click (v1.18)
 
-When a node runs an older Dunvex than the panel, its card says so and offers **Update** (**Update all servers** with
-more than one). The panel sends its own binary over the pinned link when the node runs on the same system (so nodes
-that cannot reach GitHub, like relays in Iran, update too); otherwise the node downloads the panel's release from
-GitHub, checked against its published digest.
+Every night at 4 the panel brings itself and all its servers to the newest release ([UPDATES.md](UPDATES.md)). To have
+it at once, press **Update** on a node's card, or **Update now** above the cards for all of them. The panel sends its
+own binary over the pinned link when the node runs on the same system (so nodes that cannot reach GitHub, like relays
+in Iran, update too); otherwise the node downloads the panel's release from GitHub, or gets it from the panel where
+that fails. Either way the signed list of the release has to vouch for it.
 
 The node runs the new binary once to check that it works on that server and is the version asked for, swaps it in,
-and restarts (a few seconds). A node newer than the panel is never downgraded.
+and restarts (a few seconds). Where its configs do not answer again, the version before it comes back. A node newer
+than the panel is never downgraded.
 
 Nodes older than v1.18 cannot take updates from the panel yet: update them once on the server itself
 (`dunvex update`, then `systemctl restart dunvex`).
@@ -88,10 +90,10 @@ The panel looks up the newest Dunvex release every few hours (**Check for update
 says above the cards how many servers are behind, every server (this one included) carries **Not up to date** or
 **Up to date** beside its version, and the Servers item in the menu shows the count.
 
-**Update all servers** brings everything to the newest release: when this server is behind it updates first (a
-backup, the new binary, a restart), and once it is back and the other servers answer again it brings each of them to
-its new version by itself (the Logs page says how it went). When this server is already current it updates the others
-at once. A node that runs the panel's version while a newer release exists waits for the panel, and its card says so.
+**Update now** brings everything to the newest release: when this server is behind it updates first (a
+backup, the new binary, a restart), and once it works and the other servers answer again it brings each of them to
+its new version by itself (one line in the events says how it went). When this server is already current it updates the
+others at once. A node that runs the panel's version while a newer release exists waits for the panel, and its card says so.
 
 ## The clock
 

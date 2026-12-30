@@ -102,7 +102,7 @@ Role: **R** any admin (resellers see only their own users), **A** admin or owner
 | POST | `/migrate/import` | O | Bring the users of a read backup in: `{"id":"…","onClash":"link","answers":{"12":"rename"},"domains":true}` (`onClash`: `link`, `rename` or `skip`, for everybody in `asked`; `answers` says it for one of them, by their `user`; `domains` adds the old links' names with a certificate): all of them, or none; answers `created`, `linked`, `skipped`, `renamed` and `left` as it turned out. Their old links keep working |
 | DELETE | `/migrate/{id}` | O | Forget an import: its old links stop opening and the names kept only for them leave Domains. Whose links they were is remembered, so that the next backup of that panel finds the same people |
 | GET / POST | `/update` | O | Check for, or install, a new Dunvex version |
-| GET | `/versions` | A | Every server's version against the newest release (`?check=1` looks it up now) |
+| GET | `/versions` | A | Every server's version against the newest release (`?check=1` looks it up now); `night`: the next night brings what is behind up to date, `failed`: the newest one did not work on the panel's server |
 | POST | `/versions/update` | O | Update everything: this server first (it restarts, the others follow), else the others now |
 | POST | `/users/{id}/renew` | R | Renew a user with a plan: `{"planId":1}` |
 | GET / PUT | `/routing` | O | Blocking, the served countries' own sites (`domestic`, `clientDomestic`), how the servers look site names up (`names`) and WARP; the rest is in [ROUTING.md](ROUTING.md) and the filtering in [FILTERING.md](FILTERING.md) |

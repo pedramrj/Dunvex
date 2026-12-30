@@ -1,25 +1,114 @@
 # Updates that take themselves back
 
-Every way Dunvex updates itself keeps the binary it replaces and lets a bad version give way on its own:
+**Every night at 4 o'clock, in the owner's time zone, the panel brings itself and all its servers to the newest release.
+This is always on: there is no switch for it, neither in the panel nor in the settings of a server.** Filters change
+from one day to the next, and a server that stays on an old version stops getting through sooner or later. Whoever does
+not want to wait presses **Update now** on the Servers page. It does the same, at once.
 
-- **Checked before it switches.** The release's file must match its published SHA-256 (GitHub's digest, or the
-  release's own `.sha256`); a release without one is not installed. The panel's updater and a node's run the new
-  binary (`dunvex version`) beside the old one before swapping.
-- **The old binary stays** as `/usr/local/bin/dunvex.previous`, with a marker `dunvex.rollback`.
-- **Three starts to come up.** Each start of the new version counts in the marker; once it has run for 90 seconds
-  with its database open and its port listening, the marker goes. A version that crashes, cannot open its database or
-  cannot listen three times in a row puts `dunvex.previous` back and exits, and systemd starts the previous version.
-  The event log then says so ("a new version did not come up, so the previous one came back").
-- **One server first.** *Update everything* updates one node, waits up to three minutes for it to answer on the new
-  version, and only then the rest (three at a time). If the first does not come back, the others are not touched.
-- **Same cores for the same release.** The release build takes sing-box and amneziawg-go from `scripts/cores.lock`
-  (exact tags and the commits they must point at) and publishes `BUILD-MANIFEST.txt` with what it was built from.
+**v1.46.2 and older do not do this yet.** Their owner presses the update button one last time, and from then on it
+goes by itself.
 
-To go back by hand: `systemctl stop dunvex && cp /usr/local/bin/dunvex.previous /usr/local/bin/dunvex && systemctl start dunvex`.
+## What gets installed
+
+- **Only what Dunvex signed.** Every release has a list of its files with their SHA-256 (`RELEASE-LIST.txt`), signed
+  with a key that is on the maker's own computer and never on GitHub. The panel, the servers and the SSH menu have the
+  public key built in and install nothing that the list does not name. Somebody who got hold of the GitHub account
+  could still not hand them a program. GitHub's own SHA-256 of each file has to match as well.
+- **Never an older version** than the one that runs.
+- **A release can be taken back.** Without its signature a release does not exist for any server, so whoever has not
+  installed it yet will not.
+- **The same cores for the same release.** `scripts/cores.lock` names every core with its version and SHA-256, and an
+  update brings each server to them. `BUILD-MANIFEST.txt` says what a release was built from.
+
+## How it goes
+
+1. **Before.** As soon as the panel sees a new release it fetches it, checks it, runs it once beside the one in use and
+   has it get its cores ready. Nobody notices.
+2. **At four.** A backup, the new program and a restart. That takes a few seconds, and connections come back by
+   themselves. A backup, a restore or an import under way is waited for.
+3. **The new version proves itself.** It has three starts to come up. Then the database, the panel's port, the cores
+   and the configs that answered before have to answer again, within six minutes. Else the version before it comes back,
+   and with it the cores it ran with. No night tries that version on this server again: the next one is installed by
+   itself, and **Update now** still takes this one.
+4. **The other servers follow.** One of them goes first, alone. Once it has proved itself the others follow, three at a
+   time, and the relays inside a country go last, one after another. Where the first one fails, the others keep the
+   version they have. A server that cannot be reached gets the new version the next night.
+
+What is not done by seven o'clock waits for the next night, and so does a night the server was off. Nothing is made up
+by day.
+
+**Where GitHub is blocked** the panel goes through WARP, or one of its servers abroad fetches the files and passes them
+on. Whoever brings them, only the signature counts. The other servers get the program from the panel.
+
+## What you see of it
+
+The Servers page and the SSH menu name the newer version soon after it is out. Afterwards one line in the events and in
+the Telegram bot says what went where, or what failed and why.
+
+## By hand
+
+`dunvex update` and **Update Dunvex** in the SSH menu update the server they run on, also while the panel is down. The
+other servers follow the next night.
+
+To go back: `systemctl stop dunvex && cp /usr/local/bin/dunvex.previous /usr/local/bin/dunvex && systemctl start dunvex`.
+The next night brings the newest release again.
 
 ---
 
 # به‌روزرسانی‌ای که خودش برمی‌گردد
 
-هر به‌روزرسانی Dunvex نسخه قبلی را نگه می‌دارد. اگر نسخه تازه سه بار پشت سر هم بالا نیاید (کرش کند، دیتابیس را باز نکند یا پورت را نگیرد)، خودش نسخه قبلی را برمی‌گرداند؛ بدون SSH.
-فایل باید با چک‌سام منتشرشده بخواند، وگرنه نصب نمی‌شود. «به‌روزرسانی همه» اول یک سرور را به‌روز می‌کند و تا آن سالم برنگردد، بقیه را دست نمی‌زند.
+**پنل هر شب ساعت ۴ بامداد به وقت مالک، خودش و همه سرورهایش را به آخرین نسخه می‌رساند. این کار همیشه روشن است و نه در
+پنل و نه در تنظیمات سرور گزینه‌ای برای خاموش کردنش نیست.** فیلترینگ روز به روز عوض می‌شود و سروری که روی نسخه قدیمی بماند
+دیر یا زود از دسترس کاربرانش خارج می‌شود. اگر نمی‌خواهید تا شب صبر کنید، در صفحه سرورها دکمه **به‌روزرسانی اکنون** را بزنید.
+همان کار همان لحظه انجام می‌شود.
+
+**نسخه ۱٫۴۶٫۲ و قدیمی‌تر هنوز این کار را نمی‌کنند.** مالک آن‌ها برای آخرین بار دکمه به‌روزرسانی را می‌زند و از آن به بعد همه
+چیز خودکار است.
+
+## چه چیزی نصب می‌شود
+
+- **فقط چیزی که Dunvex امضا کرده است.** هر نسخه فهرستی از فایل‌هایش با SHA-256 هر کدام دارد (`RELEASE-LIST.txt`). این فهرست
+  با کلیدی امضا می‌شود که فقط روی کامپیوتر سازنده است و هیچ وقت به گیت‌هاب نمی‌رود. پنل، سرورها و منوی SSH کلید عمومی را در
+  خود دارند و چیزی را که در فهرست نیست نصب نمی‌کنند. کسی که به حساب گیت‌هاب دست پیدا کند هم نمی‌تواند برنامه‌ای به سرورها
+  بدهد. SHA-256 خود گیت‌هاب هم باید برای هر فایل بخواند.
+- **هیچ وقت نسخه‌ای قدیمی‌تر** از نسخه‌ای که کار می‌کند نصب نمی‌شود.
+- **پس گرفتن یک نسخه شدنی است.** نسخه بدون امضا برای هیچ سروری وجود ندارد، پس هر سروری که هنوز نصبش نکرده دیگر نصبش نمی‌کند.
+- **هر نسخه هسته‌های خودش را دارد.** `scripts/cores.lock` نسخه و SHA-256 هر هسته را مشخص می‌کند و به‌روزرسانی هر سرور را به
+  همان‌ها می‌رساند. `BUILD-MANIFEST.txt` می‌گوید هر نسخه از چه ساخته شده است.
+
+## روند کار
+
+1. **پیش از ساعت چهار.** پنل همین که نسخه تازه را ببیند آن را می‌گیرد، بررسی می‌کند، یک بار کنار نسخه فعلی اجرا می‌کند و
+   هسته‌هایش را آماده می‌کند. کسی متوجه نمی‌شود.
+2. **ساعت چهار.** یک پشتیبان گرفته می‌شود، برنامه عوض می‌شود و پنل دوباره راه می‌افتد. این کار چند ثانیه طول می‌کشد و
+   اتصال‌ها خودشان برمی‌گردند. اگر پشتیبان‌گیری، بازگردانی یا انتقال کاربران در جریان باشد، پنل صبر می‌کند تا تمام شود.
+3. **نسخه تازه خودش را ثابت می‌کند.** سه بار فرصت دارد بالا بیاید. بعد دیتابیس، پورت پنل، هسته‌ها و کانفیگ‌هایی که پیش از آن
+   جواب می‌دادند باید تا شش دقیقه دوباره جواب بدهند. اگر نشد، نسخه قبلی با هسته‌های خودش برمی‌گردد. شب‌های بعد آن نسخه روی این
+   سرور دوباره امتحان نمی‌شود. نسخه بعدی خودکار نصب می‌شود و دکمه **به‌روزرسانی اکنون** همین نسخه را هم نصب می‌کند.
+4. **سرورهای دیگر.** اول فقط یک سرور به‌روز می‌شود. وقتی خودش را ثابت کرد بقیه سه تا سه تا به‌روز می‌شوند و رله‌های داخل کشور آخر
+   از همه، یکی پس از دیگری. اگر سرور اول موفق نشود، بقیه روی همان نسخه‌ای که دارند می‌مانند. سروری که در دسترس نباشد شب بعد
+   به‌روز می‌شود.
+
+هر کاری که تا ساعت هفت تمام نشود به شب بعد می‌ماند. اگر سرور آن شب خاموش بوده باشد هم همین‌طور است. در روز چیزی جبران
+نمی‌شود.
+
+**جایی که گیت‌هاب بسته است** پنل از WARP می‌گذرد یا یکی از سرورهای خارج فایل‌ها را می‌گیرد و به پنل می‌دهد. فایل از هر راهی
+بیاید فقط امضا اعتبار دارد. سرورهای دیگر برنامه را از خود پنل می‌گیرند.
+
+## چه می‌بینید
+
+صفحه سرورها و منوی SSH کمی بعد از آمدن نسخه تازه نامش را نشان می‌دهند. بعد از کار هم یک خط در رویدادها و در ربات تلگرام می‌گوید
+کدام نسخه روی کدام سرورها نصب شد یا چه چیزی انجام نشد و چرا.
+
+## به‌روزرسانی دستی
+
+دستور `dunvex update` و گزینه **Update Dunvex** در منوی SSH همان سرور را به‌روز می‌کنند، حتی وقتی پنل خاموش است. سرورهای
+دیگر شب بعد به‌روز می‌شوند.
+
+برای برگشت به نسخه قبلی این دستور را روی سرور اجرا کنید:
+
+```bash
+systemctl stop dunvex && cp /usr/local/bin/dunvex.previous /usr/local/bin/dunvex && systemctl start dunvex
+```
+
+شب بعد دوباره آخرین نسخه نصب می‌شود.
