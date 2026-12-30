@@ -156,11 +156,14 @@ type nodeUpdateResult struct {
 	bad  bool      // the new version was there, or may have been, and did not prove itself
 	back *wentBack // and the one before it is back
 	kept bool      // nobody tried it there, because it failed on another server
+	left bool      // there was no time left for it
 	open bool      // it has the new version, and this panel stopped before it was proved
 }
 
 // never: the version did not get there. That says nothing about the version.
-func (r *nodeUpdateResult) never() bool { return r.Error != "" && !r.bad && !r.kept && !r.open }
+func (r *nodeUpdateResult) never() bool {
+	return r.Error != "" && !r.bad && !r.kept && !r.left && !r.open
+}
 
 // oneLasts is the most that one server takes: a slow upload, its cores, and the
 // time to prove itself on both sides.
@@ -196,6 +199,7 @@ func (s *Server) updateOne(ctx context.Context, n *store.Node) nodeUpdateResult 
 		var err error
 		res.Version, err = c.Update(ctx, bin, sum, s.Version, list)
 		res.Error, res.lost = "", errors.Is(err, node.ErrLost)
+		res.left = errors.Is(err, node.ErrLate) || errors.Is(err, node.ErrNotSent) && ctx.Err() != nil
 		for _, broke := range []error{node.ErrNotSent, node.ErrLost} {
 			if errors.Is(err, broke) { // the rest of it, with ports that are others each time, tells the reader nothing
 				log.Printf("update: %s: %v", n.Name, err)
@@ -254,7 +258,7 @@ func (s *Server) updateNodeVersion(w http.ResponseWriter, r *http.Request) {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), oneLasts)
 		defer cancel()
-		res := s.updateAndProve(ctx, n, func(r nodeUpdateResult) { took <- r })
+		res := s.updateAndProve(ctx, ctx, n, func(r nodeUpdateResult) { took <- r })
 		s.report(who, false, []nodeUpdateResult{res}, nil)
 	}()
 	res := <-took

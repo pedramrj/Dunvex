@@ -22,6 +22,7 @@ var updateParts = []struct {
 	{regexp.MustCompile(`(?s)^Dunvex (\S+) did not work on (.+?), so (\S+) is back: (.+)$`), "up_back", 2, false},
 	{regexp.MustCompile(`(?s)^the update of (.+?) failed: (.+)$`), "up_failed", 1, false},
 	{regexp.MustCompile(`(?s)^so it was not sent to (.+)$`), "up_kept", 1, true},
+	{regexp.MustCompile(`(?s)^left for the next night: (.+)$`), "up_left", 1, true},
 	{regexp.MustCompile(`(?s)^not in reach: (.+)$`), "up_away", 1, true},
 }
 
@@ -121,7 +122,7 @@ func updateText(lang, line string) (html string, quiet bool) {
 	}
 	for _, s := range parts {
 		text, said := part(s)
-		quiet = quiet && (text == "up_on" || text == "up_away")
+		quiet = quiet && (text == "up_on" || text == "up_left" || text == "up_away")
 		out = append(out, said)
 	}
 	return strings.Join(out, "\n"), quiet

@@ -673,13 +673,82 @@ func TestOthersFollowThePanel(t *testing.T) {
 	if follow(nightly); len(n.updated) != 0 {
 		t.Errorf("by day: %v", n.updated)
 	}
+	if s := n.said("update"); !strings.Contains(s, "is on this server; left for the next night: Frankfurt, Helsinki, Tehran, Shiraz; not in reach: Vienna") {
+		t.Errorf("said: %s", s)
+	}
 	if follow("boss"); len(n.updated) != 4 {
 		t.Errorf("after the button: %v", n.updated)
+	}
+
+	n, all := servers(t) // it strikes seven while the first of them proves itself
+	n.at = time.Date(2026, 12, 30, 6, 55, 45, 0, i18n.Location("Asia/Tehran"))
+	all["Frankfurt"].proves = 30
+	if follow(nightly); strings.Join(n.updated, " ") != "Frankfurt" {
+		t.Errorf("after seven it was sent to %v", n.updated)
+	}
+	if s := n.said("update"); !strings.Contains(s, "is on this server, Frankfurt; left for the next night: Helsinki, Tehran, Shiraz; not in reach: Vienna") {
+		t.Errorf("said: %s", s)
 	}
 
 	n, _ = servers(t) // the button of a version before v1.47 leaves nobody's name
 	if follow(""); len(n.updated) != 4 || !strings.HasPrefix(n.said("update"), "Dunvex v1.48.0 is on this server, ") {
 		t.Errorf("after the button of an older version: %v, said: %s", n.updated, n.said("update"))
+	}
+}
+
+// What is not done by seven on the owner's clock waits for the next night, and
+// is named: this server's own change, however long it took to get there, and
+// that of the others.
+func TestTheNightEndsAtSeven(t *testing.T) {
+	n := newNight(t)
+	n.out(t, "v1.48.0", "")
+	n.until(3, 59)
+	n.restoring.Add(1)
+	wait := n.roll.wait
+	n.roll.wait = func(ctx context.Context, d time.Duration) bool {
+		if n.restoring.Swap(0) != 0 { // the machine was paused, and it is day when it goes on
+			n.at = n.at.Add(4 * time.Hour)
+		}
+		return wait(ctx, d)
+	}
+	n.until(4, 0)
+	if s := n.said("update"); n.restarts.Load() != 0 || coretest.Version(n.exe) != "v1.47.0" || s != "nightly update: left for the next night: this server\n" {
+		t.Errorf("at %s: %d restarts, the program is %s, and it said: %s", n.at.Format("15:04"), n.restarts.Load(), coretest.Version(n.exe), s)
+	}
+	n.until(4, 0)
+	if n.restarts.Load() != 1 || coretest.Version(n.exe) != "v1.48.0" {
+		t.Errorf("the next night: %d restarts, the program is %s", n.restarts.Load(), coretest.Version(n.exe))
+	}
+
+	n, all := servers(t)
+	var passed atomic.Bool
+	after := n.roll.wait
+	n.roll.wait = func(ctx context.Context, d time.Duration) bool {
+		if all["Frankfurt"].runs() == "v1.48.0" && !passed.Swap(true) { // it took so long to get there
+			n.at = n.at.Add(3 * time.Hour)
+		}
+		return after(ctx, d)
+	}
+	n.until(4, 0)
+	if got := strings.Join(n.updated, " "); got != "Frankfurt" {
+		t.Errorf("by day it was sent to %s", got)
+	}
+	if s := n.said("update"); s != "nightly update: Dunvex v1.48.0 is on Frankfurt; left for the next night: Helsinki, Tehran, Shiraz; not in reach: Vienna\n" {
+		t.Errorf("said: %s", s)
+	}
+	n.until(4, 0)
+	if got := strings.Join(n.updated, " "); got != "Frankfurt Helsinki Tehran Shiraz" {
+		t.Errorf("the next night: %s", got)
+	}
+
+	n, all = servers(t) // a server that was not done in time stays as it is, and says so
+	all["Frankfurt"].refuses, all["Frankfurt"].once = node.ErrLate.Error(), true
+	n.until(4, 0)
+	if s := n.said("update"); s != "nightly update: Dunvex v1.48.0 is on Helsinki, Tehran, Shiraz; left for the next night: Frankfurt; not in reach: Vienna\n" {
+		t.Errorf("said: %s", s)
+	}
+	if n.until(4, 0); all["Frankfurt"].runs() != "v1.48.0" {
+		t.Errorf("the next night Frankfurt runs %s", all["Frankfurt"].runs())
 	}
 }
 

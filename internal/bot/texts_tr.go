@@ -179,6 +179,7 @@ func init() {
 		"up_back":        "{1} sürümü {2} üzerinde çalışmadı, {3} geri geldi: {4}",
 		"up_failed":      "{1} güncellenemedi: {2}",
 		"up_kept":        "Bu yüzden şunlara gönderilmedi: {1}",
+		"up_left":        "Sonraki geceye kaldı: {1}",
 		"up_away":        "Ulaşılamadı: {1}",
 		"up_here":        "bu sunucu",
 		"why_gone":       "yeni sürümle geri gelmedi",

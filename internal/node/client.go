@@ -173,8 +173,14 @@ func (c *Client) Update(ctx context.Context, bin []byte, sum, version string, l 
 	}
 	req.Body = body
 	// a large upload to a slow server, which then fetches the new version's
-	// cores: much longer than the usual calls
+	// cores: much longer than the usual calls. The server has to be done while
+	// somebody still listens, and before the night is over.
 	hc := &http.Client{Transport: c.hc.Transport, Timeout: 45 * time.Minute}
+	within := hc.Timeout
+	if end, ok := ctx.Deadline(); ok {
+		within = min(within, time.Until(end))
+	}
+	req.Header.Set("X-Dunvex-Within", strconv.Itoa(int((within - time.Minute).Seconds())))
 	res, err := hc.Do(req)
 	switch {
 	case err != nil && body.sent.Load():
@@ -189,10 +195,13 @@ func (c *Client) Update(ctx context.Context, bin []byte, sum, version string, l 
 	}
 	json.NewDecoder(io.LimitReader(res.Body, 1<<20)).Decode(&out)
 	if res.StatusCode != http.StatusOK {
-		if out.Error != "" {
-			return "", fmt.Errorf("%s", out.Error)
+		switch out.Error {
+		case "":
+			return "", fmt.Errorf("node answered %s", res.Status)
+		case ErrLate.Error():
+			return "", ErrLate
 		}
-		return "", fmt.Errorf("node answered %s", res.Status)
+		return "", errors.New(out.Error)
 	}
 	return out.Version, nil
 }

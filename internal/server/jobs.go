@@ -74,7 +74,7 @@ func (s *Server) JobList(tick func()) ([]jobs.Periodic, []jobs.Task) {
 			if err := selfupdate.Unproved(); err != nil {
 				return err
 			}
-			res := s.updateAndProve(ctx, n, nil)
+			res := s.updateAndProve(ctx, ctx, n, nil)
 			if res.never() || res.open {
 				return errors.New(res.Error) // tried again
 			}

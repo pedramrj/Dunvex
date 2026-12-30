@@ -239,15 +239,16 @@ func (s *Server) WentBack(b *selfupdate.Back) {
 // ---------------------------------------------------------------- another server
 
 // updateAndProve updates another server and waits until it works again as it
-// did before. If it does not, the version before comes back there. took hears
-// before that whether the server has the program (nil: nobody asks).
-func (s *Server) updateAndProve(ctx context.Context, n *store.Node, took func(nodeUpdateResult)) nodeUpdateResult {
+// did before. If it does not, the version before comes back there. The change
+// has to come in time; the proof takes as long as it takes. took hears before
+// that whether the server has the program (nil: nobody asks).
+func (s *Server) updateAndProve(ctx, inTime context.Context, n *store.Node, took func(nodeUpdateResult)) nodeUpdateResult {
 	before := s.answeringNow(ctx, n)
 	var was selfupdate.Back
 	if v := s.viewNode(n, nil); v.Status != nil && v.Status.Back != nil {
 		was = *v.Status.Back
 	}
-	res := s.updateOne(ctx, n)
+	res := s.updateOne(inTime, n)
 	never := res.Error != "" && !res.lost
 	if !never {
 		res.Error = "" // an answer that got lost: whether it took the version shows now

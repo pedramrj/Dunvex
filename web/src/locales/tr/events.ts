@@ -39,6 +39,7 @@ export default {
   evUpBack: "{1} sürümü {2} üzerinde çalışmadı, {3} geri geldi: {4}",
   evUpFailed: "{1} güncellenemedi: {2}",
   evUpKept: "bu yüzden şunlara gönderilmedi: {1}",
+  evUpLeft: "sonraki geceye kaldı: {1}",
   evUpAway: "ulaşılamadı: {1}",
   evUpHere: "bu sunucu",
   evCoreBack: "yeni {1} burada çalışmadı, önceki sürüm geri geldi: {2}",

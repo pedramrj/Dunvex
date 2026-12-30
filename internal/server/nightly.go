@@ -9,6 +9,7 @@ package server
 import (
 	"cmp"
 	"context"
+	"errors"
 	"log"
 	"time"
 
@@ -20,12 +21,17 @@ import (
 )
 
 const (
-	nightly    = "nightly update" // who it is in the events
-	nightAt    = 4                // o'clock
-	nightLasts = 3 * time.Hour    // what is not done by then waits for the next night
+	nightly  = "nightly update" // who it is in the events
+	nightAt  = 4                // o'clock
+	nightEnd = 7                // what is not done by then waits for the next night
+
+	buttonLasts = 3 * time.Hour // the same after the button
 
 	nightSaidSetting = "update_said" // the night's last line, so that no night repeats it
 )
+
+// errNightOver: seven struck before this server was ready to change.
+var errNightOver = errors.New("the night is over")
 
 // ownerZone is the time zone the owner chose, else that of the country the
 // panel serves.
@@ -51,12 +57,22 @@ func struckFour(last, now time.Time, loc *time.Location) bool {
 	return !now.Before(nextFour(last, loc)) && now.Sub(last) <= 10*time.Minute
 }
 
-// isNight says whether what began at four may go on.
-func (s *Server) isNight() bool {
-	loc := s.ownerZone()
-	now := s.clock().In(loc)
-	at := time.Date(now.Year(), now.Month(), now.Day(), nightAt, 0, 0, 0, loc)
-	return !now.Before(at) && now.Sub(at) < nightLasts
+// inTime is the time that an update has: at night until seven on the owner's
+// clock.
+func (s *Server) inTime(ctx context.Context, who string) (context.Context, context.CancelFunc) {
+	if who != nightly {
+		return context.WithTimeout(ctx, buttonLasts)
+	}
+	now := s.clock().In(s.ownerZone())
+	end := time.Date(now.Year(), now.Month(), now.Day(), nightEnd, 0, 0, 0, now.Location())
+	return context.WithTimeout(ctx, end.Sub(now))
+}
+
+// goesOn says whether an update may still change a server: at night only while
+// it is night. A machine that was paused finds that out from the clock alone.
+func (s *Server) goesOn(ctx context.Context, who string) bool {
+	hour := s.clock().In(s.ownerZone()).Hour()
+	return ctx.Err() == nil && (who != nightly || hour >= nightAt && hour < nightEnd)
 }
 
 // RunNightly watches the clock until stop closes.
@@ -86,8 +102,6 @@ func (s *Server) tick(ctx context.Context, last time.Time) time.Time {
 }
 
 func (s *Server) night(ctx context.Context) {
-	ctx, cancel := context.WithTimeout(ctx, nightLasts)
-	defer cancel()
 	res, err := s.rollOut(ctx, nightly)
 	switch {
 	case err != nil: // somebody is at it with the button

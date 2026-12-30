@@ -225,21 +225,26 @@ func (r *Update) prepare(exe string) (map[string]string, error) {
 	if err := r.fetch(exe); err != nil {
 		return nil, err
 	}
-	return ReadyBy(nextTo(exe))
+	return ReadyBy(context.Background(), nextTo(exe))
 }
 
 // ReadyBy has a program that waits to take over get its own cores ready: it
-// knows best which ones belong to it (MakeReady). It opens no database.
-func ReadyBy(program string) (left map[string]string, err error) {
-	ctx, cancel := context.WithTimeout(context.Background(), time.Hour)
+// knows best which ones belong to it (MakeReady). It opens no database. When it
+// runs out of time, it starts with those that are here.
+func ReadyBy(ctx context.Context, program string) (left map[string]string, err error) {
+	ctx, cancel := context.WithTimeout(ctx, time.Hour)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, program, "--home", Home, "core", "prepare")
+	cmd.WaitDelay = 10 * time.Second
 	lent, stop := lend()
 	defer stop()
 	if lent != "" {
 		cmd.Env = append(os.Environ(), lentWays+"="+lent)
 	}
 	out, err := cmd.CombinedOutput()
+	if ctx.Err() != nil { // what came so far lies ready the next time
+		return map[string]string{"set of cores": "there was no time left for others"}, nil
+	}
 	if err != nil {
 		if !release.IsRelease(Running) {
 			return nil, nil // a development build may go to a version that does not know this yet

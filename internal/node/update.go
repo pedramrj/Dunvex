@@ -1,6 +1,7 @@
 package node
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
@@ -12,6 +13,7 @@ import (
 	"net/http"
 	"os"
 	"runtime"
+	"strconv"
 	"strings"
 	"time"
 
@@ -21,14 +23,23 @@ import (
 	"github.com/pedramrj/dunvex/internal/selfupdate"
 )
 
+// ErrLate: the time that the panel gave for an update was over before the
+// change, so this server stays as it is.
+var ErrLate = errors.New("there was no time left for the change")
+
 // MaxBinary caps an uploaded Dunvex binary.
 const MaxBinary = 200 << 20
 
 // update replaces this node's Dunvex with the panel's: either the binary the
 // panel sends (when it runs on the same system), or the release the panel
 // names, from GitHub. The node checks that it is a signed release (genuine),
-// that it runs and is the version asked for, swaps it in, and restarts.
+// that it runs and is the version asked for, swaps it in, and restarts. The
+// panel says how many seconds there are for that; one from before v1.47 does not.
 func (a *Agent) update(w http.ResponseWriter, r *http.Request) {
+	var end time.Time
+	if within, err := strconv.Atoi(r.Header.Get("X-Dunvex-Within")); err == nil {
+		end = time.Now().Round(0).Add(time.Duration(within) * time.Second) // on the clock on the wall
+	}
 	a.upd.Lock()
 	defer a.upd.Unlock()
 	if err := selfupdate.Unproved(); err != nil {
@@ -87,7 +98,7 @@ func (a *Agent) update(w http.ResponseWriter, r *http.Request) {
 		reply(w, http.StatusUnprocessableEntity, map[string]string{"error": err.Error()})
 		return
 	}
-	got, err := a.install(data, want)
+	got, err := a.install(data, want, end)
 	if err != nil {
 		reply(w, http.StatusUnprocessableEntity, map[string]string{"error": err.Error()})
 		return
@@ -118,8 +129,9 @@ func (a *Agent) genuine(l *release.List, want string, bin []byte) error {
 	return l.Check(release.Program(runtime.GOOS, runtime.GOARCH), bin)
 }
 
-// install writes the binary next to the running one, checks it and swaps it in.
-func (a *Agent) install(data []byte, want string) (string, error) {
+// install writes the binary next to the running one, checks it and swaps it in
+// before the end (zero: whenever it is ready).
+func (a *Agent) install(data []byte, want string, end time.Time) (string, error) {
 	exe := a.Executable
 	if exe == "" {
 		p, err := selfupdate.Exe()
@@ -141,11 +153,19 @@ func (a *Agent) install(data []byte, want string) (string, error) {
 		err = fmt.Errorf("the new binary is %s, not %s", got, want)
 	}
 	if err == nil && a.CheckBinary == nil { // the new version gets its own cores ready while this one goes on
+		ctx, cancel := context.Background(), func() {}
+		if !end.IsZero() {
+			ctx, cancel = context.WithDeadline(ctx, end.Add(-time.Minute))
+		}
 		var left map[string]string
-		left, err = coremgr.ReadyBy(tmp)
+		left, err = coremgr.ReadyBy(ctx, tmp)
+		cancel()
 		for name, why := range left {
 			log.Printf("node: %s starts with the %s that is here: %s", got, name, why)
 		}
+	}
+	if err == nil && !end.IsZero() && !time.Now().Round(0).Before(end) {
+		err = ErrLate
 	}
 	if err != nil {
 		os.Remove(tmp)

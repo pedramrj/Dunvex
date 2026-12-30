@@ -39,6 +39,7 @@ export default {
   evUpBack: "{1} 在{2}上无法正常工作，已恢复 {3}：{4}",
   evUpFailed: "{1} 更新失败：{2}",
   evUpKept: "因此没有发送到{1}",
+  evUpLeft: "留到下一晚更新：{1}",
   evUpAway: "无法连接：{1}",
   evUpHere: "本服务器",
   evCoreBack: "新版 {1} 在这里无法运行，已恢复旧版：{2}",

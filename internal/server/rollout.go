@@ -91,24 +91,30 @@ func (s *Server) rollOut(ctx context.Context, who string) (rolled, error) {
 		return rolled{}, errUpdating
 	}
 	defer s.roll.mu.Unlock()
+	inTime, cancel := s.inTime(ctx, who)
+	defer cancel()
 	for err := selfupdate.Unproved(); err != nil; err = selfupdate.Unproved() { // the night waits, the button says so
-		if who != nightly || !s.pause(ctx, 10*time.Second) {
+		if who != nightly || !s.pause(inTime, 10*time.Second) {
 			return rolled{}, errOnTrial{err}
 		}
 	}
-	up, err := s.newer(ctx, who)
+	up, err := s.newer(inTime, who)
 	if up != nil {
-		if err = s.updateThis(ctx, up, who); err == nil {
+		if err = s.updateThis(inTime, up, who); err == nil {
 			return rolled{Version: up.Version}, nil
 		}
-		err = fmt.Errorf("Dunvex %s was not installed: %w", up.Version, err)
+		if !errors.Is(err, errNightOver) {
+			err = fmt.Errorf("Dunvex %s was not installed: %w", up.Version, err)
+		}
 	}
 	if err != nil && who != nightly {
 		s.report(who, false, nil, err)
 		return rolled{}, err
 	}
 	// this server stays as it is, and the others can still come to its version
-	s.missingCores()
+	if s.goesOn(inTime, who) {
+		s.missingCores()
+	}
 	res := s.updateBehind(ctx, who)
 	s.report(who, false, res, err)
 	return rolled{Results: res}, nil
@@ -168,6 +174,9 @@ func (s *Server) updateThis(ctx context.Context, up *coremgr.Update, who string)
 		if now, err := coremgr.Newest(); err == nil && now.Version != up.Version || errors.Is(err, release.ErrUnsigned) {
 			return errors.New("it is not offered any more")
 		}
+	}
+	if !s.goesOn(ctx, who) { // it lies ready for the next night
+		return errNightOver
 	}
 	if err := up.Swap(); err != nil {
 		return err
@@ -231,9 +240,7 @@ func (s *Server) missingCores() {
 // others follow once it is back), else the others now. It goes on when the
 // page is closed.
 func (s *Server) updateEverything(w http.ResponseWriter, r *http.Request) {
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), nightLasts)
-	defer cancel()
-	res, err := s.rollOut(ctx, adminOf(r).Username)
+	res, err := s.rollOut(context.WithoutCancel(r.Context()), adminOf(r).Username)
 	switch {
 	case errors.Is(err, errUpdating), errors.As(err, new(errOnTrial)):
 		fail(w, 409, err.Error())
@@ -259,8 +266,9 @@ const canaryWait = selfupdate.ProveWithin + 3*time.Minute
 // which has proved itself there. One that went back says why; what it said
 // before this update (was) is no answer.
 func (s *Server) waitBack(ctx context.Context, n *store.Node, was selfupdate.Back) error {
-	for until := s.clock().Add(canaryWait); s.clock().Before(until); {
-		if !s.pause(ctx, 5*time.Second) {
+	const look = 5 * time.Second
+	for waited := time.Duration(0); waited < canaryWait; waited += look { // the clock may jump, and that is no wait
+		if !s.pause(ctx, look) {
 			return errors.New("the update was stopped")
 		}
 		cur, err := s.St.NodeByID(n.ID)
@@ -284,8 +292,11 @@ func (s *Server) waitBack(ctx context.Context, n *store.Node, was selfupdate.Bac
 // itself there. The relays go last, one after another: they are the way in for
 // the people inside a country. Where the version did not prove itself, it ends.
 // A server that it never got to says nothing about it: the next one is the
-// first then.
+// first then. When its time is up, nothing more is sent, and what is under way
+// still proves itself.
 func (s *Server) updateBehind(ctx context.Context, who string) []nodeUpdateResult {
+	inTime, cancel := s.inTime(ctx, who)
+	defer cancel()
 	out := []nodeUpdateResult{}
 	var due, relays []*store.Node
 	failed := failedUpdates(s.St)
@@ -315,8 +326,11 @@ func (s *Server) updateBehind(ctx context.Context, who string) []nodeUpdateResul
 
 	var mu sync.Mutex
 	send := func(n *store.Node) nodeUpdateResult {
-		res := s.updateAndProve(ctx, n, nil)
-		s.late(n.ID, !res.never())
+		res := nodeUpdateResult{ID: n.ID, Name: n.Name, Error: "left for the next night", left: true}
+		if s.goesOn(inTime, who) {
+			res = s.updateAndProve(ctx, inTime, n, nil)
+			s.late(n.ID, !res.never() && !res.left)
+		}
 		if res.never() && who != nightly && !n.IsRelay() && s.Jobs != nil { // tried again soon; the night has its next night
 			s.Jobs.Enqueue(context.Background(), "node.update", nodeUpdateJob{Node: n.ID, Who: who})
 		}
@@ -370,9 +384,7 @@ func (s *Server) updateAllNodes(w http.ResponseWriter, r *http.Request) {
 		fail(w, 409, err.Error())
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), nightLasts)
-	defer cancel()
-	res := s.updateBehind(ctx, adminOf(r).Username)
+	res := s.updateBehind(context.WithoutCancel(r.Context()), adminOf(r).Username)
 	s.report(adminOf(r).Username, false, res, nil)
 	writeJSON(w, 200, map[string]any{"results": res})
 }
@@ -390,7 +402,7 @@ func (s *Server) finishUpdate(stop <-chan struct{}) {
 		done() // the update did not land, or it went back; nothing to follow up
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), nightLasts)
+	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	go func() {
 		select {
@@ -402,7 +414,7 @@ func (s *Server) finishUpdate(stop <-chan struct{}) {
 	who := s.St.GetSetting(updateBySetting, "")
 	s.roll.mu.Lock()
 	defer s.roll.mu.Unlock()
-	for selfupdate.Pending() != nil {
+	for selfupdate.Unproved() != nil {
 		if !s.pause(ctx, 5*time.Second) {
 			return
 		}
@@ -424,11 +436,6 @@ func (s *Server) finishUpdate(stop <-chan struct{}) {
 			break
 		}
 	}
-	if who == nightly && !s.isNight() { // it was off meanwhile: the rest comes the next night, never by day
-		s.report(who, true, nil, nil)
-		done()
-		return
-	}
 	res := s.updateBehind(ctx, who)
 	if ctx.Err() != nil {
 		return // this server stops in the middle: the rest follows after its next start
@@ -442,9 +449,12 @@ func (s *Server) finishUpdate(stop <-chan struct{}) {
 // panel's page (web/src/lib/updates.ts) and the bot (internal/bot/updates.go)
 // know its parts, and say them in the reader's language.
 func (s *Server) report(who string, here bool, res []nodeUpdateResult, err error) {
-	var on, bad, kept, away, say []string
+	var on, bad, kept, left, away, say []string
 	if here {
 		on = append(on, "this server")
+	}
+	if errors.Is(err, errNightOver) {
+		left, err = append(left, "this server"), nil
 	}
 	for _, r := range res {
 		switch {
@@ -452,6 +462,8 @@ func (s *Server) report(who string, here bool, res []nodeUpdateResult, err error
 			on = append(on, r.Name)
 		case r.kept:
 			kept = append(kept, r.Name)
+		case r.left:
+			left = append(left, r.Name)
 		case r.back != nil:
 			bad = append(bad, fmt.Sprintf(didNotWorkLine, s.Version, r.Name, r.back.to, r.back.why))
 		default:
@@ -475,6 +487,9 @@ func (s *Server) report(who string, here bool, res []nodeUpdateResult, err error
 	say = append(say, bad...)
 	if len(kept) > 0 {
 		say = append(say, "so it was not sent to "+strings.Join(kept, ", "))
+	}
+	if len(left) > 0 {
+		say = append(say, "left for the next night: "+strings.Join(left, ", "))
 	}
 	if len(away) > 0 {
 		say = append(say, "not in reach: "+strings.Join(away, ", "))

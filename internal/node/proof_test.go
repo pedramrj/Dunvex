@@ -25,7 +25,7 @@ func updated(t *testing.T) (a *Agent, tok Token, exe string, restarts *atomic.In
 	t.Cleanup(func() { coremgr.Running, selfupdate.Program = was, "" })
 	a, tok, _ = startNode(t)
 	a.Version = "v1.47.0"
-	if _, err := a.install(coretest.Program(t, "v1.48.0", ""), "v1.48.0"); err != nil {
+	if _, err := a.install(coretest.Program(t, "v1.48.0", ""), "v1.48.0", time.Time{}); err != nil {
 		t.Fatal(err)
 	}
 	restarts = &atomic.Int32{}

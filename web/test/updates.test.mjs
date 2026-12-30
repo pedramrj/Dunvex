@@ -24,6 +24,12 @@ test("what failed, and why", () => {
     ["nightly update", ["evUpNot", "v1.48.0", "an import is under way"], ["evUpOn", "v1.47.0", ["Frankfurt"]]]);
 });
 
+test("what a night did not get to", () => {
+  assert.deepEqual(said("nightly update: Dunvex v1.48.0 is on Frankfurt; left for the next night: Helsinki, Tehran; not in reach: Vienna"),
+    ["nightly update", ["evUpOn", "v1.48.0", ["Frankfurt"]], ["evUpLeft", ["Helsinki", "Tehran"]], ["evUpAway", ["Vienna"]]]);
+  assert.deepEqual(said("nightly update: left for the next night: this server"), ["nightly update", ["evUpLeft", ["this server"]]]);
+});
+
 test("a reason keeps its own semicolons", () => {
   assert.deepEqual(said("nightly update: Dunvex v1.48.0 did not work on Frankfurt, so v1.47.0 is back: no answer any more from Reality; Hysteria2; and 2 more; so it was not sent to Helsinki"),
     ["nightly update", ["evUpBack", "v1.48.0", ["Frankfurt"], "v1.47.0", "no answer any more from Reality; Hysteria2; and 2 more"], ["evUpKept", ["Helsinki"]]]);

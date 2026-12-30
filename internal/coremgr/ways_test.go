@@ -1,6 +1,7 @@
 package coremgr
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -215,7 +216,7 @@ func TestTheNewVersionBorrowsTheWays(t *testing.T) {
 	given := filepath.Join(folder(t), "given")
 	t.Setenv("DUNVEX_TEST_GIVEN", given)
 	t.Setenv("DUNVEX_TEST_BORROWS", p.url())
-	if _, err := ReadyBy(nextTo(exe)); err != nil {
+	if _, err := ReadyBy(context.Background(), nextTo(exe)); err != nil {
 		t.Fatal(err)
 	}
 	if got := read(t, given); !strings.Contains(got, "WARP: 502 Bad Gateway, Frankfurt: a core") {
