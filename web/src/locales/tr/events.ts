@@ -32,6 +32,7 @@ export default {
   ev2faOff: "{1} iki adımlı girişi kapattı",
   evKicked: "{1} erişimini kaybettikten sonra hâlâ bağlıydı; bağlantısını kesmek için Xray yeniden başlatıldı",
   evPortBusy: "{1}: {2} portu meşgul, o protokol duraklatıldı",
+  evNoAddress: "bu sunucunun genel adresi bilinmiyor: onu bildiren hizmetler buradan yanıt vermiyor. Bağlantıların ona ihtiyacı var: Ayarlar'da “Sunucu adresi” altında girin",
   evUpdated: "{1}, {2} sürümüne güncellendi",
   evUpNight: "gece güncellemesi",
   evUpOn: "{1} sürümü kuruldu: {2}",

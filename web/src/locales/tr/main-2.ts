@@ -238,7 +238,7 @@ export default {
   brutalReady: "Brutal modülü sunucuda hazır.",
   brutalNotLinux: "TCP Brutal yalnızca Linux sunucuda çalışır; o zamana kadar hiçbir yapılandırmaya girmez.",
   brutalNoModule: "tcp-brutal modülü bu sunucuda kurulu değil; kurulana kadar Brutal hiçbir yapılandırmaya girmez. Sunucuda bunu çalıştırın, sonra yeniden kaydedin:",
-  muxNote: "Xray uygulamaları (v2rayNG, v2rayN, Streisand) onu Xray JSON aboneliğinde alır: Vision'sız VLESS, VMess, Trojan ve Shadowsocks için; TCP, WebSocket, HTTPUpgrade ve mKCP üzerinden. sing-box uygulamaları, Clash ve Hiddify onu bu sunucunun sing-box protokollerinde (evrensel VLESS Reality ve ShadowTLS) alır; bunların sunucuları da onu açar. Diğerleri eskisi gibi bağlanır.",
+  muxNote: "Xray uygulamaları (v2rayNG, v2rayN, Streisand) onu Xray JSON aboneliğinde alır: Vision'sız VLESS ve VMess için; TCP, WebSocket, HTTPUpgrade ve mKCP üzerinden. sing-box uygulamaları, Clash ve Hiddify onu bu sunucunun sing-box protokollerinde (evrensel VLESS Reality ve ShadowTLS) alır; bunların sunucuları da onu açar. Diğerleri eskisi gibi bağlanır.",
   noiseTitle: "WireGuard gürültüsü",
   noiseSub: "El sıkışmadan önce çöp paketler",
   noiseHelp: "WireGuard'ın ilk paketinden önce uygulama birkaç rastgele UDP paketi gönderir; böylece bir WireGuard tünelinin başını tanıyan bir filtre önce çöp görür. Sunucu onları atar ve hiçbir şeye ihtiyacı yoktur.",
