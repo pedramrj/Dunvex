@@ -23,13 +23,14 @@ jobs:
         with:
           # a manual run builds the tag it names, not the branch it was started from
           ref: ${{ github.event.inputs.tag || github.ref }}
+      - id: tools # the exact Go and Node, the same for every build of a release
+        run: grep -E '^(GO|NODE)_VERSION=' scripts/tools.lock >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: ${{ steps.tools.outputs.NODE_VERSION }}
       - uses: actions/setup-go@v5
         with:
-          go-version: "1.26"
-          check-latest: true # the newest patch of Go 1.26, with its security fixes
+          go-version: ${{ steps.tools.outputs.GO_VERSION }}
       - name: Build
         env:
           VERSION: ${{ github.event.inputs.tag || github.ref_name }}

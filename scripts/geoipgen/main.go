@@ -27,6 +27,7 @@ import (
 
 func main() {
 	in := flag.String("in", "", "a local dbip-country-lite-YYYY-MM.csv(.gz); downloaded when empty")
+	of := flag.String("month", "", "the month of the file to download, like 2026-11; the newest when empty")
 	out := flag.String("out", "geoip-country.bin.gz", "output file")
 	flag.Parse()
 
@@ -41,7 +42,7 @@ func main() {
 		r = f
 		month = strings.TrimSuffix(strings.TrimSuffix(strings.TrimPrefix(baseName(*in), "dbip-country-lite-"), ".gz"), ".csv")
 	} else {
-		body, m, err := fetch()
+		body, m, err := fetch(*of)
 		if err != nil {
 			log.Fatal(err)
 		}
@@ -74,12 +75,16 @@ func baseName(p string) string {
 	return p
 }
 
-// fetch downloads this month's file, or last month's early in a month.
-func fetch() (io.ReadCloser, string, error) {
+// fetch downloads the file of a month. Without one it takes this month's, or
+// last month's early in a month.
+func fetch(month string) (io.ReadCloser, string, error) {
 	now := time.Now().UTC()
+	months := []string{month}
+	if month == "" {
+		months = []string{now.Format("2006-01"), now.AddDate(0, -1, 0).Format("2006-01")}
+	}
 	var errs []string
-	for _, t := range []time.Time{now, now.AddDate(0, -1, 0)} {
-		m := t.Format("2006-01")
+	for _, m := range months {
 		url := "https://download.db-ip.com/free/dbip-country-lite-" + m + ".csv.gz"
 		res, err := (&http.Client{Timeout: 5 * time.Minute}).Get(url)
 		if err != nil {

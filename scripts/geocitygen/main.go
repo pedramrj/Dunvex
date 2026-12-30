@@ -30,11 +30,12 @@ import (
 func main() {
 	city := flag.String("city", "", "a local dbip-city-lite-YYYY-MM.csv(.gz); downloaded when empty")
 	asn := flag.String("asn", "", "a local dbip-asn-lite-YYYY-MM.csv(.gz); downloaded when empty")
+	month := flag.String("month", "", "the month of the files to download, like 2026-11; the newest when empty")
 	out := flag.String("out", "geoip-city.bin.gz", "output file")
 	flag.Parse()
 
 	b := geoip.NewCityBuilder()
-	cr, cmonth, err := open(*city, "city")
+	cr, cmonth, err := open(*city, "city", *month)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -51,7 +52,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	ar, _, err := open(*asn, "asn")
+	ar, _, err := open(*asn, "asn", *month)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -88,7 +89,7 @@ func main() {
 
 // open returns the CSV (gunzipped) and its month, downloading this or last
 // month's file when no local one is given.
-func open(path, kind string) (io.ReadCloser, string, error) {
+func open(path, kind, month string) (io.ReadCloser, string, error) {
 	prefix := "dbip-" + kind + "-lite-"
 	if path != "" {
 		f, err := os.Open(path)
@@ -107,8 +108,11 @@ func open(path, kind string) (io.ReadCloser, string, error) {
 		return f, month, nil
 	}
 	now := time.Now().UTC()
-	for _, t := range []time.Time{now, now.AddDate(0, -1, 0)} {
-		m := t.Format("2006-01")
+	months := []string{month}
+	if month == "" {
+		months = []string{now.Format("2006-01"), now.AddDate(0, -1, 0).Format("2006-01")}
+	}
+	for _, m := range months {
 		res, err := (&http.Client{Timeout: 15 * time.Minute}).Get("https://download.db-ip.com/free/" + prefix + m + ".csv.gz")
 		if err != nil {
 			continue
