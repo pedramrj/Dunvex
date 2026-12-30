@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"maps"
 	"net"
 	"net/netip"
 	"os"
@@ -95,6 +96,7 @@ type Manager struct {
 
 	applyCh chan struct{}
 	applyMu sync.Mutex
+	opened  bool // everything was started once since this program started (guarded by applyMu)
 
 	mu          sync.Mutex
 	inboundErrs map[int64]string
@@ -178,8 +180,13 @@ func NewManager(st *store.Store, binDir, runDir string, env func() protocol.Env)
 	}
 	m.Xray.Live = m.xrayLive
 	m.Mita.Live = m.mitaLive
+	var one sync.Mutex // the reserve is one shelf, and cores start together
 	for _, c := range []*Core{m.Xray, m.SingBox, m.MTG, m.Mita, m.TT, m.Usque, m.Slip, m.Vay} {
-		c.Reserve = func() bool { return coremgr.TakeReserve(binDir, coremgr.Running, c.Name) }
+		c.Reserve = func() bool {
+			one.Lock()
+			defer one.Unlock()
+			return coremgr.TakeReserve(binDir, coremgr.Running, c.Name)
+		}
 	}
 	m.SingBox.OnLine = func(line string) bool { return m.ovpnLine(line) || m.dev.singboxLine(line) }
 	m.dev.slot = m.ovpnSlot
@@ -251,20 +258,7 @@ func (m *Manager) Run(stop <-chan struct{}) {
 		select {
 		case <-stop:
 			m.collect()
-			m.Xray.Stop()
-			m.SingBox.Stop()
-			m.MTG.Stop()
-			m.Mita.Stop()
-			m.TT.Stop()
-			m.Usque.Stop()
-			m.Slip.Stop()
-			m.Vay.Stop()
-			m.AWG.Stop()
-			m.stopDNS()
-			m.stopSSH()
-			m.stopVelox()
-			m.decoy.Close()
-			porthop.Close()
+			m.stop()
 			return
 		case <-m.applyCh:
 			time.Sleep(1500 * time.Millisecond) // coalesce bursts of edits
@@ -324,6 +318,7 @@ type built struct {
 	velox         map[int64]veloxPlan // the Velox user inbounds (one each)
 	errs          map[int64]string
 	active        map[string]bool
+	used          map[string]int64      // what went through the lines of each engine so far
 	notice        map[string]bool       // users kept on the recharge notice
 	decoy         string                // the decoy HTTPS site of the Reality inbounds that steal this server's name ("" = none)
 	decoyIn       []int64               // those inbounds (for errors)
@@ -387,7 +382,7 @@ func (m *Manager) build() (b built, err error) {
 	if m.SharedPort != nil {
 		shared = m.SharedPort()
 	}
-	b.errs, b.active, b.routes = map[int64]string{}, map[string]bool{}, map[string]edge.Target{}
+	b.errs, b.active, b.routes, b.used = map[int64]string{}, map[string]bool{}, map[string]edge.Target{}, map[string]int64{}
 	used := map[int]bool{m.Xray.APIPort: true, m.SingBox.APIPort: true, shared: true, m.RouterPort: true, m.WarpTestPort: true, m.Usque.APIPort: true}
 	m.noticePorts(rp, used)
 	kidsTag := rp.set.KidsTag()
@@ -537,6 +532,7 @@ func (m *Manager) build() (b built, err error) {
 		if health != nil && HealthServed(p) {
 			us = append(us, health)
 		}
+		b.used[p.Engine] += in.Up + in.Down
 		switch p.Engine {
 		case "trusttunnel":
 			if b.ttIn != 0 {
@@ -867,118 +863,70 @@ func (m *Manager) Apply() error {
 	if err != nil {
 		return err
 	}
-	xcfg, scfg, tcfg := b.xray, b.singbox, b.mtg
-	ierrs, active, notices := b.errs, b.active, b.notice
 	m.collect() // save counters before a restart wipes them
 	if m.OnUDP != nil {
 		m.OnUDP(b.udp) // first: a UDP port given back to a core must be free when it starts
 	}
 	m.dnsApply(b.dns, false) // likewise for a DNS port that XDNS takes back
-	cerrs := map[string]string{}
+	var cerrs map[string]string
+	var derrs map[int64]string
 	for attempt := 0; attempt < 6; attempt++ {
-		cerrs = map[string]string{}
-		retry := false
-		var ttMain []byte
-		if b.tt != nil {
-			ttMain = b.tt.Main
-			if e := m.writeTTFiles(b.tt); e != nil {
-				cerrs[m.TT.Name] = e.Error()
-				ttMain = nil
-			}
+		var started []*Core
+		var awg string
+		if m.opened { // one after another: a port may go from one to the next
+			started, cerrs = m.startCores(b, 1)
+			derrs, awg = m.openDoors(b)
+		} else { // this program has just started: nothing of ours holds a port, and people are away
+			doors := make(chan struct{})
+			go func() {
+				derrs, awg = m.openDoors(b)
+				close(doors)
+			}()
+			started, cerrs = m.startCores(b, seats())
+			<-doors
+			m.opened = true
 		}
-		for _, c := range []struct {
-			core *Core
-			cfg  []byte
-		}{{m.Usque, b.usque}, {m.Xray, xcfg}, {m.SingBox, scfg}, {m.MTG, tcfg}, {m.Mita, b.mita}, {m.TT, ttMain}, {m.Slip, b.slip}, {m.Vay, b.vay}} {
-			if c.core == m.TT && cerrs[m.TT.Name] != "" {
-				continue
-			}
-			if e := c.core.Apply(c.cfg); e != nil {
-				cerrs[c.core.Name] = e.Error()
-				continue
-			}
-			// a port held by another program makes the whole core exit: find it,
-			// park only that inbound and start again without it
-			if port := c.core.BindFailure(c.cfg != nil); port > 0 {
-				m.mu.Lock()
-				m.badPorts[port] = fmt.Sprintf("port %d is used by another program on this server; choose another port", port)
-				m.mu.Unlock()
-				m.Store.Log("core", "%s: port %d is busy, that protocol was paused", c.core.Name, port)
-				retry = true
-			}
+		if awg != "" {
+			cerrs["amneziawg"] = awg
 		}
-		if !retry {
+		if !m.parkBusy(started) {
 			break
 		}
 		if b, err = m.build(); err != nil {
 			return err
 		}
-		xcfg, scfg, tcfg = b.xray, b.singbox, b.mtg
-		ierrs, active, notices = b.errs, b.active, b.notice
 	}
+	ierrs, active, notices := b.errs, b.active, b.notice
+	maps.Copy(ierrs, derrs)
 	m.mu.Lock()
-	m.mitaNow = nil
+	m.mitaNow, m.ttNow = nil, nil
 	if b.mita != nil {
 		m.mitaNow = &mitaPlan{inbound: b.mitaIn}
 	}
-	m.mu.Unlock()
-	m.mu.Lock()
-	m.ttNow = nil
 	if b.tt != nil {
 		m.ttNow = &mitaPlan{inbound: b.ttIn}
 	}
 	m.mu.Unlock()
+	var serving sync.WaitGroup
+	var ttErr, mitaErr error
 	if b.tt != nil && cerrs[m.TT.Name] == "" {
-		if err := m.ttServing(); err != nil {
-			cerrs[m.TT.Name] = err.Error()
-			ierrs[b.ttIn] = err.Error()
-		}
+		serving.Go(func() { ttErr = m.ttServing() })
 	}
-	if b.mita != nil && cerrs["mita"] == "" {
-		if err := m.mitaServing(); err != nil {
-			cerrs["mita"] = err.Error()
-			ierrs[b.mitaIn] = err.Error()
-		}
+	if b.mita != nil && cerrs[m.Mita.Name] == "" {
+		serving.Go(func() { mitaErr = m.mitaServing() })
 	}
-	if err := m.awgApply(b.awg); err != nil {
-		cerrs["amneziawg"] = err.Error()
-		ierrs[b.awg.inbound] = err.Error()
+	serving.Wait()
+	if ttErr != nil {
+		cerrs[m.TT.Name], ierrs[b.ttIn] = ttErr.Error(), ttErr.Error()
 	}
-	if m.OnUDP != nil {
-		m.OnUDP(b.udp) // again: a port a core just gave up can be taken now
-	}
-	for id, e := range m.dnsttApply(b.dnstt) {
-		if id < 0 { // a relay's sealed line, no inbound
-			log.Printf("sealed emergency DNS of relay %d: %s", -id, e)
-			continue
-		}
-		ierrs[id] = e
-	}
-	if e := m.sshApply(b.ssh); e != "" {
-		ierrs[b.ssh.inbound] = e
-	}
-	for id, e := range m.veloxApply(b.velox) {
-		ierrs[id] = e
-	}
-	for id, e := range m.dnsApply(b.dns, true) {
-		ierrs[id] = e
+	if mitaErr != nil {
+		cerrs[m.Mita.Name], ierrs[b.mitaIn] = mitaErr.Error(), mitaErr.Error()
 	}
 	if b.slip != nil && cerrs[m.Slip.Name] != "" {
 		ierrs[b.slipIn] = "Slipstream: " + cerrs[m.Slip.Name]
 	}
 	if b.vay != nil && cerrs[m.Vay.Name] != "" {
 		ierrs[b.vayIn] = "VayDNS: " + cerrs[m.Vay.Name]
-	}
-	m.dnsSnapshot()
-	if m.OnRoutes != nil {
-		m.OnRoutes(b.routes)
-	}
-	m.applyFront(b, ierrs)
-	m.applyDecoy(b, ierrs)
-	if err := porthop.Apply(b.hops); err != nil {
-		for _, id := range b.hopIn {
-			ierrs[id] = err.Error()
-		}
 	}
 	if m.OnApplied != nil {
 		m.OnApplied()
