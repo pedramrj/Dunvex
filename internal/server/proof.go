@@ -243,25 +243,34 @@ func (s *Server) WentBack(b *selfupdate.Back) {
 // has to come in time; the proof takes as long as it takes. took hears before
 // that whether the server has the program (nil: nobody asks).
 func (s *Server) updateAndProve(ctx, inTime context.Context, n *store.Node, took func(nodeUpdateResult)) nodeUpdateResult {
-	before := s.answeringNow(ctx, n)
-	var was selfupdate.Back
-	if v := s.viewNode(n, nil); v.Status != nil && v.Status.Back != nil {
-		was = *v.Status.Back
+	before, has := s.underWay(n)
+	res := nodeUpdateResult{ID: n.ID, Name: n.Name, From: before.From}
+	if !has {
+		works := s.answeringNow(ctx, n)
+		before = sent{Version: s.Version, Configs: works.want, Direct: works.direct}
+		if v := s.viewNode(n, nil); v.Status != nil {
+			if before.From = v.Status.Version; v.Status.Back != nil {
+				before.Back = *v.Status.Back
+			}
+		}
+		s.noteSent(n.ID, &before)
+		res = s.updateOne(inTime, n)
+		never := res.Error != "" && !res.lost
+		if never {
+			s.noteSent(n.ID, nil)
+		} else {
+			res.Error = "" // an answer that got lost: whether it took the version shows now
+		}
+		if took != nil {
+			took(res)
+		}
+		if never {
+			return res
+		}
 	}
-	res := s.updateOne(inTime, n)
-	never := res.Error != "" && !res.lost
-	if !never {
-		res.Error = "" // an answer that got lost: whether it took the version shows now
-	}
-	if took != nil {
-		took(res)
-	}
-	if never {
-		return res
-	}
-	err := s.waitBack(ctx, n, was)
+	err := s.waitBack(ctx, n, before.Back)
 	if err == nil {
-		if err = s.answersAgain(ctx, n, before); err != nil {
+		if err = s.answersAgain(ctx, n, again{want: before.Configs, direct: before.Direct}); err != nil {
 			c, cerr := s.hub().client(n)
 			if cerr == nil {
 				cerr = c.Back(ctx, err.Error())
@@ -282,6 +291,57 @@ func (s *Server) updateAndProve(ctx, inTime context.Context, n *store.Node, took
 		s.didNotWork(n.ID, s.Version, res.Error)
 	}
 	return res
+}
+
+// ---------------------------------------------------------------- servers that were sent a program
+
+const sentSetting = "update_sent" // JSON, by their id: those whose end no line has told yet
+
+// sent is a server as it was right before this panel sent it a version. When
+// the panel is cut off, it goes on with that after its start.
+type sent struct {
+	Version string          `json:"version"`
+	From    string          `json:"from"`
+	Back    selfupdate.Back `json:"back"`              // what it said about a try before this one
+	Configs []string        `json:"configs,omitempty"` // what answered there (again)
+	Direct  bool            `json:"direct,omitempty"`
+}
+
+func (s *Server) sentTo() map[int64]sent {
+	m := map[int64]sent{}
+	json.Unmarshal([]byte(s.St.GetSetting(sentSetting, "")), &m)
+	maps.DeleteFunc(m, func(_ int64, x sent) bool { return x.Version != s.Version })
+	return m
+}
+
+// noteSent notes that a server is sent this panel's version now, or (nil) that
+// it did not get it, or that everybody was told how it went.
+func (s *Server) noteSent(id int64, x *sent) {
+	s.roll.fail.Lock()
+	defer s.roll.fail.Unlock()
+	m := s.sentTo()
+	if _, there := m[id]; x == nil && !there {
+		return
+	}
+	if delete(m, id); x != nil {
+		m[id] = *x
+	}
+	b, _ := json.Marshal(m)
+	s.St.SetSetting(sentSetting, string(b))
+}
+
+// underWay says that a server was sent this panel's version, and took it as far
+// as anybody can tell, before the panel was cut off. One that still runs the
+// old version and says nothing about the new one never got it.
+func (s *Server) underWay(n *store.Node) (before sent, yes bool) {
+	if before, yes = s.sentTo()[n.ID]; !yes || !n.Enabled || !n.Paired() {
+		return sent{}, false
+	}
+	v := s.viewNode(n, nil)
+	if v.Online && v.Update != nil && (v.Status.Back == nil || v.Status.Back.Version != s.Version || *v.Status.Back == before.Back) {
+		return sent{}, false
+	}
+	return before, true
 }
 
 // ---------------------------------------------------------------- servers that cannot take a program

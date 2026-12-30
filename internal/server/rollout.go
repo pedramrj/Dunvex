@@ -186,11 +186,16 @@ func (s *Server) updateThis(ctx context.Context, up *coremgr.Update, who string)
 	if !s.goesOn(ctx, who) { // it lies ready for the next night
 		return errNightOver
 	}
+	// who follows is noted first: whoever is cut off right after the change still knows it
+	if err := s.St.SetSettings(map[string]string{pendingNodesSetting: up.Version, updateBySetting: who}); err != nil {
+		return err
+	}
 	if err := up.Swap(); err != nil {
+		s.St.SetSetting(pendingNodesSetting, "")
 		return err
 	}
 	log.Printf("update: from %s to %s (%s)", s.Version, up.Version, who)
-	return s.St.SetSettings(map[string]string{pendingNodesSetting: up.Version, updateBySetting: who})
+	return nil
 }
 
 // prepare fetches a release and tries it while everything goes on.
@@ -345,22 +350,29 @@ func (s *Server) waitBack(ctx context.Context, n *store.Node, was selfupdate.Bac
 // the people inside a country. Where the version did not prove itself, it ends.
 // A server that it never got to says nothing about it: the next one is the
 // first then. When its time is up, nothing more is sent, and what is under way
-// still proves itself.
+// still proves itself. The servers that were under way when this panel was cut
+// off come before all others.
 func (s *Server) updateBehind(ctx context.Context, who string) []nodeUpdateResult {
 	inTime, cancel := s.inTime(ctx, who)
 	defer cancel()
 	out := []nodeUpdateResult{}
 	var due, relays []*store.Node
+	has := map[int64]bool{}
 	failed := failedUpdates(s.St)
 	list, _ := s.St.Nodes()
 	for _, n := range list {
 		v := s.viewNode(n, nil)
+		_, has[n.ID] = s.underWay(n)
 		switch {
+		case has[n.ID]: // it was sent there, and nobody heard how it went
 		case !v.Online || v.Update == nil || v.Update.Newer || v.Update.Via == "":
+			continue
 		case who == nightly && failed[n.ID].Version == s.Version: // it did not work there: the next one, or the button
-		case n.IsRelay():
+			continue
+		}
+		if n.IsRelay() {
 			relays = append(relays, n)
-		default:
+		} else {
 			due = append(due, n)
 		}
 	}
@@ -372,14 +384,20 @@ func (s *Server) updateBehind(ctx context.Context, who string) []nodeUpdateResul
 		return out
 	}
 	late := lateServers(s.St)
-	last := func(a, b *store.Node) int { return cmp.Compare(slices.Index(late, a.ID), slices.Index(late, b.ID)) }
-	slices.SortStableFunc(due, last)
-	slices.SortStableFunc(relays, last)
+	place := func(n *store.Node) int {
+		if has[n.ID] {
+			return -2
+		}
+		return slices.Index(late, n.ID) // -1: it could take the one before
+	}
+	inLine := func(a, b *store.Node) int { return cmp.Compare(place(a), place(b)) }
+	slices.SortStableFunc(due, inLine)
+	slices.SortStableFunc(relays, inLine)
 
 	var mu sync.Mutex
 	send := func(n *store.Node) nodeUpdateResult {
 		res := nodeUpdateResult{ID: n.ID, Name: n.Name, Error: "left for the next night", left: true}
-		if s.goesOn(inTime, who) {
+		if has[n.ID] || s.goesOn(inTime, who) {
 			res = s.updateAndProve(ctx, inTime, n, nil)
 			s.late(n.ID, !res.never() && !res.left)
 		}
@@ -515,6 +533,9 @@ func (s *Server) report(who string, here bool, res []nodeUpdateResult, err error
 		left, err = append(left, "this server"), nil
 	}
 	for _, r := range res {
+		if !r.open {
+			s.noteSent(r.ID, nil) // it is told now
+		}
 		switch {
 		case r.Error == "":
 			on = append(on, r.Name)

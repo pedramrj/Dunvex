@@ -458,7 +458,9 @@ func (n *night) server(t *testing.T, name, role, version string) *aServer {
 			var in struct{ Why string }
 			json.NewDecoder(r.Body).Decode(&in)
 			x.version, x.sent = "v1.47.0", in.Why
-			x.spoils.Store(0)
+			if x.spoils != nil {
+				x.spoils.Store(0)
+			}
 			io.WriteString(w, "{}")
 		case "/status", "/state":
 			if x.next != "" {
@@ -756,6 +758,101 @@ func TestTheButtonOfOneServer(t *testing.T) {
 		t.Errorf("a server that refuses it: answered %d", code)
 	}
 	hears("boss: the update of Tehran failed: no space left on device")
+}
+
+// Who follows is noted before the program changes, so a panel that is cut off
+// right after that still knows it. Where the program stays, nobody follows.
+func TestWhoFollowsIsNotedFirst(t *testing.T) {
+	n := newNight(t)
+	n.out(t, "v1.48.0", "")
+	for _, q := range []string{
+		"CREATE FUNCTION cut() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'cut off'; END $$",
+		"CREATE TRIGGER cut BEFORE INSERT OR UPDATE ON settings FOR EACH ROW WHEN (NEW.key = '" + pendingNodesSetting + "' AND NEW.value <> '') EXECUTE FUNCTION cut()",
+	} {
+		if _, err := n.St.DB.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := n.rollOut(context.Background(), "boss"); err == nil || coretest.Version(n.exe) != "v1.47.0" {
+		t.Errorf("nobody would follow, and here runs %s: %v", coretest.Version(n.exe), err)
+	}
+	n.St.DB.Exec("DROP TRIGGER cut ON settings")
+
+	if err := os.MkdirAll(filepath.Join(n.exe+".previous", "full"), 0o755); err != nil { // the change fails
+		t.Fatal(err)
+	}
+	if _, err := n.rollOut(context.Background(), "boss"); err == nil || coretest.Version(n.exe) != "v1.47.0" || n.St.GetSetting(pendingNodesSetting, "") != "" {
+		t.Errorf("here runs %s, and %q would follow it: %v", coretest.Version(n.exe), n.St.GetSetting(pendingNodesSetting, ""), err)
+	}
+}
+
+// A panel that is cut off while its servers update goes on where it was: it
+// asks nobody twice, and in the end it names them all.
+func TestThePanelIsCutOffInBetween(t *testing.T) {
+	start := func(prepare func(all map[string]*aServer)) (n *night, all map[string]*aServer, cutOff func(when func() bool)) {
+		n, all = servers(t)
+		n.at = time.Date(2026, 12, 30, 4, 1, 0, 0, i18n.Location("Asia/Tehran"))
+		n.St.SetSettings(map[string]string{pendingNodesSetting: "v1.48.0", updateBySetting: nightly})
+		prepare(all)
+		return n, all, func(when func() bool) {
+			t.Helper()
+			stop := make(chan struct{})
+			go func() {
+				for !when() {
+					time.Sleep(5 * time.Millisecond)
+				}
+				close(stop)
+			}()
+			if n.finishUpdate(stop); n.said("update") != "" {
+				t.Errorf("it was cut off, and said: %s", n.said("update"))
+			}
+		}
+	}
+	got := func(n *night, name string) bool {
+		n.order.Lock()
+		defer n.order.Unlock()
+		return slices.Contains(n.updated, name)
+	}
+
+	n, all, cutOff := start(func(all map[string]*aServer) { all["Helsinki"].proves = 40 })
+	cutOff(func() bool { return got(n, "Helsinki") }) // Frankfurt has it, and Helsinki proves it
+	n.finishUpdate(make(chan struct{}))
+	if s := n.said("update"); s != "nightly update: Dunvex v1.48.0 is on this server, Frankfurt, Helsinki, Tehran, Shiraz; not in reach: Vienna\n" {
+		t.Errorf("said: %s", s)
+	}
+	if got := strings.Join(n.asked, " "); got != "Frankfurt Helsinki Tehran Shiraz" {
+		t.Errorf("it was sent to %s", got)
+	}
+	n.report(nightly, false, n.updateBehind(context.Background(), nightly), nil)
+	if s := n.said("update"); strings.Count(s, "\n") != 1 {
+		t.Errorf("told again: %s", s)
+	}
+
+	// it did not work there, and nobody was there to hear it
+	n, all, cutOff = start(func(all map[string]*aServer) {
+		all["Frankfurt"].proves, all["Frankfurt"].fails = 40, "sing-box does not run"
+	})
+	cutOff(func() bool { return got(n, "Frankfurt") })
+	for i := 0; i < 600 && all["Frankfurt"].runs() != "v1.47.0"; i++ {
+		time.Sleep(20 * time.Millisecond)
+	}
+	n.finishUpdate(make(chan struct{}))
+	if s := n.said("update"); s != "nightly update: Dunvex v1.48.0 is on this server; Dunvex v1.48.0 did not work on Frankfurt, so v1.47.0 is back: sing-box does not run; so it was not sent to Helsinki, Tehran, Shiraz; not in reach: Vienna\n" {
+		t.Errorf("said: %s", s)
+	}
+	if len(n.asked) != 1 || failedUpdates(n.St)[all["Frankfurt"].ID].Version != "v1.48.0" {
+		t.Errorf("it was sent to %v, and the next night would try it there again", n.asked)
+	}
+
+	// what this panel tests from outside is tested after its start as well
+	n, all, cutOff = start(func(all map[string]*aServer) { all["Frankfurt"].proves = 40 })
+	ids, silent, _ := n.configs(t, all["Frankfurt"].ID)
+	cutOff(func() bool { return got(n, "Frankfurt") })
+	silent[ids[0]].Store(always)
+	n.finishUpdate(make(chan struct{}))
+	if s := n.said("update"); !strings.Contains(s, "Dunvex v1.48.0 did not work on Frankfurt, so v1.47.0 is back: no answer any more from ") {
+		t.Errorf("a config that is silent since: %s", s)
+	}
 }
 
 // A release that was taken back goes to no other server.
