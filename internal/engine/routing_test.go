@@ -29,7 +29,7 @@ func routingSetup(t *testing.T) (*Manager, *store.Store) {
 	geodata.WriteSite(filepath.Join(bin, "geosite.dat"), map[string][]geodata.Domain{
 		"category-ir":      {{Kind: geodata.Suffix, Value: "aparat.com"}, {Kind: geodata.Full, Value: "www.digikala.com"}},
 		"category-ads-all": {{Kind: geodata.Suffix, Value: "doubleclick.net"}, {Kind: geodata.Regex, Value: `^ad\d+\.x\.com$`}},
-		"category-ai-!cn":  {{Kind: geodata.Suffix, Value: "chatgpt.com"}, {Kind: geodata.Keyword, Value: "openai"}},
+		"category-ai-!cn":  {{Kind: geodata.Suffix, Value: "chat.example"}, {Kind: geodata.Keyword, Value: "askme"}},
 		"netflix":          {{Kind: geodata.Suffix, Value: "netflix.com"}},
 	})
 	geodata.WriteIP(filepath.Join(bin, "geoip.dat"), map[string][]string{"ir": {"2.144.0.0/14", "5.22.0.0/17"}, "private": {"10.0.0.0/8"}})
@@ -72,7 +72,7 @@ func TestRoutingRules(t *testing.T) {
 	m, st := routingSetup(t)
 	routing.SaveAccount(st, fakeAccount())
 	if _, err := routing.Save(st, routing.Settings{BlockAds: true, Domestic: routing.DomesticBlock, Warp: routing.WarpSites,
-		WarpGroups: []string{"ai", "netflix"}, WarpDomains: []string{"x.ai"}, BlockDomains: []string{"example.org"}, DirectDomains: []string{"bank.com"}}); err != nil {
+		WarpGroups: []string{"ai", "netflix"}, WarpDomains: []string{"x.example"}, BlockDomains: []string{"example.org"}, DirectDomains: []string{"bank.com"}}); err != nil {
 		t.Fatal(err)
 	}
 	rp := m.routePlan()
@@ -85,7 +85,7 @@ func TestRoutingRules(t *testing.T) {
 		`{"domain":["domain:bank.com"],"outboundTag":"direct"}`,
 		`{"domain":["geosite:category-ir","domain:ir","domain:xn--mgba3a4f16a"],"outboundTag":"block"}`,
 		`{"ip":["geoip:ir"],"outboundTag":"block"}`,
-		`{"domain":["geosite:category-ai-!cn","geosite:netflix","domain:x.ai"],"outboundTag":"warp"}`,
+		`{"domain":["geosite:category-ai-!cn","geosite:netflix","domain:x.example"],"outboundTag":"warp"}`,
 	} {
 		if !strings.Contains(all, want) {
 			t.Errorf("missing rule %s in\n%s", want, all)
@@ -112,7 +112,7 @@ func TestRoutingRules(t *testing.T) {
 		`{"domain_suffix":["bank.com"],"outbound":"direct"}`,
 		`{"action":"reject","rule_set":["site-category-ir"]}`,
 		`{"action":"reject","domain_suffix":["ir","xn--mgba3a4f16a"]}`,
-		`{"domain_suffix":["x.ai"],"outbound":"warp","rule_set":["site-category-ai-not-cn","site-netflix"]}`,
+		`{"domain_suffix":["x.example"],"outbound":"warp","rule_set":["site-category-ai-not-cn","site-netflix"]}`,
 		`{"action":"reject","rule_set":["ip-ir"]}`,
 		`{"action":"reject","protocol":["bittorrent"]}`,
 	} {
@@ -143,8 +143,8 @@ func TestRoutingRules(t *testing.T) {
 	if f := files["ip-ir"]; f != `{"rules":[{"ip_cidr":["2.144.0.0/14","5.22.0.0/17"]}],"version":3}` {
 		t.Errorf("Iran's addresses: %s", f)
 	}
-	if f := files["site-category-ai-not-cn"]; !strings.Contains(f, `"domain_keyword":["openai"]`) {
-		t.Errorf("AI list: %s", f)
+	if f := files["site-category-ai-not-cn"]; !strings.Contains(f, `"domain_keyword":["askme"]`) {
+		t.Errorf("the list of a group: %s", f)
 	}
 }
 
@@ -268,7 +268,7 @@ func TestWarpOverMasque(t *testing.T) {
 	a := fakeAccount()
 	a.Transport, a.MasqueKey, a.MasquePeer, a.MasqueV4 = warp.MASQUE, "a2V5", "-----BEGIN PUBLIC KEY-----", "162.159.198.2"
 	routing.SaveAccount(st, a)
-	routing.Save(st, routing.Settings{Domestic: routing.DomesticDirect, Warp: routing.WarpSites, WarpDomains: []string{"chatgpt.com"}})
+	routing.Save(st, routing.Settings{Domestic: routing.DomesticDirect, Warp: routing.WarpSites, WarpDomains: []string{"example.com"}})
 	p := protocol.Get("vless-reality-vision")
 	st.CreateInbound(&store.Inbound{Preset: p.ID, Port: 2443, Enabled: true, Params: protocol.Defaults(p, nil, "")})
 	rp := m.routePlan()
@@ -317,7 +317,7 @@ func TestPrivateAddressesRefusedAfterLookup(t *testing.T) {
 		{"no site lists", false, false, routing.Settings{Domestic: routing.DomesticDirect, BlockDomains: []string{"example.org"}}},
 		{"everything through WARP", true, true, routing.Settings{Domestic: routing.DomesticDirect, Warp: routing.WarpAll, DirectDomains: []string{"bank.com"}}},
 		{"sites through WARP", true, true, routing.Settings{BlockAds: true, Domestic: routing.DomesticBlock, Warp: routing.WarpSites,
-			WarpDomains: []string{"x.ai"}, DirectDomains: []string{"bank.com"}}},
+			WarpDomains: []string{"x.example"}, DirectDomains: []string{"bank.com"}}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			m, st := routingSetup(t)

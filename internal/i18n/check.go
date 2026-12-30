@@ -64,8 +64,8 @@ var Untranslatable = []string{
 	"@BotFather", "BotFather", "Encrypted Client Hello", "Encrypted ClientHello", "ClientHello", "Client Hello", "Mux",
 	"TCP Brutal", "tcp-brutal", "Brutal", "pgBackRest", "finalmask", "net4people", "Edge Certificates", "SSL/TLS", "stream-one",
 	"Clash.Meta", "Clash Verge", "ClashMi", "DB-IP", "HttpOnly", "SameSite=Strict", "Estedad", "Vazirmatn", "Geist",
-	"YouTube", "Netflix", "Disney+", "Spotify", "TikTok", "Instagram", "Facebook", "WhatsApp", "Twitter", "Grok",
-	"ChatGPT", "Gemini", "Copilot", "HaGeZi", "CIDR", "Pedram", "AGPL", "Prometheus", "Grafana", "Slack", "Discord",
+	"YouTube", "Netflix", "Disney+", "Spotify", "TikTok", "Instagram", "Facebook", "WhatsApp", "Twitter",
+	"HaGeZi", "CIDR", "Pedram", "AGPL", "Prometheus", "Grafana", "Slack", "Discord",
 	"Webhooks", "Webhook", "HMAC-SHA256", "X-Dunvex-Signature", "Bearer", "geosite", "geoip", "systemctl",
 	"ping", "Fake-TCP", "fake-TCP", "RTT", "base64",
 	// Cloudflare dashboard names and token permissions, written as its dashboard shows them

@@ -418,7 +418,7 @@ function WarpEditor({ d, onChange, groups }: { d: Draft; onChange: (d: Draft) =>
             ))}
           </div>
           <label><Label>{t("warpDomainsField")}</Label>
-            <Textarea dir="ltr" rows={3} className="mono text-[12.5px]" placeholder={"grok.com\napi.example.com"} value={d.warpText} onChange={(e) => onChange({ ...d, warpText: e.target.value })} /></label>
+            <Textarea dir="ltr" rows={3} className="mono text-[12.5px]" placeholder={"example.com\napi.example.org"} value={d.warpText} onChange={(e) => onChange({ ...d, warpText: e.target.value })} /></label>
         </>
       )}
       {d.warp === "all" && (

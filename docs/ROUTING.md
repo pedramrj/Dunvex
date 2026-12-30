@@ -62,9 +62,8 @@ own per-country bypass setting (Hiddify's region, for example).
 **Turn WARP on** registers a free, anonymous WARP device with Cloudflare (no email or password) and keeps its
 WireGuard keys on the server. Then choose what goes through it:
 
-- **Chosen sites**: AI (ChatGPT, Gemini, Claude, Copilot), Google, YouTube, Netflix, Disney+, Spotify, Instagram /
-  Facebook / WhatsApp, X and Grok, plus your own domains. Useful for sites that refuse data-centre addresses or keep
-  showing captchas.
+- **Chosen sites**: AI sites, Google, YouTube, Netflix, Disney+, Spotify, Instagram / Facebook / WhatsApp and X, plus
+  your own domains. Useful for sites that refuse data-centre addresses or keep showing captchas.
 - **Everything**: all traffic leaves with a Cloudflare address. Domains in "never through WARP" and the countries' own
   sites set to Direct still use the server's address.
 
@@ -137,7 +136,7 @@ gets the same lists as rule-set files that Dunvex writes from them, so both core
 | Method | Path | Role | What it does |
 |---|---|---|---|
 | GET | `/routing` | O | The rules, this server's WARP device (without its keys), every server's WARP state, own choice and way of looking names up (`servers`; `names` there is `{"secure":true}`, or `{"secure":false,"own":["203.0.113.53"]}` where a DNS stays that may have been chosen, `"held":true` where `DUNVEX_DNS=system` is set, and `null` from an older server), and the site groups |
-| PUT | `/routing` | O | Save: `{"blockTorrent":true,"settings":{"blockAds":true,"domestic":"block","clientDomestic":true,"warp":"sites","warpGroups":["ai"],"warpDomains":["grok.com"],"blockDomains":[],"directDomains":[]},"servers":{"0":{"warp":"off"},"2":{"warp":"all","directDomains":["mybank.com"]}}}`. `servers` lists the servers with a choice of their own (`0` is this one); the others follow `settings`. `domestic` is the choice for the countries' own sites (`direct`, `block`, `warp`) and `clientDomestic` the device setting; GET also returns them under their older names `iran` and `clientIran`, and a PUT that has only the older names is still read, for agents and scripts written before. `names` is how every server looks site names up: `""` by itself, `"https"` or `"system"`; without it the choice stays as it is. Leave `servers` out to keep those choices as they are |
+| PUT | `/routing` | O | Save: `{"blockTorrent":true,"settings":{"blockAds":true,"domestic":"block","clientDomestic":true,"warp":"sites","warpGroups":["ai"],"warpDomains":["example.com"],"blockDomains":[],"directDomains":[]},"servers":{"0":{"warp":"off"},"2":{"warp":"all","directDomains":["mybank.com"]}}}`. `servers` lists the servers with a choice of their own (`0` is this one); the others follow `settings`. `domestic` is the choice for the countries' own sites (`direct`, `block`, `warp`) and `clientDomestic` the device setting; GET also returns them under their older names `iran` and `clientIran`, and a PUT that has only the older names is still read, for agents and scripts written before. `names` is how every server looks site names up: `""` by itself, `"https"` or `"system"`; without it the choice stays as it is. Leave `servers` out to keep those choices as they are |
 | POST | `/routing/warp` | O | Register this server's WARP device |
 | DELETE | `/routing/warp` | O | Turn WARP off on this server and remove its device; the other servers keep theirs |
 | POST | `/routing/warp/license` | O | Add a WARP+ key: `{"license":"…"}` |

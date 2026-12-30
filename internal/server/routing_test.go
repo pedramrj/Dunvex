@@ -97,9 +97,9 @@ func TestRoutingPageAndWarp(t *testing.T) {
 		t.Error("the device's token or key reached the page")
 	}
 	code, out = owner.do("PUT", "/routing", map[string]any{"blockTorrent": false, "settings": map[string]any{
-		"blockAds": true, "iran": "warp", "clientIran": false, "warp": "sites", "warpGroups": []string{"ai"}, "warpDomains": []string{"https://grok.com/chat"}}})
+		"blockAds": true, "iran": "warp", "clientIran": false, "warp": "sites", "warpGroups": []string{"ai"}, "warpDomains": []string{"https://example.com/chat"}}})
 	set, _ = out["settings"].(map[string]any)
-	if code != 200 || set["iran"] != "warp" || set["warpDomains"].([]any)[0] != "grok.com" || out["blockTorrent"] != false {
+	if code != 200 || set["iran"] != "warp" || set["warpDomains"].([]any)[0] != "example.com" || out["blockTorrent"] != false {
 		t.Fatalf("save: %d %v", code, out)
 	}
 	if code, out = owner.do("POST", "/routing/warp/license", map[string]string{"license": "ab12-cd34-ef56"}); code != 200 || out["warp"].(map[string]any)["type"] != "limited" {
