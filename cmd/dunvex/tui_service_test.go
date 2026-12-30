@@ -128,6 +128,31 @@ func TestCoreThatRunsFromItsOldFile(t *testing.T) {
 	}
 }
 
+// The line for the update says when a newer version is out, and that the night brings it by itself.
+func TestMenuSaysWhatTheNightDoes(t *testing.T) {
+	was := Version
+	t.Cleanup(func() { Version = was })
+	m := sampleMenu(t, 2)
+	is := func(what, want string) {
+		t.Helper()
+		m.Update(m.snapCmd()())
+		if got := m.serviceDesc(serviceActions[1])[0]; got != want {
+			t.Errorf("%s: %q, want %q", what, got, want)
+		}
+	}
+	const usual = "download the latest release"
+	Version = "v1.47.0"
+	is("the panel has not looked yet", usual)
+	m.st.SetSetting("update_newest", "v1.48.0")
+	is("a newer one is out", "v1.48.0 is out · otherwise it comes by itself at 4 in the morning")
+	m.st.SetSetting("update_failed", `{"0":{"version":"v1.48.0","why":"xray does not run"}}`)
+	is("it did not work here", "v1.48.0 did not work here · the next one comes by itself")
+	Version = "v1.48.0"
+	is("this is the newest", usual)
+	Version = "dev"
+	is("a development build", usual)
+}
+
 // "Uninstall" fetches the installer: when that fails nothing is removed, and the menu does not say so.
 func TestUninstallThatCannotBeFetched(t *testing.T) {
 	if _, err := exec.LookPath("bash"); err != nil {

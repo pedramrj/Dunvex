@@ -112,6 +112,8 @@ type records struct {
 	events       []store.Event
 	nodes        []*store.Node
 	an           analyticsSnap
+	newest       string // a newer Dunvex than this one ("": none)
+	newestFailed bool   // it did not work on this server
 }
 
 type sampleMsg struct {
@@ -325,6 +327,7 @@ func (m *model) snapCmd() tea.Cmd {
 		s.needS = s.needS && canConnect > 0
 		s.top, _ = st.TopUsers(now.Add(-30*24*time.Hour).Unix(), 6)
 		s.events = st.Events(8)
+		s.newest, s.newestFailed = server.Newer(st, Version)
 		s.hourly, _ = st.UsageSeries(0, now.Add(-24*time.Hour).Unix())
 		midnight := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
 		u, d := st.TotalSince(midnight.Unix())
