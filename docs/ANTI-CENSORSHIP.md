@@ -22,7 +22,7 @@ port hopping** (the apps change UDP port every half minute; the server sends the
 | TLS fragment | `fm` | `fragment` | finalmask | `tls.fragment` + `tls.record_fragment` | no | nothing |
 | ECH, this server's | `ech` | `ech` | `echConfigList` | `tls.ech` | `ech-opts` | keys on its TLS inbounds |
 | ECH, the CDN's | `ech` | `ech` | `echConfigList` | `tls.ech` | `ech-opts` | nothing (the CDN holds the keys) |
-| Mux (Xray's Mux.Cool) | no app reads it | no | `mux` | — | — | nothing (Xray always takes it) |
+| Mux (Xray's Mux.Cool) | no app reads it | no | `mux`, `multiplex` | — | — | nothing (Xray takes it for VLESS and VMess) |
 | Mux (sing-box's multiplex) | — | `muxtype`… | — | `multiplex` | `smux` | `multiplex` on its sing-box inbounds |
 | TCP Brutal | — | `muxup`, `muxdown` | — | `multiplex.brutal` | `smux.brutal-opts` | `multiplex.brutal` + the kernel module |
 | WireGuard noise | `fm` | `ifp`, `ifps`, `ifpd` | finalmask | no (sing-box has none) | `amnezia-wg-option` | nothing |
@@ -60,10 +60,11 @@ The app carries many connections over one connection to the server: fewer handsh
 down, and pages that open sooner. There are two kinds, and a server speaks only its own:
 
 - **Xray's Mux.Cool**, in the Xray JSON subscription (v2rayNG, v2rayN and Streisand import the whole config; no app
-  reads mux from a link): VLESS without a flow, VMess, Trojan and Shadowsocks over raw TCP, WebSocket, HTTPUpgrade or
-  mKCP, on Xray servers (which always take it). Vision breaks it (the server refuses it), XHTTP and gRPC multiplex on
-  their own, and the DNS and ping tunnels are too narrow. QUIC to port 443 is refused inside it (`xudpProxyUDP443:
-  reject`), so browsers fall back to TCP.
+  reads mux from a link): VLESS without a flow and VMess over raw TCP, WebSocket, HTTPUpgrade or mKCP, on Xray servers
+  (which always take it). Vision breaks it (the server refuses it), XHTTP and gRPC multiplex on their own, and the DNS
+  and ping tunnels are too narrow. Trojan and Shadowsocks connect without it: Xray took it away there with 26.12.22, and
+  a server with that version answers nothing to an app that uses it. QUIC to port 443 is refused inside it
+  (`xudpProxyUDP443: reject`), so browsers fall back to TCP.
 - **sing-box's multiplex** (h2mux, smux or yamux, with padding), for sing-box apps, Clash (`smux`) and Hiddify (the
   link's `muxtype`, `muxsmax`, `muxpad`): only on this server's sing-box protocols that carry it, the universal VLESS
   Reality (Vision included) and the Shadowsocks behind ShadowTLS, whose inbounds turn it on. An Xray server does not

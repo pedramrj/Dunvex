@@ -64,16 +64,17 @@ func (m Mux) Check() error {
 	return nil
 }
 
-// XrayMuxable: Mux.Cool on an Xray server, for VLESS without a flow, VMess,
-// Trojan and Shadowsocks over raw TCP, WebSocket, HTTPUpgrade or mKCP. The
-// server breaks it under Vision; XHTTP and gRPC multiplex on their own; the
-// DNS and ping tunnels are too narrow for it.
+// XrayMuxable: Mux.Cool on an Xray server, for VLESS without a flow and VMess
+// over raw TCP, WebSocket, HTTPUpgrade or mKCP. The server breaks it under
+// Vision; XHTTP and gRPC multiplex on their own; the DNS and ping tunnels are
+// too narrow for it. Trojan and Shadowsocks do without: a server with Xray
+// 26.12.22 no longer takes it there, and the app would reach nothing.
 func XrayMuxable(p *Preset) bool {
 	if p.Engine != "xray" || p.flow != "" {
 		return false
 	}
 	switch p.proto {
-	case "vless", "vmess", "trojan", "shadowsocks":
+	case "vless", "vmess":
 	default:
 		return false
 	}
@@ -95,14 +96,14 @@ func (m *Mux) singMux(p *Preset) bool { return m != nil && m.Singbox && SingMuxa
 
 // WithMux adds Mux.Cool to an Xray outbound of the Xray JSON subscription.
 // QUIC to port 443 is refused inside it: browsers fall back to TCP, which the
-// mux carries well. Xray 26.12.22 skips "mux" and has its own place for it, for
-// VLESS and VMess only; the Xray before it skips that one.
+// mux carries well. Xray 26.12.22 skips "mux" and has its own place for it; the
+// Xray before it skips that one.
 func WithMux(o map[string]any, p *Preset, m *Mux) {
 	if m == nil || !XrayMuxable(p) {
 		return
 	}
 	o["mux"] = map[string]any{"enabled": true, "concurrency": m.Streams, "xudpConcurrency": m.Streams, "xudpProxyUDP443": "reject"}
-	if s, _ := o["settings"].(map[string]any); s != nil && (p.proto == "vless" || p.proto == "vmess") {
+	if s, _ := o["settings"].(map[string]any); s != nil {
 		s["multiplex"] = map[string]any{"maxInnerConns": m.Streams, "xudpMaxInnerConns": m.Streams, "xudpProxyUDP443": "reject"}
 	}
 }

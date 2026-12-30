@@ -21,9 +21,9 @@ Each config has:
   and so does the server's own name, which has to be found before there is a proxy; with an IP as the server's address
   there is none;
 - the **TLS fragment** (below) on every TCP config with TLS or Reality, VMess included;
-- **Mux.Cool** when multiplexing is on ([ANTI-CENSORSHIP.md](ANTI-CENSORSHIP.md)): as `mux`, and for VLESS and VMess
-  also as `settings.multiplex`, since Xray from 26.12.22 on skips the first and has no multiplexing for Trojan and
-  Shadowsocks any more (they connect without it);
+- **Mux.Cool** when multiplexing is on ([ANTI-CENSORSHIP.md](ANTI-CENSORSHIP.md)): for VLESS
+  and VMess, as `mux` and as `settings.multiplex`, since Xray from 26.12.22 on skips the first. Trojan and Shadowsocks
+  connect without it: a server with that Xray no longer takes it there;
 - the config's name in `remarks`, as in the other formats, with the usage line first when **Show data and days in the
   config list** is on. A user who is over the limit, expired or disabled gets one config that says so.
 
