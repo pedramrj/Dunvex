@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/pedramrj/dunvex/internal/coremgr"
+	"github.com/pedramrj/dunvex/internal/engine"
 	"github.com/pedramrj/dunvex/internal/release"
 	"github.com/pedramrj/dunvex/internal/selfupdate"
 )
@@ -147,7 +148,13 @@ func (a *Agent) install(data []byte, want string) (string, error) {
 		return "", err
 	}
 	// the current binary is kept, and comes back on its own if the new one
-	// fails to come up a few times (internal/selfupdate)
+	// does not come up or does not do its work here (internal/selfupdate)
+	if a.Mgr != nil {
+		if err := a.Mgr.KeepProof(engine.Proof{To: got}); err != nil {
+			os.Remove(tmp)
+			return "", err
+		}
+	}
 	if err := selfupdate.Prepare(exe, a.Version, got); err != nil {
 		os.Remove(tmp)
 		return "", err

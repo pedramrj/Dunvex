@@ -165,6 +165,11 @@ func (c *Client) Update(ctx context.Context, bin []byte, sum, version string, l 
 	return out.Version, nil
 }
 
+// Back has the node put the version from before its update in place again.
+func (c *Client) Back(ctx context.Context, why string) error {
+	return c.call(ctx, http.MethodPost, "/back", map[string]string{"why": why}, nil, nil)
+}
+
 // Release tells the node it no longer belongs to this panel.
 func (c *Client) Release(ctx context.Context) error {
 	return c.call(ctx, http.MethodPost, "/release", nil, nil, nil)

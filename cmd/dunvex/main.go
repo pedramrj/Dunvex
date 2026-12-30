@@ -157,7 +157,9 @@ func main() {
 // gives way to the previous one, and its cores to the ones that ran with that.
 func guard(home string) {
 	_, binDir, _ := paths(home)
-	selfupdate.Guard(func(version string) { coremgr.PutCoresBack(binDir, version) })
+	undo := func(version string) { coremgr.PutCoresBack(binDir, version) }
+	selfupdate.Guard(undo)
+	selfupdate.Overdue(15*time.Minute, func() bool { return setsUp(home) }, undo)
 }
 
 func usage() {
@@ -387,19 +389,11 @@ func serve(home string) error {
 	}
 	mgr.NoticeBrand = srv.NoticeBrand // the notice pages are signed with the panel's name, shop and support
 	go router.Serve()
-	// a new version proves itself by running with its database and its port: then it is kept
 	if b := selfupdate.RolledBack(); b != nil {
-		st.Log("update", "Dunvex %s gave way to %s again: %s", b.Version, b.To, b.Why)
+		srv.WentBack(b)
 	}
-	go func() {
-		select {
-		case <-time.After(selfupdate.HealthyAfter):
-			selfupdate.MarkGood()
-		case <-ctx.Done():
-		}
-	}()
-
-	engine.EnsureHealthKey(st) // the config check's user, on this server and (synced) on the nodes
+	engine.EnsureHealthKey(st)                           // the config check's user, on this server and (synced) on the nodes
+	go srv.Prove(ctx.Done(), panelAnswers(addr, useTLS)) // a new version is kept once everything works again
 	stopMgr := make(chan struct{})
 	mgrDone := make(chan struct{})
 	go func() { mgr.Run(stopMgr); close(mgrDone) }()

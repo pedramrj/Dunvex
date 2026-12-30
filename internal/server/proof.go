@@ -1,0 +1,245 @@
+package server
+
+// A new version has to prove itself before it counts as good: what worked here
+// before the update has to work again, or the version before it comes back
+// (internal/selfupdate). Another server finds that out for itself in the same
+// way (internal/node), and this panel tests its configs from outside.
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"maps"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/pedramrj/dunvex/internal/coremgr"
+	"github.com/pedramrj/dunvex/internal/engine"
+	"github.com/pedramrj/dunvex/internal/health"
+	"github.com/pedramrj/dunvex/internal/selfupdate"
+	"github.com/pedramrj/dunvex/internal/store"
+)
+
+// ---------------------------------------------------------------- the configs of one server
+
+// proofKey names a config across an update: what the next version calls it may
+// be something else.
+func proofKey(c health.Config) string { return strconv.FormatInt(c.InboundID, 10) + "|" + c.Via }
+
+// answering tests configs now: those this server serves itself (n nil), those
+// of another server, or those that go through a relay. want narrows them down
+// (nil: all of them). It returns the ones that answer and the names of the
+// ones that do not. What is gone or cannot be tested here is in neither.
+func (s *Server) answering(ctx context.Context, n *store.Node, want []string) (ok []string, not map[string]string) {
+	hu := engine.HealthUser(s.St)
+	if hu == nil || s.HealthRunner == nil && s.Mgr == nil {
+		return nil, nil
+	}
+	nodes := s.nodeMap()
+	var targets []health.Target
+	for _, it := range s.items(hu) {
+		on := it.relay == 0 && it.in.NodeID == 0
+		if n != nil {
+			on = it.relay == 0 && it.in.NodeID == n.ID || it.relay == n.ID
+		}
+		if !on || strings.HasPrefix(it.via, entryVia) {
+			continue
+		}
+		if t := s.healthTarget(it, nodes, hu); want == nil || slices.Contains(want, proofKey(t.Config)) {
+			targets = append(targets, t)
+		}
+	}
+	s.roll.check.Lock() // each config takes a client core of its own: one server after another
+	defer s.roll.check.Unlock()
+	not = map[string]string{}
+	for _, r := range s.healthRunner().Run(ctx, targets) {
+		switch r.Status {
+		case health.StatusOK:
+			ok = append(ok, proofKey(r.Config))
+		case health.StatusFail:
+			not[proofKey(r.Config)] = r.Name
+		}
+	}
+	for _, k := range ok { // it answers in one way or another
+		delete(not, k)
+	}
+	return ok, not
+}
+
+// again waits for configs that answered before an update to do so again. direct
+// says that the test pages could then be reached without a config too: when
+// they cannot any more, nobody can tell from here.
+type again struct {
+	want   []string
+	direct bool
+}
+
+func (s *Server) answeringNow(ctx context.Context, n *store.Node) again {
+	ok, _ := s.answering(ctx, n, nil)
+	return again{ok, len(ok) > 0 && s.healthRunner().Online(ctx)}
+}
+
+// missing says which of them do not answer yet ("": all do). Those that do are
+// not asked again.
+func (a *again) missing(ctx context.Context, s *Server, n *store.Node) (why string, sure bool) {
+	if len(a.want) == 0 {
+		return "", true
+	}
+	_, not := s.answering(ctx, n, a.want)
+	if a.want = slices.Sorted(maps.Keys(not)); len(not) == 0 {
+		return "", true
+	}
+	return "no answer any more from " + joinFew(slices.Sorted(maps.Values(not)), 3), !a.direct || s.healthRunner().Online(ctx)
+}
+
+// ---------------------------------------------------------------- this server
+
+// keepProof notes what works here, right before the update to a version.
+func (s *Server) keepProof(ctx context.Context, to string) error {
+	if s.Mgr == nil {
+		return nil
+	}
+	now := s.answeringNow(ctx, nil)
+	return s.Mgr.KeepProof(engine.Proof{To: to, Configs: now.want, Direct: now.direct})
+}
+
+// lastProof is what has to work after the update that brought this version. A
+// version from before v1.47 left none: then its last config check, when it is
+// fresh, says what answered.
+func (s *Server) lastProof() *engine.Proof {
+	if p := s.Mgr.LastProof(s.Version); p != nil {
+		return p
+	}
+	p := &engine.Proof{To: s.Version, Direct: true}
+	last := s.healthLast()
+	if s.clock().Sub(time.Unix(last.At, 0)) > 7*time.Hour {
+		return p
+	}
+	for _, r := range last.Results {
+		if r.Status == health.StatusOK && r.Server == "" && (r.Via == "" || r.Via == "cdn") {
+			p.Configs = append(p.Configs, proofKey(r.Config))
+		}
+	}
+	return p
+}
+
+// Prove finds out whether the version that an update brought does its work
+// here. If not, the one before it comes back, with a restart. answers asks this
+// panel's own port.
+func (s *Server) Prove(stop <-chan struct{}, answers func() error) {
+	if selfupdate.Pending() == nil {
+		return
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() {
+		select {
+		case <-stop:
+			cancel()
+		case <-ctx.Done():
+		}
+	}()
+	p := s.lastProof()
+	configs := again{p.Configs, p.Direct}
+	back := selfupdate.Prove(ctx, selfupdate.Trial{
+		Works: func(ctx context.Context, lived time.Duration) (string, bool) {
+			if why := s.Mgr.Works(p, answers); why != "" {
+				return why, true
+			}
+			if lived < selfupdate.HealthyAfter {
+				return "", true // the configs have the last word
+			}
+			return configs.missing(ctx, s, nil)
+		},
+		Undo: func(version string) { coremgr.PutCoresBack(s.Mgr.Xray.BinDir, version) }, Now: s.clock, Wait: s.pause,
+	})
+	if back && s.Restart != nil {
+		s.Restart()
+	}
+}
+
+// ---------------------------------------------------------------- versions that did not work
+
+const failedSetting = "update_failed" // the last one on every server (JSON, by its id; 0: this one)
+
+type failedUpdate struct {
+	Version string `json:"version"`
+	Why     string `json:"why"`
+	At      int64  `json:"at"`
+}
+
+func (s *Server) failedUpdates() map[int64]failedUpdate {
+	m := map[int64]failedUpdate{}
+	json.Unmarshal([]byte(s.St.GetSetting(failedSetting, "")), &m)
+	return m
+}
+
+// didNotWork notes that a version did not work on a server: no night tries it
+// there again. The button does, and the night takes the next version.
+func (s *Server) didNotWork(id int64, version, why string) {
+	s.roll.fail.Lock()
+	defer s.roll.fail.Unlock()
+	m := s.failedUpdates()
+	m[id] = failedUpdate{version, why, s.clock().Unix()}
+	b, _ := json.Marshal(m)
+	s.St.SetSetting(failedSetting, string(b))
+}
+
+// WentBack notes that this server's new version gave way to the one before it.
+func (s *Server) WentBack(b *selfupdate.Back) {
+	s.didNotWork(0, b.Version, b.Why)
+	s.St.Log("update", "Dunvex %s did not work on this server, so %s is back: %s", b.Version, b.To, b.Why)
+}
+
+// ---------------------------------------------------------------- another server
+
+// updateAndProve updates another server and waits until it works again as it
+// did before. If it does not, the version before comes back there.
+func (s *Server) updateAndProve(ctx context.Context, n *store.Node) nodeUpdateResult {
+	before := s.answeringNow(ctx, n)
+	res := s.updateOne(ctx, n)
+	if res.Error != "" {
+		return res
+	}
+	err := s.waitBack(ctx, n)
+	if err == nil {
+		if err = s.answersAgain(ctx, n, before); err != nil {
+			c, cerr := s.hub().client(n)
+			if cerr == nil {
+				cerr = c.Back(ctx, err.Error())
+			}
+			if cerr != nil {
+				err = fmt.Errorf("%w; and it did not go back: %v", err, cerr)
+			} else {
+				err = fmt.Errorf("%w, so %s is back there", err, res.From)
+			}
+		}
+	}
+	if err != nil && ctx.Err() == nil {
+		res.Error = err.Error()
+		s.didNotWork(n.ID, s.Version, res.Error)
+	}
+	return res
+}
+
+// answersAgain gives the configs of an updated server the time to answer again.
+func (s *Server) answersAgain(ctx context.Context, n *store.Node, before again) error {
+	for until := s.clock().Add(selfupdate.ProveWithin); ; {
+		why, sure := before.missing(ctx, s, n)
+		if why == "" || ctx.Err() != nil {
+			return nil
+		}
+		if !s.clock().Before(until) {
+			if !sure {
+				return nil
+			}
+			return errors.New(why)
+		}
+		if !s.pause(ctx, 10*time.Second) {
+			return nil
+		}
+	}
+}

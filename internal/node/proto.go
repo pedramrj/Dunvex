@@ -38,6 +38,7 @@ import (
 	"github.com/pedramrj/dunvex/internal/relay"
 	"github.com/pedramrj/dunvex/internal/resolver"
 	"github.com/pedramrj/dunvex/internal/routing"
+	"github.com/pedramrj/dunvex/internal/selfupdate"
 	"github.com/pedramrj/dunvex/internal/store"
 )
 
@@ -217,6 +218,10 @@ type Status struct {
 	Clock *clockkeeper.State `json:"clock,omitempty"`
 	// how it looks up the names of the sites users open (older nodes send none)
 	Names *resolver.State `json:"names,omitempty"`
+	// after an update: this version has yet to prove itself, or one did not
+	// work on the server and gave way to this one
+	Proving bool             `json:"proving,omitempty"`
+	Back    *selfupdate.Back `json:"back,omitempty"`
 }
 
 // WarpState is a node's own WARP device and why it has none.

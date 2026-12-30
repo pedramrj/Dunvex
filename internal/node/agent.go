@@ -1,6 +1,7 @@
 package node
 
 import (
+	"context"
 	"crypto/subtle"
 	"crypto/tls"
 	"crypto/x509"
@@ -23,6 +24,7 @@ import (
 	"github.com/pedramrj/dunvex/internal/relay"
 	"github.com/pedramrj/dunvex/internal/release"
 	"github.com/pedramrj/dunvex/internal/routing"
+	"github.com/pedramrj/dunvex/internal/selfupdate"
 	"github.com/pedramrj/dunvex/internal/store"
 	"github.com/pedramrj/dunvex/internal/sysinfo"
 	"github.com/pedramrj/dunvex/internal/util"
@@ -70,6 +72,11 @@ type Agent struct {
 	Executable  string
 	CheckBinary func(path string) (string, error)
 	Download    func(version string) ([]byte, *release.List, error)
+	Back        *selfupdate.Back // the version that gave way to this one at the last start (nil: none)
+
+	// tests have a clock of their own (Prove)
+	now  func() time.Time
+	wait func(ctx context.Context, d time.Duration) bool
 
 	mu    sync.Mutex // one state push or stats batch at a time
 	upd   sync.Mutex // one update at a time
@@ -140,6 +147,7 @@ func (a *Agent) Handler() http.Handler {
 	mux.HandleFunc("POST /stats", a.paired(a.stats))
 	mux.HandleFunc("POST /release", a.paired(a.release))
 	mux.HandleFunc("POST /update", a.paired(a.update))
+	mux.HandleFunc("POST /back", a.paired(a.back))
 	mux.HandleFunc("GET /join", a.paired(a.join)) // a server joining through its link: its code
 	return mux
 }
@@ -229,6 +237,7 @@ func (a *Agent) Status() Status {
 		CoreErrors: cerr, InboundErrors: ierr, CPU: snap.CPU, MemUsed: snap.MemUsed, MemTotal: snap.MemTotal,
 		DiskUsed: snap.DiskUsed, DiskTotal: snap.DiskTotal, Uptime: snap.Uptime, NetUp: snap.NetUp, NetDown: snap.NetDown,
 		Users: len(users), Inbounds: len(inbounds), Time: time.Now().Unix(), OS: runtime.GOOS, Arch: runtime.GOARCH,
+		Proving: selfupdate.Pending() != nil, Back: a.Back,
 	}
 	a.certStatus(&st, env)
 	if a.Mgr != nil {

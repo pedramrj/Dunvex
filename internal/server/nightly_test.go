@@ -102,6 +102,7 @@ type night struct {
 
 	order   sync.Mutex
 	updated []string // the servers that took an update, in that order
+	proving *aServer // the one that still has to prove itself
 }
 
 func newNight(t *testing.T) *night {
@@ -216,8 +217,14 @@ type aServer struct {
 	*store.Node
 	mu      sync.Mutex
 	version string
-	gone    bool // it does not answer
-	dies    bool // it takes the new version and does not come back
+	gone    bool             // it does not answer
+	dies    bool             // it takes the new version and does not come back
+	spoils  *atomic.Int32    // the new version spoils this config there
+	sent    string           // the panel sent it back, because
+	proves  int              // how often it is asked until its new version has proved itself
+	fails   string           // and then it goes back by itself, because
+	back    *selfupdate.Back // what it says about that
+	early   bool             // another server was updated while it still had to prove itself
 }
 
 func (n *night) server(t *testing.T, name, role, version string) *aServer {
@@ -238,12 +245,37 @@ func (n *night) server(t *testing.T, name, role, version string) *aServer {
 		case "/update":
 			io.Copy(io.Discard, r.Body)
 			x.version, x.gone = r.Header.Get("X-Dunvex-Version"), x.dies
+			if x.spoils != nil {
+				x.spoils.Store(always)
+			}
 			n.order.Lock()
 			n.updated = append(n.updated, name)
+			if n.proving != nil {
+				n.proving.early = true
+			}
+			if x.proves > 0 {
+				n.proving = x
+			}
 			n.order.Unlock()
 			json.NewEncoder(w).Encode(map[string]string{"version": x.version})
+		case "/back":
+			var in struct{ Why string }
+			json.NewDecoder(r.Body).Decode(&in)
+			x.version, x.sent = "v1.47.0", in.Why
+			x.spoils.Store(0)
+			io.WriteString(w, "{}")
 		case "/status", "/state":
-			json.NewEncoder(w).Encode(node.Status{Version: x.version, OS: runtime.GOOS, Arch: runtime.GOARCH, Time: time.Now().Unix()})
+			if x.proves > 0 && x.version == "v1.48.0" {
+				if x.proves--; x.proves == 0 {
+					n.order.Lock()
+					n.proving = nil
+					n.order.Unlock()
+					if x.fails != "" {
+						x.version, x.back = "v1.47.0", &selfupdate.Back{Version: "v1.48.0", To: "v1.47.0", Why: x.fails}
+					}
+				}
+			}
+			json.NewEncoder(w).Encode(node.Status{Version: x.version, OS: runtime.GOOS, Arch: runtime.GOARCH, Time: time.Now().Unix(), Proving: x.proves > 0 && x.version == "v1.48.0", Back: x.back})
 		default:
 			io.WriteString(w, "{}")
 		}
@@ -336,7 +368,7 @@ func TestOneDoesNotComeBack(t *testing.T) {
 	if got := strings.Join(n.updated, " "); got != "Frankfurt" {
 		t.Errorf("updated: %s", got)
 	}
-	if s := n.said("update"); !strings.Contains(s, "Frankfurt (it did not come back") || !strings.Contains(s, "Tehran (not updated") {
+	if s := n.said("update"); !strings.Contains(s, "Frankfurt (it did not come back") || !strings.Contains(s, "Tehran (not updated, because it failed on Frankfurt)") {
 		t.Errorf("said: %s", s)
 	}
 
@@ -473,7 +505,7 @@ func TestNoSwitch(t *testing.T) {
 			t.Errorf("with every setting at %q there is no night: %s", v, n.said("update"))
 		}
 	}
-	for _, f := range []string{"nightly.go", "rollout.go", "versions.go", "../coremgr/update.go", "../coremgr/cores.go"} {
+	for _, f := range []string{"nightly.go", "rollout.go", "proof.go", "versions.go", "../coremgr/update.go", "../coremgr/cores.go"} {
 		b, err := os.ReadFile(f)
 		if err != nil {
 			t.Fatal(err)

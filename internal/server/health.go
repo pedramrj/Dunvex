@@ -114,27 +114,32 @@ func (s *Server) healthTargets(hu *store.User) []health.Target {
 		if strings.HasPrefix(it.via, entryVia) {
 			continue // its first hop is in the app (entries.go)
 		}
-		t := health.Target{Config: health.Config{InboundID: it.in.ID, Preset: it.p.ID, Name: it.name, Via: it.via}}
-		if n := nodes[it.in.NodeID]; it.in.NodeID != 0 && n != nil {
-			t.Server = n.Name
-		}
-		healthClient(&t, it, hu)
-		if protocol.IsOpenVPN(it.p) && t.Skip == "" {
-			if why := s.ovpnBlocked(0); why != "" {
-				t.Skip = "the check's own sing-box cannot open OpenVPN: " + why // not a broken config
-			}
-		}
-		if protocol.IsMasque(it.p) && t.Skip == "" && t.Broken == "" {
-			if why := s.masqueBlocked(0); why != "" {
-				t.Skip = "the check's own Xray cannot open MASQUE: " + why // not a broken config
-			}
-		}
-		if it.p.Network == "tcp" && it.p.Engine != "dnstt" {
-			t.Addr = net.JoinHostPort(protocol.LinkHost(it.in, it.env), strconv.Itoa(it.in.Port))
-		}
-		out = append(out, t)
+		out = append(out, s.healthTarget(it, nodes, hu))
 	}
 	return out
+}
+
+// healthTarget is one config, with the client to test it.
+func (s *Server) healthTarget(it profileItem, nodes map[int64]*store.Node, hu *store.User) health.Target {
+	t := health.Target{Config: health.Config{InboundID: it.in.ID, Preset: it.p.ID, Name: it.name, Via: it.via}}
+	if n := nodes[it.in.NodeID]; it.in.NodeID != 0 && n != nil {
+		t.Server = n.Name
+	}
+	healthClient(&t, it, hu)
+	if protocol.IsOpenVPN(it.p) && t.Skip == "" {
+		if why := s.ovpnBlocked(0); why != "" {
+			t.Skip = "the check's own sing-box cannot open OpenVPN: " + why // not a broken config
+		}
+	}
+	if protocol.IsMasque(it.p) && t.Skip == "" && t.Broken == "" {
+		if why := s.masqueBlocked(0); why != "" {
+			t.Skip = "the check's own Xray cannot open MASQUE: " + why // not a broken config
+		}
+	}
+	if it.p.Network == "tcp" && it.p.Engine != "dnstt" {
+		t.Addr = net.JoinHostPort(protocol.LinkHost(it.in, it.env), strconv.Itoa(it.in.Port))
+	}
+	return t
 }
 
 // healthClient picks the client a user's app would use for the config.

@@ -35,8 +35,10 @@ var errUpdating = errors.New("an update is under way already")
 
 // rollState is the update under way, and the night's clock.
 type rollState struct {
-	mu   sync.Mutex // held while an update is under way
-	prep sync.Mutex // held while a new version is fetched and tried
+	mu    sync.Mutex // held while an update is under way
+	prep  sync.Mutex // held while a new version is fetched and tried
+	check sync.Mutex // held while the configs of a server are tested (proof.go)
+	fail  sync.Mutex // held while a version that did not work is noted
 
 	ready string    // the version that lies ready beside this one (under prep)
 	tried time.Time // when getting one ready was last tried (under prep)
@@ -111,6 +113,8 @@ func (s *Server) newer(ctx context.Context, who string) (*coremgr.Update, error)
 			return nil, nil
 		case err == nil && who == nightly && !release.IsRelease(s.Version):
 			return nil, nil // a development build stays until somebody replaces it
+		case err == nil && who == nightly && s.failedUpdates()[0].Version == up.Version:
+			return nil, nil // it did not work here: the next one, or the button
 		case err == nil:
 			return up, nil
 		case who != nightly, errors.Is(err, release.ErrForged), !s.clock().Before(until):
@@ -140,7 +144,10 @@ func (s *Server) updateThis(ctx context.Context, up *coremgr.Update, who string)
 		if run := s.backups().Make(backup.ReasonUpdate, false); run.Error != "" {
 			return errors.New("the backup before it failed: " + run.Error)
 		}
-		if s.unfinished() == "" { // nothing began during the backup
+		if err := s.keepProof(ctx, up.Version); err != nil {
+			return err
+		}
+		if s.unfinished() == "" { // nothing began meanwhile
 			break
 		}
 	}
@@ -247,10 +254,12 @@ func (s *Server) updateEverything(w http.ResponseWriter, r *http.Request) {
 
 // ---------------------------------------------------------------- the other servers
 
-// canaryWait is how long a server gets to come back on the new version.
-var canaryWait = 3 * time.Minute
+// canaryWait is how long a server gets to come back on the new version and to
+// prove it.
+const canaryWait = selfupdate.ProveWithin + 3*time.Minute
 
-// waitBack waits for an updated server to answer again on the panel's version.
+// waitBack waits for an updated server to answer again on the panel's version,
+// which has proved itself there. One that went back says why.
 func (s *Server) waitBack(ctx context.Context, n *store.Node) error {
 	for until := s.clock().Add(canaryWait); s.clock().Before(until); {
 		if !s.pause(ctx, 5*time.Second) {
@@ -260,8 +269,13 @@ func (s *Server) waitBack(ctx context.Context, n *store.Node) error {
 		if err != nil {
 			return errors.New("the server was removed")
 		}
-		if v := s.viewNode(cur, nil); v.Online && v.Update == nil {
+		v := s.viewNode(cur, nil)
+		switch {
+		case !v.Online:
+		case v.Update == nil && !v.Status.Proving:
 			return nil
+		case v.Update != nil && v.Status.Back != nil && v.Status.Back.Version == s.Version:
+			return fmt.Errorf("%s, so %s is back there", v.Status.Back.Why, v.Status.Version)
 		}
 	}
 	return fmt.Errorf("it did not come back on %s within %s", s.Version, canaryWait)
@@ -274,11 +288,13 @@ func (s *Server) waitBack(ctx context.Context, n *store.Node) error {
 func (s *Server) updateBehind(ctx context.Context, who string) []nodeUpdateResult {
 	out := []nodeUpdateResult{}
 	var due, relays []*store.Node
+	failed := s.failedUpdates()
 	list, _ := s.St.Nodes()
 	for _, n := range list {
 		v := s.viewNode(n, nil)
 		switch {
 		case !v.Online || v.Update == nil || v.Update.Newer || v.Update.Via == "":
+		case who == nightly && failed[n.ID].Version == s.Version: // it did not work there: the next one, or the button
 		case n.IsRelay():
 			relays = append(relays, n)
 		default:
@@ -292,24 +308,15 @@ func (s *Server) updateBehind(ctx context.Context, who string) []nodeUpdateResul
 		log.Printf("update: %s was taken back; no other server gets it", s.Version)
 		return out
 	}
-	one := func(n *store.Node) nodeUpdateResult {
-		res := s.updateOne(ctx, n)
-		if res.Error == "" {
-			if err := s.waitBack(ctx, n); err != nil {
-				res.Error = err.Error()
-			}
-		}
-		return res
-	}
 	stopped := func(at *store.Node, rest []*store.Node) []nodeUpdateResult {
 		for _, n := range rest {
-			out = append(out, nodeUpdateResult{ID: n.ID, Name: n.Name, Error: "not updated, because " + at.Name + " did not come back"})
+			out = append(out, nodeUpdateResult{ID: n.ID, Name: n.Name, Error: "not updated, because it failed on " + at.Name})
 		}
 		return out
 	}
 
 	if len(due) > 0 {
-		first := one(due[0])
+		first := s.updateAndProve(ctx, due[0])
 		out = append(out, first)
 		if first.Error != "" {
 			return stopped(due[0], append(due[1:], relays...))
@@ -323,7 +330,7 @@ func (s *Server) updateBehind(ctx context.Context, who string) []nodeUpdateResul
 				defer wg.Done()
 				limit <- struct{}{}
 				defer func() { <-limit }()
-				res := one(n)
+				res := s.updateAndProve(ctx, n)
 				if res.Error != "" && who != nightly && s.Jobs != nil { // tried again later; the night has its next night
 					s.Jobs.Enqueue(context.Background(), "node.update", nodeUpdateJob{Node: n.ID, Who: who})
 				}
@@ -335,7 +342,7 @@ func (s *Server) updateBehind(ctx context.Context, who string) []nodeUpdateResul
 		wg.Wait()
 	}
 	for i, n := range relays {
-		res := one(n)
+		res := s.updateAndProve(ctx, n)
 		out = append(out, res)
 		if res.Error != "" {
 			return stopped(n, relays[i+1:])

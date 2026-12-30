@@ -132,6 +132,17 @@ func (r *Runner) Run(ctx context.Context, targets []Target) []Result {
 	return out
 }
 
+// Online says whether this server itself gets the test page, without a config.
+func (r *Runner) Online(ctx context.Context) bool {
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	_, err := r.fetch(ctx, func(u string) (*http.Response, error) {
+		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+		return http.DefaultClient.Do(req)
+	})
+	return err == nil
+}
+
 func (r *Runner) one(ctx context.Context, t Target) Result {
 	timeout := r.Timeout
 	if timeout <= 0 {

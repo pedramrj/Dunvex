@@ -9,6 +9,7 @@
 package selfupdate
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -18,6 +19,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -141,9 +143,13 @@ func Pending() *Marker {
 	return read(exe + ".rollback")
 }
 
+// revertWithin is how long after an update the previous version may still come
+// back: later, the new one has long been in use.
+const revertWithin = 2 * time.Hour
+
 // Revert puts the previous binary back at once, because the new one came up
-// and does not do its work here. The caller restarts. It works until the next
-// update, also after MarkGood.
+// and does not do its work here. The caller restarts. It works also after
+// MarkGood, for a while.
 func Revert(why string, undo func(version string)) error {
 	exe, err := Exe()
 	if err != nil {
@@ -151,7 +157,9 @@ func Revert(why string, undo func(version string)) error {
 	}
 	m := read(exe + ".rollback")
 	if m == nil {
-		m = read(exe + ".updated")
+		if m = read(exe + ".updated"); m != nil && time.Since(time.Unix(m.At, 0)).Abs() > revertWithin {
+			return fmt.Errorf("%s has been in use for too long to go back to %s", m.To, m.From)
+		}
 	}
 	if m == nil {
 		return errors.New("there is no version to go back to")
@@ -166,11 +174,105 @@ func MarkGood() {
 	}
 }
 
+// ProveWithin is how long a new version has to do again what worked before it.
+const ProveWithin = 6 * time.Minute
+
+// Trial is how a new version finds out whether it does its work here.
+type Trial struct {
+	// Works says what does not work, now that the version has lived for a while
+	// ("": everything does). It is asked again and again. sure is false when
+	// nobody can tell, as without internet.
+	Works func(ctx context.Context, lived time.Duration) (why string, sure bool)
+	Undo  func(version string) // takes back what the version changed beside the program
+
+	// tests have a clock of their own; Wait returns false when ctx is over
+	Now  func() time.Time
+	Wait func(ctx context.Context, d time.Duration) bool
+}
+
+// heard is when a proof under way said something last.
+var heard atomic.Int64
+
+func wait(ctx context.Context, d time.Duration) bool {
+	select {
+	case <-ctx.Done():
+		return false
+	case <-time.After(d):
+		return true
+	}
+}
+
+// Prove asks until everything works, and then keeps the running version. When
+// it does not in the end, the previous one is put in its place again, and the
+// caller restarts into it (back).
+func Prove(ctx context.Context, t Trial) (back bool) {
+	if t.Now == nil {
+		t.Now = time.Now
+	}
+	if t.Wait == nil {
+		t.Wait = wait
+	}
+	for start := t.Now(); ; {
+		lived := t.Now().Sub(start)
+		why, sure := t.Works(ctx, lived)
+		heard.Store(time.Now().UnixNano())
+		if ctx.Err() != nil {
+			return false // the service stops; its next start goes on with this
+		}
+		if why == "" && lived >= HealthyAfter || !sure && lived >= ProveWithin {
+			MarkGood()
+			return false
+		}
+		if lived >= ProveWithin {
+			if err := Revert(why, t.Undo); err != nil {
+				log.Printf("update: %s; it stays all the same: %v", why, err)
+				MarkGood()
+				return false
+			}
+			return true
+		}
+		if !t.Wait(ctx, 5*time.Second) {
+			return false
+		}
+	}
+}
+
+var exit = os.Exit // tests go on
+
+// Overdue watches a version that has yet to prove itself: one that hangs and
+// says nothing for that long goes back, unless busy says that it does something
+// which must not be cut off.
+func Overdue(after time.Duration, busy func() bool, undo func(version string)) {
+	if Pending() == nil {
+		return
+	}
+	var look func()
+	look = func() {
+		if Pending() == nil {
+			return
+		}
+		if quiet := time.Since(time.Unix(0, heard.Load())); quiet < after {
+			time.AfterFunc(after-quiet, look)
+			return
+		}
+		if busy() {
+			time.AfterFunc(after, look)
+			return
+		}
+		if err := Revert("it said nothing for "+after.String(), undo); err != nil {
+			log.Printf("update: %v", err)
+			return
+		}
+		exit(1)
+	}
+	time.AfterFunc(after, look)
+}
+
 // Back is a version that gave way to the one before it.
 type Back struct {
-	Version string // the one that went
-	To      string // the one that is back
-	Why     string
+	Version string `json:"version"` // the one that went
+	To      string `json:"to"`      // the one that is back
+	Why     string `json:"why"`
 }
 
 // RolledBack reports (and forgets) a rollback that happened at the last start.

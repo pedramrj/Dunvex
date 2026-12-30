@@ -259,6 +259,9 @@ func nodeServe(home string) error {
 	netw := shutdownWiring(mgr, rl, cert, certDir)
 	agent := &node.Agent{Version: Version, St: st, Mgr: mgr, Sys: sys, Env: env, Relay: rl, Tunnels: tunnels, Prober: prober, Net: netw, CertDir: certDir,
 		Restart: func() { restart = true; stop() }} // systemd starts the new binary (Restart=always)
+	if agent.Back = selfupdate.RolledBack(); agent.Back != nil { // the panel hears of it
+		st.Log("update", "Dunvex %s did not work on this server, so %s is back: %s", agent.Back.Version, agent.Back.To, agent.Back.Why)
+	}
 	agent.RestoreForwards()
 	// the server's clock, kept from HTTPS sites where NTP is blocked: as the
 	// panel said last until it calls (in a shutdown it may not)
@@ -290,17 +293,7 @@ func nodeServe(home string) error {
 			stop()
 		}
 	}()
-	// a new version proves itself by running with its database and its port: then it is kept
-	if b := selfupdate.RolledBack(); b != nil {
-		st.Log("update", "Dunvex %s gave way to %s again: %s", b.Version, b.To, b.Why)
-	}
-	go func() {
-		select {
-		case <-time.After(selfupdate.HealthyAfter):
-			selfupdate.MarkGood()
-		case <-ctx.Done():
-		}
-	}()
+	go agent.Prove(ctx.Done(), agentAnswers(addr)) // a new version is kept once everything works again
 	<-ctx.Done()
 	sctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()

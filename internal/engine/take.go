@@ -77,6 +77,7 @@ type supervisedCore interface {
 	Stop()
 	ResetVersion()
 	StartedAt() time.Time
+	Status() Status
 	Logs() []string
 	name() string
 }
@@ -88,6 +89,7 @@ type awgCore struct{ *Manager }
 
 func (a awgCore) name() string         { return "amneziawg-go" }
 func (a awgCore) Running() bool        { return a.AWG.Running() }
+func (a awgCore) Status() Status       { return a.awgStatus() }
 func (a awgCore) Stop()                { a.AWG.Stop() }
 func (a awgCore) ResetVersion()        { a.AWG.ResetVersion() }
 func (a awgCore) StartedAt() time.Time { return time.Unix(int64(a.AWG.Starts()), 0) } // a new value for every start

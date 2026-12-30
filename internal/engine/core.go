@@ -187,6 +187,9 @@ func (c *Core) Apply(cfg []byte) error {
 	defer c.opMu.Unlock()
 	if cfg == nil {
 		c.stop()
+		c.mu.Lock()
+		c.lastErr = "" // what went wrong with a core that nothing needs is over
+		c.mu.Unlock()
 		return nil
 	}
 	old, _ := os.ReadFile(c.ConfigPath)
