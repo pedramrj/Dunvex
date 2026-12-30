@@ -233,7 +233,13 @@ func (r *Update) prepare(exe string) (map[string]string, error) {
 func ReadyBy(program string) (left map[string]string, err error) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Hour)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, program, "--home", Home, "core", "prepare").CombinedOutput()
+	cmd := exec.CommandContext(ctx, program, "--home", Home, "core", "prepare")
+	lent, stop := lend()
+	defer stop()
+	if lent != "" {
+		cmd.Env = append(os.Environ(), lentWays+"="+lent)
+	}
+	out, err := cmd.CombinedOutput()
 	if err != nil {
 		if !release.IsRelease(Running) {
 			return nil, nil // a development build may go to a version that does not know this yet

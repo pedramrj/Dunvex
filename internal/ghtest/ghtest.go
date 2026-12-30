@@ -163,13 +163,32 @@ const (
 func (h *Hub) RoundTrip(req *http.Request) (*http.Response, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	u := req.URL.String()
-	h.asked = append(h.asked, u)
+	h.asked = append(h.asked, req.URL.String())
 	if h.down {
 		return nil, fmt.Errorf("dial tcp: no way to %s", req.URL.Host)
 	}
+	return h.answer(req), nil
+}
+
+// Pass hands an answer of the hub on, as a server abroad does for a panel that
+// is cut off from it.
+func (h *Hub) Pass(w http.ResponseWriter, r *http.Request) {
+	req, err := http.NewRequest("GET", r.URL.Query().Get("url"), nil)
+	if err != nil {
+		http.Error(w, err.Error(), 403)
+		return
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	res := h.answer(req)
+	w.Header().Set("X-Github-Status", res.Status)
+	io.Copy(w, res.Body)
+}
+
+func (h *Hub) answer(req *http.Request) *http.Response {
+	u := req.URL.String()
 	if b, ok := h.more[u]; ok {
-		return answer(req, 200, b), nil
+		return answer(req, 200, b)
 	}
 	if rest, ok := strings.CutPrefix(u, api); ok {
 		version := strings.TrimPrefix(rest, "tags/")
@@ -178,7 +197,7 @@ func (h *Hub) RoundTrip(req *http.Request) (*http.Response, error) {
 		}
 		files, ok := h.files[version]
 		if !ok {
-			return answer(req, 404, []byte(`{"message":"Not Found"}`)), nil
+			return answer(req, 404, []byte(`{"message":"Not Found"}`))
 		}
 		type asset struct {
 			Name   string `json:"name"`
@@ -195,15 +214,15 @@ func (h *Hub) RoundTrip(req *http.Request) (*http.Response, error) {
 		}
 		slices.SortFunc(out.Assets, func(a, b asset) int { return strings.Compare(a.Name, b.Name) })
 		b, _ := json.Marshal(out)
-		return answer(req, 200, b), nil
+		return answer(req, 200, b)
 	}
 	if rest, ok := strings.CutPrefix(u, site); ok {
 		version, name, _ := strings.Cut(rest, "/")
 		if b, ok := h.files[version][name]; ok {
-			return answer(req, 200, b), nil
+			return answer(req, 200, b)
 		}
 	}
-	return answer(req, 404, []byte("Not Found")), nil
+	return answer(req, 404, []byte("Not Found"))
 }
 
 func answer(req *http.Request, status int, body []byte) *http.Response {

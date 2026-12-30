@@ -294,6 +294,7 @@ func serve(home string) error {
 	mgr.InstallUsque = func() error { _, err := coremgr.InstallUsque(binDir); return err }
 	mgr.Names = resolver.New(log.Printf)
 	srv.Mgr = mgr
+	coremgr.Ways = srv.WaysToGitHub // where the direct one is blocked
 	if ui, err := fs.Sub(web.Dist, "dist"); err == nil {
 		srv.UI = ui
 	}
@@ -711,6 +712,7 @@ func core(home string, args []string) error {
 // server's configs (coremgr.ReadyBy reads what it says). The database still
 // belongs to the other one, so it is not opened here.
 func prepareCores(binDir, runDir string) error {
+	coremgr.Ways = coremgr.Borrowed
 	left, err := coremgr.MakeReady(binDir, runDir, func(name, dir string) error { return engine.Try(name, dir, binDir, runDir) })
 	if err != nil {
 		return err

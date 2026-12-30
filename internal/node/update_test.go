@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -109,6 +110,44 @@ func TestServerTakesOnlySignedReleases(t *testing.T) {
 	give = []byte("Dunvex v1.49.0")
 	if _, err := c.Update(ctx, nil, "", "v1.49.0", nil); err != nil || content() != "Dunvex v1.49.0" {
 		t.Errorf("the signed download: %v, %q", err, content())
+	}
+}
+
+// A panel that cannot reach GitHub has a server abroad fetch from there. Only
+// the panel of that server can, and it gets GitHub's own answer.
+func TestAServerFetchesForItsPanel(t *testing.T) {
+	hub := ghtest.New(t)
+	was := coremgr.Direct
+	coremgr.Direct = hub
+	t.Cleanup(func() { coremgr.Direct = was })
+	hub.Publish("v1.48.0", []byte("the program"), []string{"linux/amd64"}, nil)
+	_, tok, dir := startNode(t)
+	panel, _, _ := LoadOrCreateCert(filepath.Join(dir, "panel"), "panel-client", "dunvex-panel")
+	c := NewClient(tok.Addr, tok.Fingerprint, panel)
+	get := func(what string) (int, string, error) {
+		res, err := c.Fetch(context.Background(), what)
+		if err != nil {
+			return 0, "", err
+		}
+		defer res.Body.Close()
+		b, _ := io.ReadAll(res.Body)
+		return res.StatusCode, string(b), nil
+	}
+	what := "https://github.com/" + coremgr.Repo + "/releases/download/v1.48.0/" + release.Archive("linux", "amd64")
+	if _, _, err := get(what); err == nil {
+		t.Fatal("it fetches for anybody")
+	}
+	if err := c.Pair(context.Background(), tok.Secret); err != nil {
+		t.Fatal(err)
+	}
+	if code, b, err := get(what); err != nil || code != 200 || b != string(ghtest.Archive("dunvex", []byte("the program"))) {
+		t.Errorf("a file of a release: %d, %d bytes, %v", code, len(b), err)
+	}
+	if code, _, err := get(what + ".sig"); err != nil || code != 404 {
+		t.Errorf("a file that is not there: %d %v", code, err)
+	}
+	if _, _, err := get("https://example.com/"); err == nil {
+		t.Error("it fetches anything")
 	}
 }
 

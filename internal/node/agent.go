@@ -148,7 +148,8 @@ func (a *Agent) Handler() http.Handler {
 	mux.HandleFunc("POST /release", a.paired(a.release))
 	mux.HandleFunc("POST /update", a.paired(a.update))
 	mux.HandleFunc("POST /back", a.paired(a.back))
-	mux.HandleFunc("GET /join", a.paired(a.join)) // a server joining through its link: its code
+	mux.HandleFunc("GET /fetch", a.paired(coremgr.Pass)) // for a panel that cannot reach GitHub
+	mux.HandleFunc("GET /join", a.paired(a.join))        // a server joining through its link: its code
 	return mux
 }
 

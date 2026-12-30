@@ -14,18 +14,27 @@ func TestTheServiceAlwaysHasTheNight(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	night, ways := false, false
 	for _, d := range f.Decls {
 		fn, ok := d.(*ast.FuncDecl)
 		if !ok || fn.Name.Name != "serve" {
 			continue
 		}
 		for _, line := range fn.Body.List { // a line of serve itself, so under no condition
-			if g, ok := line.(*ast.GoStmt); ok {
-				if call, ok := g.Call.Fun.(*ast.SelectorExpr); ok && call.Sel.Name == "RunNightly" {
-					return
-				}
+			switch line := line.(type) {
+			case *ast.GoStmt:
+				call, ok := line.Call.Fun.(*ast.SelectorExpr)
+				night = night || ok && call.Sel.Name == "RunNightly"
+			case *ast.AssignStmt:
+				to, ok := line.Lhs[0].(*ast.SelectorExpr)
+				ways = ways || ok && to.Sel.Name == "Ways"
 			}
 		}
 	}
-	t.Error("the service does not always start the nightly update")
+	if !night {
+		t.Error("the service does not always start the nightly update")
+	}
+	if !ways {
+		t.Error("the service has only the direct way to GitHub")
+	}
 }

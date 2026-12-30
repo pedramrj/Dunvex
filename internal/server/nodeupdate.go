@@ -131,6 +131,18 @@ func (s *Server) signedList() (*release.List, error) {
 	return r.List, nil
 }
 
+// binaryFor is the program of the version this panel runs for another system,
+// with its SHA-256 and the signed list that vouches for it.
+func (s *Server) binaryFor(goos, goarch string) ([]byte, string, *release.List, error) {
+	r, err := coremgr.Tagged(s.Version)
+	if err != nil {
+		return nil, "", nil, err
+	}
+	b, err := r.Program(goos, goarch)
+	sum := sha256.Sum256(b)
+	return b, hex.EncodeToString(sum[:]), r.List, err
+}
+
 type nodeUpdateResult struct {
 	ID      int64  `json:"id"`
 	Name    string `json:"name"`
@@ -183,6 +195,15 @@ func (s *Server) updateOne(ctx context.Context, n *store.Node) nodeUpdateResult 
 		}
 	} else if res.Version, err = c.Update(ctx, nil, "", s.Version, nil); err != nil {
 		res.Error = err.Error()
+		if strings.Contains(res.Error, "could not download Dunvex") { // it cannot reach GitHub: this panel can, or knows a way
+			if bin, sum, list, err := s.binaryFor(v.Status.OS, v.Status.Arch); err != nil {
+				res.Error += "; nor could this panel: " + err.Error()
+			} else if res.Version, err = c.Update(ctx, bin, sum, s.Version, list); err != nil {
+				res.Error = err.Error()
+			} else {
+				res.Error = ""
+			}
+		}
 	}
 	if res.Error == "" {
 		// it restarts with the new binary; look again once it is back

@@ -408,6 +408,25 @@ func TestCoresThatDoNotCome(t *testing.T) {
 	}
 }
 
+// Where every core takes ages to come in, the update does not fail for it: what
+// is there goes on, and the rest is left for another night.
+func TestCoresThatTakeTooLong(t *testing.T) {
+	hub, _ := github(t, "v1.48.0")
+	coresOn(t, hub)
+	was := readyWithin
+	readyWithin = 0
+	defer func() { readyWithin = was }()
+	bin, says := inUseOn(t, map[string]string{"mtg": "2.2.0", "xray": "26.9.30"})
+	hub.Asked()
+	left, err := makeReady(bin, "linux", "amd64", says, func(string, string) error { return nil })
+	if err != nil || len(left) != 2 || !strings.Contains(left["mtg"].Error(), "no time") {
+		t.Errorf("%v %v", left, err)
+	}
+	if asked := hub.Asked(); len(asked) != 0 {
+		t.Errorf("and yet it asked for %v", asked)
+	}
+}
+
 // Going back must bring the files back even when the next release has laid new
 // ones ready in the meantime.
 func TestCoresOfAnotherVersionDoNotMix(t *testing.T) {

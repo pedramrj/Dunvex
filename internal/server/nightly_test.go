@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"crypto/tls"
 	"encoding/json"
@@ -103,6 +104,7 @@ type night struct {
 	order   sync.Mutex
 	updated []string // the servers that took an update, in that order
 	proving *aServer // the one that still has to prove itself
+	fetched []string // the servers that were asked to fetch something from GitHub
 }
 
 func newNight(t *testing.T) *night {
@@ -225,6 +227,9 @@ type aServer struct {
 	fails   string           // and then it goes back by itself, because
 	back    *selfupdate.Back // what it says about that
 	early   bool             // another server was updated while it still had to prove itself
+	blocked bool             // it cannot reach GitHub
+	arch    string           // its system ("": the panel's)
+	got     string           // the program that the panel sent
 }
 
 func (n *night) server(t *testing.T, name, role, version string) *aServer {
@@ -243,8 +248,20 @@ func (n *night) server(t *testing.T, name, role, version string) *aServer {
 		}
 		switch r.URL.Path {
 		case "/update":
-			io.Copy(io.Discard, r.Body)
-			x.version, x.gone = r.Header.Get("X-Dunvex-Version"), x.dies
+			body, _ := io.ReadAll(r.Body)
+			version := r.Header.Get("X-Dunvex-Version")
+			if version != "" {
+				x.got = string(body)
+			} else { // it is to fetch the program itself
+				var in struct{ Version string }
+				json.Unmarshal(body, &in)
+				if version = in.Version; x.blocked {
+					w.WriteHeader(502)
+					json.NewEncoder(w).Encode(map[string]string{"error": "could not download Dunvex " + version + ": i/o timeout"})
+					return
+				}
+			}
+			x.version, x.gone = version, x.dies
 			if x.spoils != nil {
 				x.spoils.Store(always)
 			}
@@ -258,6 +275,15 @@ func (n *night) server(t *testing.T, name, role, version string) *aServer {
 			}
 			n.order.Unlock()
 			json.NewEncoder(w).Encode(map[string]string{"version": x.version})
+		case "/fetch":
+			n.order.Lock()
+			n.fetched = append(n.fetched, name)
+			n.order.Unlock()
+			if x.blocked {
+				http.Error(w, "i/o timeout", 502)
+				return
+			}
+			n.hub.Pass(w, r)
 		case "/back":
 			var in struct{ Why string }
 			json.NewDecoder(r.Body).Decode(&in)
@@ -275,7 +301,7 @@ func (n *night) server(t *testing.T, name, role, version string) *aServer {
 					}
 				}
 			}
-			json.NewEncoder(w).Encode(node.Status{Version: x.version, OS: runtime.GOOS, Arch: runtime.GOARCH, Time: time.Now().Unix(), Proving: x.proves > 0 && x.version == "v1.48.0", Back: x.back})
+			json.NewEncoder(w).Encode(node.Status{Version: x.version, OS: runtime.GOOS, Arch: cmp.Or(x.arch, runtime.GOARCH), Time: time.Now().Unix(), Proving: x.proves > 0 && x.version == "v1.48.0", Back: x.back})
 		default:
 			io.WriteString(w, "{}")
 		}
@@ -505,7 +531,7 @@ func TestNoSwitch(t *testing.T) {
 			t.Errorf("with every setting at %q there is no night: %s", v, n.said("update"))
 		}
 	}
-	for _, f := range []string{"nightly.go", "rollout.go", "proof.go", "versions.go", "../coremgr/update.go", "../coremgr/cores.go"} {
+	for _, f := range []string{"nightly.go", "rollout.go", "proof.go", "ways.go", "versions.go", "../coremgr/update.go", "../coremgr/cores.go"} {
 		b, err := os.ReadFile(f)
 		if err != nil {
 			t.Fatal(err)

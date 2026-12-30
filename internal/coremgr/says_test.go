@@ -18,6 +18,9 @@ func TestMain(m *testing.M) {
 		if path := os.Getenv("DUNVEX_TEST_GIVEN"); path != "" {
 			f, _ := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 			fmt.Fprintln(f, told)
+			if what := os.Getenv("DUNVEX_TEST_BORROWS"); what != "" && strings.HasSuffix(told, "core prepare") {
+				fmt.Fprintln(f, borrows(what))
+			}
 			f.Close()
 		}
 		fmt.Print(text)
@@ -27,6 +30,19 @@ func TestMain(m *testing.M) {
 		os.Exit(0)
 	}
 	os.Exit(m.Run())
+}
+
+// borrows says what each of the ways that somebody lends this program brings.
+func borrows(what string) string {
+	var out []string
+	for _, w := range Borrowed() {
+		b, err := w.get(what, nil, nil)
+		if err != nil {
+			b = []byte(err.Error())
+		}
+		out = append(out, w.Name+": "+string(b))
+	}
+	return strings.Join(out, ", ")
 }
 
 // folder is a test's own one. Windows holds on to a program for a moment after

@@ -10,6 +10,7 @@ import (
 	_ "embed"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -17,7 +18,6 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
-	"time"
 
 	"github.com/pedramrj/dunvex/internal/geoip"
 	"github.com/pedramrj/dunvex/internal/show"
@@ -32,10 +32,6 @@ const Repo = "pedramrj/Dunvex"
 // Direct is how GitHub is reached (nil: as usual). Tests put a GitHub of their
 // own here.
 var Direct http.RoundTripper
-
-func do(req *http.Request) (*http.Response, error) {
-	return (&http.Client{Timeout: 10 * time.Minute, Transport: Direct}).Do(req)
-}
 
 // proxyURL lets servers with poor GitHub access use a mirror prefix, e.g. https://ghfast.top/
 func proxyURL(u string) string {
@@ -72,49 +68,29 @@ func latest(repo string) (*published, error) { return about(repo, "latest") }
 
 // about asks GitHub about a release: "latest" or "tags/<tag>".
 func about(repo, which string) (*published, error) {
-	req, _ := http.NewRequest("GET", "https://api.github.com/repos/"+repo+"/releases/"+which, nil)
-	req.Header.Set("Accept", "application/vnd.github+json")
+	h := http.Header{"Accept": {"application/vnd.github+json"}}
 	if t := os.Getenv("GITHUB_TOKEN"); t != "" {
-		req.Header.Set("Authorization", "Bearer "+t)
+		h.Set("Authorization", "Bearer "+t)
 	}
-	resp, err := do(req)
+	r := &published{}
+	_, err := get("https://api.github.com/repos/"+repo+"/releases/"+which, h, nil, func(b []byte) error { return json.Unmarshal(b, r) })
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("GitHub API %s %s: %w", repo, which, err)
 	}
-	defer resp.Body.Close()
-	if resp.StatusCode != 200 {
-		return nil, fmt.Errorf("GitHub API %s %s: %s", repo, which, resp.Status)
-	}
-	var r published
-	if err := json.NewDecoder(resp.Body).Decode(&r); err != nil {
-		return nil, err
-	}
-	return &r, nil
+	return r, nil
 }
 
 func download(a asset) ([]byte, error) {
 	show.Get(proxyURL(a.URL))
-	req, err := http.NewRequest("GET", proxyURL(a.URL), nil)
-	if err != nil {
-		return nil, err
-	}
-	resp, err := do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != 200 {
-		return nil, fmt.Errorf("download %s: %s", a.Name, resp.Status)
-	}
-	data, err := io.ReadAll(show.Body(resp.Body, resp.ContentLength))
-	if err != nil {
-		return nil, err
-	}
-	if strings.HasPrefix(a.Digest, "sha256:") {
-		sum := sha256.Sum256(data)
-		if hex.EncodeToString(sum[:]) != strings.TrimPrefix(a.Digest, "sha256:") {
-			return nil, fmt.Errorf("checksum mismatch for %s", a.Name)
+	data, err := get(a.URL, nil, show.Body, func(b []byte) error {
+		sum := sha256.Sum256(b)
+		if want, ok := strings.CutPrefix(a.Digest, "sha256:"); ok && hex.EncodeToString(sum[:]) != want {
+			return errors.New("checksum mismatch")
 		}
+		return nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("download %s: %w", a.Name, err)
 	}
 	return data, nil
 }

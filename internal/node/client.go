@@ -12,9 +12,11 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"strconv"
 	"time"
 
+	"github.com/pedramrj/dunvex/internal/coremgr"
 	"github.com/pedramrj/dunvex/internal/release"
 )
 
@@ -168,6 +170,20 @@ func (c *Client) Update(ctx context.Context, bin []byte, sum, version string, l 
 // Back has the node put the version from before its update in place again.
 func (c *Client) Back(ctx context.Context, why string) error {
 	return c.call(ctx, http.MethodPost, "/back", map[string]string{"why": why}, nil, nil)
+}
+
+// Fetch has the node fetch something from GitHub and pass it on. The answer is
+// GitHub's.
+func (c *Client) Fetch(ctx context.Context, what string) (*http.Response, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://"+c.Addr+"/fetch?url="+url.QueryEscape(what), nil)
+	if err != nil {
+		return nil, err
+	}
+	res, err := (&http.Client{Transport: c.hc.Transport}).Do(req) // as long as it takes: ctx ends it
+	if err != nil {
+		return nil, err
+	}
+	return coremgr.Passed(res)
 }
 
 // Release tells the node it no longer belongs to this panel.

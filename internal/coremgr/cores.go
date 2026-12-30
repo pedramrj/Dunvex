@@ -6,6 +6,7 @@ import (
 	_ "embed"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"os"
@@ -440,6 +441,10 @@ func InstallCloudflared(bin string) (string, error) { return Install("cloudflare
 func InstallSlipstream(bin string) (string, error)  { return Install("slipstream-server", bin) }
 func InstallVaydns(bin string) (string, error)      { return Install("vaydns-server", bin) }
 
+// readyWithin is how long MakeReady goes on fetching: the program that waits for
+// it gives it an hour (ReadyBy).
+var readyWithin = 40 * time.Minute
+
 // MakeReady fetches the cores of this release that a server lacks and tries
 // each with the server's own config (test, for the core that lies in dir),
 // while the ones in use go on. TakeCores puts them in place. A core that the
@@ -459,6 +464,7 @@ func makeReady(bin, goos, goarch string, says func(name string) string, test fun
 		os.RemoveAll(next) // another version's
 	}
 	left := map[string]error{}
+	start := time.Now()
 	for _, c := range cores {
 		has := says(c.name)
 		older := compareCores(has, CoreVersion(c.name))
@@ -478,6 +484,10 @@ func makeReady(bin, goos, goarch string, says func(name string) string, test fun
 			continue
 		}
 		delete(ready.Cores, c.name)
+		if time.Since(start) >= readyWithin {
+			left[c.name] = errors.New("there was no time left to fetch it")
+			continue
+		}
 		v, err := fetchCore(c.name, goos, goarch, next)
 		if err == nil {
 			err = test(c.name, next)
