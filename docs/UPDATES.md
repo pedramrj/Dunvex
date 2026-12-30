@@ -39,7 +39,8 @@ What is not done by seven o'clock waits for the next night, and so does a night 
 by day.
 
 **Where GitHub is blocked** the panel goes through WARP, or one of its servers abroad fetches the files and passes them
-on. Whoever brings them, only the signature counts. The other servers get the program from the panel.
+on. Whoever brings them, only the signature counts. The other servers get the program from the panel and fetch their
+cores themselves. A core that does not arrive stays as it is.
 
 ## What you see of it
 
@@ -95,7 +96,8 @@ The next night brings the newest release again.
 نمی‌شود.
 
 **جایی که گیت‌هاب بسته است** پنل از WARP می‌گذرد یا یکی از سرورهای خارج فایل‌ها را می‌گیرد و به پنل می‌دهد. فایل از هر راهی
-بیاید فقط امضا اعتبار دارد. سرورهای دیگر برنامه را از خود پنل می‌گیرند.
+بیاید فقط امضا اعتبار دارد. سرورهای دیگر برنامه را از خود پنل می‌گیرند و هسته‌هایشان را خودشان دانلود می‌کنند. هسته‌ای که
+دانلود نشود عوض نمی‌شود.
 
 ## چه می‌بینید
 
