@@ -11,9 +11,11 @@ goes by itself.
 ## What gets installed
 
 - **Only what Dunvex signed.** Every release has a list of its files with their SHA-256 (`RELEASE-LIST.txt`), signed
-  on the maker's own computer with a key that GitHub never sees. The panel, the servers and the SSH menu have the
-  public key built in and install nothing that the list does not name. Somebody who got hold of the GitHub account
-  could still not hand them a program. GitHub's own SHA-256 of each file has to match as well.
+  on the maker's own computer with a key that GitHub never sees. Before he signs he builds the release there once more,
+  from his own source, and he signs only when GitHub has published the same programs, to the byte. The panel, the
+  servers and the SSH menu have the public key built in and install nothing that the list does not name. Somebody who
+  got hold of the GitHub account can publish files that no server installs, and he can delay a release. He cannot hand a
+  program to a server that runs Dunvex. GitHub's own SHA-256 of each file has to match as well.
 - **Never an older version** than the one that runs.
 - **A release can be taken back.** Without its signature a release does not exist for any server, so whoever has not
   installed it yet will not.
@@ -70,9 +72,11 @@ The next night brings the newest release again.
 ## چه چیزی نصب می‌شود
 
 - **فقط چیزی که Dunvex امضا کرده است.** هر نسخه فهرستی از فایل‌هایش با SHA-256 هر کدام دارد (`RELEASE-LIST.txt`). این فهرست
-  روی کامپیوتر سازنده امضا می‌شود، با کلیدی که هیچ وقت به گیت‌هاب نمی‌رود. پنل، سرورها و منوی SSH کلید عمومی را در خود
-  دارند و چیزی را که در فهرست نیست نصب نمی‌کنند. کسی که به حساب گیت‌هاب دست پیدا کند هم نمی‌تواند برنامه‌ای به سرورها
-  بدهد. SHA-256 خود گیت‌هاب هم باید برای هر فایل بخواند.
+  روی کامپیوتر سازنده امضا می‌شود، با کلیدی که هیچ وقت به گیت‌هاب نمی‌رود. سازنده پیش از امضا همان نسخه را از کد خودش روی
+  کامپیوتر خودش دوباره می‌سازد و فقط وقتی امضا می‌کند که برنامه‌های روی گیت‌هاب بایت به بایت همان باشند. پنل، سرورها و منوی
+  SSH کلید عمومی را در خود دارند و چیزی را که در فهرست نیست نصب نمی‌کنند. کسی که به حساب گیت‌هاب دست پیدا کند می‌تواند فایلی
+  منتشر کند که هیچ سروری نصبش نمی‌کند، یا یک نسخه را عقب بیندازد. ولی نمی‌تواند به سروری که Dunvex دارد برنامه‌ای بدهد.
+  SHA-256 خود گیت‌هاب هم باید برای هر فایل بخواند.
 - **هیچ وقت نسخه‌ای قدیمی‌تر** از نسخه‌ای که کار می‌کند نصب نمی‌شود.
 - **پس گرفتن یک نسخه شدنی است.** نسخه بدون امضا برای هیچ سروری وجود ندارد، پس هر سروری که هنوز نصبش نکرده دیگر نصبش نمی‌کند.
 - **هر نسخه هسته‌های خودش را دارد.** `scripts/cores.lock` نسخه و SHA-256 هر هسته را مشخص می‌کند و به‌روزرسانی هر سرور را به
