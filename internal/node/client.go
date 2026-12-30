@@ -143,8 +143,9 @@ func (c *Client) Update(ctx context.Context, bin []byte, sum, version string, l 
 		req.ContentLength = int64(len(b))
 		req.Header.Set("Content-Type", "application/json")
 	}
-	// a large upload to a slow server: longer than the usual calls
-	hc := &http.Client{Transport: c.hc.Transport, Timeout: 15 * time.Minute}
+	// a large upload to a slow server, which then fetches the new version's
+	// cores: much longer than the usual calls
+	hc := &http.Client{Transport: c.hc.Transport, Timeout: 45 * time.Minute}
 	res, err := hc.Do(req)
 	if err != nil {
 		return "", err

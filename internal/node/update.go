@@ -11,7 +11,6 @@ import (
 	"log"
 	"net/http"
 	"os"
-	"path/filepath"
 	"runtime"
 	"strings"
 	"time"
@@ -118,11 +117,8 @@ func (a *Agent) genuine(l *release.List, want string, bin []byte) error {
 func (a *Agent) install(data []byte, want string) (string, error) {
 	exe := a.Executable
 	if exe == "" {
-		p, err := os.Executable()
+		p, err := selfupdate.Exe()
 		if err != nil {
-			return "", err
-		}
-		if p, err = filepath.EvalSymlinks(p); err != nil {
 			return "", err
 		}
 		exe = p
@@ -136,13 +132,19 @@ func (a *Agent) install(data []byte, want string) (string, error) {
 		check = coremgr.ProgramVersion
 	}
 	got, err := check(tmp)
+	if err == nil && want != "" && got != want {
+		err = fmt.Errorf("the new binary is %s, not %s", got, want)
+	}
+	if err == nil && a.CheckBinary == nil { // the new version gets its own cores ready while this one goes on
+		var left map[string]string
+		left, err = coremgr.ReadyBy(tmp)
+		for name, why := range left {
+			log.Printf("node: %s starts with the %s that is here: %s", got, name, why)
+		}
+	}
 	if err != nil {
 		os.Remove(tmp)
 		return "", err
-	}
-	if want != "" && got != want {
-		os.Remove(tmp)
-		return "", fmt.Errorf("the new binary is %s, not %s", got, want)
 	}
 	// the current binary is kept, and comes back on its own if the new one
 	// fails to come up a few times (internal/selfupdate)

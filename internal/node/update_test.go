@@ -13,6 +13,8 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/pedramrj/dunvex/internal/coremgr"
+	"github.com/pedramrj/dunvex/internal/coretest"
 	"github.com/pedramrj/dunvex/internal/ghtest"
 	"github.com/pedramrj/dunvex/internal/release"
 )
@@ -107,5 +109,24 @@ func TestServerTakesOnlySignedReleases(t *testing.T) {
 	give = []byte("Dunvex v1.49.0")
 	if _, err := c.Update(ctx, nil, "", "v1.49.0", nil); err != nil || content() != "Dunvex v1.49.0" {
 		t.Errorf("the signed download: %v, %q", err, content())
+	}
+}
+
+// The cores of a new version are fetched and tried by that version itself,
+// before it takes over. Where it cannot do that, the running one stays.
+func TestCoresComeBeforeTheProgram(t *testing.T) {
+	was := coremgr.Running
+	coremgr.Running = "v1.47.0"
+	t.Cleanup(func() { coremgr.Running = was })
+	exe := coretest.Put(t, t.TempDir(), "dunvex", "v1.47.0", "")
+	a := &Agent{Version: "v1.47.0", Executable: exe}
+	if _, err := a.install(coretest.Program(t, "v1.48.0", "the disk is full"), "v1.48.0"); err == nil || !strings.Contains(err.Error(), "the disk is full") {
+		t.Errorf("no room for its cores: %v", err)
+	}
+	if v := coretest.Version(exe); v != "v1.47.0" {
+		t.Errorf("and yet %s is in place", v)
+	}
+	if v, err := a.install(coretest.Program(t, "v1.48.0", ""), "v1.48.0"); err != nil || v != "v1.48.0" || coretest.Version(exe) != "v1.48.0" {
+		t.Errorf("%s %v, in place is %s", v, err, coretest.Version(exe))
 	}
 }
