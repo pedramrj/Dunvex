@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"cmp"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -448,6 +449,9 @@ func (m *model) runService(i int) tea.Cmd {
 	case 1:
 		return m.busy("Updating Dunvex", func() (string, error) {
 			tag, err := coremgr.UpdateSelf()
+			if errors.Is(err, coremgr.ErrHere) {
+				return tag + " is the newest, and it is here already", nil
+			}
 			if err != nil {
 				return "", err
 			}

@@ -245,6 +245,10 @@ func (s *Server) updateNodeVersion(w http.ResponseWriter, r *http.Request) {
 		fail(w, 404, "server not found")
 		return
 	}
+	if err := selfupdate.Unproved(); err != nil {
+		fail(w, 409, err.Error())
+		return
+	}
 	who := adminOf(r).Username
 	took := make(chan nodeUpdateResult, 1)
 	go func() {

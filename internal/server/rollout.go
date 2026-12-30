@@ -37,6 +37,10 @@ const (
 // errUpdating: there is one way, and one at a time on it.
 var errUpdating = errors.New("an update is under way already")
 
+// errOnTrial: this server's own version has yet to prove itself. Until then
+// nothing is changed here, and no other server gets it.
+type errOnTrial struct{ error }
+
 // rollState is the update under way, and the night's clock.
 type rollState struct {
 	mu    sync.Mutex // held while an update is under way
@@ -87,6 +91,11 @@ func (s *Server) rollOut(ctx context.Context, who string) (rolled, error) {
 		return rolled{}, errUpdating
 	}
 	defer s.roll.mu.Unlock()
+	for err := selfupdate.Unproved(); err != nil; err = selfupdate.Unproved() { // the night waits, the button says so
+		if who != nightly || !s.pause(ctx, 10*time.Second) {
+			return rolled{}, errOnTrial{err}
+		}
+	}
 	up, err := s.newer(ctx, who)
 	if up != nil {
 		if err = s.updateThis(ctx, up, who); err == nil {
@@ -226,7 +235,7 @@ func (s *Server) updateEverything(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	res, err := s.rollOut(ctx, adminOf(r).Username)
 	switch {
-	case errors.Is(err, errUpdating):
+	case errors.Is(err, errUpdating), errors.As(err, new(errOnTrial)):
 		fail(w, 409, err.Error())
 	case err != nil:
 		fail(w, 500, err.Error())
@@ -357,6 +366,10 @@ func (s *Server) updateAllNodes(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer s.roll.mu.Unlock()
+	if err := selfupdate.Unproved(); err != nil {
+		fail(w, 409, err.Error())
+		return
+	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), nightLasts)
 	defer cancel()
 	res := s.updateBehind(ctx, adminOf(r).Username)

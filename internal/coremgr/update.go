@@ -280,26 +280,46 @@ func (r *Update) swap(exe string) error {
 		os.Remove(next)
 		return err
 	}
+	if r.here(exe) { // somebody else was faster
+		os.Remove(next)
+		return nil
+	}
 	if err := selfupdate.Prepare(exe, Running, r.Version); err != nil {
 		return err
 	}
-	if runtime.GOOS == "windows" {
-		os.Remove(exe + ".old")
-		os.Rename(exe, exe+".old") // a running program cannot be replaced there, but it can be moved aside
-	}
-	return os.Rename(next, exe)
+	return selfupdate.Put(next, exe)
 }
 
-// UpdateSelf puts the newest release in the place of this program.
+// here says that the program in place is the one of this release already.
+func (r *Update) here(exe string) bool {
+	b, err := os.ReadFile(exe)
+	return err == nil && r.List != nil && r.check(runtime.GOOS, runtime.GOARCH, b) == nil
+}
+
+// ErrHere: there is nothing to update.
+var ErrHere = errors.New("the newest version is here already")
+
+// UpdateSelf puts the newest release in the place of this program. While that
+// one is still on trial, it changes nothing.
 func UpdateSelf() (string, error) {
+	if err := selfupdate.Unproved(); err != nil {
+		return "", err
+	}
 	r, err := Newest()
 	if err != nil {
 		return "", err
 	}
-	if _, err := r.Prepare(); err != nil {
+	exe, err := selfupdate.Exe()
+	if err != nil {
 		return "", err
 	}
-	return r.Version, r.Swap()
+	if r.here(exe) {
+		return r.Version, ErrHere
+	}
+	if _, err := r.prepare(exe); err != nil {
+		return "", err
+	}
+	return r.Version, r.swap(exe)
 }
 
 // nextTo is where a new program waits, beside the running one.

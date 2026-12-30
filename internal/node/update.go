@@ -31,6 +31,10 @@ const MaxBinary = 200 << 20
 func (a *Agent) update(w http.ResponseWriter, r *http.Request) {
 	a.upd.Lock()
 	defer a.upd.Unlock()
+	if err := selfupdate.Unproved(); err != nil {
+		reply(w, http.StatusConflict, map[string]string{"error": err.Error()})
+		return
+	}
 	want := strings.TrimSpace(r.Header.Get("X-Dunvex-Version"))
 	var data []byte
 	var list *release.List
@@ -159,12 +163,7 @@ func (a *Agent) install(data []byte, want string) (string, error) {
 		os.Remove(tmp)
 		return "", err
 	}
-	if runtime.GOOS == "windows" {
-		// a running program cannot be replaced there, but it can be moved aside
-		os.Remove(exe + ".old")
-		os.Rename(exe, exe+".old")
-	}
-	if err := os.Rename(tmp, exe); err != nil {
+	if err := selfupdate.Put(tmp, exe); err != nil {
 		os.Remove(tmp)
 		return "", fmt.Errorf("cannot replace the running binary: %w", err)
 	}

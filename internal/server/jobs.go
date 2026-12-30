@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/pedramrj/dunvex/internal/jobs"
+	"github.com/pedramrj/dunvex/internal/selfupdate"
 )
 
 // nodeUpdateJob is a server to bring to the panel's version.
@@ -69,6 +70,9 @@ func (s *Server) JobList(tick func()) ([]jobs.Periodic, []jobs.Task) {
 			}
 			if failedUpdates(s.St)[n.ID].Version == s.Version {
 				return nil // it was there meanwhile, and did not work
+			}
+			if err := selfupdate.Unproved(); err != nil {
+				return err
 			}
 			res := s.updateAndProve(ctx, n, nil)
 			if res.never() || res.open {

@@ -86,6 +86,7 @@ func main() {
 	}
 	var err error
 	coremgr.Running = Version // no update brings an older one
+	selfupdate.Running = Version
 	coremgr.Home = home
 	notice.Version = Version       // the blocked, plan-ended and warning pages sign with it
 	engine.SetCoreVersion(Version) // Dunvex Core's engines report the app version
@@ -128,7 +129,10 @@ func main() {
 	case "update":
 		var tag string
 		tag, err = coremgr.UpdateSelf()
-		if err == nil {
+		if errors.Is(err, coremgr.ErrHere) {
+			fmt.Println("Dunvex", tag, "is the newest version, and it is here already")
+			err = nil
+		} else if err == nil {
 			// the running service still has the old binary: restart it, as the
 			// menu's update does (a new file alone changes nothing until then)
 			if out, rerr := exec.Command("systemctl", "is-active", "dunvex").Output(); rerr == nil && strings.TrimSpace(string(out)) == "active" {

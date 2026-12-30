@@ -2,6 +2,8 @@ package node
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"strings"
 	"sync/atomic"
@@ -54,6 +56,29 @@ func TestAServerProvesItself(t *testing.T) {
 	a.Back = selfupdate.RolledBack() // as the version before it does at its start
 	if s := a.Status(); s.Back == nil || s.Back.Version != "v1.48.0" || !strings.Contains(s.Back.Why, "connection refused") {
 		t.Errorf("the panel is told %+v", s.Back)
+	}
+}
+
+// While a version is on trial, a server takes no other one: the program from
+// before stays the one that comes back.
+func TestAServerOnTrialTakesNothing(t *testing.T) {
+	a, tok, exe, _ := updated(t)
+	panel, _, err := LoadOrCreateCert(t.TempDir(), "panel", "dunvex-panel")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, ctx := NewClient(tok.Addr, tok.Fingerprint, panel), context.Background()
+	if err := c.Pair(ctx, tok.Secret); err != nil {
+		t.Fatal(err)
+	}
+	next := coretest.Program(t, "v1.49.0", "")
+	sum := sha256.Sum256(next)
+	if v, err := c.Update(ctx, next, hex.EncodeToString(sum[:]), "v1.49.0", nil); err == nil || !strings.Contains(err.Error(), "on trial") {
+		t.Errorf("it took %s: %v", v, err)
+	}
+	a.Prove(make(chan struct{}), func() error { return errors.New("connection refused") })
+	if got := coretest.Version(exe); got != "v1.47.0" {
+		t.Errorf("in place is %s", got)
 	}
 }
 

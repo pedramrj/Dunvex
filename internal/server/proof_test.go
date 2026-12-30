@@ -191,6 +191,41 @@ func TestAFailedVersionWaitsForTheButton(t *testing.T) {
 	}
 }
 
+// While this panel's own new version is on trial, no button changes anything:
+// not here and not on another server. The night waits until that is decided.
+func TestNothingChangesWhileOnTrial(t *testing.T) {
+	n, all := servers(t)
+	selfupdate.Prepare(n.exe, "v1.47.0", "v1.48.0")
+	press := func(h handler, id int64) (int, string) {
+		r, w := httptest.NewRequest("POST", "/", nil), httptest.NewRecorder()
+		r.SetPathValue("id", strconv.FormatInt(id, 10))
+		h(w, r.WithContext(context.WithValue(r.Context(), ctxKey{}, &store.Admin{Username: "boss"})))
+		return w.Code, w.Body.String()
+	}
+	for name, h := range map[string]handler{"everything": n.updateEverything, "the others": n.updateAllNodes, "one": n.updateNodeVersion} {
+		if code, body := press(h, all["Frankfurt"].ID); code != 409 || !strings.Contains(body, "on trial") {
+			t.Errorf("%s: %d %s", name, code, body)
+		}
+	}
+	if len(n.asked) != 0 {
+		t.Errorf("sent to %v", n.asked)
+	}
+	wait, decided := n.roll.wait, false
+	n.roll.wait = func(ctx context.Context, d time.Duration) bool {
+		if n.at.Hour() == 4 && n.at.Minute() >= 5 && !decided {
+			if decided = true; len(n.asked) != 0 {
+				t.Errorf("before it had proved itself: sent to %v", n.asked)
+			}
+			selfupdate.MarkGood()
+		}
+		return wait(ctx, d)
+	}
+	n.until(4, 0)
+	if !decided || len(n.updated) != 4 {
+		t.Errorf("after that: updated %v, and it said %s", n.updated, n.said("update"))
+	}
+}
+
 // Another server has to do again what it did before as well. This panel tests
 // its configs, and sends it back when they do not answer any more. Nobody else
 // gets the version that night.

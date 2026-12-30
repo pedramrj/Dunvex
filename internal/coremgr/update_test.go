@@ -12,6 +12,7 @@ import (
 
 	"github.com/pedramrj/dunvex/internal/ghtest"
 	"github.com/pedramrj/dunvex/internal/release"
+	"github.com/pedramrj/dunvex/internal/selfupdate"
 )
 
 // here is this system, for which the test's releases are made.
@@ -260,6 +261,52 @@ func TestProgramForAnotherSystem(t *testing.T) {
 	hub.Down(true)
 	if r, err := Tagged("v1.48.0"); err != nil || r.List == nil {
 		t.Errorf("the list was here already, and GitHub is asked again: %v", err)
+	}
+}
+
+// "dunvex update" while the version that it brought is still on trial changes
+// nothing: the program from before it stays the one that comes back.
+func TestUpdateWhileOnTrial(t *testing.T) {
+	hub, exe := github(t, "v1.47.0")
+	bin := program(t)
+	hub.Publish("v1.48.0", bin, []string{here}, nil)
+	hub.Sign("v1.48.0")
+	t.Setenv("DUNVEX_TEST_SAYS", "Dunvex v1.48.0 by Pedram\n")
+	selfupdate.Program = exe
+	t.Cleanup(func() { selfupdate.Program = "" })
+	r, err := Newest()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v, err := UpdateSelf(); err != nil || v != "v1.48.0" {
+		t.Fatalf("%s %v", v, err)
+	}
+	// somebody else had fetched it as well, before the change
+	if err := os.WriteFile(nextTo(exe), bin, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.swap(exe); err != nil {
+		t.Errorf("it is there already: %v", err)
+	}
+	if got := read(t, exe+".previous"); got != "the running one" {
+		t.Fatal("the program from before the update is lost")
+	}
+	Running = "v1.48.0"
+	if v, err := UpdateSelf(); err == nil || !strings.Contains(err.Error(), "on trial") {
+		t.Errorf("the second time: %s %v", v, err)
+	}
+	if err := selfupdate.Revert("xray does not run", func(string) {}); err != nil || read(t, exe) != "the running one" {
+		t.Errorf("the version from before is not back: %v", err)
+	}
+
+	// and once it has proved itself, there is nothing to do
+	os.WriteFile(exe, bin, 0o755)
+	os.WriteFile(exe+".previous", []byte("the one before"), 0o755)
+	if v, err := UpdateSelf(); v != "v1.48.0" || !errors.Is(err, ErrHere) {
+		t.Errorf("the newest runs here already: %s %v", v, err)
+	}
+	if read(t, exe+".previous") != "the one before" {
+		t.Error("the kept program was replaced by the running one")
 	}
 }
 

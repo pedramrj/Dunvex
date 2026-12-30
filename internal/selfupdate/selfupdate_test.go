@@ -120,6 +120,152 @@ func TestRevert(t *testing.T) {
 	}
 }
 
+// onTrial is a server whose new version has yet to prove itself: v1.0 was
+// there, and v1.1 is in its place.
+func onTrial(t *testing.T) string {
+	t.Helper()
+	Program, Running = filepath.Join(t.TempDir(), "dunvex"), "v1.1"
+	t.Cleanup(func() { Program, Running = "", "" })
+	os.WriteFile(Program, []byte("v1.0"), 0o755)
+	if err := Prepare(Program, "v1.0", "v1.1"); err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(Program, []byte("v1.1"), 0o755)
+	return Program
+}
+
+func has(t *testing.T, path, want string) {
+	t.Helper()
+	if b, _ := os.ReadFile(path); string(b) != want {
+		t.Errorf("in place: %q, want %q", b, want)
+	}
+}
+
+// fails starts a version that does not come up until it gives way (at most as
+// often as said).
+func fails(exe string, most int) (back bool) {
+	for i := 0; i < most && !back; i++ {
+		back = guard(exe, func(string) {})
+	}
+	return back
+}
+
+// While a version is on trial, the program from before it stays the one that
+// is kept, whoever installs something meanwhile.
+func TestTheKeptProgramIsTheOldOne(t *testing.T) {
+	exe := onTrial(t)
+	if err := Unproved(); err == nil || !strings.Contains(err.Error(), "v1.1 ") {
+		t.Errorf("nobody hears that it is on trial: %v", err)
+	}
+	Prepare(exe, "v1.1", "v1.1") // the same update once more
+	if err := Revert("x", func(string) {}); err != nil {
+		t.Fatal(err)
+	}
+	has(t, exe, "v1.0")
+
+	exe = onTrial(t)
+	Prepare(exe, "v1.0", "v1.1") // by a program that began before the change
+	Revert("x", func(string) {})
+	has(t, exe, "v1.0")
+
+	exe = onTrial(t)
+	Prepare(exe, "v1.1", "v1.2") // the version after it
+	os.WriteFile(exe, []byte("v1.2"), 0o755)
+	Running = "v1.2"
+	if m := Pending(); m == nil || m.From != "v1.0" || m.To != "v1.2" {
+		t.Errorf("waiting for its proof: %+v", m)
+	}
+	Revert("x", func(string) {})
+	has(t, exe, "v1.0")
+
+	exe = onTrial(t)
+	MarkGood()
+	if err := Unproved(); err != nil {
+		t.Errorf("it has proved itself: %v", err)
+	}
+	Prepare(exe, "v1.1", "v1.2")
+	has(t, exe+".previous", "v1.1")
+
+	// a proof that never ends keeps no update away for ever
+	exe = onTrial(t)
+	os.WriteFile(exe+".rollback", []byte(`{"from":"v1.0","to":"v1.1","at":`+strconv.FormatInt(time.Now().Add(-3*time.Hour).Unix(), 10)+`}`), 0o600)
+	if err := Unproved(); err != nil {
+		t.Errorf("three hours later: %v", err)
+	}
+}
+
+// The power fails after the note about an update and before the change: the
+// version that still runs is on no trial, and none is marked as failed.
+func TestCutBeforeTheChange(t *testing.T) {
+	exe := onTrial(t)
+	os.WriteFile(exe, []byte("v1.0"), 0o755)
+	Running = "v1.0"
+	if Pending() != nil || Unproved() != nil {
+		t.Error("the old version has something to prove")
+	}
+	if fails(exe, 20) || RolledBack() != nil {
+		t.Error("a version is marked as failed that never ran here")
+	}
+	if _, err := os.Stat(exe + ".rollback"); err == nil {
+		t.Error("the note stays")
+	}
+}
+
+// Going back needs no room on the disk, and neither does counting the starts.
+func TestNoRoomToGoBack(t *testing.T) {
+	exe := onTrial(t)
+	for _, name := range []string{".restore", ".restore.tmp", ".rollback.tmp"} { // nothing new can be written
+		os.Mkdir(exe+name, 0o755)
+	}
+	if !fails(exe, MaxStarts+1) {
+		t.Error("it stays, although it does not come up")
+	}
+	has(t, exe, "v1.0")
+	if b := RolledBack(); b == nil || b.Version != "v1.1" || b.To != "v1.0" {
+		t.Errorf("noted: %+v", b)
+	}
+}
+
+// A note that a power cut left empty, or cut short, does not switch the way
+// back off.
+func TestTheNoteIsCutShort(t *testing.T) {
+	for _, left := range []string{"", `{"from":"v1.0","to`} {
+		exe := onTrial(t)
+		os.WriteFile(exe+".rollback", []byte(left), 0o600)
+		if !fails(exe, MaxStarts+1) {
+			t.Errorf("%q: it stays, although it does not come up", left)
+		}
+		has(t, exe, "v1.0")
+		Running = "v1.0" // it is back, and says so
+		if b := RolledBack(); b == nil || b.Version != "v1.1" || b.To != "v1.0" {
+			t.Errorf("noted: %+v", b)
+		}
+
+		exe = onTrial(t) // without an old program there is nothing to go back to
+		os.WriteFile(exe+".rollback", []byte(left), 0o600)
+		os.Remove(exe + ".previous")
+		if fails(exe, 20) || Pending() != nil {
+			t.Error("it goes back to nothing")
+		}
+	}
+}
+
+// The new program takes the place of the running one, and that one is there
+// again when the change fails.
+func TestPut(t *testing.T) {
+	exe := filepath.Join(t.TempDir(), "dunvex")
+	os.WriteFile(exe, []byte("v1.0"), 0o755)
+	if err := Put(exe+".next", exe); err == nil {
+		t.Error("there is no new program")
+	}
+	has(t, exe, "v1.0")
+	os.WriteFile(exe+".next", []byte("v1.1"), 0o755)
+	if err := Put(exe+".next", exe); err != nil {
+		t.Fatal(err)
+	}
+	has(t, exe, "v1.1")
+}
+
 // A new version is kept once everything works again that worked before it, and
 // not before it has run for a while. One that does not get there goes back.
 func TestProve(t *testing.T) {
