@@ -250,7 +250,21 @@ func (c *Core) StartedAt() time.Time {
 func (c *Core) Running() bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return c.cmd != nil && c.cmd.ProcessState == nil
+	return c.alive()
+}
+
+// alive is whether the process was started and has not ended (under mu). It
+// asks done: exec.Cmd notes the end in a field of its own, and under no lock.
+func (c *Core) alive() bool {
+	if c.cmd == nil {
+		return false
+	}
+	select {
+	case <-c.done:
+		return false
+	default:
+		return true
+	}
 }
 
 // Restart stops and starts the core with the current config file.
@@ -410,7 +424,7 @@ func (c *Core) Status() Status {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	s := Status{Name: c.Name, Installed: c.Installed(), Version: v, Restarts: c.restarts, Error: c.lastErr}
-	if c.cmd != nil && c.cmd.ProcessState == nil {
+	if c.alive() {
 		s.Running = true
 		s.Uptime = int64(time.Since(c.startedAt).Seconds())
 	}
