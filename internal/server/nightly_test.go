@@ -102,7 +102,7 @@ type night struct {
 	*Server
 	hub      *ghtest.Hub
 	exe      string
-	at       time.Time // what its clock says
+	at       hands // what its clock says
 	restarts atomic.Int32
 
 	order   sync.Mutex
@@ -111,6 +111,31 @@ type night struct {
 	proving *aServer // the one that still has to prove itself
 	fetched []string // the servers that were asked to fetch something from GitHub
 	cores   []string // the servers that were asked to fetch their cores again
+}
+
+// hands are those of the test's clock. A look at GitHub in the background reads
+// them while the night moves them on.
+type hands struct {
+	mu sync.Mutex
+	t  time.Time
+}
+
+func (h *hands) now() time.Time {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.t
+}
+
+func (h *hands) set(t time.Time) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.t = t
+}
+
+func (h *hands) add(d time.Duration) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.t = h.t.Add(d)
 }
 
 func newNight(t *testing.T) *night {
@@ -125,14 +150,15 @@ func newNight(t *testing.T) *night {
 	tools := t.TempDir()
 	coretest.Put(t, tools, "pg_dump", "17", "")
 	t.Setenv("DUNVEX_PG_BIN", tools)
-	n := &night{hub: github(t, "v1.47.0"), at: time.Date(2026, 12, 29, 21, 0, 0, 0, i18n.Location("Asia/Tehran"))}
+	n := &night{hub: github(t, "v1.47.0")}
+	n.at.set(time.Date(2026, 12, 29, 21, 0, 0, 0, i18n.Location("Asia/Tehran")))
 	n.exe = coretest.Put(t, filepath.Join(dir, "program"), "dunvex", "v1.47.0", "")
 	selfupdate.Program = n.exe
 	t.Cleanup(func() { selfupdate.Program = "" })
 	n.Server = &Server{Home: dir, Version: "v1.47.0", St: st, Sys: sysinfo.NewOfflineSampler(), Restart: func() { n.restarts.Add(1) }}
 	n.Server.Mgr = engine.NewManager(st, filepath.Join(dir, "bin"), filepath.Join(dir, "run"), func() protocol.Env { return n.Env() })
-	n.roll.now = func() time.Time { return n.at }
-	n.roll.wait = func(ctx context.Context, d time.Duration) bool { n.at = n.at.Add(d); return ctx.Err() == nil }
+	n.roll.now = func() time.Time { return n.at.now() }
+	n.roll.wait = func(ctx context.Context, d time.Duration) bool { n.at.add(d); return ctx.Err() == nil }
 	return n
 }
 
@@ -144,12 +170,12 @@ func (n *night) out(t *testing.T, version, fault string) {
 
 // until lets the clock run on, minute by minute, until it says hour:minute.
 func (n *night) until(hour, minute int) {
-	end := time.Date(n.at.Year(), n.at.Month(), n.at.Day(), hour, minute, 0, 0, n.at.Location())
-	if !end.After(n.at) {
+	end := time.Date(n.at.now().Year(), n.at.now().Month(), n.at.now().Day(), hour, minute, 0, 0, n.at.now().Location())
+	if !end.After(n.at.now()) {
 		end = end.AddDate(0, 0, 1)
 	}
-	for last := n.at; n.at.Before(end); {
-		n.at = n.at.Add(time.Minute)
+	for last := n.at.now(); n.at.now().Before(end); {
+		n.at.add(time.Minute)
 		last = n.tick(context.Background(), last)
 	}
 }
@@ -189,7 +215,7 @@ func TestNightsWithoutGitHub(t *testing.T) {
 	far := &farHub{hub: n.hub}
 	coremgr.Direct = far
 	night := func() string {
-		n.at = time.Date(n.at.Year(), n.at.Month(), n.at.Day()+1, nightAt, 0, 0, 0, n.at.Location())
+		n.at.set(time.Date(n.at.now().Year(), n.at.now().Month(), n.at.now().Day()+1, nightAt, 0, 0, 0, n.at.now().Location()))
 		before := n.said("update")
 		n.night(context.Background())
 		return strings.TrimSuffix(n.said("update"), before)
@@ -264,7 +290,7 @@ func TestCoresOfTheNight(t *testing.T) {
 	is := coremgr.CoreVersion("xray")
 	xray := coretest.Put(t, n.Mgr.Xray.BinDir, "xray", "26.9.30", "")
 	coretest.Lay(t, n.Mgr.Xray.BinDir, "v1.47.0", "xray", is, "")
-	n.at = time.Date(2026, 12, 30, nightAt, 0, 0, 0, n.at.Location())
+	n.at.set(time.Date(2026, 12, 30, nightAt, 0, 0, 0, n.at.now().Location()))
 	n.night(context.Background())
 	if got := n.said("update"); coretest.Version(xray) != is || !strings.HasPrefix(got, "nightly update: new cores here: xray "+is+"\n") || n.said("core") != "" {
 		t.Errorf("Xray %s is in use, and it says %q %q", coretest.Version(xray), got, n.said("core"))
@@ -285,7 +311,7 @@ func TestServersFetchTheirCoresAgain(t *testing.T) {
 	}
 	n.Server.hub().round()
 	for i := 1; i <= 2; i++ {
-		n.at = time.Date(2026, 12, 29+i, nightAt, 0, 0, 0, n.at.Location())
+		n.at.set(time.Date(2026, 12, 29+i, nightAt, 0, 0, 0, n.at.now().Location()))
 		n.night(context.Background())
 		got := slices.Sorted(slices.Values(n.cores))
 		want := slices.Sorted(slices.Values(slices.Repeat([]string{"Berlin", "Tehran"}, i)))
@@ -347,7 +373,7 @@ func TestNoRoomAtNight(t *testing.T) {
 	selfupdate.Disk = func(string) (string, int64, bool) { return "one", free, true }
 	t.Cleanup(func() { selfupdate.Disk = was })
 	night := func() {
-		n.at = time.Date(n.at.Year(), n.at.Month(), n.at.Day()+1, nightAt, 0, 0, 0, n.at.Location())
+		n.at.set(time.Date(n.at.now().Year(), n.at.now().Month(), n.at.now().Day()+1, nightAt, 0, 0, 0, n.at.now().Location()))
 		n.night(context.Background())
 	}
 	const full = "nightly update: Dunvex v1.48.0 was not installed: there is not enough room on the disk\n"
@@ -391,7 +417,7 @@ func TestNoRoomAtNight(t *testing.T) {
 // that was off at four waits for the next one. The owner's button does not.
 func TestNeverByDay(t *testing.T) {
 	n := newNight(t)
-	n.at = time.Date(2026, 12, 30, 4, 5, 0, 0, i18n.Location("Asia/Tehran"))
+	n.at.set(time.Date(2026, 12, 30, 4, 5, 0, 0, i18n.Location("Asia/Tehran")))
 	n.out(t, "v1.48.0", "")
 	n.until(23, 0)
 	if n.restarts.Load() != 0 {
@@ -842,7 +868,7 @@ func TestWhoFollowsIsNotedFirst(t *testing.T) {
 func TestThePanelIsCutOffInBetween(t *testing.T) {
 	start := func(prepare func(all map[string]*aServer)) (n *night, all map[string]*aServer, cutOff func(when func() bool)) {
 		n, all = servers(t)
-		n.at = time.Date(2026, 12, 30, 4, 1, 0, 0, i18n.Location("Asia/Tehran"))
+		n.at.set(time.Date(2026, 12, 30, 4, 1, 0, 0, i18n.Location("Asia/Tehran")))
 		n.St.SetSettings(map[string]string{pendingNodesSetting: "v1.48.0", updateBySetting: nightly})
 		prepare(all)
 		return n, all, func(when func() bool) {
@@ -927,7 +953,7 @@ func TestTakenBackVersionStaysHere(t *testing.T) {
 // version has proved itself, and never by day.
 func TestOthersFollowThePanel(t *testing.T) {
 	n, _ := servers(t)
-	n.at = time.Date(2026, 12, 30, 4, 1, 0, 0, i18n.Location("Asia/Tehran"))
+	n.at.set(time.Date(2026, 12, 30, 4, 1, 0, 0, i18n.Location("Asia/Tehran")))
 	follow := func(who string) {
 		n.updated = nil
 		n.St.SetSettings(map[string]string{pendingNodesSetting: "v1.48.0", updateBySetting: who})
@@ -958,7 +984,7 @@ func TestOthersFollowThePanel(t *testing.T) {
 	}
 
 	n, _ = servers(t) // the panel was off, and comes up at noon
-	n.at = time.Date(2026, 12, 30, 12, 0, 0, 0, i18n.Location("Asia/Tehran"))
+	n.at.set(time.Date(2026, 12, 30, 12, 0, 0, 0, i18n.Location("Asia/Tehran")))
 	if follow(nightly); len(n.updated) != 0 {
 		t.Errorf("by day: %v", n.updated)
 	}
@@ -970,7 +996,7 @@ func TestOthersFollowThePanel(t *testing.T) {
 	}
 
 	n, all := servers(t) // it strikes seven while the first of them proves itself
-	n.at = time.Date(2026, 12, 30, 6, 55, 45, 0, i18n.Location("Asia/Tehran"))
+	n.at.set(time.Date(2026, 12, 30, 6, 55, 45, 0, i18n.Location("Asia/Tehran")))
 	all["Frankfurt"].proves = 30
 	if follow(nightly); strings.Join(n.updated, " ") != "Frankfurt" {
 		t.Errorf("after seven it was sent to %v", n.updated)
@@ -996,13 +1022,13 @@ func TestTheNightEndsAtSeven(t *testing.T) {
 	wait := n.roll.wait
 	n.roll.wait = func(ctx context.Context, d time.Duration) bool {
 		if n.restoring.Swap(0) != 0 { // the machine was paused, and it is day when it goes on
-			n.at = n.at.Add(4 * time.Hour)
+			n.at.add(4 * time.Hour)
 		}
 		return wait(ctx, d)
 	}
 	n.until(4, 0)
 	if s := n.said("update"); n.restarts.Load() != 0 || coretest.Version(n.exe) != "v1.47.0" || s != "nightly update: left for the next night: this server\n" {
-		t.Errorf("at %s: %d restarts, the program is %s, and it said: %s", n.at.Format("15:04"), n.restarts.Load(), coretest.Version(n.exe), s)
+		t.Errorf("at %s: %d restarts, the program is %s, and it said: %s", n.at.now().Format("15:04"), n.restarts.Load(), coretest.Version(n.exe), s)
 	}
 	n.until(4, 0)
 	if n.restarts.Load() != 1 || coretest.Version(n.exe) != "v1.48.0" {
@@ -1014,7 +1040,7 @@ func TestTheNightEndsAtSeven(t *testing.T) {
 	after := n.roll.wait
 	n.roll.wait = func(ctx context.Context, d time.Duration) bool {
 		if all["Frankfurt"].runs() == "v1.48.0" && !passed.Swap(true) { // it took so long to get there
-			n.at = n.at.Add(3 * time.Hour)
+			n.at.add(3 * time.Hour)
 		}
 		return after(ctx, d)
 	}
@@ -1049,7 +1075,7 @@ func TestNightWaitsForWork(t *testing.T) {
 	n.restoring.Add(1)
 	wait := n.roll.wait
 	n.roll.wait = func(ctx context.Context, d time.Duration) bool {
-		if n.at.Hour() == 4 && n.at.Minute() >= 20 {
+		if n.at.now().Hour() == 4 && n.at.now().Minute() >= 20 {
 			n.restoring.Store(0)
 		}
 		if n.restarts.Load() != 0 {
@@ -1058,8 +1084,8 @@ func TestNightWaitsForWork(t *testing.T) {
 		return wait(ctx, d)
 	}
 	n.until(4, 0)
-	if n.restarts.Load() != 1 || n.at.Hour() != 4 || n.at.Minute() < 20 {
-		t.Errorf("after the restore: %d restarts at %s", n.restarts.Load(), n.at)
+	if n.restarts.Load() != 1 || n.at.now().Hour() != 4 || n.at.now().Minute() < 20 {
+		t.Errorf("after the restore: %d restarts at %s", n.restarts.Load(), n.at.now())
 	}
 
 	n = newNight(t)
@@ -1068,8 +1094,8 @@ func TestNightWaitsForWork(t *testing.T) {
 	n.old.change.Lock() // an import that does not end
 	n.until(4, 0)
 	n.old.change.Unlock()
-	if n.restarts.Load() != 0 || coretest.Version(n.exe) != "v1.47.0" || n.at.Hour() > 5 || !strings.Contains(n.said("update"), "import") {
-		t.Errorf("an hour is over: %d restarts at %s; %s", n.restarts.Load(), n.at, n.said("update"))
+	if n.restarts.Load() != 0 || coretest.Version(n.exe) != "v1.47.0" || n.at.now().Hour() > 5 || !strings.Contains(n.said("update"), "import") {
+		t.Errorf("an hour is over: %d restarts at %s; %s", n.restarts.Load(), n.at.now(), n.said("update"))
 	}
 }
 
