@@ -11,7 +11,7 @@ goes by itself.
 ## What gets installed
 
 - **Only what Dunvex signed.** Every release has a list of its files with their SHA-256 (`RELEASE-LIST.txt`), signed
-  with a key that is on the maker's own computer and never on GitHub. The panel, the servers and the SSH menu have the
+  on the maker's own computer with a key that GitHub never sees. The panel, the servers and the SSH menu have the
   public key built in and install nothing that the list does not name. Somebody who got hold of the GitHub account
   could still not hand them a program. GitHub's own SHA-256 of each file has to match as well.
 - **Never an older version** than the one that runs.
@@ -69,8 +69,8 @@ The next night brings the newest release again.
 ## چه چیزی نصب می‌شود
 
 - **فقط چیزی که Dunvex امضا کرده است.** هر نسخه فهرستی از فایل‌هایش با SHA-256 هر کدام دارد (`RELEASE-LIST.txt`). این فهرست
-  با کلیدی امضا می‌شود که فقط روی کامپیوتر سازنده است و هیچ وقت به گیت‌هاب نمی‌رود. پنل، سرورها و منوی SSH کلید عمومی را در
-  خود دارند و چیزی را که در فهرست نیست نصب نمی‌کنند. کسی که به حساب گیت‌هاب دست پیدا کند هم نمی‌تواند برنامه‌ای به سرورها
+  روی کامپیوتر سازنده امضا می‌شود، با کلیدی که هیچ وقت به گیت‌هاب نمی‌رود. پنل، سرورها و منوی SSH کلید عمومی را در خود
+  دارند و چیزی را که در فهرست نیست نصب نمی‌کنند. کسی که به حساب گیت‌هاب دست پیدا کند هم نمی‌تواند برنامه‌ای به سرورها
   بدهد. SHA-256 خود گیت‌هاب هم باید برای هر فایل بخواند.
 - **هیچ وقت نسخه‌ای قدیمی‌تر** از نسخه‌ای که کار می‌کند نصب نمی‌شود.
 - **پس گرفتن یک نسخه شدنی است.** نسخه بدون امضا برای هیچ سروری وجود ندارد، پس هر سروری که هنوز نصبش نکرده دیگر نصبش نمی‌کند.

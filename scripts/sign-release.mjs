@@ -1,7 +1,7 @@
 // Signs a release: node scripts/sign-release.mjs v1.48.0
 //
 // Servers bring themselves up to date every night, and they install only what a signed list names. The release workflow
-// cannot make that list: the key never leaves the maker's computer, so whoever gets hold of the GitHub account can still
+// cannot make that list: GitHub never sees the key, so whoever gets hold of the GitHub account can still
 // not hand anybody a program. This script downloads the published files, holds them against the manifest of the build and
 // the build against the commit of the tag here, writes RELEASE-LIST.txt with the SHA-256 of every file and of the program
 // inside every dunvex archive, signs it (RELEASE-LIST.txt.sig) and uploads both with gh.
