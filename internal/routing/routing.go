@@ -106,7 +106,7 @@ type Group struct {
 
 // Groups are the site lists offered for WARP, in display order.
 var Groups = []Group{
-	{"ai", "category-ai-!cn"}, // ChatGPT, Gemini, Claude, Copilot…
+	{"ai", "category-ai-!cn"},
 	{"google", "google"},
 	{"youtube", "youtube"},
 	{"netflix", "netflix"},

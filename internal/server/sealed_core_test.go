@@ -49,7 +49,7 @@ func TestWhatTheCDNSeesInRealCores(t *testing.T) {
 			}
 			out := newExit(t)
 			openWithCore(t, "xray", map[string]any{"log": map[string]any{"loglevel": "info"}, "inbounds": []any{ib},
-				"outbounds": []any{map[string]any{"protocol": "socks", "settings": map[string]any{"servers": []any{map[string]any{"address": "127.0.0.1", "port": out.port}}}}}}, in.Port)
+				"outbounds": []any{map[string]any{"protocol": "socks", "settings": map[string]any{"address": "127.0.0.1", "port": out.port}}}}, in.Port)
 
 			var mu sync.Mutex
 			var seen bytes.Buffer

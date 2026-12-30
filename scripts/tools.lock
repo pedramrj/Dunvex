@@ -1,0 +1,9 @@
+# The exact Go and Node that a release is built with. The workflows (.github/workflows) and
+# scripts/build-release.sh take them from here and from nowhere else, so that the same source
+# gives the same programs on every computer: scripts/sign-release.mjs builds each release
+# again on the maker's own one and signs only what came out the same to the byte.
+# Raise them on purpose, and Go at once when CI says that this one has a known hole.
+GO_VERSION=1.26.12
+NODE_VERSION=22.24.0
+# of node-v22.24.0-win-x64.zip on nodejs.org, which the sign script fetches when another Node runs it
+NODE_SHA256_WIN_X64=4263b6f719b291ceec663d4416100e745429f3981e76eb97d362409e635e3366

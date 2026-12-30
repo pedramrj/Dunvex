@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net"
 	"net/url"
 	"strconv"
@@ -19,6 +20,10 @@ var ErrNoXrayClient = errors.New("an Xray client cannot open this link")
 // the links Dunvex makes for its Xray protocols: vless, vmess, trojan, ss,
 // hysteria2, masque, wireguard, socks and http. The config health check runs
 // these to test the exact link a user imports.
+//
+// The server and its user stand flat in "settings". Xray reads that for VLESS
+// from 25.9.10 and for the others from 25.10.15 on, and from 26.12.22 on it
+// refuses the older form, also beside this one. XrayNested makes the older one.
 func XrayOutbound(link, tag string) (map[string]any, error) {
 	link = strings.TrimSpace(link)
 	scheme, _, ok := strings.Cut(link, "://")
@@ -56,6 +61,30 @@ func XrayOutbound(link, tag string) (map[string]any, error) {
 	}
 	o["tag"] = tag
 	return o, nil
+}
+
+// XrayNested puts outbounds into the form that Xray needs before 25.10.15
+// (October 2025): the server in a list, with its user in another one.
+func XrayNested(outbounds []map[string]any) {
+	for _, o := range outbounds {
+		s, _ := o["settings"].(obj)
+		srv, user := obj{"address": s["address"], "port": s["port"]}, maps.Clone(s)
+		for _, k := range []string{"address", "port", "multiplex"} {
+			delete(user, k)
+		}
+		switch o["protocol"] {
+		case "vless", "vmess":
+			srv["users"] = []obj{user}
+			o["settings"] = obj{"vnext": []obj{srv}}
+		case "trojan", "shadowsocks":
+			o["settings"] = obj{"servers": []obj{s}}
+		case "socks", "http":
+			if len(user) > 0 {
+				srv["users"] = []obj{user}
+			}
+			o["settings"] = obj{"servers": []obj{srv}}
+		}
+	}
 }
 
 // privateNets never go through the VPN (no geo files needed for them).
@@ -122,16 +151,15 @@ func xrayVLESS(link string) (obj, error) {
 		return nil, err
 	}
 	q := u.Query()
-	user := obj{"id": u.User.Username(), "encryption": or(q.Get("encryption"), "none")}
+	server := obj{"address": host, "port": port, "id": u.User.Username(), "encryption": or(q.Get("encryption"), "none")}
 	if f := q.Get("flow"); f != "" {
-		user["flow"] = f
+		server["flow"] = f
 	}
 	stream, err := xrayStream(q)
 	if err != nil {
 		return nil, err
 	}
-	return obj{"protocol": "vless", "settings": obj{"vnext": []obj{{"address": host, "port": port, "users": []obj{user}}}},
-		"streamSettings": stream}, nil
+	return obj{"protocol": "vless", "settings": server, "streamSettings": stream}, nil
 }
 
 func xrayTrojan(link string) (obj, error) {
@@ -147,7 +175,7 @@ func xrayTrojan(link string) (obj, error) {
 	if err != nil {
 		return nil, err
 	}
-	return obj{"protocol": "trojan", "settings": obj{"servers": []obj{{"address": host, "port": port, "password": u.User.Username()}}},
+	return obj{"protocol": "trojan", "settings": obj{"address": host, "port": port, "password": u.User.Username()},
 		"streamSettings": stream}, nil
 }
 
@@ -199,8 +227,7 @@ func xrayVMess(link string) (obj, error) {
 	if err != nil {
 		return nil, err
 	}
-	user := obj{"id": str("id"), "alterId": 0, "security": or(str("scy"), "auto")}
-	return obj{"protocol": "vmess", "settings": obj{"vnext": []obj{{"address": str("add"), "port": port, "users": []obj{user}}}},
+	return obj{"protocol": "vmess", "settings": obj{"address": str("add"), "port": port, "id": str("id"), "security": or(str("scy"), "auto")},
 		"streamSettings": stream}, nil
 }
 
@@ -228,7 +255,7 @@ func xraySS(link string) (obj, error) {
 	if method == "" || pass == "" {
 		return nil, fmt.Errorf("shadowsocks link without its method and password")
 	}
-	return obj{"protocol": "shadowsocks", "settings": obj{"servers": []obj{{"address": host, "port": port, "method": method, "password": pass}}}}, nil
+	return obj{"protocol": "shadowsocks", "settings": obj{"address": host, "port": port, "method": method, "password": pass}}, nil
 }
 
 func xrayHysteria(link string) (obj, error) {
@@ -323,9 +350,9 @@ func xraySocks(link string) (obj, error) {
 			user, _ = url.PathUnescape(user)
 			pass, _ = url.PathUnescape(pass)
 		}
-		srv["users"] = []obj{{"user": user, "pass": pass}}
+		srv["user"], srv["pass"] = user, pass
 	}
-	return obj{"protocol": "socks", "settings": obj{"servers": []obj{srv}}}, nil
+	return obj{"protocol": "socks", "settings": srv}, nil
 }
 
 func xrayHTTP(link string) (obj, error) {
@@ -339,10 +366,10 @@ func xrayHTTP(link string) (obj, error) {
 	}
 	srv := obj{"address": host, "port": port}
 	if name := u.User.Username(); name != "" {
-		pass, _ := u.User.Password()
-		srv["users"] = []obj{{"user": name, "pass": pass}}
+		srv["user"] = name
+		srv["pass"], _ = u.User.Password()
 	}
-	o := obj{"protocol": "http", "settings": obj{"servers": []obj{srv}}}
+	o := obj{"protocol": "http", "settings": srv}
 	if u.Scheme == "https" {
 		o["streamSettings"] = obj{"network": "raw", "security": "tls", "tlsSettings": obj{"serverName": host}}
 	}

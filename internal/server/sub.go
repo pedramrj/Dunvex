@@ -409,6 +409,11 @@ func (s *Server) xrayProfile(r *http.Request, u *store.User, now int64) []byte {
 			out = append(out, cfg)
 		}
 	}
+	if readsNested(r) {
+		for _, cfg := range out {
+			protocol.XrayNested(cfg["outbounds"].([]map[string]any))
+		}
+	}
 	b, _ := json.MarshalIndent(out, "", "  ")
 	return b
 }

@@ -49,6 +49,8 @@ type Server struct {
 	UI      fs.FS  // built panel (index.html + assets)
 	Restart func() // asks the process to restart (after self-update / restore)
 
+	Ending <-chan struct{} // closed when the program ends: the open live streams end with it (nil: never)
+
 	Bot Bot // Telegram bot (optional)
 
 	WarpAPI       string                 // Cloudflare's WARP API ("" = the real one; tests point it elsewhere)

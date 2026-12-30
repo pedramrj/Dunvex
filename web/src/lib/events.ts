@@ -55,6 +55,7 @@ const rules: Rule[] = [
   [/^(.+) turned off two-step login$/, "ev2faOff", ["i"]],
   [/^(.+) was still connected after losing access; Xray restarted to disconnect it$/, "evKicked", ["i"]],
   [/^(.+): port (\d+) is busy, that protocol was paused$/, "evPortBusy", ["i", "i"]],
+  [/^the public address of this server is not known: /, "evNoAddress", []],
   [/^(.+) updated to (.+)$/, "evUpdated", ["i", "i"]],
   [/^(?:the new )?(.+?) did not run here, so the previous one came back: (.+)$/s, "evCoreBack", ["i", "err"]],
   [/^(.+) added on port (\d+)$/, "evInboundAdd", ["i", "i"]],

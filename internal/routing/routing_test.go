@@ -10,8 +10,8 @@ import (
 )
 
 func TestCleanDomains(t *testing.T) {
-	got, err := CleanDomains([]string{"https://Chat.OpenAI.com/c/123", "*.example.org, example.org", " .foo.ir\nbar.co.uk:443 ", "x.com،y.com"})
-	want := []string{"chat.openai.com", "example.org", "foo.ir", "bar.co.uk", "x.com", "y.com"}
+	got, err := CleanDomains([]string{"https://Chat.Example.com/c/123", "*.example.org, example.org", " .foo.ir\nbar.co.uk:443 ", "x.com،y.com"})
+	want := []string{"chat.example.com", "example.org", "foo.ir", "bar.co.uk", "x.com", "y.com"}
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("%v %v", err, got)
 	}
@@ -44,14 +44,14 @@ func TestSettings(t *testing.T) {
 			t.Errorf("accepted %+v", bad)
 		}
 	}
-	s, err = Save(st, Settings{Domestic: DomesticWarp, Warp: WarpSites, WarpGroups: []string{"ai", "netflix"}, WarpDomains: []string{"https://api.x.ai/"}, Names: "https"})
+	s, err = Save(st, Settings{Domestic: DomesticWarp, Warp: WarpSites, WarpGroups: []string{"ai", "netflix"}, WarpDomains: []string{"https://api.x.example/"}, Names: "https"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got := Load(st); !reflect.DeepEqual(got, s) || !got.Active() || !got.UsesWarp() || got.Names != "https" || For(st, 7).Names != "https" {
 		t.Fatalf("saved %+v, read %+v", s, got)
 	}
-	if c := s.WarpSiteCodes(); !reflect.DeepEqual(c, []string{"category-ai-!cn", "netflix"}) || s.WarpDomains[0] != "api.x.ai" {
+	if c := s.WarpSiteCodes(); !reflect.DeepEqual(c, []string{"category-ai-!cn", "netflix"}) || s.WarpDomains[0] != "api.x.example" {
 		t.Errorf("codes %v domains %v", c, s.WarpDomains)
 	}
 	if (Settings{BlockAds: true, Domestic: DomesticDirect, Warp: WarpOff}).UsesWarp() {

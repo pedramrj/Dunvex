@@ -23,13 +23,14 @@ jobs:
         with:
           # a manual run builds the tag it names, not the branch it was started from
           ref: ${{ github.event.inputs.tag || github.ref }}
+      - id: tools # the exact Go and Node, the same for every build of a release
+        run: grep -E '^(GO|NODE)_VERSION=' scripts/tools.lock >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: ${{ steps.tools.outputs.NODE_VERSION }}
       - uses: actions/setup-go@v5
         with:
-          go-version: "1.26"
-          check-latest: true # the newest patch of Go 1.26, with its security fixes
+          go-version: ${{ steps.tools.outputs.GO_VERSION }}
       - name: Build
         env:
           VERSION: ${{ github.event.inputs.tag || github.ref_name }}
@@ -40,7 +41,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.event.inputs.tag || github.ref_name }}
         run: |
-          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "Dunvex $TAG" --notes "Dunvex $TAG by Pedram"
+          # a draft, which nobody sees: servers install nothing that is not signed, and the key is not here. The maker
+          # signs on his own computer, and that publishes the release
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --draft --verify-tag --title "Dunvex $TAG" --notes "Dunvex $TAG by Pedram"
           gh release upload "$TAG" dist/* --clobber
-          # servers install nothing that is not signed, and the key is not here: the maker signs on his own computer
-          echo "$TAG is published and not signed yet. No server installs it before: node scripts/sign-release.mjs $TAG" >> "$GITHUB_STEP_SUMMARY"
+          echo "$TAG is built and waits as a draft. This signs and publishes it: node scripts/sign-release.mjs $TAG" >> "$GITHUB_STEP_SUMMARY"

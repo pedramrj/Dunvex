@@ -238,7 +238,7 @@ export default {
   brutalReady: "服务器上的 Brutal 模块已就绪。",
   brutalNotLinux: "TCP Brutal 只能在 Linux 服务器上运行；在此之前它不会写入任何配置。",
   brutalNoModule: "这台服务器没有安装 tcp-brutal 模块；安装之前，Brutal 不会写入任何配置。请在服务器上运行以下命令，然后再次保存：",
-  muxNote: "Xray 应用（v2rayNG、v2rayN、Streisand）通过 Xray JSON 订阅获得它，适用于不带 Vision 的 VLESS、VMess、Trojan 和 Shadowsocks，传输方式为 TCP、WebSocket、HTTPUpgrade 和 mKCP。sing-box 应用、Clash 和 Hiddify 在本服务器的 sing-box 协议（通用 VLESS Reality 和 ShadowTLS）上获得它，这些协议的服务器端也会开启它。其他应用照常连接。",
+  muxNote: "Xray 应用（v2rayNG、v2rayN、Streisand）通过 Xray JSON 订阅获得它，适用于不带 Vision 的 VLESS 和 VMess，传输方式为 TCP、WebSocket、HTTPUpgrade 和 mKCP。sing-box 应用、Clash 和 Hiddify 在本服务器的 sing-box 协议（通用 VLESS Reality 和 ShadowTLS）上获得它，这些协议的服务器端也会开启它。其他应用照常连接。",
   noiseTitle: "WireGuard 噪声",
   noiseSub: "握手前的垃圾数据包",
   noiseHelp: "在 WireGuard 的第一个数据包之前，应用会先发送几个随机 UDP 数据包，这样认得 WireGuard 隧道开头的过滤系统会先看到垃圾数据。服务器会丢弃它们，无需任何改动。",

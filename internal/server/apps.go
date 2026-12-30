@@ -398,6 +398,20 @@ func readsSealed(r *http.Request) bool {
 	return r != nil && containsAny(strings.ToLower(r.UserAgent()), "dunvex/", "v2rayng/", "v2rayn/", "happ/")
 }
 
+// readsNested reports whether the app that asks for the Xray JSON is one whose
+// Xray needs the older form of an outbound (protocol.XrayNested). No form is
+// read by every Xray. Only v2rayNG and v2rayN say a version so old; any other
+// app gets the form that Xray has read since October 2025.
+func readsNested(r *http.Request) bool {
+	ua := strings.ToLower(r.UserAgent())
+	for app, first := range map[string]string{"v2rayng/": "1.10.24", "v2rayn/": "7.15.4"} {
+		if v := uaVersion(ua, app); v != "" && compareVersions(v, first) < 0 {
+			return true
+		}
+	}
+	return false
+}
+
 // isSealed reports whether a config is one that only those apps get.
 func isSealed(it profileItem) bool {
 	return it.p.ID == protocol.SealedCDN || it.via == "emergency" && it.in.Str("encryption") != ""

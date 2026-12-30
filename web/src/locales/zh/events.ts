@@ -32,6 +32,7 @@ export default {
   ev2faOff: "{1} 关闭了两步验证",
   evKicked: "{1} 失去访问权限后仍保持连接；已重启 Xray 将其断开",
   evPortBusy: "{1}：端口 {2} 被占用，该协议已暂停",
+  evNoAddress: "本服务器的公网地址未知：告知地址的服务从这里没有响应。链接需要它：请在设置的“服务器地址”中填写",
   evUpdated: "{1} 已更新到 {2}",
   evUpNight: "夜间更新",
   evUpOn: "{1} 已安装到{2}",

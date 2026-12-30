@@ -8,7 +8,9 @@ whole Xray config per config of the user, the form v2rayNG, v2rayN and Streisand
 
 Each config has:
 
-- the proxy, built from the user's own share link, so it matches the link exactly;
+- the proxy, built from the user's own share link, so it matches the link exactly. Its server stands flat in `settings`
+  (`address`, `port`, `id` or `password`), which Xray reads from 25.10.15 on, and from 26.12.22 on as the only form.
+  v2rayNG before 1.10.24 and v2rayN before 7.15.4 carry an older Xray and get the older form (`vnext`, `servers`);
 - SOCKS on `127.0.0.1:10808` and HTTP on `127.0.0.1:10809`, where those apps send the device's traffic;
 - routing: local networks direct, and, when **Routing → Each user's own country's sites open directly on their
   devices** is on, the sites and addresses of the user's country direct too (Iran's: `domain:ir` and its address
@@ -19,7 +21,9 @@ Each config has:
   and so does the server's own name, which has to be found before there is a proxy; with an IP as the server's address
   there is none;
 - the **TLS fragment** (below) on every TCP config with TLS or Reality, VMess included;
-- **Mux.Cool** when multiplexing is on ([ANTI-CENSORSHIP.md](ANTI-CENSORSHIP.md));
+- **Mux.Cool** when multiplexing is on ([ANTI-CENSORSHIP.md](ANTI-CENSORSHIP.md)): for VLESS
+  and VMess, as `mux` and as `settings.multiplex`, since Xray from 26.12.22 on skips the first. Trojan and Shadowsocks
+  connect without it: a server with that Xray no longer takes it there;
 - the config's name in `remarks`, as in the other formats, with the usage line first when **Show data and days in the
   config list** is on. A user who is over the limit, expired or disabled gets one config that says so.
 

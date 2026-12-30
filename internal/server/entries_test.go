@@ -496,4 +496,40 @@ func TestEntryNetworks(t *testing.T) {
 			t.Error("the page does not say which apps open an entry config")
 		}
 	})
+
+	// no form of an outbound is read by every Xray: before 25.10.15 only the one
+	// with a list of servers, from 26.12.22 on only the flat one
+	t.Run("Xray JSON of old and new apps", func(t *testing.T) {
+		for ua, nested := range map[string]bool{
+			"v2rayNG/1.10.23": true, "v2rayNG/1.8.5": true, "v2rayN/7.14.12": true,
+			"v2rayNG/1.10.24": false, "v2rayNG/2.4.9": false, "v2rayN/7.15.4": false, "v2rayN/8.0.1": false, "Streisand": false, "": false,
+		} {
+			var cfgs []struct {
+				Outbounds []struct {
+					Protocol string         `json:"protocol"`
+					Settings map[string]any `json:"settings"`
+				} `json:"outbounds"`
+			}
+			if err := json.Unmarshal([]byte(get(ua, "?format=xray")), &cfgs); err != nil {
+				t.Fatal(err)
+			}
+			seen := map[string]bool{}
+			for _, c := range cfgs {
+				for _, o := range c.Outbounds {
+					list := map[string]string{"vless": "vnext", "vmess": "vnext", "trojan": "servers", "shadowsocks": "servers", "socks": "servers", "http": "servers"}[o.Protocol]
+					if list == "" {
+						continue
+					}
+					seen[o.Protocol] = true
+					if (o.Settings[list] != nil) != nested || (o.Settings["address"] != nil) == nested {
+						t.Errorf("%q cannot read its %s: %v", ua, o.Protocol, o.Settings)
+					}
+				}
+			}
+			if !seen["vless"] || !seen["socks"] {
+				t.Errorf("the test needs a VLESS config and a SOCKS entry: %v", seen)
+			}
+		}
+
+	})
 }

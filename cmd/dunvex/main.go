@@ -42,6 +42,7 @@ import (
 	"github.com/pedramrj/dunvex/internal/relay"
 	"github.com/pedramrj/dunvex/internal/release"
 	"github.com/pedramrj/dunvex/internal/resolver"
+	"github.com/pedramrj/dunvex/internal/restart"
 	"github.com/pedramrj/dunvex/internal/selfupdate"
 	"github.com/pedramrj/dunvex/internal/server"
 	"github.com/pedramrj/dunvex/internal/store"
@@ -90,6 +91,7 @@ func main() {
 	coremgr.Running = Version // no update brings an older one
 	selfupdate.Running = Version
 	coremgr.Home = home
+	sysinfo.AddressFile = filepath.Join(home, "run", "public-ip")
 	notice.Version = Version       // the blocked, plan-ended and warning pages sign with it
 	engine.SetCoreVersion(Version) // Dunvex Core's engines report the app version
 	store.Release = Version        // a backup says which version made it
@@ -331,17 +333,15 @@ func serve(home string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	toStop.Store((*func())(&stop))
-	restartCode := 0
+	srv.Ending = ctx.Done()
+	again := false
 	srv.Restart = func() {
-		restartCode = 3 // systemd restarts us (Restart=always)
+		again = true
 		selfupdate.Stopped()
 		stop()
 	}
 
-	// wait briefly for the public IP so links are right on the first apply
-	for i := 0; i < 30 && sys.PublicIP() == "" && st.GetSetting("host", "") == "" && st.GetSetting("domain", "") == ""; i++ {
-		time.Sleep(200 * time.Millisecond)
-	}
+	go followAddress(sys.PublicIP(), sys, st, mgr.RequestApply)
 	bill := &billing.Service{St: st, NewUser: srv.NewUser, Apply: mgr.RequestApply, ReceiptDir: srv.ReceiptDir()}
 	srv.Bill = bill
 	go bill.Run(ctx)
@@ -474,10 +474,33 @@ func serve(home string) error {
 	router.Close()
 	close(stopMgr)
 	<-mgrDone
-	if restartCode != 0 {
-		os.Exit(restartCode)
+	if again {
+		startAgain()
 	}
 	return nil
+}
+
+// startAgain starts Dunvex again, after an update the new one: at once and in
+// this process, since nobody is served until then. Where that does not work,
+// systemd does it two seconds later (Restart=always).
+func startAgain() {
+	log.Printf("Dunvex could not start itself again, systemd does it: %v", restart.Here())
+	os.Exit(3)
+}
+
+// followAddress puts right what depends on the server's address when the
+// answer comes: the first one of a new server, or another one than before it. A
+// server that gets no answer works without it, and says what is missing.
+func followAddress(before string, sys *sysinfo.Sampler, st *store.Store, apply func()) {
+	<-sys.Asked()
+	ip := sys.PublicIP()
+	switch {
+	case st.GetSetting("host", "") != "" || st.GetSetting("domain", "") != "": // links carry that
+	case !sysinfo.Public(ip):
+		st.Log("settings", "the public address of this server is not known: the services that tell it do not answer from here. Links need it: enter it in Settings, under Server address")
+	case ip != before:
+		apply()
+	}
 }
 
 // goodSite tests a site for Reality's camouflage; tests stand in for it.

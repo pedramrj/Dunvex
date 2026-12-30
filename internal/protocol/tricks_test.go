@@ -318,8 +318,9 @@ func TestTricksOnServer(t *testing.T) {
 
 func TestMuxInXrayJSON(t *testing.T) {
 	u, env := clientUser(), tricksEnv(t)
-	want := map[string]bool{"vless-ws-tls": true, "vless-httpupgrade-tls": true, "trojan-ws-tls": true, "vmess-ws-tls": true, "vmess-ws": true,
-		"trojan-tls": true, "trojan-reality": true, "shadowsocks-2022": true, "shadowsocks": true, "vmess-kcp": true}
+	// none for Trojan and Shadowsocks: a server with Xray 26.12.22 no longer
+	// takes it there, and the app would reach nothing
+	want := map[string]bool{"vless-ws-tls": true, "vless-httpupgrade-tls": true, "vmess-ws-tls": true, "vmess-ws": true, "vmess-kcp": true}
 	for _, p := range All() {
 		o, err := XrayOutbound(Link(p, trickInbound(p, env), u, env, "x"), "proxy")
 		if err != nil {
@@ -331,6 +332,14 @@ func TestMuxInXrayJSON(t *testing.T) {
 		}
 		if o["mux"] != nil && (at(o, "mux", "concurrency") != 6 || at(o, "mux", "xudpProxyUDP443") != "reject") {
 			t.Errorf("%s: %v", p.ID, o["mux"])
+		}
+		// Xray 26.12.22 skips that one; it has its own
+		m := at(o, "settings", "multiplex")
+		if has := m != nil; has != want[p.ID] {
+			t.Errorf("%s: multiplex %v", p.ID, m)
+		}
+		if m != nil && (at(m, "maxInnerConns") != 6 || at(m, "xudpMaxInnerConns") != 6 || at(m, "xudpProxyUDP443") != "reject") {
+			t.Errorf("%s: %v", p.ID, m)
 		}
 	}
 }

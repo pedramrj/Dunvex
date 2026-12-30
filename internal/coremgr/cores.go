@@ -171,6 +171,11 @@ func pinned(name, goos, goarch string) (pin, error) {
 // list of the same release then.
 func (p pin) own() bool { return p.repo == "" }
 
+// is says whether a file is the one that belongs to this release, by its sum.
+// The lock has the sum of the download, so that only tells for a core that is
+// downloaded as the bare program.
+func (p pin) is(path string) bool { return p.sum != "" && p.inside == nil && Sum(path) == p.sum }
+
 func (p pin) url() string {
 	if p.own() {
 		return "https://github.com/" + Repo + "/releases/download/" + Running + "/" + p.file
@@ -261,11 +266,16 @@ func (c *core) files() []string {
 // tags of a sing-box ("": it is not there, or it does not run here). run is the
 // folder with the configs of the server.
 func Says(name, bin, run string) (version string, tags []string) {
+	return saysOn(name, runtime.GOOS, runtime.GOARCH, bin, run)
+}
+
+func saysOn(name, goos, goarch, bin, run string) (version string, tags []string) {
 	path := filepath.Join(bin, onDisk(name))
+	p, _ := pinned(name, goos, goarch)
 	args := []string{"version"}
 	switch name {
 	case "vaydns-server": // it names none: it is known by its file
-		if p, err := pinned(name, runtime.GOOS, runtime.GOARCH); err == nil && p.sum != "" && Sum(path) == p.sum {
+		if p.is(path) {
 			return p.Version, nil
 		}
 		return "", nil
@@ -284,6 +294,9 @@ func Says(name, bin, run string) (version string, tags []string) {
 	out, err := exec.CommandContext(ctx, path, args...).CombinedOutput()
 	if err != nil {
 		return "", nil
+	}
+	if p.is(path) { // whatever it calls itself: Slipstream 0.1.1 says 0.1
+		return p.Version, nil
 	}
 	lines := strings.Split(strings.ReplaceAll(string(out), "\r", ""), "\n")
 	for _, l := range lines {

@@ -457,18 +457,9 @@ func (c *Core) killStale() {
 
 var bindRe = regexp.MustCompile(`(?i)listen (?:tcp|udp)[46]? [^ ]*:(\d+).*(?:bind|address already in use|only one usage)`)
 
-// BindFailure waits briefly after a start and, when the process died because a
-// port was busy, returns that port.
-func (c *Core) BindFailure(started bool) int {
-	if !started {
-		return 0
-	}
-	for i := 0; i < 15; i++ {
-		time.Sleep(100 * time.Millisecond)
-		if !c.Running() {
-			break
-		}
-	}
+// busyPort is the port that the core did not get when it ended because another
+// program holds it (0: it runs, or ended for something else).
+func (c *Core) busyPort() int {
 	if c.Running() {
 		return 0
 	}

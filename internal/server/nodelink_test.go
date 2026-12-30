@@ -206,7 +206,10 @@ func TestRelaysJoinWithTheirTunnels(t *testing.T) {
 	for i, c := range cases {
 		_, j := makeJoin(t, owner, c.body)
 		fp := strings.Repeat(fmt.Sprintf("%02x", 0x40+i), 32)
-		n, err := srv.finishJoin(node.JoinReply{Code: j.Code, Host: "198.51.100.40", Port: 2096}, fp, "198.51.100.40")
+		n, err := srv.finishJoin(node.JoinReply{Code: j.Code, Host: "127.0.0.1", Port: 2096}, fp, "198.51.100.40")
+		if err == nil && n.Address != "198.51.100.40" {
+			t.Errorf("an older server that does not know its address is looked for at %s", n.Address)
+		}
 		if err != nil {
 			t.Fatalf("%v could not join: %v", c.body["name"], err)
 		}

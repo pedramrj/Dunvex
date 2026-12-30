@@ -39,6 +39,7 @@ import (
 	"github.com/xtaci/smux"
 
 	"github.com/pedramrj/dunvex/internal/store"
+	"github.com/pedramrj/dunvex/internal/sysinfo"
 )
 
 // LinkProto is what a node asks the panel to switch its connection to.
@@ -371,6 +372,9 @@ func (a *Agent) join(w http.ResponseWriter, r *http.Request) {
 	host := ""
 	if a.Env != nil {
 		host = a.Env().Host
+	}
+	if a.St.GetSetting("node_host", "") == "" && !sysinfo.Public(host) {
+		host = "" // not known here: the panel sees where the link comes from
 	}
 	reply(w, http.StatusOK, JoinReply{Code: l.Code, Host: host, Port: agentPort(a.St)})
 }

@@ -250,7 +250,7 @@ func TestProfilesKeepQuestionsInsideInRealCores(t *testing.T) {
 				to := map[any]*exit{"proxy": vpn, "direct": straight}[o.(map[string]any)["tag"]]
 				if to != nil {
 					cfg["outbounds"].([]any)[i] = obj{"tag": o.(map[string]any)["tag"], "protocol": "socks",
-						"settings": obj{"servers": []obj{{"address": "127.0.0.1", "port": to.port}}}}
+						"settings": obj{"address": "127.0.0.1", "port": to.port}}
 				}
 			}
 			openWithCore(t, "xray", cfg, port)
