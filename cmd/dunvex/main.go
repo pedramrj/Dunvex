@@ -12,6 +12,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"io/fs"
 	"log"
 	"maps"
@@ -39,6 +40,7 @@ import (
 	"github.com/pedramrj/dunvex/internal/pgbus"
 	"github.com/pedramrj/dunvex/internal/protocol"
 	"github.com/pedramrj/dunvex/internal/relay"
+	"github.com/pedramrj/dunvex/internal/release"
 	"github.com/pedramrj/dunvex/internal/resolver"
 	"github.com/pedramrj/dunvex/internal/selfupdate"
 	"github.com/pedramrj/dunvex/internal/server"
@@ -145,6 +147,8 @@ func main() {
 		}
 	case "version", "-v", "--version":
 		fmt.Println("Dunvex", Version, "by Pedram")
+	case "signed": // <version> <list> <signature>
+		os.Exit(signedCmd(args, os.Stdout))
 	case "help", "-h", "--help":
 		usage()
 	default:
@@ -169,6 +173,22 @@ func guard(home string) {
 		go heed(asked, os.Exit)
 	}
 	selfupdate.Overdue(15*time.Minute, func() bool { return setsUp(home) }, undo)
+}
+
+// signedCmd says for install.sh in one word whether the list of a release is
+// signed by Dunvex: it asks where the server's openssl is too old to read that.
+func signedCmd(args []string, out io.Writer) int {
+	if len(args) != 3 {
+		return 2
+	}
+	list, _ := os.ReadFile(args[1])
+	sig, _ := os.ReadFile(args[2])
+	if l, err := release.Open(list, sig); err != nil || l.Version != args[0] {
+		fmt.Fprintln(out, "not signed")
+		return 1
+	}
+	fmt.Fprintln(out, "signed")
+	return 0
 }
 
 func usage() {
