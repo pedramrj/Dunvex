@@ -411,6 +411,7 @@ func serve(home string) error {
 	// Bridge carriers that end on this server: its certificate, its DNS zone
 	panelShutdownWiring(mgr, srv.CertPaths)
 	go srv.RunNodes(stopMgr)
+	go srv.RunNightly(stopMgr)   // the update of this panel and its servers, every night at four
 	go srv.RunArchive(stopMgr)   // PostgreSQL's archive, so that it never fills the disk
 	go srv.RunClock(stopMgr)     // this server's clock, kept where NTP is blocked
 	go srv.RunAnalytics(stopMgr) // the notice pages' view counts, kept across restarts

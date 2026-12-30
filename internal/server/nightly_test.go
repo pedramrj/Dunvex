@@ -1,0 +1,485 @@
+package server
+
+import (
+	"context"
+	"crypto/tls"
+	"encoding/json"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/pedramrj/dunvex/internal/backup"
+	"github.com/pedramrj/dunvex/internal/coremgr"
+	"github.com/pedramrj/dunvex/internal/coretest"
+	"github.com/pedramrj/dunvex/internal/engine"
+	"github.com/pedramrj/dunvex/internal/ghtest"
+	"github.com/pedramrj/dunvex/internal/i18n"
+	"github.com/pedramrj/dunvex/internal/node"
+	"github.com/pedramrj/dunvex/internal/pgtest"
+	"github.com/pedramrj/dunvex/internal/protocol"
+	"github.com/pedramrj/dunvex/internal/regions"
+	"github.com/pedramrj/dunvex/internal/selfupdate"
+	"github.com/pedramrj/dunvex/internal/store"
+	"github.com/pedramrj/dunvex/internal/sysinfo"
+)
+
+// Four in the morning is what the owner's clock on the wall says.
+func TestFourOClock(t *testing.T) {
+	at := func(zone, s string) time.Time {
+		v, err := time.ParseInLocation("2006-01-02 15:04:05", s, i18n.Location(zone))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	for _, c := range []struct{ zone, now, next string }{
+		{"Asia/Tehran", "2026-12-30 03:59:59", "2026-12-30T00:30:00Z"},
+		{"Asia/Tehran", "2026-12-30 04:00:00", "2026-12-31T00:30:00Z"}, // it is under way
+		{"Asia/Tehran", "2026-12-30 12:00:00", "2026-12-31T00:30:00Z"},
+		{"Asia/Shanghai", "2026-12-30 12:00:00", "2026-12-30T20:00:00Z"},
+		{"Europe/Berlin", "2026-03-28 12:00:00", "2026-03-29T02:00:00Z"}, // summer time begins in that night
+		{"Europe/Berlin", "2026-10-24 12:00:00", "2026-10-25T03:00:00Z"}, // and ends
+	} {
+		now := at(c.zone, c.now)
+		if got := nextFour(now, i18n.Location(c.zone)).UTC().Format(time.RFC3339); got != c.next {
+			t.Errorf("after %s in %s comes %s, want %s", c.now, c.zone, got, c.next)
+		}
+	}
+	tehran := i18n.Location("Asia/Tehran")
+	for _, c := range []struct {
+		last, now string
+		want      bool
+	}{
+		{"2026-12-30 03:59:30", "2026-12-30 04:00:00", true},
+		{"2026-12-30 04:00:00", "2026-12-30 04:01:00", false}, // once a night
+		{"2026-12-30 03:58:00", "2026-12-30 04:03:00", true},  // a machine under load
+		{"2026-12-30 01:00:00", "2026-12-30 09:00:00", false}, // it slept through the night: the next one, never by day
+		{"2026-12-30 14:00:00", "2026-12-30 14:01:00", false},
+	} {
+		if got := struckFour(at("Asia/Tehran", c.last), at("Asia/Tehran", c.now), tehran); got != c.want {
+			t.Errorf("from %s to %s: %v", c.last, c.now, got)
+		}
+	}
+
+	// no time zone chosen: that of the country the panel serves
+	st, err := store.Open(pgtest.DSN(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	srv := &Server{St: st}
+	st.SetSetting(store.SettingDefaultTZ, "") // as the settings page keeps it when none is chosen
+	for _, p := range regions.All() {
+		st.SetSetting(regions.ServedKey, p.Code)
+		st.SetSetting(regions.DefaultKey, p.Code)
+		if z := srv.ownerZone(); z == time.UTC {
+			t.Errorf("%s has no time zone", p.Code)
+		}
+	}
+	st.SetSetting(store.SettingDefaultTZ, "Europe/Moscow")
+	if z := srv.ownerZone(); z.String() != "Europe/Moscow" {
+		t.Errorf("the owner chose Moscow's time: %s", z)
+	}
+}
+
+// night is a panel on v1.47.0 with a made-up GitHub, a clock of the test's own
+// and a program that may be replaced.
+type night struct {
+	*Server
+	hub      *ghtest.Hub
+	exe      string
+	at       time.Time // what its clock says
+	restarts atomic.Int32
+
+	order   sync.Mutex
+	updated []string // the servers that took an update, in that order
+}
+
+func newNight(t *testing.T) *night {
+	t.Helper()
+	dir := t.TempDir()
+	st, err := store.Open(pgtest.DSN(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	st.SetSetting(store.SettingDefaultTZ, "Asia/Tehran")
+	tools := t.TempDir()
+	coretest.Put(t, tools, "pg_dump", "17", "")
+	t.Setenv("DUNVEX_PG_BIN", tools)
+	n := &night{hub: github(t, "v1.47.0"), at: time.Date(2026, 12, 29, 21, 0, 0, 0, i18n.Location("Asia/Tehran"))}
+	n.exe = coretest.Put(t, filepath.Join(dir, "program"), "dunvex", "v1.47.0", "")
+	selfupdate.Program = n.exe
+	t.Cleanup(func() { selfupdate.Program = "" })
+	n.Server = &Server{Home: dir, Version: "v1.47.0", St: st, Sys: sysinfo.NewOfflineSampler(), Restart: func() { n.restarts.Add(1) }}
+	n.Server.Mgr = engine.NewManager(st, filepath.Join(dir, "bin"), filepath.Join(dir, "run"), func() protocol.Env { return n.Env() })
+	n.roll.now = func() time.Time { return n.at }
+	n.roll.wait = func(ctx context.Context, d time.Duration) bool { n.at = n.at.Add(d); return ctx.Err() == nil }
+	return n
+}
+
+// out publishes and signs a version whose program does what fault says.
+func (n *night) out(t *testing.T, version, fault string) {
+	n.hub.Publish(version, coretest.Program(t, version, fault), []string{runtime.GOOS + "/" + runtime.GOARCH}, nil)
+	n.hub.Sign(version)
+}
+
+// until lets the clock run on, minute by minute, until it says hour:minute.
+func (n *night) until(hour, minute int) {
+	end := time.Date(n.at.Year(), n.at.Month(), n.at.Day(), hour, minute, 0, 0, n.at.Location())
+	if !end.After(n.at) {
+		end = end.AddDate(0, 0, 1)
+	}
+	for last := n.at; n.at.Before(end); {
+		n.at = n.at.Add(time.Minute)
+		last = n.tick(context.Background(), last)
+	}
+}
+
+func (n *night) said(kind string) string {
+	var b strings.Builder
+	for _, e := range n.St.Events(50) {
+		if e.Kind == kind {
+			b.WriteString(e.Message + "\n")
+		}
+	}
+	return b.String()
+}
+
+func updates(s *Server) (n int) {
+	for _, r := range s.backups().Runs() {
+		if r.Reason == backup.ReasonUpdate && r.Error == "" {
+			n++
+		}
+	}
+	return n
+}
+
+// The night: in the evening the new version is fetched and tried while
+// everybody goes on, and at four only the change is left.
+func TestNightlyUpdate(t *testing.T) {
+	n := newNight(t)
+	n.until(22, 0)
+	if n.restarts.Load() != 0 {
+		t.Fatal("there was nothing to update to")
+	}
+	n.out(t, "v1.48.0", "")
+	n.until(3, 59)
+	next := strings.TrimSuffix(n.exe, ".exe") + ".next" + filepath.Ext(n.exe)
+	for i := 0; i < 100 && coretest.Version(next) != "v1.48.0"; i++ {
+		time.Sleep(50 * time.Millisecond) // it is fetched while the clock goes on
+	}
+	if got := coretest.Version(next); got != "v1.48.0" {
+		t.Errorf("a minute to four, ready is %q", got)
+	}
+	if n.restarts.Load() != 0 || coretest.Version(n.exe) != "v1.47.0" || updates(n.Server) != 0 {
+		t.Error("it was changed before four")
+	}
+	n.until(4, 0)
+	if n.restarts.Load() != 1 || coretest.Version(n.exe) != "v1.48.0" || updates(n.Server) != 1 {
+		t.Errorf("at four: %d restarts, the program is %s, %d backups; %s", n.restarts.Load(), coretest.Version(n.exe), updates(n.Server), n.said("update"))
+	}
+	if m := selfupdate.Pending(); m == nil || m.To != "v1.48.0" {
+		t.Errorf("it has nothing to prove: %+v", m)
+	}
+	if n.St.GetSetting(pendingNodesSetting, "") != "v1.48.0" || n.St.GetSetting(updateBySetting, "") != nightly {
+		t.Error("the other servers will not follow")
+	}
+}
+
+// A version that comes out during the day waits for the night, and a server
+// that was off at four waits for the next one. The owner's button does not.
+func TestNeverByDay(t *testing.T) {
+	n := newNight(t)
+	n.at = time.Date(2026, 12, 30, 4, 5, 0, 0, i18n.Location("Asia/Tehran"))
+	n.out(t, "v1.48.0", "")
+	n.until(23, 0)
+	if n.restarts.Load() != 0 {
+		t.Fatal("it was updated by day")
+	}
+	if res, err := n.rollOut(context.Background(), "boss"); err != nil || res.Version != "v1.48.0" || coretest.Version(n.exe) != "v1.48.0" {
+		t.Errorf("the button: %+v %v, the program is %s", res, err, coretest.Version(n.exe))
+	}
+}
+
+// aServer is another server of the panel, made up: it answers as one does.
+type aServer struct {
+	*store.Node
+	mu      sync.Mutex
+	version string
+	gone    bool // it does not answer
+	dies    bool // it takes the new version and does not come back
+}
+
+func (n *night) server(t *testing.T, name, role, version string) *aServer {
+	t.Helper()
+	x := &aServer{version: version}
+	cert, print, err := node.LoadOrCreateCert(t.TempDir(), "agent", "dunvex-node")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		x.mu.Lock()
+		defer x.mu.Unlock()
+		if x.gone {
+			http.Error(w, "{}", 500)
+			return
+		}
+		switch r.URL.Path {
+		case "/update":
+			io.Copy(io.Discard, r.Body)
+			x.version, x.gone = r.Header.Get("X-Dunvex-Version"), x.dies
+			n.order.Lock()
+			n.updated = append(n.updated, name)
+			n.order.Unlock()
+			json.NewEncoder(w).Encode(map[string]string{"version": x.version})
+		case "/status", "/state":
+			json.NewEncoder(w).Encode(node.Status{Version: x.version, OS: runtime.GOOS, Arch: runtime.GOARCH, Time: time.Now().Unix()})
+		default:
+			io.WriteString(w, "{}")
+		}
+	}))
+	ts.TLS = &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS13}
+	ts.StartTLS()
+	t.Cleanup(ts.Close)
+	x.Node = &store.Node{Name: name, Address: "127.0.0.1", AgentPort: ts.Listener.Addr().(*net.TCPAddr).Port, Fingerprint: print, Enabled: true, Role: role}
+	if err := n.St.CreateNode(x.Node); err != nil {
+		t.Fatal(err)
+	}
+	return x
+}
+
+func (x *aServer) runs() string {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	return x.version
+}
+
+// servers is a panel that runs the newest release, with servers that do not
+// yet. The last of them cannot be reached.
+func servers(t *testing.T) (n *night, all map[string]*aServer) {
+	n = newNight(t)
+	n.Version, coremgr.Running = "v1.48.0", "v1.48.0"
+	coretest.Put(t, filepath.Dir(n.exe), "dunvex", "v1.48.0", "")
+	n.out(t, "v1.48.0", "")
+	all = map[string]*aServer{}
+	for _, name := range []string{"Tehran", "Frankfurt", "Shiraz", "Helsinki", "Vienna"} {
+		role := store.RoleServer
+		if name == "Tehran" || name == "Shiraz" {
+			role = store.RoleRelay
+		}
+		all[name] = n.server(t, name, role, "v1.47.0")
+	}
+	all["Vienna"].gone = true
+	n.Server.hub().round()
+	// the panel looks at its servers all the time
+	stop := make(chan struct{})
+	t.Cleanup(func() { close(stop) })
+	go func() {
+		for {
+			select {
+			case <-stop:
+				return
+			case <-time.After(20 * time.Millisecond):
+				n.Server.hub().round()
+			}
+		}
+	}()
+	wait := n.roll.wait
+	n.roll.wait = func(ctx context.Context, d time.Duration) bool {
+		time.Sleep(50 * time.Millisecond)
+		return wait(ctx, d)
+	}
+	return n, all
+}
+
+// At night the other servers come to the panel's version: one alone first, and
+// the relays inside the country after a server abroad runs it.
+func TestServersAtNight(t *testing.T) {
+	n, all := servers(t)
+	n.until(4, 0)
+	if got := strings.Join(n.updated, " "); got != "Frankfurt Helsinki Tehran Shiraz" {
+		t.Errorf("updated in this order: %s", got)
+	}
+	if s := n.said("update"); strings.Count(s, "\n") != 1 || !strings.Contains(s, "is on Frankfurt, Helsinki, Tehran, Shiraz") || !strings.Contains(s, "Vienna") {
+		t.Errorf("said: %s", s)
+	}
+	// Vienna was away: it gets the version the next night, not by day
+	all["Vienna"].mu.Lock()
+	all["Vienna"].gone = false
+	all["Vienna"].mu.Unlock()
+	n.until(3, 59)
+	if v := all["Vienna"].runs(); v != "v1.47.0" {
+		t.Errorf("by day Vienna came to %s", v)
+	}
+	n.until(4, 0)
+	if v := all["Vienna"].runs(); v != "v1.48.0" {
+		t.Errorf("the next night Vienna runs %s", v)
+	}
+}
+
+// Where the first server does not come back, nobody else is touched; where a
+// relay does not, no other relay is.
+func TestOneDoesNotComeBack(t *testing.T) {
+	n, all := servers(t)
+	all["Frankfurt"].dies = true
+	n.until(4, 0)
+	if got := strings.Join(n.updated, " "); got != "Frankfurt" {
+		t.Errorf("updated: %s", got)
+	}
+	if s := n.said("update"); !strings.Contains(s, "Frankfurt (it did not come back") || !strings.Contains(s, "Tehran (not updated") {
+		t.Errorf("said: %s", s)
+	}
+
+	n, all = servers(t)
+	all["Tehran"].dies = true
+	n.until(4, 0)
+	if got := strings.Join(n.updated, " "); got != "Frankfurt Helsinki Tehran" {
+		t.Errorf("updated: %s", got)
+	}
+}
+
+// A release that was taken back goes to no other server.
+func TestTakenBackVersionStaysHere(t *testing.T) {
+	n, _ := servers(t)
+	n.hub.Unsign("v1.48.0")
+	n.until(4, 0)
+	if len(n.updated) != 0 {
+		t.Errorf("updated: %v", n.updated)
+	}
+	// and when GitHub does not answer at all, the servers still get it
+	n, _ = servers(t)
+	n.hub.Down(true)
+	n.until(4, 0)
+	if len(n.updated) != 4 {
+		t.Errorf("without GitHub: %v", n.updated)
+	}
+}
+
+// After the panel's own update the others follow, but only once the new
+// version has proved itself, and never by day.
+func TestOthersFollowThePanel(t *testing.T) {
+	n, _ := servers(t)
+	n.at = time.Date(2026, 12, 30, 4, 1, 0, 0, i18n.Location("Asia/Tehran"))
+	follow := func(who string) {
+		n.updated = nil
+		n.St.SetSettings(map[string]string{pendingNodesSetting: "v1.48.0", updateBySetting: who})
+		n.finishUpdate(make(chan struct{}))
+		if n.St.GetSetting(pendingNodesSetting, "") != "" {
+			t.Error("it would follow up again")
+		}
+	}
+	selfupdate.Prepare(n.exe, "v1.47.0", "v1.48.0")
+	wait, looks := n.roll.wait, 0
+	n.roll.wait = func(ctx context.Context, d time.Duration) bool {
+		n.order.Lock()
+		if selfupdate.Pending() != nil && len(n.updated) != 0 {
+			t.Error("the others followed a version that had not proved itself")
+		}
+		n.order.Unlock()
+		if looks++; looks == 60 { // longer than it waits for servers that are away
+			selfupdate.MarkGood()
+		}
+		return wait(ctx, d)
+	}
+	follow(nightly)
+	if got := strings.Join(n.updated, " "); got != "Frankfurt Helsinki Tehran Shiraz" {
+		t.Errorf("then: %s", got)
+	}
+	if s := n.said("update"); !strings.Contains(s, "is on this server, Frankfurt") {
+		t.Errorf("said: %s", s)
+	}
+
+	n, _ = servers(t) // the panel was off, and comes up at noon
+	n.at = time.Date(2026, 12, 30, 12, 0, 0, 0, i18n.Location("Asia/Tehran"))
+	if follow(nightly); len(n.updated) != 0 {
+		t.Errorf("by day: %v", n.updated)
+	}
+	if follow("boss"); len(n.updated) != 4 {
+		t.Errorf("after the button: %v", n.updated)
+	}
+}
+
+// Work that an update would cut off is waited for, up to an hour.
+func TestNightWaitsForWork(t *testing.T) {
+	n := newNight(t)
+	n.out(t, "v1.48.0", "")
+	n.until(3, 59)
+	n.restoring.Add(1)
+	wait := n.roll.wait
+	n.roll.wait = func(ctx context.Context, d time.Duration) bool {
+		if n.at.Hour() == 4 && n.at.Minute() >= 20 {
+			n.restoring.Store(0)
+		}
+		if n.restarts.Load() != 0 {
+			t.Error("the restore was cut off")
+		}
+		return wait(ctx, d)
+	}
+	n.until(4, 0)
+	if n.restarts.Load() != 1 || n.at.Hour() != 4 || n.at.Minute() < 20 {
+		t.Errorf("after the restore: %d restarts at %s", n.restarts.Load(), n.at)
+	}
+
+	n = newNight(t)
+	n.out(t, "v1.48.0", "")
+	n.until(3, 59)
+	n.old.change.Lock() // an import that does not end
+	n.until(4, 0)
+	n.old.change.Unlock()
+	if n.restarts.Load() != 0 || coretest.Version(n.exe) != "v1.47.0" || n.at.Hour() > 5 || !strings.Contains(n.said("update"), "import") {
+		t.Errorf("an hour is over: %d restarts at %s; %s", n.restarts.Load(), n.at, n.said("update"))
+	}
+}
+
+// What was fetched in the evening is not installed when the maker has taken
+// the signature away until four.
+func TestTakenBackBeforeFour(t *testing.T) {
+	n := newNight(t)
+	n.out(t, "v1.48.0", "")
+	n.until(3, 59)
+	n.hub.Unsign("v1.48.0")
+	n.until(5, 10)
+	if n.restarts.Load() != 0 || coretest.Version(n.exe) != "v1.47.0" {
+		t.Error("a release that was taken back was installed")
+	}
+	if s := n.said("update"); s != "" {
+		t.Errorf("nothing happened, and it says %q", s)
+	}
+}
+
+// Nobody can switch the night off: not with any setting that the panel takes,
+// and there is no other place where it asks for leave.
+func TestNoSwitch(t *testing.T) {
+	for _, v := range []string{"false", "0", "off", ""} {
+		n := newNight(t)
+		for _, k := range editableSettings {
+			if k != store.SettingDefaultTZ {
+				n.St.SetSetting(k, v)
+			}
+		}
+		n.out(t, "v1.48.0", "")
+		n.until(4, 1)
+		if n.restarts.Load() != 1 {
+			t.Errorf("with every setting at %q there is no night: %s", v, n.said("update"))
+		}
+	}
+	for _, f := range []string{"nightly.go", "rollout.go", "versions.go", "../coremgr/update.go", "../coremgr/cores.go"} {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(b), "Getenv") || strings.Contains(string(b), "LookupEnv") {
+			t.Errorf("%s asks the environment", f)
+		}
+	}
+}

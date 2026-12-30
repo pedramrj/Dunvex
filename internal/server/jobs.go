@@ -47,14 +47,14 @@ func (s *Server) JobList(tick func()) ([]jobs.Periodic, []jobs.Task) {
 			if reason != "" {
 				return errors.New(reason)
 			}
-			err := c.Backup(j.Type)
+			err := s.pitrBackup(c, j.Type)
 			if err != nil {
 				s.St.Log("backup", "the %s point-in-time backup failed: %v", j.Type, err)
 			}
 			return err
 		},
 	}, {
-		Name: "node.update", Attempts: 4, Timeout: 5 * time.Minute,
+		Name: "node.update", Attempts: 4, Timeout: 30 * time.Minute,
 		Run: func(ctx context.Context, payload json.RawMessage) error {
 			var j nodeUpdateJob
 			if err := json.Unmarshal(payload, &j); err != nil {
@@ -67,9 +67,11 @@ func (s *Server) JobList(tick func()) ([]jobs.Periodic, []jobs.Task) {
 			if v := s.viewNode(n, nil); v.Update == nil || v.Update.Newer {
 				return nil // up to date by now
 			}
-			if res := s.updateOne(ctx, n, j.Who); res.Error != "" {
+			res := s.updateOne(ctx, n)
+			if res.Error != "" {
 				return errors.New(res.Error)
 			}
+			s.report(j.Who, false, []nodeUpdateResult{res}, nil)
 			return nil
 		},
 	}}

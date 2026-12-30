@@ -1,27 +1,18 @@
 package server
 
-// Versions: which servers run the newest Dunvex release, and bringing them all
-// to it from this panel. The panel updates itself first (it restarts into the
-// new version), then each other server is brought to the panel's version, as
-// "Update" on the Servers page always did.
+// Versions: which servers run the newest Dunvex release. rollout.go brings
+// them all to it.
 
 import (
-	"context"
 	"errors"
 	"net/http"
 	"strings"
 	"sync"
 	"time"
 
-	"github.com/pedramrj/dunvex/internal/backup"
 	"github.com/pedramrj/dunvex/internal/coremgr"
 	"github.com/pedramrj/dunvex/internal/release"
-	"github.com/pedramrj/dunvex/internal/store"
 )
-
-// pendingNodesSetting is the version the panel restarted into after "update
-// everything"; once it runs that version, the other servers follow.
-const pendingNodesSetting = "update_nodes_after"
 
 // releaseCheck remembers the newest release for a while.
 type releaseCheck struct {
@@ -40,7 +31,8 @@ var latestDunvex = coremgr.LatestDunvex
 func (s *Server) latestRelease(wait bool) (tag string, checked int64, errMsg string) {
 	c := &s.rel
 	c.mu.Lock()
-	due := time.Since(c.checked) > 6*time.Hour || (c.err != "" && time.Since(c.checked) > 15*time.Minute)
+	ago := s.clock().Sub(c.checked)
+	due := ago > 6*time.Hour || (c.err != "" && ago > 15*time.Minute)
 	if due && !c.busy {
 		c.busy = true
 		done := make(chan struct{})
@@ -49,7 +41,7 @@ func (s *Server) latestRelease(wait bool) (tag string, checked int64, errMsg str
 			t, err := latestDunvex()
 			c.mu.Lock()
 			defer c.mu.Unlock()
-			c.busy, c.checked = false, time.Now()
+			c.busy, c.checked = false, s.clock()
 			switch {
 			case errors.Is(err, release.ErrUnsigned): // not there yet, or taken back
 				c.tag, c.err = s.Version, ""
@@ -157,156 +149,4 @@ func (s *Server) getVersions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, 200, s.versionsState(false))
-}
-
-// updateEverything brings every server to the newest release: this server
-// first (it restarts; the others follow once it is back), else the others now.
-func (s *Server) updateEverything(w http.ResponseWriter, r *http.Request) {
-	v := s.versionsState(true)
-	who := adminOf(r).Username
-	if self := v.Servers[0]; self.Behind && self.Can == "panel" {
-		if run := s.backups().Make(backup.ReasonUpdate, false); run.Error != "" {
-			fail(w, 500, "no update: the backup before it failed: "+run.Error)
-			return
-		}
-		tag, err := coremgr.UpdateSelf()
-		if err != nil {
-			fail(w, 500, err.Error())
-			return
-		}
-		s.St.SetSetting(pendingNodesSetting, tag)
-		s.St.Log("update", "%s updated Dunvex to %s; the other servers follow after the restart", who, tag)
-		writeJSON(w, 200, map[string]any{"version": tag, "restarting": true})
-		if s.Restart != nil {
-			go func() { time.Sleep(time.Second); s.Restart() }()
-		}
-		return
-	}
-	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Minute)
-	defer cancel()
-	writeJSON(w, 200, map[string]any{"results": s.updateBehind(ctx, who)})
-}
-
-// canaryWait is how long the first server updated gets to come back on the
-// new version before the others follow.
-var canaryWait = 3 * time.Minute
-
-// waitBack waits for an updated node to answer again on the panel's version
-// ("" when it does; else why not).
-func (s *Server) waitBack(ctx context.Context, n *store.Node) string {
-	deadline := time.Now().Add(canaryWait)
-	for time.Now().Before(deadline) {
-		select {
-		case <-ctx.Done():
-			return "the update was stopped"
-		case <-time.After(5 * time.Second):
-		}
-		cur, err := s.St.NodeByID(n.ID)
-		if err != nil {
-			return "the server was removed"
-		}
-		if v := s.viewNode(cur, nil); v.Online && v.Update == nil {
-			return ""
-		}
-	}
-	return n.Name + " did not come back on " + s.Version + " within " + canaryWait.String()
-}
-
-// updateBehind brings every reachable node that is behind the panel up to it:
-// one first (the canary), and the rest, a few at a time, only once that one
-// is back online on the new version. A failed canary stops the rollout.
-func (s *Server) updateBehind(ctx context.Context, who string) []nodeUpdateResult {
-	list, _ := s.St.Nodes()
-	out := []nodeUpdateResult{}
-	var due []*store.Node
-	for _, n := range list {
-		v := s.viewNode(n, nil)
-		if !v.Online || v.Update == nil || v.Update.Newer || v.Update.Via == "" {
-			continue
-		}
-		due = append(due, n)
-	}
-	if len(due) == 0 {
-		return out
-	}
-	first := s.updateOne(ctx, due[0], who)
-	if first.Error == "" {
-		if err := s.waitBack(ctx, due[0]); err != "" {
-			first.Error = err
-		}
-	}
-	out = append(out, first)
-	if first.Error != "" {
-		for _, n := range due[1:] {
-			out = append(out, nodeUpdateResult{ID: n.ID, Name: n.Name,
-				Error: "not updated: the first server's update did not come back healthy (" + due[0].Name + ")"})
-		}
-		s.St.Log("update", "update stopped after %s: %s", due[0].Name, first.Error)
-		return out
-	}
-	var mu sync.Mutex
-	var wg sync.WaitGroup
-	limit := make(chan struct{}, 3)
-	for _, n := range due[1:] {
-		wg.Add(1)
-		go func(n *store.Node) {
-			defer wg.Done()
-			limit <- struct{}{}
-			defer func() { <-limit }()
-			res := s.updateOne(ctx, n, who)
-			if res.Error != "" && s.Jobs != nil { // tried again later, with backoff
-				s.Jobs.Enqueue(context.Background(), "node.update", nodeUpdateJob{Node: n.ID, Who: who})
-			}
-			mu.Lock()
-			out = append(out, res)
-			mu.Unlock()
-		}(n)
-	}
-	wg.Wait()
-	return out
-}
-
-// finishUpdate runs after a restart into the version "update everything"
-// asked for: once the other servers are back in touch, they are updated too.
-func (s *Server) finishUpdate(stop <-chan struct{}) {
-	want := s.St.GetSetting(pendingNodesSetting, "")
-	if want == "" {
-		return
-	}
-	if want != s.Version {
-		s.St.SetSetting(pendingNodesSetting, "") // the update did not land; nothing to follow up
-		return
-	}
-	// wait until every enabled node answered (or a few minutes passed)
-	deadline := time.Now().Add(4 * time.Minute)
-	for first := true; time.Now().Before(deadline); first = false {
-		if !first {
-			select {
-			case <-stop:
-				return
-			case <-time.After(10 * time.Second):
-			}
-		}
-		list, _ := s.St.Nodes()
-		ready := len(list) == 0 || !first // the first round runs before any node was asked
-		for _, n := range list {
-			if n.Enabled && n.Paired() && !s.viewNode(n, nil).Online {
-				ready = false
-			}
-		}
-		if ready {
-			break
-		}
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
-	defer cancel()
-	res := s.updateBehind(ctx, "update everything")
-	s.St.SetSetting(pendingNodesSetting, "")
-	failed := 0
-	for _, r := range res {
-		if r.Error != "" {
-			failed++
-		}
-	}
-	s.St.Log("update", "after the panel's update to %s: %d servers updated, %d could not be", s.Version, len(res)-failed, failed)
 }

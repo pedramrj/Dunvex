@@ -86,7 +86,8 @@ type Server struct {
 	srvCache []mapServer // servers with their places, for a short while
 	srvAt    time.Time
 
-	rel releaseCheck // the newest Dunvex release (versions.go)
+	rel  releaseCheck // the newest Dunvex release (versions.go)
+	roll rollState    // the update under way (rollout.go) and the night's clock (nightly.go)
 
 	ntf notifyState // the Dunvex app's notifications (notify.go)
 
@@ -102,6 +103,7 @@ type Server struct {
 	Backups    *backup.Service // automatic backups (made on first use when nil; see backups.go)
 	backupOnce sync.Once
 	restoring  atomic.Int32 // restores being prepared (see restoreUnderWay)
+	pitrRuns   atomic.Int32 // point-in-time backups being made
 	archive    walArchive   // how the archiving of the WAL goes (see pitr.go)
 
 	dom domainRuntime // the Domains page: certificate job, HTTP validation, checks (see domains.go)

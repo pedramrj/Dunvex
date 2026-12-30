@@ -1,0 +1,471 @@
+package server
+
+// An update goes one way, whoever starts it: the button, the SSH menu or the
+// night (nightly.go). This server goes first: the new version was fetched and
+// tried beside the running one, a backup is made, and it restarts into it.
+// Once that version has proved itself, the other servers follow: one alone,
+// then the rest, and the relays inside a country last, one after another.
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log"
+	"net/http"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/pedramrj/dunvex/internal/backup"
+	"github.com/pedramrj/dunvex/internal/coremgr"
+	"github.com/pedramrj/dunvex/internal/release"
+	"github.com/pedramrj/dunvex/internal/selfupdate"
+	"github.com/pedramrj/dunvex/internal/store"
+)
+
+const (
+	// The version this server restarted into and who asked for it: once it has
+	// proved itself, the other servers follow.
+	pendingNodesSetting = "update_nodes_after"
+	updateBySetting     = "update_by"
+)
+
+// errUpdating: there is one way, and one at a time on it.
+var errUpdating = errors.New("an update is under way already")
+
+// rollState is the update under way, and the night's clock.
+type rollState struct {
+	mu   sync.Mutex // held while an update is under way
+	prep sync.Mutex // held while a new version is fetched and tried
+
+	ready string    // the version that lies ready beside this one (under prep)
+	tried time.Time // when getting one ready was last tried (under prep)
+
+	// tests have a clock of their own
+	now  func() time.Time
+	wait func(ctx context.Context, d time.Duration) bool
+}
+
+func (s *Server) clock() time.Time {
+	if s.roll.now != nil {
+		return s.roll.now()
+	}
+	return time.Now()
+}
+
+// pause waits; false: ctx is over.
+func (s *Server) pause(ctx context.Context, d time.Duration) bool {
+	if s.roll.wait != nil {
+		return s.roll.wait(ctx, d)
+	}
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-t.C:
+		return true
+	}
+}
+
+// rolled is how far an update came.
+type rolled struct {
+	Version string             // this server is to restart into it ("": it runs the newest)
+	Results []nodeUpdateResult // the other servers that were due
+}
+
+// rollOut brings this server to the newest release or, when it runs that one,
+// the others to its version.
+func (s *Server) rollOut(ctx context.Context, who string) (rolled, error) {
+	if !s.roll.mu.TryLock() {
+		return rolled{}, errUpdating
+	}
+	defer s.roll.mu.Unlock()
+	up, err := s.newer(ctx, who)
+	if up != nil {
+		if err = s.updateThis(ctx, up, who); err == nil {
+			return rolled{Version: up.Version}, nil
+		}
+		err = fmt.Errorf("Dunvex %s was not installed: %w", up.Version, err)
+	}
+	if err != nil && who != nightly {
+		s.report(who, false, nil, err)
+		return rolled{}, err
+	}
+	// this server stays as it is, and the others can still come to its version
+	s.missingCores()
+	res := s.updateBehind(ctx, who)
+	s.report(who, false, res, err)
+	return rolled{Results: res}, nil
+}
+
+// newer is the release this server should go to (nil: there is none). GitHub
+// may be out of reach for a while: the night asks again for an hour.
+func (s *Server) newer(ctx context.Context, who string) (*coremgr.Update, error) {
+	for until := s.clock().Add(time.Hour); ; {
+		up, err := coremgr.Newest()
+		switch {
+		case errors.Is(err, release.ErrUnsigned): // not there yet, or taken back
+			return nil, nil
+		case err == nil && compareVersions(s.Version, up.Version) >= 0:
+			return nil, nil
+		case err == nil && who == nightly && !release.IsRelease(s.Version):
+			return nil, nil // a development build stays until somebody replaces it
+		case err == nil:
+			return up, nil
+		case who != nightly, errors.Is(err, release.ErrForged), !s.clock().Before(until):
+			return nil, err
+		}
+		if !s.pause(ctx, 5*time.Minute) {
+			return nil, err
+		}
+	}
+}
+
+// updateThis puts a release in the place of this server's program. The caller
+// restarts.
+func (s *Server) updateThis(ctx context.Context, up *coremgr.Update, who string) error {
+	asked := s.clock()
+	until := asked.Add(10 * time.Second)
+	if who == nightly {
+		until = asked.Add(time.Hour)
+	}
+	if err := s.prepare(up); err != nil {
+		return err
+	}
+	for {
+		if err := s.finished(ctx, until); err != nil {
+			return err
+		}
+		if run := s.backups().Make(backup.ReasonUpdate, false); run.Error != "" {
+			return errors.New("the backup before it failed: " + run.Error)
+		}
+		if s.unfinished() == "" { // nothing began during the backup
+			break
+		}
+	}
+	if s.clock().Sub(asked) > 5*time.Minute { // long enough for a bad release to be taken back
+		if now, err := coremgr.Newest(); err == nil && now.Version != up.Version || errors.Is(err, release.ErrUnsigned) {
+			return errors.New("it is not offered any more")
+		}
+	}
+	if err := up.Swap(); err != nil {
+		return err
+	}
+	log.Printf("update: from %s to %s (%s)", s.Version, up.Version, who)
+	return s.St.SetSettings(map[string]string{pendingNodesSetting: up.Version, updateBySetting: who})
+}
+
+// prepare fetches a release and tries it while everything goes on.
+func (s *Server) prepare(up *coremgr.Update) error {
+	s.roll.prep.Lock()
+	defer s.roll.prep.Unlock()
+	left, err := up.Prepare()
+	for name, why := range left {
+		log.Printf("update: Dunvex %s starts with the %s that is here: %s", up.Version, name, why)
+	}
+	return err
+}
+
+// unfinished is work here that a restart would cut off ("": none).
+func (s *Server) unfinished() string {
+	switch {
+	case s.restoreUnderWay():
+		return "a restore is under way"
+	case s.backups().Busy():
+		return "a backup is being made"
+	case s.pitrRuns.Load() > 0:
+		return "a point-in-time backup is being made"
+	case !s.old.change.TryLock():
+		return "an import is under way"
+	}
+	s.old.change.Unlock()
+	return ""
+}
+
+// finished waits until there is no such work.
+func (s *Server) finished(ctx context.Context, until time.Time) error {
+	for {
+		why := s.unfinished()
+		if why == "" {
+			return nil
+		}
+		if !s.clock().Before(until) || !s.pause(ctx, 10*time.Second) {
+			return errors.New(why)
+		}
+	}
+}
+
+// missingCores fetches the cores of this version that this server could not
+// get before, and puts them into use: only those start again.
+func (s *Server) missingCores() {
+	if s.Mgr == nil || !release.IsRelease(s.Version) {
+		return
+	}
+	left, err := s.Mgr.ReadyCores()
+	if err != nil {
+		log.Printf("update: the cores of this version: %v", err)
+		return
+	}
+	for name, why := range left {
+		log.Printf("update: %s stays as it is: %v", name, why)
+	}
+	took, back := s.Mgr.TakeCores()
+	for _, c := range took {
+		name, v, _ := strings.Cut(c, " ")
+		s.St.Log("core", "%s updated to %s", name, v)
+		if name == "cloudflared" {
+			s.tunnelCore().Restart()
+		}
+	}
+	for name, why := range back {
+		s.St.Log("core", "the new %s did not run here, so the previous one came back: %v", name, why)
+	}
+}
+
+// updateEverything is the button: this server first (it restarts, and the
+// others follow once it is back), else the others now. It goes on when the
+// page is closed.
+func (s *Server) updateEverything(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), nightLasts)
+	defer cancel()
+	res, err := s.rollOut(ctx, adminOf(r).Username)
+	switch {
+	case errors.Is(err, errUpdating):
+		fail(w, 409, err.Error())
+	case err != nil:
+		fail(w, 500, err.Error())
+	case res.Version != "":
+		writeJSON(w, 200, map[string]any{"version": res.Version, "restarting": true})
+		if s.Restart != nil {
+			go func() { time.Sleep(time.Second); s.Restart() }()
+		}
+	default:
+		writeJSON(w, 200, map[string]any{"results": res.Results})
+	}
+}
+
+// ---------------------------------------------------------------- the other servers
+
+// canaryWait is how long a server gets to come back on the new version.
+var canaryWait = 3 * time.Minute
+
+// waitBack waits for an updated server to answer again on the panel's version.
+func (s *Server) waitBack(ctx context.Context, n *store.Node) error {
+	for until := s.clock().Add(canaryWait); s.clock().Before(until); {
+		if !s.pause(ctx, 5*time.Second) {
+			return errors.New("the update was stopped")
+		}
+		cur, err := s.St.NodeByID(n.ID)
+		if err != nil {
+			return errors.New("the server was removed")
+		}
+		if v := s.viewNode(cur, nil); v.Online && v.Update == nil {
+			return nil
+		}
+	}
+	return fmt.Errorf("it did not come back on %s within %s", s.Version, canaryWait)
+}
+
+// updateBehind brings every server in reach that is behind this one up to it:
+// one alone, and the rest, a few at a time, only once that one is back on the
+// new version. The relays go last, one after another: they are the way in for
+// the people inside a country. Where one does not come back, it ends.
+func (s *Server) updateBehind(ctx context.Context, who string) []nodeUpdateResult {
+	out := []nodeUpdateResult{}
+	var due, relays []*store.Node
+	list, _ := s.St.Nodes()
+	for _, n := range list {
+		v := s.viewNode(n, nil)
+		switch {
+		case !v.Online || v.Update == nil || v.Update.Newer || v.Update.Via == "":
+		case n.IsRelay():
+			relays = append(relays, n)
+		default:
+			due = append(due, n)
+		}
+	}
+	if len(due)+len(relays) == 0 {
+		return out
+	}
+	if errors.Is(coremgr.Offered(s.Version), release.ErrUnsigned) {
+		log.Printf("update: %s was taken back; no other server gets it", s.Version)
+		return out
+	}
+	one := func(n *store.Node) nodeUpdateResult {
+		res := s.updateOne(ctx, n)
+		if res.Error == "" {
+			if err := s.waitBack(ctx, n); err != nil {
+				res.Error = err.Error()
+			}
+		}
+		return res
+	}
+	stopped := func(at *store.Node, rest []*store.Node) []nodeUpdateResult {
+		for _, n := range rest {
+			out = append(out, nodeUpdateResult{ID: n.ID, Name: n.Name, Error: "not updated, because " + at.Name + " did not come back"})
+		}
+		return out
+	}
+
+	if len(due) > 0 {
+		first := one(due[0])
+		out = append(out, first)
+		if first.Error != "" {
+			return stopped(due[0], append(due[1:], relays...))
+		}
+		var mu sync.Mutex
+		var wg sync.WaitGroup
+		limit := make(chan struct{}, 3)
+		for _, n := range due[1:] {
+			wg.Add(1)
+			go func(n *store.Node) {
+				defer wg.Done()
+				limit <- struct{}{}
+				defer func() { <-limit }()
+				res := one(n)
+				if res.Error != "" && who != nightly && s.Jobs != nil { // tried again later; the night has its next night
+					s.Jobs.Enqueue(context.Background(), "node.update", nodeUpdateJob{Node: n.ID, Who: who})
+				}
+				mu.Lock()
+				out = append(out, res)
+				mu.Unlock()
+			}(n)
+		}
+		wg.Wait()
+	}
+	for i, n := range relays {
+		res := one(n)
+		out = append(out, res)
+		if res.Error != "" {
+			return stopped(n, relays[i+1:])
+		}
+	}
+	return out
+}
+
+// updateAllNodes brings the other servers to this one's version (POST /nodes/update).
+func (s *Server) updateAllNodes(w http.ResponseWriter, r *http.Request) {
+	if !s.roll.mu.TryLock() {
+		fail(w, 409, errUpdating.Error())
+		return
+	}
+	defer s.roll.mu.Unlock()
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), nightLasts)
+	defer cancel()
+	res := s.updateBehind(ctx, adminOf(r).Username)
+	s.report(adminOf(r).Username, false, res, nil)
+	writeJSON(w, 200, map[string]any{"results": res})
+}
+
+// finishUpdate runs after a restart into the version that an update asked for:
+// once it has proved itself and the other servers are back in touch, they
+// follow.
+func (s *Server) finishUpdate(stop <-chan struct{}) {
+	want := s.St.GetSetting(pendingNodesSetting, "")
+	if want == "" {
+		return
+	}
+	done := func() { s.St.SetSetting(pendingNodesSetting, "") }
+	if want != s.Version {
+		done() // the update did not land, or it went back; nothing to follow up
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), nightLasts)
+	defer cancel()
+	go func() {
+		select {
+		case <-stop:
+			cancel()
+		case <-ctx.Done():
+		}
+	}()
+	who := s.St.GetSetting(updateBySetting, "")
+	s.roll.mu.Lock()
+	defer s.roll.mu.Unlock()
+	for selfupdate.Pending() != nil {
+		if !s.pause(ctx, 5*time.Second) {
+			return
+		}
+	}
+	// wait until every enabled server answered (or a few minutes passed)
+	until := s.clock().Add(4 * time.Minute)
+	for first := true; s.clock().Before(until); first = false {
+		if !first && !s.pause(ctx, 10*time.Second) {
+			return
+		}
+		list, _ := s.St.Nodes()
+		ready := len(list) == 0 || !first // the first round runs before any server was asked
+		for _, n := range list {
+			if n.Enabled && n.Paired() && !s.viewNode(n, nil).Online {
+				ready = false
+			}
+		}
+		if ready {
+			break
+		}
+	}
+	if who == nightly && !s.isNight() { // it was off meanwhile: the rest comes the next night, never by day
+		s.report(who, true, nil, nil)
+		done()
+		return
+	}
+	res := s.updateBehind(ctx, who)
+	if ctx.Err() != nil {
+		return // this server stops in the middle: the rest follows after its next start
+	}
+	s.report(who, true, res, nil)
+	done()
+}
+
+// report writes the one line about an update into the events: what went where,
+// or what failed and why. here says that this server was updated too.
+func (s *Server) report(who string, here bool, res []nodeUpdateResult, err error) {
+	var on, off, say []string
+	if here {
+		on = append(on, "this server")
+	}
+	for _, r := range res {
+		if r.Error == "" {
+			on = append(on, r.Name)
+		} else {
+			off = append(off, r.Name+" ("+r.Error+")")
+		}
+	}
+	if err != nil {
+		say = append(say, err.Error())
+	}
+	if len(on)+len(off) > 0 {
+		list, _ := s.St.Nodes()
+		for _, n := range list {
+			if n.Enabled && n.Paired() && !s.viewNode(n, nil).Online && !listed(res, n.ID) && (here || len(res) > 1) {
+				off = append(off, n.Name+" (not in reach)")
+			}
+		}
+	}
+	if len(on) > 0 {
+		say = append(say, "Dunvex "+s.Version+" is on "+strings.Join(on, ", "))
+	}
+	if len(off) > 0 {
+		say = append(say, "Dunvex "+s.Version+" is not on "+strings.Join(off, ", "))
+	}
+	line := strings.Join(say, "; ")
+	if who == nightly {
+		if line == s.St.GetSetting(nightSaidSetting, "") {
+			return // nothing, or what it said the night before
+		}
+		s.St.SetSetting(nightSaidSetting, line)
+	}
+	if line != "" {
+		s.St.Log("update", "%s: %s", who, line)
+	}
+}
+
+func listed(res []nodeUpdateResult, id int64) bool {
+	for _, r := range res {
+		if r.ID == id {
+			return true
+		}
+	}
+	return false
+}

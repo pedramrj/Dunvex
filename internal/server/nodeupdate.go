@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"net/http"
 	"os"
-	"path/filepath"
 	"runtime"
 	"strings"
 	"time"
@@ -17,6 +16,7 @@ import (
 	"github.com/pedramrj/dunvex/internal/node"
 	"github.com/pedramrj/dunvex/internal/protocol"
 	"github.com/pedramrj/dunvex/internal/release"
+	"github.com/pedramrj/dunvex/internal/selfupdate"
 	"github.com/pedramrj/dunvex/internal/store"
 )
 
@@ -107,10 +107,8 @@ func (s *Server) selfBinary() ([]byte, string, error) {
 		b, err = s.SelfBinary()
 	} else {
 		var p string
-		if p, err = os.Executable(); err == nil {
-			if p, err = filepath.EvalSymlinks(p); err == nil {
-				b, err = os.ReadFile(p)
-			}
+		if p, err = selfupdate.Exe(); err == nil {
+			b, err = os.ReadFile(p)
 		}
 	}
 	if err != nil {
@@ -141,8 +139,8 @@ type nodeUpdateResult struct {
 	Error   string `json:"error,omitempty"`
 }
 
-// updateNode brings one node to the panel's version; it restarts by itself.
-func (s *Server) updateOne(ctx context.Context, n *store.Node, who string) nodeUpdateResult {
+// updateOne brings one node to the panel's version; it restarts by itself.
+func (s *Server) updateOne(ctx context.Context, n *store.Node) nodeUpdateResult {
 	v := s.viewNode(n, nil)
 	res := nodeUpdateResult{ID: n.ID, Name: n.Name}
 	if v.Status != nil {
@@ -187,7 +185,6 @@ func (s *Server) updateOne(ctx context.Context, n *store.Node, who string) nodeU
 		res.Error = err.Error()
 	}
 	if res.Error == "" {
-		s.St.Log("update", "%s updated the server %s from %s to %s", who, n.Name, res.From, res.Version)
 		// it restarts with the new binary; look again once it is back
 		go func() {
 			for _, d := range []time.Duration{5, 10, 20} {
@@ -195,32 +192,24 @@ func (s *Server) updateOne(ctx context.Context, n *store.Node, who string) nodeU
 				s.KickNodes()
 			}
 		}()
-	} else {
-		s.St.Log("update", "server %s could not be updated: %s", n.Name, res.Error)
 	}
 	return res
 }
 
+// updateNodeVersion updates one server (POST /nodes/{id}/update).
 func (s *Server) updateNodeVersion(w http.ResponseWriter, r *http.Request) {
 	n, err := s.St.NodeByID(pathID(r))
 	if err != nil {
 		fail(w, 404, "server not found")
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Minute)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 30*time.Minute)
 	defer cancel()
-	res := s.updateOne(ctx, n, adminOf(r).Username)
+	res := s.updateOne(ctx, n)
+	s.report(adminOf(r).Username, false, []nodeUpdateResult{res}, nil)
 	if res.Error != "" {
 		fail(w, 400, res.Error)
 		return
 	}
 	writeJSON(w, 200, res)
-}
-
-// updateAllNodes updates every reachable node that is behind the panel, a
-// few at a time.
-func (s *Server) updateAllNodes(w http.ResponseWriter, r *http.Request) {
-	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Minute)
-	defer cancel()
-	writeJSON(w, 200, map[string]any{"results": s.updateBehind(ctx, adminOf(r).Username)})
 }

@@ -15,7 +15,6 @@ import (
 	"golang.org/x/crypto/bcrypt"
 	"rsc.io/qr"
 
-	"github.com/pedramrj/dunvex/internal/backup"
 	"github.com/pedramrj/dunvex/internal/billing"
 	"github.com/pedramrj/dunvex/internal/coremgr"
 	"github.com/pedramrj/dunvex/internal/domains"
@@ -253,7 +252,7 @@ func (s *Server) apiMux() http.Handler {
 	h("GET /update", O, s.checkUpdate)
 	h("GET /versions", A, s.getVersions)
 	h("POST /versions/update", O, s.updateEverything)
-	h("POST /update", O, s.selfUpdate)
+	h("POST /update", O, s.updateEverything)
 	return mux
 }
 
@@ -1994,22 +1993,4 @@ func (s *Server) checkUpdate(w http.ResponseWriter, r *http.Request) {
 		resp["error"] = err.Error()
 	}
 	writeJSON(w, 200, resp)
-}
-
-func (s *Server) selfUpdate(w http.ResponseWriter, r *http.Request) {
-	// a backup first, kept here: an update that goes wrong can be rolled back
-	if run := s.backups().Make(backup.ReasonUpdate, false); run.Error != "" {
-		fail(w, 500, "no update: the backup before it failed: "+run.Error)
-		return
-	}
-	tag, err := coremgr.UpdateSelf()
-	if err != nil {
-		fail(w, 500, err.Error())
-		return
-	}
-	s.St.Log("update", "Dunvex updated to %s", tag)
-	writeJSON(w, 200, map[string]string{"version": tag})
-	if s.Restart != nil {
-		go func() { time.Sleep(time.Second); s.Restart() }()
-	}
 }

@@ -150,6 +150,15 @@ func (s *Service) server() string {
 	return n
 }
 
+// Busy says whether a backup is being made now.
+func (s *Service) Busy() bool {
+	if !s.mu.TryLock() {
+		return true
+	}
+	s.mu.Unlock()
+	return false
+}
+
 // Make takes a backup now; offsite sends it to Telegram and the bucket too.
 func (s *Service) Make(reason string, offsite bool) Run {
 	s.mu.Lock()

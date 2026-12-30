@@ -61,6 +61,22 @@ func Tagged(version string) (*Update, error) {
 	return offered(r)
 }
 
+// Offered says whether a release that runs here is still offered: one that lost
+// its signature is release.ErrUnsigned.
+func Offered(version string) error {
+	if !release.IsRelease(version) {
+		return nil
+	}
+	r, err := about(Repo, "tags/"+version)
+	if err != nil {
+		return err
+	}
+	if _, ok := r.asset(release.SigName); !ok {
+		return fmt.Errorf("%s: %w", version, release.ErrUnsigned)
+	}
+	return nil
+}
+
 // LatestDunvex is the version of the newest release that this program may take.
 func LatestDunvex() (string, error) {
 	r, err := Newest()
