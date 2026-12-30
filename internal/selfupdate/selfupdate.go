@@ -1,20 +1,23 @@
 // Package selfupdate makes Dunvex's own updates safe to take back on their
 // own: before a new binary replaces the running one, the old one is kept as
 // <exe>.previous and a marker (<exe>.rollback) is written. Each start of the
-// service counts in the marker; once the new version has run for a while it
+// service counts in the marker; once the new version has proved itself it
 // removes the marker. A version that keeps failing to come up (crashes,
 // cannot open its database, cannot listen) is replaced by the previous one
-// after a few starts, so a bad update repairs itself without SSH.
+// after a few starts, and one that comes up and does not do its work here goes
+// back at once, so a bad update repairs itself without SSH.
 package selfupdate
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"time"
 )
 
@@ -32,8 +35,15 @@ type Marker struct {
 	Starts int    `json:"starts"`
 }
 
+// Program is the file that updates replace ("": the running binary; tests put
+// one of their own here).
+var Program string
+
 // Exe is the running binary's real path.
 func Exe() (string, error) {
+	if Program != "" {
+		return Program, nil
+	}
 	p, err := os.Executable()
 	if err != nil {
 		return "", err
@@ -70,63 +80,116 @@ func Guard(undo func(version string)) {
 
 // guard counts a start of exe and reports whether it put the previous binary back.
 func guard(exe string, undo func(version string)) bool {
-	b, err := os.ReadFile(exe + ".rollback")
-	if err != nil {
-		return false // no update waiting to prove itself
-	}
-	var m Marker
-	if json.Unmarshal(b, &m) != nil {
+	m := read(exe + ".rollback")
+	if m == nil {
 		os.Remove(exe + ".rollback")
-		return false
+		return false // no update waiting to prove itself
 	}
 	m.Starts++
 	if m.Starts <= MaxStarts {
-		b, _ = json.Marshal(m)
+		b, _ := json.Marshal(m)
 		os.WriteFile(exe+".rollback", b, 0o600)
 		return false
 	}
-	prev := exe + ".previous"
-	if _, err := os.Stat(prev); err != nil {
-		os.Remove(exe + ".rollback") // nothing to go back to
+	if err := m.putBack(exe, fmt.Sprintf("it did not come up in %d starts", MaxStarts), undo); err != nil {
+		log.Printf("update: could not put %s back (%v); staying on %s", m.From, err, m.To)
+		os.Remove(exe + ".rollback")
 		return false
 	}
-	log.Printf("update: %s did not come up in %d starts; going back to %s", m.To, MaxStarts, m.From)
-	if err := copyFile(prev, exe+".restore", 0o755); err == nil {
-		if runtime.GOOS == "windows" {
-			os.Rename(exe, exe+".failed")
-		}
-		if err := os.Rename(exe+".restore", exe); err == nil {
-			undo(m.To)
-			os.Remove(exe + ".rollback")
-			os.WriteFile(exe+".rolled-back", []byte(fmt.Sprintf("%s → %s at %s\n", m.To, m.From, time.Now().UTC().Format(time.RFC3339))), 0o600)
-			return true
-		}
+	return true
+}
+
+func read(path string) *Marker {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil
 	}
-	log.Printf("update: could not put %s back; staying on %s", m.From, m.To)
+	m := &Marker{}
+	if json.Unmarshal(b, m) != nil {
+		return nil
+	}
+	return m
+}
+
+// putBack puts the binary from before the update m in its place again.
+func (m *Marker) putBack(exe, why string, undo func(version string)) error {
+	log.Printf("update: %s goes back to %s: %s", m.To, m.From, why)
+	if err := copyFile(exe+".previous", exe+".restore", 0o755); err != nil {
+		return err
+	}
+	if runtime.GOOS == "windows" {
+		os.Remove(exe + ".failed")
+		os.Rename(exe, exe+".failed")
+	}
+	if err := os.Rename(exe+".restore", exe); err != nil {
+		return err
+	}
+	undo(m.To)
 	os.Remove(exe + ".rollback")
-	return false
+	os.Remove(exe + ".updated")
+	os.WriteFile(exe+".rolled-back", []byte(fmt.Sprintf("%s → %s at %s: %s\n", m.To, m.From, time.Now().UTC().Format(time.RFC3339), why)), 0o600)
+	return nil
 }
 
-// MarkGood keeps the running version: call it once it has run healthily
-// (HealthyAfter, with its database open and its port listening).
-func MarkGood() {
-	if exe, err := Exe(); err == nil {
-		os.Remove(exe + ".rollback")
-	}
-}
-
-// RolledBack reports (and forgets) a rollback that happened at the last starts.
-func RolledBack() string {
+// Pending is the update after which this version has not proved itself yet
+// (nil: there is none).
+func Pending() *Marker {
 	exe, err := Exe()
 	if err != nil {
-		return ""
+		return nil
+	}
+	return read(exe + ".rollback")
+}
+
+// Revert puts the previous binary back at once, because the new one came up
+// and does not do its work here. The caller restarts. It works until the next
+// update, also after MarkGood.
+func Revert(why string, undo func(version string)) error {
+	exe, err := Exe()
+	if err != nil {
+		return err
+	}
+	m := read(exe + ".rollback")
+	if m == nil {
+		m = read(exe + ".updated")
+	}
+	if m == nil {
+		return errors.New("there is no version to go back to")
+	}
+	return m.putBack(exe, why, undo)
+}
+
+// MarkGood keeps the running version: call it once it has proved itself.
+func MarkGood() {
+	if exe, err := Exe(); err == nil {
+		os.Rename(exe+".rollback", exe+".updated")
+	}
+}
+
+// Back is a version that gave way to the one before it.
+type Back struct {
+	Version string // the one that went
+	To      string // the one that is back
+	Why     string
+}
+
+// RolledBack reports (and forgets) a rollback that happened at the last start.
+func RolledBack() *Back {
+	exe, err := Exe()
+	if err != nil {
+		return nil
 	}
 	b, err := os.ReadFile(exe + ".rolled-back")
 	if err != nil {
-		return ""
+		return nil
 	}
 	os.Remove(exe + ".rolled-back")
-	return string(b)
+	r := &Back{}
+	var rest string
+	r.Version, rest, _ = strings.Cut(strings.TrimSpace(string(b)), " → ")
+	r.To, rest, _ = strings.Cut(rest, " at ")
+	_, r.Why, _ = strings.Cut(rest, ": ")
+	return r
 }
 
 func copyFile(src, dst string, mode os.FileMode) error {

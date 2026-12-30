@@ -12,7 +12,6 @@ import (
 	"os/signal"
 	"path/filepath"
 	"strconv"
-	"strings"
 	"syscall"
 	"time"
 
@@ -292,8 +291,8 @@ func nodeServe(home string) error {
 		}
 	}()
 	// a new version proves itself by running with its database and its port: then it is kept
-	if rb := selfupdate.RolledBack(); rb != "" {
-		st.Log("update", "a new version did not come up, so the previous one came back (%s)", strings.TrimSpace(rb))
+	if b := selfupdate.RolledBack(); b != nil {
+		st.Log("update", "Dunvex %s gave way to %s again: %s", b.Version, b.To, b.Why)
 	}
 	go func() {
 		select {
