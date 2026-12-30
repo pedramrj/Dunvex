@@ -1416,6 +1416,7 @@ write_unit() {
 Description=Dunvex VPN $what (by Pedram)
 After=network-online.target postgresql.service
 Wants=network-online.target postgresql.service
+StartLimitIntervalSec=0
 
 [Service]
 Type=simple
@@ -1800,7 +1801,7 @@ do_uninstall() {
     backup="/root/dunvex-backup-$(date +%Y%m%d-%H%M%S).db"
     TASK_NOTE="$backup" task BACKUP "save database" copy_data "$backup"
   else STEP_N=$((STEP_N + 1)); step_ok BACKUP "save database" "nothing to save"; fi
-  task STOP "stop service" bash -c "systemctl disable --now dunvex >/dev/null 2>&1 || true; rm -f '$UNIT' /etc/sysctl.d/99-dunvex.conf /etc/profile.d/dunvex.sh; systemctl daemon-reload"
+  task STOP "stop service" bash -c "systemctl disable --now dunvex >/dev/null 2>&1 || true; rm -f '$UNIT' '$UNIT.d/starts.conf' /etc/sysctl.d/99-dunvex.conf /etc/profile.d/dunvex.sh; rmdir '$UNIT.d' 2>/dev/null; systemctl daemon-reload"
   [ ! -f "$HOME_DIR/db.dsn" ] || stop_archive >>"$LOG" 2>&1 || true
   task WIPE "remove files" rm -rf "$HOME_DIR" "$BIN"
   finale_uninstall "$backup"

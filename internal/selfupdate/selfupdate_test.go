@@ -363,6 +363,58 @@ func TestProve(t *testing.T) {
 	}
 }
 
+// After five starts within ten seconds systemd starts a service no more, and a
+// version that goes back may need all of them. The first one that is kept takes
+// that limit off a server from before, once, and leaves alone what somebody
+// has set himself.
+func TestSystemdNeverRefusesAStart(t *testing.T) {
+	wasUnit, wasReload := unit, reload
+	t.Cleanup(func() { unit, reload = wasUnit, wasReload })
+	const old, mine = "[Unit]\nDescription=Dunvex\n\n[Service]\nRestart=always\n", "[Unit]\nStartLimitIntervalSec=0\n"
+	for _, c := range []struct {
+		name, unit, own string
+		lifted          bool
+	}{
+		{"from before", old, "", true},
+		{"beside an owner's own settings", old, "[Service]\nLimitNOFILE=99\n", true},
+		{"the limit is off already", mine + old, "", false},
+		{"an owner has a limit of his own", old, "[Unit]\n StartLimitIntervalSec = 60\n", false},
+		{"no service", "", "", false},
+	} {
+		dir, reloads := t.TempDir(), 0
+		unit, reload = filepath.Join(dir, "dunvex.service"), func() error { reloads++; return nil }
+		if c.unit != "" {
+			os.WriteFile(unit, []byte(c.unit), 0o644)
+		}
+		if c.own != "" {
+			os.Mkdir(unit+".d", 0o755)
+			os.WriteFile(filepath.Join(unit+".d", "override.conf"), []byte(c.own), 0o644)
+		}
+		lifted := func() bool {
+			b, _ := os.ReadFile(filepath.Join(unit+".d", "starts.conf"))
+			return strings.HasSuffix(string(b), "\n"+mine)
+		}
+		if fails(onTrial(t), 9); lifted() || reloads != 0 {
+			t.Errorf("%s: a version that went back changed the service", c.name)
+		}
+		want := 0
+		if c.lifted {
+			want = 1
+		}
+		for range 2 { // the version after it has nothing left to do
+			if onTrial(t); Pending() == nil {
+				t.Fatal("nothing is on trial")
+			}
+			if MarkGood(); lifted() != c.lifted || reloads != want {
+				t.Errorf("%s: lifted %v, and systemd was told %d times", c.name, lifted(), reloads)
+			}
+		}
+		if es, _ := os.ReadDir(dir); c.unit == "" && len(es) != 0 {
+			t.Errorf("%s: it left %v", c.name, es)
+		}
+	}
+}
+
 // A new version that hangs before it can say anything goes back as well.
 func TestOverdue(t *testing.T) {
 	Program = filepath.Join(t.TempDir(), "dunvex")

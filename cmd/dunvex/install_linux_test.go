@@ -980,6 +980,14 @@ func TestUninstallCopiesFirst(t *testing.T) {
 			if s, err := conInstall(t, dir, conRun{w: 80, h: 24, key: true}); err != nil {
 				t.Fatalf("%v\n%s", err, s.text())
 			}
+			unit := filepath.Join(dir, "dunvex.service")
+			if b, _ := os.ReadFile(unit); !strings.Contains(string(b), "\nStartLimitIntervalSec=0\n\n[Service]\n") {
+				t.Errorf("systemd may refuse to start it:\n%s", b)
+			}
+			own := filepath.Join(unit+".d", "starts.conf") // what Dunvex itself puts beside the service
+			if err := errors.Join(os.Mkdir(unit+".d", 0o755), os.WriteFile(own, []byte("[Unit]\nStartLimitIntervalSec=0\n"), 0o644)); err != nil {
+				t.Fatal(err)
+			}
 			calls := filepath.Join(dir, "calls")
 			os.Remove(calls)
 			o := conRun{w: 80, h: 24, key: true, args: []string{"uninstall"}}
@@ -998,6 +1006,9 @@ func TestUninstallCopiesFirst(t *testing.T) {
 			copied, stopped := strings.Index(string(b), "db backup"), strings.Index(string(b), "systemctl disable")
 			if err != nil || copied < 0 || stopped < copied || there == nil {
 				t.Errorf("%v, still there: %v\n%s\n%s", err, there == nil, b, s.text())
+			}
+			if _, err := os.Stat(unit + ".d"); err == nil {
+				t.Error("it left its settings for systemd")
 			}
 		})
 	}

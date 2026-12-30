@@ -99,7 +99,7 @@ func Put(next, exe string) error {
 		}
 		return err
 	}
-	flush(filepath.Dir(exe)) // Linux keeps the new name there; Windows does not need it
+	flush(filepath.Dir(exe)) // the new name is kept there
 	return nil
 }
 
@@ -268,6 +268,7 @@ func Revert(why string, undo func(version string)) error {
 
 // MarkGood keeps the running version: call it once it has proved itself.
 func MarkGood() {
+	neverRefuse()
 	if exe, err := Exe(); err == nil {
 		note.Lock()
 		defer note.Unlock()
@@ -444,13 +445,13 @@ func writeFile(path string, from io.Reader, mode os.FileMode) error {
 	return nil
 }
 
-// flush has the disk take what a file, or a folder, holds.
+// flush has the disk take what a file, or a folder, holds. Windows, where only
+// tests run, flushes nothing that was opened for reading.
 func flush(path string) error {
-	flag := os.O_RDONLY
-	if runtime.GOOS == "windows" { // it flushes nothing that was opened for reading
-		flag = os.O_RDWR
+	if runtime.GOOS == "windows" {
+		return nil
 	}
-	f, err := os.OpenFile(path, flag, 0)
+	f, err := os.Open(path)
 	if err != nil {
 		return err
 	}
