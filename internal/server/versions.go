@@ -12,7 +12,12 @@ import (
 
 	"github.com/pedramrj/dunvex/internal/coremgr"
 	"github.com/pedramrj/dunvex/internal/release"
+	"github.com/pedramrj/dunvex/internal/store"
 )
+
+// The newest release this panel has seen, for the SSH menu: that is a program
+// of its own.
+const newestSetting = "update_newest"
 
 // releaseCheck remembers the newest release for a while.
 type releaseCheck struct {
@@ -50,6 +55,9 @@ func (s *Server) latestRelease(wait bool) (tag string, checked int64, errMsg str
 			default:
 				c.tag, c.err = t, ""
 			}
+			if c.err == "" {
+				s.St.SetSetting(newestSetting, c.tag)
+			}
 		}()
 		if wait {
 			c.mu.Unlock()
@@ -65,6 +73,17 @@ func (s *Server) latestRelease(wait bool) (tag string, checked int64, errMsg str
 		checked = c.checked.Unix()
 	}
 	return c.tag, checked, c.err
+}
+
+// Newer is the newest release when an older one runs here ("": there is none,
+// or nobody has looked yet). failed says that it did not work on this server:
+// no night tries it again.
+func Newer(st *store.Store, running string) (version string, failed bool) {
+	v := st.GetSetting(newestSetting, "")
+	if !release.IsRelease(running) || !release.IsRelease(v) || compareVersions(running, v) >= 0 {
+		return "", false
+	}
+	return v, failedUpdates(st)[0].Version == v
 }
 
 // behind reports whether version v is older than the newest release or the panel.
@@ -94,6 +113,8 @@ type versionsView struct {
 	Servers []serverVersion `json:"servers"` // this server first
 	Behind  int             `json:"behind"`  // how many are not up to date
 	Pending string          `json:"pending,omitempty"`
+	Night   bool            `json:"night,omitempty"`  // the next night brings what is behind up to date
+	Failed  bool            `json:"failed,omitempty"` // the newest one did not work on this server: no night tries it again
 }
 
 func (s *Server) versionsState(wait bool) versionsView {
@@ -101,9 +122,12 @@ func (s *Server) versionsState(wait bool) versionsView {
 	v := versionsView{Latest: latest, Checked: checked, Error: e, Pending: s.St.GetSetting(pendingNodesSetting, "")}
 	self := serverVersion{Version: s.Version, Online: true, Name: s.mainName()}
 	self.Behind = latest != "" && compareVersions(s.Version, latest) < 0
+	failed := failedUpdates(s.St)
 	if self.Behind {
 		if strings.HasPrefix(s.Version, "v") {
 			self.Can = "panel"
+			v.Failed = failed[0].Version == latest
+			v.Night = !v.Failed
 		} else {
 			self.Reason = "dev"
 		}
@@ -121,6 +145,7 @@ func (s *Server) versionsState(wait bool) versionsView {
 		case !sv.Behind:
 		case nv.Update != nil && nv.Update.Via != "" && !nv.Update.Newer && nv.Online:
 			sv.Can = "node"
+			v.Night = v.Night || failed[n.ID].Version != s.Version
 		case nv.Update != nil && nv.Update.Reason != "":
 			sv.Reason = nv.Update.Reason
 		case !nv.Online:

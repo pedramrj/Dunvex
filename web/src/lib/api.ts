@@ -216,7 +216,11 @@ export interface ServerVersion {
   can: "" | "panel" | "node";
   reason?: string;
 }
-export interface Versions { latest: string; checked: number; error?: string; servers: ServerVersion[]; behind: number; pending?: string }
+export interface Versions { latest: string; checked: number; error?: string; servers: ServerVersion[]; behind: number; pending?: string;
+  /** the next night brings what is behind up to date */
+  night?: boolean;
+  /** the newest one did not work on this server: no night tries it again */
+  failed?: boolean }
 
 export interface Geo {
   ip: string;

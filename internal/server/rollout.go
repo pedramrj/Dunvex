@@ -1,10 +1,12 @@
 package server
 
-// An update goes one way, whoever starts it: the button, the SSH menu or the
-// night (nightly.go). This server goes first: the new version was fetched and
-// tried beside the running one, a backup is made, and it restarts into it.
-// Once that version has proved itself, the other servers follow: one alone,
-// then the rest, and the relays inside a country last, one after another.
+// An update goes one way, whether the button starts it or the night
+// (nightly.go). This server goes first: the new version was fetched and tried
+// beside the running one, a backup is made, and it restarts into it. Once that
+// version has proved itself, the other servers follow: one alone, then the
+// rest, and the relays inside a country last, one after another. The SSH menu
+// also works while the panel is down, so it updates its own server only; the
+// others come to that version the next night.
 
 import (
 	"context"
@@ -113,7 +115,7 @@ func (s *Server) newer(ctx context.Context, who string) (*coremgr.Update, error)
 			return nil, nil
 		case err == nil && who == nightly && !release.IsRelease(s.Version):
 			return nil, nil // a development build stays until somebody replaces it
-		case err == nil && who == nightly && s.failedUpdates()[0].Version == up.Version:
+		case err == nil && who == nightly && failedUpdates(s.St)[0].Version == up.Version:
 			return nil, nil // it did not work here: the next one, or the button
 		case err == nil:
 			return up, nil
@@ -275,7 +277,7 @@ func (s *Server) waitBack(ctx context.Context, n *store.Node) error {
 		case v.Update == nil && !v.Status.Proving:
 			return nil
 		case v.Update != nil && v.Status.Back != nil && v.Status.Back.Version == s.Version:
-			return fmt.Errorf("%s, so %s is back there", v.Status.Back.Why, v.Status.Version)
+			return &wentBack{v.Status.Back.Why, v.Status.Version}
 		}
 	}
 	return fmt.Errorf("it did not come back on %s within %s", s.Version, canaryWait)
@@ -288,7 +290,7 @@ func (s *Server) waitBack(ctx context.Context, n *store.Node) error {
 func (s *Server) updateBehind(ctx context.Context, who string) []nodeUpdateResult {
 	out := []nodeUpdateResult{}
 	var due, relays []*store.Node
-	failed := s.failedUpdates()
+	failed := failedUpdates(s.St)
 	list, _ := s.St.Nodes()
 	for _, n := range list {
 		v := s.viewNode(n, nil)
@@ -310,7 +312,7 @@ func (s *Server) updateBehind(ctx context.Context, who string) []nodeUpdateResul
 	}
 	stopped := func(at *store.Node, rest []*store.Node) []nodeUpdateResult {
 		for _, n := range rest {
-			out = append(out, nodeUpdateResult{ID: n.ID, Name: n.Name, Error: "not updated, because it failed on " + at.Name})
+			out = append(out, nodeUpdateResult{ID: n.ID, Name: n.Name, Error: "not updated, because it failed on " + at.Name, kept: true})
 		}
 		return out
 	}
@@ -426,35 +428,46 @@ func (s *Server) finishUpdate(stop <-chan struct{}) {
 }
 
 // report writes the one line about an update into the events: what went where,
-// or what failed and why. here says that this server was updated too.
+// or what failed and why. here says that this server was updated too. The
+// panel's page (web/src/lib/updates.ts) and the bot (internal/bot/updates.go)
+// know its parts, and say them in the reader's language.
 func (s *Server) report(who string, here bool, res []nodeUpdateResult, err error) {
-	var on, off, say []string
+	var on, bad, kept, away, say []string
 	if here {
 		on = append(on, "this server")
 	}
 	for _, r := range res {
-		if r.Error == "" {
+		switch {
+		case r.Error == "":
 			on = append(on, r.Name)
-		} else {
-			off = append(off, r.Name+" ("+r.Error+")")
+		case r.kept:
+			kept = append(kept, r.Name)
+		case r.back != nil:
+			bad = append(bad, fmt.Sprintf(didNotWorkLine, s.Version, r.Name, r.back.to, r.back.why))
+		default:
+			bad = append(bad, "the update of "+r.Name+" failed: "+r.Error)
+		}
+	}
+	if here || len(res) > 1 {
+		list, _ := s.St.Nodes()
+		for _, n := range list {
+			if n.Enabled && n.Paired() && !s.viewNode(n, nil).Online && !listed(res, n.ID) {
+				away = append(away, n.Name)
+			}
 		}
 	}
 	if err != nil {
 		say = append(say, err.Error())
 	}
-	if len(on)+len(off) > 0 {
-		list, _ := s.St.Nodes()
-		for _, n := range list {
-			if n.Enabled && n.Paired() && !s.viewNode(n, nil).Online && !listed(res, n.ID) && (here || len(res) > 1) {
-				off = append(off, n.Name+" (not in reach)")
-			}
-		}
-	}
 	if len(on) > 0 {
 		say = append(say, "Dunvex "+s.Version+" is on "+strings.Join(on, ", "))
 	}
-	if len(off) > 0 {
-		say = append(say, "Dunvex "+s.Version+" is not on "+strings.Join(off, ", "))
+	say = append(say, bad...)
+	if len(kept) > 0 {
+		say = append(say, "so it was not sent to "+strings.Join(kept, ", "))
+	}
+	if len(away) > 0 {
+		say = append(say, "not in reach: "+strings.Join(away, ", "))
 	}
 	line := strings.Join(say, "; ")
 	if who == nightly {
@@ -467,6 +480,9 @@ func (s *Server) report(who string, here bool, res []nodeUpdateResult, err error
 		s.St.Log("update", "%s: %s", who, line)
 	}
 }
+
+// didNotWorkLine: a version, a server, the version that is back there, and why.
+const didNotWorkLine = "Dunvex %s did not work on %s, so %s is back: %s"
 
 func listed(res []nodeUpdateResult, id int64) bool {
 	for _, r := range res {

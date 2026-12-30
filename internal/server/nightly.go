@@ -79,7 +79,7 @@ func (s *Server) tick(ctx context.Context, last time.Time) time.Time {
 	now := s.clock()
 	if struckFour(last, now, s.ownerZone()) {
 		s.night(ctx)
-	} else if tag, _, _ := s.latestRelease(false); release.IsRelease(s.Version) && compareVersions(s.Version, tag) < 0 && s.failedUpdates()[0].Version != tag {
+	} else if tag, _, _ := s.latestRelease(false); release.IsRelease(s.Version) && compareVersions(s.Version, tag) < 0 && failedUpdates(s.St)[0].Version != tag {
 		s.getReady(tag)
 	}
 	return now

@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { ArrowRightLeft, CircleArrowUp, Cpu, Globe, HardDrive, LayoutGrid, Link2, List, MemoryStick, Network, Pencil, Plus, Power, RefreshCw, Server, Settings2, ShieldCheck, Trash2, TriangleAlert, Users as UsersIcon } from "lucide-react";
 import { api, type BridgeCarrierPref, type BridgeSettings, type CarrierStat, type ECHStatus, type Geo, type NodeView, type Overview, type RelayStat, type ServerVersion, type Versions } from "../lib/api";
 import { firstGap, given } from "../lib/digits";
 import { ago, bytes, cx, date, duration, speed, dtf } from "../lib/format";
+import { readable } from "../lib/errors";
 import { useI18n, type Key } from "../lib/i18n";
 import { Badge, Button, ConfirmButton, CopyField, Dialog, Dot, ErrorState, FillFirst, IconButton, Input, KV, Label, Needed, Panel, Segmented, Select, Skeleton, Textarea, Toggle, useToast } from "../components/ui";
 import { Spark } from "../components/charts";
@@ -156,11 +157,17 @@ export function NodesPage() {
     <div>
       <PageHead title={t("nodes")} sub={t("nodesSub")} action={
         <div className="flex flex-wrap items-center gap-2">
-          {owner && canUpdate.length > 0 && <Button variant="soft" icon={<CircleArrowUp className="size-4" />} loading={updatingAll} onClick={updateAll}>{t("nodeUpdateAll")}{sep}{n(canUpdate.length)}</Button>}
           {owner && <Button variant="primary" icon={<Plus className="size-4" />} onClick={() => setAdding(true)}>{t("addServer")}</Button>}
           <Segmented value={mode} onChange={setMode} options={[{ value: "grid", label: <LayoutGrid className="size-4" /> }, { value: "list", label: <List className="size-4" /> }]} />
         </div>} />
-      {vers && <VersionStrip vers={vers} onCheck={() => loadVersions(true)} />}
+      {vers && (
+        <VersionStrip vers={vers} onCheck={() => loadVersions(true)}>
+          {owner && canUpdate.length > 0 && <>
+            <Button size="sm" variant="primary" loading={updatingAll} onClick={updateAll}>{t("nodeUpdateAll")}</Button>
+            {vers.night && !vers.pending && <span className="text-[12.5px] text-ink3">{t("verAtNight")}</span>}
+          </>}
+        </VersionStrip>
+      )}
       {mode === "grid" ? (
         <div className="grid gap-[var(--gap)] xl:grid-cols-2">
           {local}
@@ -254,26 +261,30 @@ function VersionBadge({ v, latest }: { v: ServerVersion; latest?: string }) {
   return latest ? <Badge color="var(--ok)">{t("verCurrent")}</Badge> : null;
 }
 
-/** The newest release, when it was looked up, and how many servers are behind. */
-function VersionStrip({ vers, onCheck }: { vers: Versions; onCheck: () => Promise<unknown> }) {
+/** The newest release, when it was looked up, and how many servers are behind; children: what brings them up to date. */
+function VersionStrip({ vers, onCheck, children }: { vers: Versions; onCheck: () => Promise<unknown>; children?: ReactNode }) {
   const { t, n, lang } = useI18n();
   const [busy, setBusy] = useState(false);
   const all = vers.servers.length;
+  const newer = !vers.pending && vers.servers.some((v) => v.id === 0 && v.behind && v.can === "panel");
   return (
     <div className={cx("mb-[var(--gap)] flex flex-wrap items-center gap-x-4 gap-y-2 rounded-2xl border px-4 py-3 text-[13px]",
       vers.behind ? "border-warn/40 bg-warn/[.07]" : "border-hair bg-fg/[.025]")}>
       <CircleArrowUp className={cx("size-5 shrink-0", vers.behind ? "text-warn" : "text-ok")} />
       <span className="min-w-0">
         {vers.pending ? <>{t("verPending")} <bdi dir="ltr">{vers.pending}</bdi></>
+          : newer ? <bdi>{t("abNewer").replace("{v}", vers.latest)}</bdi>
           : vers.behind ? t("verSomeBehind").replace("{n}", n(vers.behind)).replace("{all}", n(all))
           : vers.latest ? t("verAllCurrent") : t("verUnknown")}
       </span>
       <span className="text-ink3 text-[12.5px]">
-        {vers.latest ? <>{t("verLatestIs")} <bdi dir="ltr" className="font-medium text-ink2">{vers.latest}</bdi></> : null}
-        {vers.checked ? <>{vers.latest ? " · " : ""}{t("verChecked")} {ago(vers.checked, lang)}</> : null}
-        {vers.error ? <span className="text-bad"> · {t("verCheckFailed")}</span> : null}
+        {vers.latest && !newer ? <>{t("verLatestIs")} <bdi dir="ltr" className="font-medium text-ink2">{vers.latest}</bdi></> : null}
+        {vers.checked ? <>{vers.latest && !newer ? " · " : ""}{t("verChecked")} {ago(vers.checked, lang)}</> : null}
+        {vers.error ? <span className="text-bad"> · {vers.error.includes("signature") ? readable(vers.error, lang).text : t("verCheckFailed")}</span> : null}
       </span>
+      {vers.failed ? <span className="text-[12.5px] text-warn">{t("verFailedHere")}</span> : null}
       <span className="ms-auto" />
+      {children}
       <Button size="sm" variant="quiet" icon={<RefreshCw className={cx("size-4", busy && "animate-spin")} />} disabled={busy}
         onClick={() => { setBusy(true); onCheck().finally(() => setBusy(false)); }}>{t("verCheck")}</Button>
     </div>

@@ -368,7 +368,7 @@ func TestServersAtNight(t *testing.T) {
 	if got := strings.Join(n.updated, " "); got != "Frankfurt Helsinki Tehran Shiraz" {
 		t.Errorf("updated in this order: %s", got)
 	}
-	if s := n.said("update"); strings.Count(s, "\n") != 1 || !strings.Contains(s, "is on Frankfurt, Helsinki, Tehran, Shiraz") || !strings.Contains(s, "Vienna") {
+	if s := n.said("update"); s != "nightly update: Dunvex v1.48.0 is on Frankfurt, Helsinki, Tehran, Shiraz; not in reach: Vienna\n" {
 		t.Errorf("said: %s", s)
 	}
 	// Vienna was away: it gets the version the next night, not by day
@@ -394,7 +394,7 @@ func TestOneDoesNotComeBack(t *testing.T) {
 	if got := strings.Join(n.updated, " "); got != "Frankfurt" {
 		t.Errorf("updated: %s", got)
 	}
-	if s := n.said("update"); !strings.Contains(s, "Frankfurt (it did not come back") || !strings.Contains(s, "Tehran (not updated, because it failed on Frankfurt)") {
+	if s := n.said("update"); s != "nightly update: the update of Frankfurt failed: it did not come back on v1.48.0 within 9m0s; so it was not sent to Helsinki, Tehran, Shiraz; not in reach: Vienna\n" {
 		t.Errorf("said: %s", s)
 	}
 

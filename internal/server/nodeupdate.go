@@ -149,6 +149,9 @@ type nodeUpdateResult struct {
 	From    string `json:"from"`
 	Version string `json:"version,omitempty"`
 	Error   string `json:"error,omitempty"`
+
+	back *wentBack // the new version was there and did not work
+	kept bool      // nobody tried it there, because it failed on another server
 }
 
 // updateOne brings one node to the panel's version; it restarts by itself.

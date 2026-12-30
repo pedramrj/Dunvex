@@ -82,6 +82,13 @@ const rules: Rule[] = [
   [/^no restore: /i, () => ({ k: "errRestoreNotBegun", fix: "errRestoreNotBegunFix" })],
   [/the restore was (?:interrupted|cut off) (\d+) times/i, (m) => ({ k: "errRestoreCutOff", fix: "errRestoreCutOffFix", n: { n: m[1] } })],
   [/the backup is damaged|the (?:backup|database|JSON file|\.\w+ file) cannot be (?:read|opened)|the backup's manifest is damaged|the backup has a file outside its folders/i, () => ({ k: "errBackupDamaged", fix: "errBackupDamagedFix" })],
+  // an update: why the new version is not there, or not there any more
+  [/^it did not come back on \S+ within \S+$/, () => ({ k: "errUpGone" })],
+  [/^no answer any more from (.+)$/, (m) => ({ k: "errUpConfigs", v: { names: m[1] } })],
+  [/^(.+) does not run$/, (m) => ({ k: "errUpCore", v: { core: m[1] } })],
+  [/^it did not come up in (\d+) starts$/, (m) => ({ k: "errUpStarts", n: { n: m[1] } })],
+  [/^(?:a restore|a backup|a point-in-time backup|an import) is (?:under way|being made)$/, () => ({ k: "errUpBusy" })],
+  [/the signature is not Dunvex's/, () => ({ k: "errUpForged" })],
   // bringing users from another panel
   [/this is a Dunvex backup/i, () => ({ k: "errDunvexBackup", fix: "errDunvexBackupFix" })],
   [/not a backup of a panel Dunvex can read/i, () => ({ k: "errNotBackup", fix: "errNotBackupFix" })],

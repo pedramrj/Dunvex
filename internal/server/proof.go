@@ -171,9 +171,9 @@ type failedUpdate struct {
 	At      int64  `json:"at"`
 }
 
-func (s *Server) failedUpdates() map[int64]failedUpdate {
+func failedUpdates(st *store.Store) map[int64]failedUpdate {
 	m := map[int64]failedUpdate{}
-	json.Unmarshal([]byte(s.St.GetSetting(failedSetting, "")), &m)
+	json.Unmarshal([]byte(st.GetSetting(failedSetting, "")), &m)
 	return m
 }
 
@@ -182,7 +182,7 @@ func (s *Server) failedUpdates() map[int64]failedUpdate {
 func (s *Server) didNotWork(id int64, version, why string) {
 	s.roll.fail.Lock()
 	defer s.roll.fail.Unlock()
-	m := s.failedUpdates()
+	m := failedUpdates(s.St)
 	m[id] = failedUpdate{version, why, s.clock().Unix()}
 	b, _ := json.Marshal(m)
 	s.St.SetSetting(failedSetting, string(b))
@@ -191,7 +191,7 @@ func (s *Server) didNotWork(id int64, version, why string) {
 // WentBack notes that this server's new version gave way to the one before it.
 func (s *Server) WentBack(b *selfupdate.Back) {
 	s.didNotWork(0, b.Version, b.Why)
-	s.St.Log("update", "Dunvex %s did not work on this server, so %s is back: %s", b.Version, b.To, b.Why)
+	s.St.Log("update", didNotWorkLine, b.Version, "this server", b.To, b.Why)
 }
 
 // ---------------------------------------------------------------- another server
@@ -214,16 +214,23 @@ func (s *Server) updateAndProve(ctx context.Context, n *store.Node) nodeUpdateRe
 			if cerr != nil {
 				err = fmt.Errorf("%w; and it did not go back: %v", err, cerr)
 			} else {
-				err = fmt.Errorf("%w, so %s is back there", err, res.From)
+				err = &wentBack{err.Error(), res.From}
 			}
 		}
 	}
 	if err != nil && ctx.Err() == nil {
 		res.Error = err.Error()
+		errors.As(err, &res.back)
 		s.didNotWork(n.ID, s.Version, res.Error)
 	}
 	return res
 }
+
+// wentBack: the new version did not work on a server, so the one before it is
+// back there.
+type wentBack struct{ why, to string }
+
+func (e *wentBack) Error() string { return e.why + ", so " + e.to + " is back there" }
 
 // answersAgain gives the configs of an updated server the time to answer again.
 func (s *Server) answersAgain(ctx context.Context, n *store.Node, before again) error {

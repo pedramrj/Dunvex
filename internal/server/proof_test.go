@@ -173,7 +173,7 @@ func TestAFailedVersionWaitsForTheButton(t *testing.T) {
 	n := newNight(t)
 	n.out(t, "v1.48.0", "")
 	n.WentBack(&selfupdate.Back{Version: "v1.48.0", To: "v1.47.0", Why: "xray does not run"})
-	if s := n.said("update"); !strings.Contains(s, "v1.48.0") || !strings.Contains(s, "xray does not run") {
+	if s := n.said("update"); s != "Dunvex v1.48.0 did not work on this server, so v1.47.0 is back: xray does not run\n" {
 		t.Errorf("said: %s", s)
 	}
 	n.until(5, 0)
@@ -205,7 +205,7 @@ func TestAServerIsSentBack(t *testing.T) {
 	if got := strings.Join(n.updated, " "); got != "Frankfurt" {
 		t.Errorf("updated: %s", got)
 	}
-	if s := n.said("update"); !strings.Contains(s, "Frankfurt (no answer any more") || !strings.Contains(s, "v1.47.0 is back") {
+	if s := n.said("update"); !strings.Contains(s, "Dunvex v1.48.0 did not work on Frankfurt, so v1.47.0 is back: no answer any more from ") {
 		t.Errorf("said: %s", s)
 	}
 	// the next night does not try it there again, and the others get it
@@ -235,7 +235,7 @@ func TestAServerGoesBackByItself(t *testing.T) {
 	n, all = servers(t)
 	all["Frankfurt"].proves, all["Frankfurt"].fails = 30, "sing-box does not run"
 	n.until(4, 0)
-	if s := n.said("update"); !strings.Contains(s, "Frankfurt (") || !strings.Contains(s, "sing-box does not run") || len(n.updated) != 1 {
+	if s := n.said("update"); !strings.Contains(s, "Dunvex v1.48.0 did not work on Frankfurt, so v1.47.0 is back: sing-box does not run; so it was not sent to ") || len(n.updated) != 1 {
 		t.Errorf("updated %v; said: %s", n.updated, s)
 	}
 }
