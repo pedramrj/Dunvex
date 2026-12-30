@@ -22,6 +22,9 @@ export function Facts({ rows }: { rows: { label: string; value: string; ok: bool
   );
 }
 
+/** The answer that keeps people safe. It stands first, and in colour. */
+const safe = (key: string) => key !== "plain"; // for lines without encryption it is "only for me"
+
 /** What an update could close for the people who use this panel today, asked
  *  once: a short question, what it is about and two buttons each, and gone when
  *  answered. */
@@ -50,8 +53,9 @@ export function PrivacyAsk({ onDone }: { onDone: () => void }) {
             <p className="text-[12.5px] leading-6 text-ink3 max-w-[92ch]">{words("pvWhy_", a)}</p>
           </div>
           <div className="flex flex-wrap gap-2">
-            <Button variant="primary" disabled={!!busy} onClick={() => answer(a.key, true)}>{t(("pvYes_" + a.key) as Key)}</Button>
-            <Button disabled={!!busy} onClick={() => answer(a.key, false)}>{t(("pvNo_" + a.key) as Key)}</Button>
+            {[safe(a.key), !safe(a.key)].map((yes, i) => (
+              <Button key={i} variant={i === 0 ? "primary" : "ghost"} disabled={!!busy} onClick={() => answer(a.key, yes)}>{t(((yes ? "pvYes_" : "pvNo_") + a.key) as Key)}</Button>
+            ))}
           </div>
         </div>
       ))}
