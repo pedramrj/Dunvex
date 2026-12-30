@@ -229,7 +229,7 @@ func TestOverdue(t *testing.T) {
 	proved, at := make(chan bool, 1), time.Now()
 	go func() {
 		proved <- Prove(ctx, Trial{Works: func(context.Context, time.Duration) (string, bool) { return "not yet", true },
-			Now: func() time.Time { return at }, Wait: func(ctx context.Context, _ time.Duration) bool { return wait(ctx, 10*time.Millisecond) }})
+			Now: func() time.Time { return at }, Wait: func(ctx context.Context, _ time.Duration) bool { return Wait(ctx, 10*time.Millisecond) }})
 	}()
 	Overdue(500*time.Millisecond, func() bool { return false }, func(string) {})
 	select {

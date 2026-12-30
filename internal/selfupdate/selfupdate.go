@@ -193,7 +193,8 @@ type Trial struct {
 // heard is when a proof under way said something last.
 var heard atomic.Int64
 
-func wait(ctx context.Context, d time.Duration) bool {
+// Wait returns false when ctx is over before the time is.
+func Wait(ctx context.Context, d time.Duration) bool {
 	select {
 	case <-ctx.Done():
 		return false
@@ -210,7 +211,7 @@ func Prove(ctx context.Context, t Trial) (back bool) {
 		t.Now = time.Now
 	}
 	if t.Wait == nil {
-		t.Wait = wait
+		t.Wait = Wait
 	}
 	for start := t.Now(); ; {
 		lived := t.Now().Sub(start)

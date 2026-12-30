@@ -3,10 +3,12 @@ package engine
 import (
 	"errors"
 	"fmt"
+	"log"
 	"maps"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/pedramrj/dunvex/internal/coremgr"
@@ -35,6 +37,32 @@ func (m *Manager) TakeCores() (took []string, back map[string]error) {
 	}
 	back = m.Renewed(names, ran)
 	return slices.DeleteFunc(took, func(t string) bool { name, _, _ := strings.Cut(t, " "); return back[name] != nil }), back
+}
+
+// CatchUp gets the cores of this release that this server could not get before,
+// and puts them into use. swap is held while cores change. It names the ones
+// that came.
+func (m *Manager) CatchUp(swap sync.Locker) (came []string) {
+	left, err := m.ReadyCores()
+	if err != nil {
+		log.Printf("update: the cores of this version: %v", err)
+		return nil
+	}
+	for name, why := range left {
+		log.Printf("update: %s stays as it is: %v", name, why)
+	}
+	swap.Lock()
+	defer swap.Unlock()
+	took, back := m.TakeCores()
+	for _, c := range took {
+		name, v, _ := strings.Cut(c, " ")
+		m.Store.Log("core", "%s updated to %s", name, v)
+		came = append(came, name)
+	}
+	for name, why := range back {
+		m.Store.Log("core", "the new %s did not run here, so the previous one came back: %v", name, why)
+	}
+	return came
 }
 
 // CoreFile is where the program of a core lies.

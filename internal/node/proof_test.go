@@ -87,3 +87,48 @@ func TestThePanelSendsAServerBack(t *testing.T) {
 		t.Error("it went back twice")
 	}
 }
+
+// A version from before v1.47 gets no cores ready for the one after it, and
+// GitHub can be out of reach at an update. So a server fetches what it lacks
+// once its version has proved itself, and one that goes back stays as it was.
+func TestAServerGetsTheCoresItLacks(t *testing.T) {
+	is := coremgr.CoreVersion("xray")
+	for _, c := range []struct {
+		name    string
+		answers error
+		want    string
+	}{
+		{"it works", nil, is},
+		{"it goes back", errors.New("connection refused"), "26.9.30"},
+	} {
+		a, _, _, _ := updated(t)
+		coremgr.Running = a.Version
+		bin := a.Mgr.Xray.BinDir
+		xray := coretest.Put(t, bin, "xray", "26.9.30", "")
+		coretest.Lay(t, bin, a.Version, "xray", is, "") // as if it had come from GitHub by now
+		a.Prove(make(chan struct{}), func() error { return c.answers })
+		if got := coretest.Version(xray); got != c.want {
+			t.Errorf("%s: Xray %s is in use, want %s", c.name, got, c.want)
+		}
+		said := ""
+		for _, e := range a.St.Events(20) {
+			if e.Kind == "core" {
+				said += e.Message + "\n"
+			}
+		}
+		if (said == "xray updated to "+is+"\n") != (c.want == is) {
+			t.Errorf("%s: the events say %q", c.name, said)
+		}
+	}
+
+	// the service starts again later, with nothing to prove
+	a, _, _, _ := updated(t)
+	coremgr.Running = a.Version
+	selfupdate.MarkGood()
+	xray := coretest.Put(t, a.Mgr.Xray.BinDir, "xray", "26.9.30", "")
+	coretest.Lay(t, a.Mgr.Xray.BinDir, a.Version, "xray", is, "")
+	a.Prove(make(chan struct{}), func() error { return nil })
+	if got := coretest.Version(xray); got != is {
+		t.Errorf("a later start: Xray %s is in use, want %s", got, is)
+	}
+}

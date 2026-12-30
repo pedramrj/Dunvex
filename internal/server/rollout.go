@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -211,24 +212,8 @@ func (s *Server) missingCores() {
 	if s.Mgr == nil || !release.IsRelease(s.Version) {
 		return
 	}
-	left, err := s.Mgr.ReadyCores()
-	if err != nil {
-		log.Printf("update: the cores of this version: %v", err)
-		return
-	}
-	for name, why := range left {
-		log.Printf("update: %s stays as it is: %v", name, why)
-	}
-	took, back := s.Mgr.TakeCores()
-	for _, c := range took {
-		name, v, _ := strings.Cut(c, " ")
-		s.St.Log("core", "%s updated to %s", name, v)
-		if name == "cloudflared" {
-			s.tunnelCore().Restart()
-		}
-	}
-	for name, why := range back {
-		s.St.Log("core", "the new %s did not run here, so the previous one came back: %v", name, why)
+	if slices.Contains(s.Mgr.CatchUp(new(sync.Mutex)), "cloudflared") {
+		s.tunnelCore().Restart()
 	}
 }
 

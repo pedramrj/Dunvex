@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/pedramrj/dunvex/internal/coremgr"
+	"github.com/pedramrj/dunvex/internal/release"
 	"github.com/pedramrj/dunvex/internal/selfupdate"
 )
 
@@ -20,10 +21,11 @@ func (a *Agent) undo(version string) { coremgr.PutCoresBack(a.Mgr.Xray.BinDir, v
 // this server. If not, the one before it comes back, with a restart. answers
 // asks the agent's own port. The panel tests the configs from outside, and can
 // send the server back too (POST /back).
+//
+// A version that stays gets the cores that belong to it and are not here yet,
+// once the panel has had the time for its tests: an update from a version
+// before v1.47 brings none, and GitHub may have been out of reach.
 func (a *Agent) Prove(stop <-chan struct{}, answers func() error) {
-	if selfupdate.Pending() == nil {
-		return
-	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	go func() {
@@ -33,13 +35,24 @@ func (a *Agent) Prove(stop <-chan struct{}, answers func() error) {
 		case <-ctx.Done():
 		}
 	}()
-	before := a.Mgr.LastProof(a.Version)
-	back := selfupdate.Prove(ctx, selfupdate.Trial{
-		Works: func(context.Context, time.Duration) (string, bool) { return a.Mgr.Works(before, answers), true },
-		Undo:  a.undo, Now: a.now, Wait: a.wait,
-	})
-	if back && a.Restart != nil {
-		a.Restart()
+	wait := a.wait
+	if wait == nil {
+		wait = selfupdate.Wait
+	}
+	if selfupdate.Pending() != nil {
+		before := a.Mgr.LastProof(a.Version)
+		if selfupdate.Prove(ctx, selfupdate.Trial{
+			Works: func(context.Context, time.Duration) (string, bool) { return a.Mgr.Works(before, answers), true },
+			Undo:  a.undo, Now: a.now, Wait: wait,
+		}) {
+			if a.Restart != nil {
+				a.Restart()
+			}
+			return
+		}
+	}
+	if release.IsRelease(a.Version) && wait(ctx, selfupdate.HealthyAfter) {
+		a.Mgr.CatchUp(&a.upd)
 	}
 }
 
