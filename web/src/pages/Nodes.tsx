@@ -283,10 +283,11 @@ function VersionStrip({ vers, onCheck, children }: { vers: Versions; onCheck: ()
         {vers.error ? <span className="text-bad"> · {vers.error.includes("signature") ? readable(vers.error, lang).text : t("verCheckFailed")}</span> : null}
       </span>
       {vers.failed ? <span className="text-[12.5px] text-warn">{t("verFailedHere")}</span> : null}
-      <span className="ms-auto" />
-      {children}
-      <Button size="sm" variant="quiet" icon={<RefreshCw className={cx("size-4", busy && "animate-spin")} />} disabled={busy}
-        onClick={() => { setBusy(true); onCheck().finally(() => setBusy(false)); }}>{t("verCheck")}</Button>
+      <div className="ms-auto flex flex-wrap items-center gap-x-4 gap-y-2">
+        {children}
+        <Button size="sm" variant="quiet" icon={<RefreshCw className={cx("size-4", busy && "animate-spin")} />} disabled={busy}
+          onClick={() => { setBusy(true); onCheck().finally(() => setBusy(false)); }}>{t("verCheck")}</Button>
+      </div>
     </div>
   );
 }
