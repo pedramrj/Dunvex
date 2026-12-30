@@ -206,6 +206,7 @@ func (s *Service) Make(reason string, offsite bool) Run {
 	}
 	path := filepath.Join(s.Dir, name)
 	if err := os.WriteFile(path, data, 0o600); err != nil {
+		os.Remove(path) // half of one is no backup, and the disk may be full
 		run.Error = err.Error()
 		return run
 	}

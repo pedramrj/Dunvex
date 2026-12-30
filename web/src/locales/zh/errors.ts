@@ -100,6 +100,8 @@ export default {
   errUpForged: "新版本没有 Dunvex 的签名，因此没有安装",
   errUpGitHub: "无法连接 GitHub",
   errUpGitHubFix: "请开启 WARP，或添加一台境外服务器，就会从那里获取。",
+  errUpFull: "磁盘空间不足",
+  errUpFullFix: "请在那台服务器上腾出空间，第二天夜里会再试一次。",
   errUpNotSent: "新版本没有送达",
   errUpLost: "没有收到它的回应",
   errUpLate: "剩余时间不够完成更换",

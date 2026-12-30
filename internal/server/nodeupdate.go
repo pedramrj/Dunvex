@@ -206,7 +206,7 @@ func (s *Server) updateOne(ctx context.Context, n *store.Node) nodeUpdateResult 
 				err = broke
 			}
 		}
-		if err != nil {
+		if err = selfupdate.Full(err); err != nil {
 			res.Error = err.Error()
 		}
 	}

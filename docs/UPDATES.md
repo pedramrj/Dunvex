@@ -41,7 +41,12 @@ goes by itself.
    server that cannot be reached gets the new version the next night.
 
 The night ends at seven, for the servers too. Whoever is left is named once and gets the new version the next night, and
-so does a server that was off. Nothing is made up by day.
+so does a server that was off. Nothing is made up by day. A panel that goes off in the middle of it goes on where it was
+as soon as it runs again.
+
+**Room on the disk.** Before anything is written, a server looks whether the new program, a copy of the one in use and
+the backup fit on its disk, with 100 MB to spare. Where they do not, nothing changes there, the line of that night says
+so, and the next night tries again.
 
 **Where GitHub is blocked** the panel goes through WARP, or its servers abroad fetch the files and pass them on. It asks
 on every way what the newest release is, and the highest one with a valid signature counts, so an old answer from one
@@ -108,7 +113,11 @@ The next night brings the newest release again.
    بقیه روی نسخه‌ای که دارند می‌مانند. سروری که در دسترس نباشد شب بعد به‌روز می‌شود.
 
 کار شبانه ساعت هفت تمام می‌شود، برای سرورهای دیگر هم. نام سروری که مانده باشد یک بار گفته می‌شود و شب بعد به‌روز می‌شود. سروری
-که آن شب خاموش بوده باشد هم همین‌طور. در روز چیزی جبران نمی‌شود.
+که آن شب خاموش بوده باشد هم همین‌طور. در روز چیزی جبران نمی‌شود. اگر پنل وسط کار خاموش شود، همین که دوباره روشن شد از همان‌جا
+ادامه می‌دهد.
+
+**جای خالی روی دیسک.** هر سرور پیش از هر کاری نگاه می‌کند که برنامه تازه، یک کپی از برنامه فعلی و پشتیبان روی دیسکش جا بشود و
+۱۰۰ مگابایت هم خالی بماند. اگر جا نباشد، روی آن سرور چیزی عوض نمی‌شود، خبر همان شب این را می‌گوید و شب بعد دوباره امتحان می‌شود.
 
 **جایی که گیت‌هاب بسته است** پنل از WARP می‌گذرد یا سرورهای خارج فایل‌ها را می‌گیرند و به پنل می‌دهند. پنل آخرین نسخه را از همه
 راه‌ها می‌پرسد و بالاترین نسخه‌ای را قبول می‌کند که امضایش درست باشد. پس جواب قدیمی یک سرور کسی را عقب نگه نمی‌دارد. اگر هیچ

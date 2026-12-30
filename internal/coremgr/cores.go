@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/pedramrj/dunvex/internal/release"
+	"github.com/pedramrj/dunvex/internal/selfupdate"
 	"github.com/pedramrj/dunvex/internal/show"
 	"github.com/pedramrj/dunvex/scripts"
 )
@@ -467,6 +468,10 @@ func MakeReady(bin, run string, test func(name, dir string) error) (left map[str
 	return makeReady(bin, runtime.GOOS, runtime.GOARCH, func(name string) string { return inUse(name, bin, run) }, test)
 }
 
+// Leave is how many bytes the cores have to leave free, for what the change
+// writes after them (set by main).
+var Leave int64
+
 func makeReady(bin, goos, goarch string, says func(name string) string, test func(name, dir string) error) (map[string]error, error) {
 	next, reserve := filepath.Join(bin, "next"), filepath.Join(bin, "reserve")
 	ready, aside, refused := openShelf(next, Running), openShelf(reserve, Running), openShelf(filepath.Join(bin, "refused"), Running)
@@ -498,6 +503,10 @@ func makeReady(bin, goos, goarch string, says func(name string) string, test fun
 			left[c.name] = errors.New("there was no time left to fetch it")
 			continue
 		}
+		if err := selfupdate.Room(map[string]int64{bin: c.takes(bin) + Leave}); err != nil {
+			left[c.name] = err
+			continue
+		}
 		v, err := fetchCore(c.name, goos, goarch, next)
 		if err == nil {
 			err = test(c.name, next)
@@ -515,6 +524,15 @@ func makeReady(bin, goos, goarch string, says func(name string) string, test fun
 		}
 	}
 	return left, ready.save(next)
+}
+
+// takes is how much room a new version of a core may need, going by the one
+// that is in a folder.
+func (c *core) takes(dir string) (n int64) {
+	for _, f := range c.files() {
+		n += size(filepath.Join(dir, f))
+	}
+	return max(n/2*3, 32<<20)
 }
 
 // lay notes what a folder holds of a core.

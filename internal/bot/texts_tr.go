@@ -191,6 +191,7 @@ func init() {
 		"up_cores":       "Bu sunucudaki yeni çekirdekler: {1}",
 		"up_blind":       "Bu panel bir haftadır GitHub'dan yeni sürüm alamıyor. WARP'ı açın veya yurt dışında bir sunucu ekleyin; sürümler o yoldan gelir.",
 		"why_github":     "GitHub'a ulaşılamadı",
+		"why_full":       "diskte yeterli yer yok",
 		"why_sent":       "yeni sürüm oraya ulaşmadı",
 		"why_lost":       "yanıtı ulaşmadı",
 		"why_late":       "değişim için zaman kalmadı",

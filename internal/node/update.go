@@ -12,6 +12,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"time"
@@ -99,7 +100,7 @@ func (a *Agent) update(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	got, err := a.install(data, want, end)
-	if err != nil {
+	if err = selfupdate.Full(err); err != nil {
 		reply(w, http.StatusUnprocessableEntity, map[string]string{"error": err.Error()})
 		return
 	}
@@ -130,7 +131,8 @@ func (a *Agent) genuine(l *release.List, want string, bin []byte) error {
 }
 
 // install writes the binary next to the running one, checks it and swaps it in
-// before the end (zero: whenever it is ready).
+// before the end (zero: whenever it is ready). Before anything is written,
+// there has to be room for it and for a copy of the running one.
 func (a *Agent) install(data []byte, want string, end time.Time) (string, error) {
 	exe := a.Executable
 	if exe == "" {
@@ -140,8 +142,16 @@ func (a *Agent) install(data []byte, want string, end time.Time) (string, error)
 		}
 		exe = p
 	}
-	tmp := exe + ".update"
+	tmp, running := exe+".update", int64(0)
+	if st, err := os.Stat(exe); err == nil {
+		running = st.Size()
+	}
+	os.Remove(tmp) // one that was cut short
+	if err := selfupdate.Room(map[string]int64{filepath.Dir(exe): int64(len(data)) + running}); err != nil {
+		return "", err
+	}
 	if err := os.WriteFile(tmp, data, 0o755); err != nil {
+		os.Remove(tmp)
 		return "", fmt.Errorf("cannot write the new binary: %w", err)
 	}
 	check := a.CheckBinary
@@ -158,7 +168,7 @@ func (a *Agent) install(data []byte, want string, end time.Time) (string, error)
 			ctx, cancel = context.WithDeadline(ctx, end.Add(-time.Minute))
 		}
 		var left map[string]string
-		left, err = coremgr.ReadyBy(ctx, tmp)
+		left, err = coremgr.ReadyBy(ctx, tmp, running)
 		cancel()
 		for name, why := range left {
 			log.Printf("node: %s starts with the %s that is here: %s", got, name, why)

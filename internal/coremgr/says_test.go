@@ -18,7 +18,7 @@ func TestMain(m *testing.M) {
 		if path := os.Getenv("DUNVEX_TEST_GIVEN"); path != "" {
 			f, _ := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 			fmt.Fprintln(f, told)
-			if what := os.Getenv("DUNVEX_TEST_BORROWS"); what != "" && strings.HasSuffix(told, "core prepare") {
+			if what := os.Getenv("DUNVEX_TEST_BORROWS"); what != "" && strings.Contains(told, "core prepare") {
 				fmt.Fprintln(f, borrows(what))
 			}
 			f.Close()

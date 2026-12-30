@@ -187,6 +187,29 @@ func TestAnUpdateHasAnEnd(t *testing.T) {
 	}
 }
 
+// A server looks for room before it writes the program that its panel sent.
+func TestNoRoomOnAServer(t *testing.T) {
+	running, was := coremgr.Running, selfupdate.Disk
+	coremgr.Running = "v1.47.0"
+	free := int64(110 << 20)
+	selfupdate.Disk = func(string) (string, int64, bool) { return "one", free, true }
+	t.Cleanup(func() { coremgr.Running, selfupdate.Disk = running, was })
+	dir := t.TempDir()
+	exe := coretest.Put(t, dir, "dunvex", "v1.47.0", "")
+	os.Truncate(exe, 20<<20) // a copy of it is kept
+	a := &Agent{Version: "v1.47.0", Executable: exe}
+	if _, err := a.install(coretest.Program(t, "v1.48.0", ""), "v1.48.0", time.Time{}); !errors.Is(err, selfupdate.ErrFull) {
+		t.Errorf("no room: %v", err)
+	}
+	if es, _ := os.ReadDir(dir); len(es) != 1 {
+		t.Errorf("it left something on the full disk: %v", es)
+	}
+	free = 1 << 30
+	if v, err := a.install(coretest.Program(t, "v1.48.0", ""), "v1.48.0", time.Time{}); err != nil || v != "v1.48.0" {
+		t.Errorf("there is room again: %s %v", v, err)
+	}
+}
+
 // The cores of a new version are fetched and tried by that version itself,
 // before it takes over. Where it cannot do that, the running one stays.
 func TestCoresComeBeforeTheProgram(t *testing.T) {

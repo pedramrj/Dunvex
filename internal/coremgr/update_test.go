@@ -310,6 +310,53 @@ func TestUpdateWhileOnTrial(t *testing.T) {
 	}
 }
 
+// Where there is no room for all that an update writes, nothing is written.
+// And what was fetched for a change that fails does not stay on the disk.
+func TestNoRoomForAnUpdate(t *testing.T) {
+	hub, exe := github(t, "v1.47.0")
+	hub.Publish("v1.48.0", program(t), []string{here}, nil)
+	hub.Sign("v1.48.0")
+	given := filepath.Join(folder(t), "given")
+	t.Setenv("DUNVEX_TEST_GIVEN", given)
+	t.Setenv("DUNVEX_TEST_SAYS", "Dunvex v1.48.0 by Pedram\n")
+	free, was := int64(150<<20), selfupdate.Disk
+	selfupdate.Disk = func(string) (string, int64, bool) { return "one", free, true }
+	selfupdate.Program = exe
+	t.Cleanup(func() { selfupdate.Program, selfupdate.Disk = "", was })
+	r, err := Newest()
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Beside = map[string]int64{"backups": 60 << 20}
+	hub.Asked()
+	if _, err := r.prepare(exe); !errors.Is(err, selfupdate.ErrFull) || len(hub.Asked()) != 0 {
+		t.Errorf("no room for the backup: %v", err)
+	}
+	r.Beside = nil
+	if _, err := r.prepare(exe); err != nil || read(t, nextTo(exe)) == "" {
+		t.Errorf("there is room without it: %v", err)
+	}
+	if got := strings.Split(strings.TrimSpace(read(t, given)), "\n"); !strings.HasSuffix(got[len(got)-1], " core prepare 15") {
+		t.Errorf("the new program was told %q: its cores have to leave room for a copy of the running one", got)
+	}
+	free = 50 << 20 // meanwhile somebody else filled the disk
+	if _, err := UpdateSelf(); !errors.Is(err, selfupdate.ErrFull) {
+		t.Errorf("no room for the kept program: %v", err)
+	}
+	if _, err := os.Stat(nextTo(exe)); err == nil {
+		t.Error("the new program stays on the full disk")
+	}
+
+	free = 1 << 30
+	os.MkdirAll(filepath.Join(exe+".previous", "full"), 0o755) // the change fails
+	if _, err := UpdateSelf(); err == nil || read(t, exe) != "the running one" {
+		t.Errorf("the change: %v", err)
+	}
+	if _, err := os.Stat(nextTo(exe)); err == nil {
+		t.Error("the new program stays after a change that failed")
+	}
+}
+
 // Everything that takes time is done before: the new program is fetched and
 // gets its own cores ready, while the running one goes on. Only the change of
 // place is left for the night.
@@ -328,14 +375,14 @@ func TestPreparedBefore(t *testing.T) {
 	if err != nil || len(left) != 1 || left["mtg"] != "no way to GitHub: timeout" {
 		t.Errorf("left behind: %v %v", left, err)
 	}
-	if got := strings.Split(strings.TrimSpace(read(t, given)), "\n"); got[len(got)-1] != "--home "+Home+" core prepare" {
+	if got := strings.Split(strings.TrimSpace(read(t, given)), "\n"); got[len(got)-1] != "--home "+Home+" core prepare 15" { // as many bytes as the running one has
 		t.Errorf("the new program was told %q", got)
 	}
 	if read(t, exe) != "the running one" {
 		t.Error("the running program was touched")
 	}
 	// one that cannot do it is not fit to take over
-	t.Setenv("DUNVEX_TEST_EXIT", "core prepare")
+	t.Setenv("DUNVEX_TEST_EXIT", "core prepare 15")
 	if _, err := r.prepare(exe); err == nil {
 		t.Error("a program that fails at it counts as ready")
 	}

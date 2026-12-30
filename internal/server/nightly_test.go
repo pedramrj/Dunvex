@@ -336,6 +336,57 @@ func TestNightlyUpdate(t *testing.T) {
 	}
 }
 
+// A disk without room stops an update before it writes anything, and people
+// hear one sentence, once. Where the room ends in between, what was fetched
+// goes. With room again, the next night brings the version.
+func TestNoRoomAtNight(t *testing.T) {
+	n := newNight(t)
+	n.out(t, "v1.47.0", "")
+	n.out(t, "v1.48.0", "")
+	free, was := int64(105<<20), selfupdate.Disk
+	selfupdate.Disk = func(string) (string, int64, bool) { return "one", free, true }
+	t.Cleanup(func() { selfupdate.Disk = was })
+	night := func() {
+		n.at = time.Date(n.at.Year(), n.at.Month(), n.at.Day()+1, nightAt, 0, 0, 0, n.at.Location())
+		n.night(context.Background())
+	}
+	const full = "nightly update: Dunvex v1.48.0 was not installed: there is not enough room on the disk\n"
+	left := func() (files []string) {
+		es, _ := os.ReadDir(filepath.Dir(n.exe))
+		for _, e := range es {
+			files = append(files, e.Name())
+		}
+		if _, err := os.Stat(filepath.Join(n.Home, "bin", "next")); err == nil {
+			files = append(files, "cores")
+		}
+		return files
+	}
+	os.Truncate(n.exe, 20<<20)
+	for range 2 {
+		if night(); n.restarts.Load() != 0 {
+			t.Fatal("it was installed where there is no room for it")
+		}
+	}
+	if s := n.said("update"); s != full || updates(n.Server) != 0 || len(left()) != 1 {
+		t.Errorf("said: %q, %d backups, and there lies %v", s, updates(n.Server), left())
+	}
+
+	free = 1 << 30
+	tools := os.Getenv("DUNVEX_PG_BIN")
+	coretest.Put(t, tools, "pg_dump", "17", "could not write to file: No space left on device")
+	os.MkdirAll(filepath.Join(n.Home, "bin", "next"), 0o755)
+	n.St.SetSetting(nightSaidSetting, "")
+	night()
+	if s := strings.TrimSuffix(n.said("update"), full); s != full || len(left()) != 1 || n.restarts.Load() != 0 {
+		t.Errorf("the backup found no room: said %q, and there lies %v", s, left())
+	}
+
+	coretest.Put(t, tools, "pg_dump", "17", "")
+	if night(); n.restarts.Load() != 1 || coretest.Version(n.exe) != "v1.48.0" {
+		t.Errorf("with room again: %s, said %s", coretest.Version(n.exe), n.said("update"))
+	}
+}
+
 // A version that comes out during the day waits for the night, and a server
 // that was off at four waits for the next one. The owner's button does not.
 func TestNeverByDay(t *testing.T) {
@@ -588,7 +639,7 @@ func TestOneDoesNotComeBack(t *testing.T) {
 // named with its reason, and all the others get the version. With the next
 // version it is the last in line.
 func TestAServerThatCannotTakeIt(t *testing.T) {
-	const full = "cannot write the new binary: no space left on device"
+	const full = "cannot write the new binary: write /usr/local/bin/dunvex.update: no space left on device" // as v1.46.2 says it
 	for _, c := range []struct{ name, next string }{
 		{"Frankfurt", "Helsinki Frankfurt Tehran Shiraz"},
 		{"Tehran", "Frankfurt Helsinki Shiraz Tehran"},
@@ -601,7 +652,7 @@ func TestAServerThatCannotTakeIt(t *testing.T) {
 				t.Errorf("%s stays on %s, because %s cannot take the program", name, v, c.name)
 			}
 		}
-		if s := n.said("update"); !strings.Contains(s, "; the update of "+c.name+" failed: "+full+"; not in reach: Vienna\n") {
+		if s := n.said("update"); !strings.Contains(s, "; the update of "+c.name+" failed: there is not enough room on the disk; not in reach: Vienna\n") {
 			t.Errorf("said: %s", s)
 		}
 
@@ -757,7 +808,7 @@ func TestTheButtonOfOneServer(t *testing.T) {
 	if code := press("Tehran"); code != 400 {
 		t.Errorf("a server that refuses it: answered %d", code)
 	}
-	hears("boss: the update of Tehran failed: no space left on device")
+	hears("boss: the update of Tehran failed: there is not enough room on the disk")
 }
 
 // Who follows is noted before the program changes, so a panel that is cut off

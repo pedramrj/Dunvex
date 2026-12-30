@@ -45,6 +45,7 @@ var updateWhys = []struct {
 	{regexp.MustCompile(`^(?:a restore|a backup|a point-in-time backup|an import) is (?:under way|being made)$`), "why_busy"},
 	{regexp.MustCompile(`the signature is not Dunvex's`), "why_forged"},
 	{regexp.MustCompile(`^GitHub could not be reached$`), "why_github"},
+	{regexp.MustCompile(`^there is not enough room on the disk$`), "why_full"},
 	{regexp.MustCompile(`^the program did not arrive$`), "why_sent"},
 	{regexp.MustCompile(`^the answer did not arrive$`), "why_lost"},
 	{regexp.MustCompile(`^there was no time left for the change$`), "why_late"},

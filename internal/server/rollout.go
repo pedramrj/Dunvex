@@ -111,7 +111,7 @@ func (s *Server) rollOut(ctx context.Context, who string) (rolled, error) {
 			return rolled{Version: up.Version}, nil
 		}
 		if !errors.Is(err, errNightOver) {
-			err = fmt.Errorf("Dunvex %s was not installed: %w", up.Version, plain(err))
+			err = fmt.Errorf("Dunvex %s was not installed: %w", up.Version, err)
 		}
 	}
 	if err != nil && who != nightly {
@@ -154,8 +154,16 @@ func (s *Server) newer(ctx context.Context, who string) (*coremgr.Update, error)
 }
 
 // updateThis puts a release in the place of this server's program. The caller
-// restarts.
-func (s *Server) updateThis(ctx context.Context, up *coremgr.Update, who string) error {
+// restarts. When it fails, nothing of what was fetched stays on the disk.
+func (s *Server) updateThis(ctx context.Context, up *coremgr.Update, who string) (err error) {
+	defer func() {
+		if err = plain(err); err == nil || errors.Is(err, errNightOver) || !s.roll.prep.TryLock() {
+			return
+		}
+		up.Drop(err)
+		s.roll.ready = ""
+		s.roll.prep.Unlock()
+	}()
 	asked := s.clock()
 	until := asked.Add(10 * time.Second)
 	if who == nightly {
@@ -166,6 +174,9 @@ func (s *Server) updateThis(ctx context.Context, up *coremgr.Update, who string)
 	}
 	for {
 		if err := s.finished(ctx, until); err != nil {
+			return err
+		}
+		if err := up.Room(); err != nil { // the cores have come since it was looked at
 			return err
 		}
 		if run := s.backups().Make(backup.ReasonUpdate, false); run.Error != "" {
@@ -198,10 +209,21 @@ func (s *Server) updateThis(ctx context.Context, up *coremgr.Update, who string)
 	return nil
 }
 
+// besides is what an update writes here beside the program: the backup before
+// it, about as large as the newest one.
+func (s *Server) besides() map[string]int64 {
+	b := s.backups()
+	if made := b.List(); len(made) > 0 {
+		return map[string]int64{b.Dir: made[0].Size / 5 * 6}
+	}
+	return nil
+}
+
 // prepare fetches a release and tries it while everything goes on.
 func (s *Server) prepare(up *coremgr.Update) error {
 	s.roll.prep.Lock()
 	defer s.roll.prep.Unlock()
+	up.Beside = s.besides()
 	left, err := up.Prepare()
 	for name, why := range left {
 		log.Printf("update: Dunvex %s starts with the %s that is here: %s", up.Version, name, why)
@@ -615,10 +637,11 @@ func (s *Server) blind(err error) string {
 }
 
 // plain is an error as people hear it. Which of GitHub's addresses did not
-// answer, and at which port, is another one every time: that is for the log.
+// answer, and at which port, is another one every time: that is for the log,
+// and so is the file that found the disk full.
 func plain(err error) error {
 	if !errors.Is(err, coremgr.ErrOutOfReach) {
-		return err
+		return selfupdate.Full(err)
 	}
 	log.Printf("update: %v", err)
 	return coremgr.ErrOutOfReach

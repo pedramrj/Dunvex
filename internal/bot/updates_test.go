@@ -46,6 +46,10 @@ func TestUpdateText(t *testing.T) {
 		{"en", "new cores here: xray 26.11.9", "New cores here: xray 26.11.9", true},
 		{"en", "boss: the update of Berlin failed: Dunvex v1.48.0 is on trial here: it has to prove itself first, which takes a few minutes after its start",
 			"<b>boss</b>\nThe update of Berlin failed: v1.48.0 is still on trial there; try again in a few minutes", false},
+		{"fa", "nightly update: Dunvex v1.48.0 was not installed: there is not enough room on the disk",
+			"<b>به‌روزرسانی شبانه</b>\nنسخه v1.48.0 نصب نشد: روی دیسک جای کافی نیست", false},
+		{"en", "nightly update: Dunvex v1.48.0 is on Berlin; the update of Paris failed: there is not enough room on the disk",
+			"<b>Nightly update</b>\nVersion v1.48.0 is on Berlin\nThe update of Paris failed: there is not enough room on the disk", false},
 		// what has no text stays as the server wrote it
 		{"fa", "nightly update: Get https://api.github.com/x?a=<b>: i/o timeout", "<b>به‌روزرسانی شبانه</b>\nGet https://api.github.com/x?a=&lt;b&gt;: i/o timeout", false},
 	} {

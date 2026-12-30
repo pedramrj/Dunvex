@@ -23,6 +23,10 @@ func main() {
 	case strings.HasPrefix(name, "dunvex"):
 		os.Exit(dunvex(version, fault, args))
 	case name == "pg_dump":
+		if fault != "" {
+			fmt.Fprintln(os.Stderr, "pg_dump: error:", fault)
+			os.Exit(1)
+		}
 		os.Exit(dump(args))
 	}
 	os.Exit(core(name, version, fault, args))

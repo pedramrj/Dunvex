@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/pedramrj/dunvex/internal/ghtest"
+	"github.com/pedramrj/dunvex/internal/selfupdate"
 	"github.com/pedramrj/dunvex/scripts"
 )
 
@@ -301,6 +302,29 @@ func TestCoresAreMadeReady(t *testing.T) {
 	PutCoresBack(bin, "v1.48.0") // nothing more to put back
 	if got := read(t, filepath.Join(bin, exe("xray"))); got != "xray 26.9.30" {
 		t.Errorf("going back twice: %q", got)
+	}
+}
+
+// The cores are what an update can do without at first: they leave room for
+// all that is still to come, and are fetched only where there is room for them.
+func TestNoRoomForACore(t *testing.T) {
+	hub, _ := github(t, "v1.48.0")
+	coresOn(t, hub)
+	bin, says := inUseOn(t, map[string]string{"xray": "26.9.30", "mtg": "2.2.0"})
+	was := selfupdate.Disk
+	t.Cleanup(func() { selfupdate.Disk, Leave = was, 0 })
+	fine := func(string, string) error { return nil }
+	free := int64(200 << 20)
+	selfupdate.Disk = func(string) (string, int64, bool) { return "one", free, true }
+	Leave = 90 << 20
+	hub.Asked()
+	left, err := makeReady(bin, "linux", "amd64", says, fine)
+	if err != nil || !errors.Is(left["xray"], selfupdate.ErrFull) || !errors.Is(left["mtg"], selfupdate.ErrFull) || len(hub.Asked()) != 0 {
+		t.Errorf("left behind: %v %v", left, err)
+	}
+	Leave = 0
+	if left, err := makeReady(bin, "linux", "amd64", says, fine); err != nil || len(left) != 0 {
+		t.Errorf("there is room for them: %v %v", left, err)
 	}
 }
 

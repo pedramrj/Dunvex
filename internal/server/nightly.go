@@ -127,6 +127,7 @@ func (s *Server) getReady(tag string) {
 		defer r.prep.Unlock()
 		up, err := coremgr.Newest()
 		if err == nil {
+			up.Beside = s.besides()
 			_, err = up.Prepare()
 		}
 		if err != nil {

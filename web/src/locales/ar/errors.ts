@@ -100,6 +100,8 @@ export default {
   errUpForged: "الإصدار الجديد لا يحمل توقيع Dunvex، لذلك لم يُثبَّت",
   errUpGitHub: "تعذّر الوصول إلى GitHub",
   errUpGitHubFix: "شغّل WARP أو أضف خادمًا خارج البلد ليتم ذلك عن طريقه.",
+  errUpFull: "لا توجد مساحة كافية على القرص",
+  errUpFullFix: "وفّر مساحة على ذلك الخادم؛ وستُعاد المحاولة في الليلة التالية.",
   errUpNotSent: "لم يصل الإصدار الجديد إليه",
   errUpLost: "لم يصل ردّه",
   errUpLate: "لم يبقَ وقت للتبديل",

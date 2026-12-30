@@ -16,6 +16,7 @@ import (
 	"regexp"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -38,6 +39,10 @@ type Update struct {
 	List    *release.List
 	from    *published // what GitHub says about it (nil: not asked yet)
 	passed  bool       // GitHub itself is out of reach: the signed list says it all
+
+	// Beside is what else is written here before the change, in bytes by
+	// folder: there has to be room for that too.
+	Beside map[string]int64
 }
 
 // Newest is the newest release, if this program may take it. One that is not
@@ -276,18 +281,51 @@ func (r *Update) follows() error {
 	return r.List.Follows(Running)
 }
 
+// toCome is what the change still writes once the new program lies ready, in
+// bytes by folder: a copy of the running one, and what goes Beside.
+func (r *Update) toCome(exe string) map[string]int64 {
+	need := map[string]int64{filepath.Dir(exe): size(exe)}
+	for dir, n := range r.Beside {
+		need[dir] += n
+	}
+	return need
+}
+
+// Room says whether there is room for that (selfupdate.ErrFull).
+func (r *Update) Room() error {
+	exe, err := selfupdate.Exe()
+	if err != nil {
+		return err
+	}
+	return selfupdate.Room(r.toCome(exe))
+}
+
+func size(path string) int64 {
+	if st, err := os.Stat(path); err == nil {
+		return st.Size()
+	}
+	return 0
+}
+
 // fetch brings the release's program beside the running one, checks it and
 // runs it once. Nothing of the running one is touched. A program that lies
-// there already is not fetched again.
+// there already is not fetched again. Before anything is written, there has to
+// be room for all of the change.
 func (r *Update) fetch(exe string) error {
 	if err := r.follows(); err != nil {
 		return err
 	}
-	next := nextTo(exe)
+	next, whole := nextTo(exe), false
 	if r.List != nil {
-		if b, err := os.ReadFile(next); err == nil && r.check(runtime.GOOS, runtime.GOARCH, b) == nil {
-			return nil
-		}
+		b, err := os.ReadFile(next)
+		whole = err == nil && r.check(runtime.GOOS, runtime.GOARCH, b) == nil
+	}
+	need := r.toCome(exe)
+	if !whole { // it may be a little larger than the running one
+		need[filepath.Dir(exe)] += max(0, size(exe)/10*11-size(next))
+	}
+	if err := selfupdate.Room(need); err != nil || whole {
+		return err
 	}
 	bin, err := r.Program(runtime.GOOS, runtime.GOARCH)
 	if err != nil {
@@ -319,16 +357,21 @@ func (r *Update) prepare(exe string) (map[string]string, error) {
 	if err := r.fetch(exe); err != nil {
 		return nil, err
 	}
-	return ReadyBy(context.Background(), nextTo(exe))
+	leave := int64(0)
+	for _, n := range r.toCome(exe) {
+		leave += n
+	}
+	return ReadyBy(context.Background(), nextTo(exe), leave)
 }
 
 // ReadyBy has a program that waits to take over get its own cores ready: it
 // knows best which ones belong to it (MakeReady). It opens no database. When it
-// runs out of time, it starts with those that are here.
-func ReadyBy(ctx context.Context, program string) (left map[string]string, err error) {
+// runs out of time or of room, it starts with those that are here. leave is how
+// many bytes the rest of the change still needs on the disk.
+func ReadyBy(ctx context.Context, program string, leave int64) (left map[string]string, err error) {
 	ctx, cancel := context.WithTimeout(ctx, time.Hour)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, program, "--home", Home, "core", "prepare")
+	cmd := exec.CommandContext(ctx, program, "--home", Home, "core", "prepare", strconv.FormatInt(leave, 10))
 	cmd.WaitDelay = 10 * time.Second
 	lent, stop := lend()
 	defer stop()
@@ -389,6 +432,17 @@ func (r *Update) swap(exe string) error {
 	return selfupdate.Put(next, exe)
 }
 
+// Drop throws away what was fetched for a change that failed (why). Where the
+// disk is full, its cores go too: others need that room now.
+func (r *Update) Drop(why error) {
+	if exe, err := selfupdate.Exe(); err == nil {
+		os.Remove(nextTo(exe))
+	}
+	if errors.Is(why, selfupdate.ErrFull) && Home != "" {
+		os.RemoveAll(filepath.Join(Home, "bin", "next"))
+	}
+}
+
 // here says that the program in place is the one of this release already.
 func (r *Update) here(exe string) bool {
 	b, err := os.ReadFile(exe)
@@ -415,10 +469,14 @@ func UpdateSelf() (string, error) {
 	if r.here(exe) {
 		return r.Version, ErrHere
 	}
-	if _, err := r.prepare(exe); err != nil {
+	if _, err = r.prepare(exe); err == nil {
+		err = r.swap(exe)
+	}
+	if err = selfupdate.Full(err); err != nil {
+		r.Drop(err)
 		return "", err
 	}
-	return r.Version, r.swap(exe)
+	return r.Version, nil
 }
 
 // nextTo is where a new program waits, beside the running one.

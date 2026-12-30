@@ -192,6 +192,7 @@ func init() {
 		"up_cores":       "本服务器的新内核：{1}",
 		"up_blind":       "一周以来，本面板一直无法从 GitHub 获取新版本。请开启 WARP，或添加一台境外服务器，新版本就会从那里获取。",
 		"why_github":     "无法连接 GitHub",
+		"why_full":       "磁盘空间不足",
 		"why_sent":       "新版本没有送达",
 		"why_lost":       "没有收到它的回应",
 		"why_late":       "剩余时间不够完成更换",

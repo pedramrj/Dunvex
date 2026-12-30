@@ -100,6 +100,8 @@ export default {
   errUpForged: "yeni sürümde Dunvex imzası yok, bu yüzden kurulmadı",
   errUpGitHub: "GitHub'a ulaşılamadı",
   errUpGitHubFix: "WARP'ı açın veya yurt dışında bir sunucu ekleyin; işlem o yoldan yapılır.",
+  errUpFull: "diskte yeterli yer yok",
+  errUpFullFix: "O sunucuda yer açın; ertesi gece yeniden denenir.",
   errUpNotSent: "yeni sürüm oraya ulaşmadı",
   errUpLost: "yanıtı ulaşmadı",
   errUpLate: "değişim için zaman kalmadı",

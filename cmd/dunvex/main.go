@@ -713,7 +713,10 @@ func set(home string, args []string) error {
 
 func core(home string, args []string) error {
 	_, binDir, runDir := paths(home)
-	if len(args) == 1 && args[0] == "prepare" {
+	if len(args) > 0 && args[0] == "prepare" {
+		if len(args) > 1 { // what they have to leave free on the disk
+			coremgr.Leave, _ = strconv.ParseInt(args[1], 10, 64)
+		}
 		return prepareCores(binDir, runDir)
 	}
 	if len(args) == 0 || args[0] != "install" {
