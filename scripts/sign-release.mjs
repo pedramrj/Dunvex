@@ -11,6 +11,8 @@
 //   4. Every program, every core and the data have to be the ones that were built here.
 //   5. RELEASE-LIST.txt names the SHA-256 of every file and of the program inside every dunvex archive. It is signed
 //      (RELEASE-LIST.txt.sig), and gh uploads both.
+//   6. The workflow leaves the release as a draft, which nobody sees. Now it is published, as the newest one. So a new
+//      server never meets a release that it may not install yet, and what does not fit here was never offered to anybody.
 // It names the first thing that does not fit and signs nothing then. What it made is deleted at the end; only what Go and
 // npm have downloaded stays in their own caches.
 //
@@ -19,7 +21,8 @@
 //   --app <folder>  the finished files of the app, with their names in a release (Dunvex-App-*, Dunvex-App.json). They are
 //                   made on this computer and cannot be made again to the byte, so the published ones have to be these
 //   --dry-run       everything but the upload, with any key; says where the two files lie
-//   --take-back     takes the signature away again: whoever has not installed the release yet will not install it
+//   --take-back     takes the signature away again and hides the release: whoever has not installed it yet will not
+//                   install it, and a new server gets the one before it
 //   --dir <folder>  a trial: signs a folder on this computer as it is, with a key that no server knows
 //
 // Until a release is signed, it does not exist for any server. Needs Node, Go, gh and git (on Windows with its bash). The
@@ -65,8 +68,9 @@ function ask(program, ...args) {
 }
 
 if (option["take-back"]) {
-  ask("gh", "release", "delete-asset", tag, SIG, "--yes", "--repo", REPO);
-  console.log(`The signature of ${tag} is gone. Servers that have not installed it yet will not.`);
+  ask("gh", "release", "delete-asset", tag, SIG, "--yes", "--repo", REPO); // first: from here on no server takes it
+  ask("gh", "release", "edit", tag, "--draft=true", "--repo", REPO);
+  console.log(`The signature of ${tag} is gone, and the release is hidden. Servers that have not installed it yet will not.`);
   process.exit(0);
 }
 
@@ -312,5 +316,6 @@ if (trial) {
   // the list goes first: a release without a signature is not there yet, one with a wrong signature is an alarm
   if (existsSync(join(dir, SIG))) ask("gh", "release", "delete-asset", tag, SIG, "--yes", "--repo", REPO);
   for (const file of [LIST, SIG]) ask("gh", "release", "upload", tag, join(out, file), "--clobber", "--repo", REPO);
-  console.log(`Signed and uploaded. Servers install ${tag} from now on, and all of them at 4 in the morning.`);
+  ask("gh", "release", "edit", tag, "--draft=false", "--repo", REPO);
+  console.log(`Signed and published. Servers install ${tag} from now on, and all of them at 4 in the morning.`);
 }

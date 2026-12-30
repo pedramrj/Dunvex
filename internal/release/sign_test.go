@@ -68,6 +68,21 @@ func fakeGH(dir string, args []string) int {
 			fmt.Fprintln(os.Stderr, "asset not found")
 			return 1
 		}
+	case "release edit": // hidden or for everybody to see
+		signed, _ := filepath.Glob(filepath.Join(dir, ListName+"*"))
+		switch strings.Join(args[2:], " ") {
+		case "v1.48.0 --draft=false --repo pedramrj/Dunvex":
+			if len(signed) != 2 {
+				fmt.Fprintln(os.Stderr, "everybody sees a release that is not signed")
+				return 1
+			}
+			os.Remove(filepath.Join(root, "draft"))
+		case "v1.48.0 --draft=true --repo pedramrj/Dunvex":
+			os.WriteFile(filepath.Join(root, "draft"), nil, 0o644)
+		default:
+			fmt.Fprintln(os.Stderr, "unknown flags")
+			return 1
+		}
 	default:
 		fmt.Fprintln(os.Stderr, "unknown command")
 		return 1
@@ -211,6 +226,7 @@ func (m *maker) asBuilt() {
 	}
 	m.files["geoip-country.bin.gz"], m.files["geoip-city.bin.gz"] = countryData("2026-11"), cityData("2026-10")
 	m.publish("v1.48.0", m.commit)
+	m.write("draft", nil) // nobody sees it yet
 }
 
 func (m *maker) write(name string, data []byte) {
@@ -270,6 +286,12 @@ func (m *maker) publish(version, commit string) {
 	os.WriteFile(filepath.Join(m.release, "BUILD-MANIFEST.txt"), []byte(manifest), 0o644)
 }
 
+// hidden: the release is a draft, which nobody sees.
+func (m *maker) hidden() bool {
+	_, err := os.Stat(filepath.Join(m.root, "draft"))
+	return err == nil
+}
+
 func (m *maker) has(name string) bool {
 	_, err := os.Stat(filepath.Join(m.release, name))
 	return err == nil
@@ -304,7 +326,7 @@ func TestSignScript(t *testing.T) {
 		if err != nil {
 			t.Fatalf("dry run: %v\n%s", err, out)
 		}
-		if m.has(ListName) || m.has(SigName) {
+		if m.has(ListName) || m.has(SigName) || !m.hidden() {
 			t.Fatal("a dry run uploaded something")
 		}
 		left := m.left()
@@ -318,6 +340,9 @@ func TestSignScript(t *testing.T) {
 	out, err := m.run("v1.48.0", "--key", m.keyFile)
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
+	}
+	if m.hidden() {
+		t.Errorf("it is signed, and still nobody sees it:\n%s", out)
 	}
 	list, _ := os.ReadFile(filepath.Join(m.release, ListName))
 	sig, _ := os.ReadFile(filepath.Join(m.release, SigName))
@@ -356,8 +381,8 @@ func TestSignScript(t *testing.T) {
 		t.Errorf("two keys do not make two signatures: %d bytes", len(sig))
 	}
 
-	// a bad release loses its signature
-	if out, err := m.run("v1.48.0", "--take-back"); err != nil || m.has(SigName) {
+	// a bad release loses its signature, and nobody sees it any more
+	if out, err := m.run("v1.48.0", "--take-back"); err != nil || m.has(SigName) || !m.hidden() {
 		t.Errorf("take back: %v\n%s", err, out)
 	}
 	if left := m.left(); len(left) > 0 {
@@ -429,7 +454,7 @@ func TestSignScriptRefuses(t *testing.T) {
 			if err == nil || !strings.Contains(out, "Not signed") || !strings.Contains(out, c.why) {
 				t.Errorf("%v, want something about %q:\n%s", err, c.why, out)
 			}
-			if m.has(ListName) || m.has(SigName) {
+			if m.has(ListName) || m.has(SigName) || !m.hidden() {
 				t.Error("it was signed all the same")
 			}
 			if left := m.left(); len(left) > 0 {
