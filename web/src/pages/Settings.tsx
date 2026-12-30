@@ -6,6 +6,7 @@ import {
 import { api, VERSION, type Admin, type CoreStatus, type Role } from "../lib/api";
 import { digits, firstGap, gigabytesText, given, keptLimit, limitBytes, NO_NUMBER } from "../lib/digits";
 import { bytes, cx, date, duration } from "../lib/format";
+import { updateError } from "../lib/events";
 import { useI18n, type Calendar, type Key, type Lang } from "../lib/i18n";
 import { langInfo } from "../lib/langs";
 import { LangSelect, ZoneSelect } from "../components/LangPicker";
@@ -525,7 +526,7 @@ function CoresPanel() {
             ))}
           </dl>
           {upd && upd.latest && upd.latest !== VERSION && (
-            <div className="flex justify-end pt-4"><Button variant="primary" loading={busy === "self"} onClick={() => { setBusy("self"); api("update", { method: "POST", body: {} }).then(() => toast(t("restartPanel"))).catch((e) => toast(e.message, "error")).finally(() => setBusy("")); }}>{t("update")}</Button></div>
+            <div className="flex justify-end pt-4"><Button variant="primary" loading={busy === "self"} onClick={() => { setBusy("self"); api("update", { method: "POST", body: {} }).then(() => toast(t("restartPanel"))).catch((e) => toast(updateError(e.message, lang), "error")).finally(() => setBusy("")); }}>{t("update")}</Button></div>
           )}
         </Panel>
       )}

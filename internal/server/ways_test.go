@@ -91,7 +91,7 @@ func TestAnotherSystemWithoutGitHub(t *testing.T) {
 	x := n.server(t, "Ahvaz", store.RoleRelay, "v1.47.0")
 	x.arch, x.blocked = other, true
 	n.Server.hub().round()
-	if res := n.updateOne(context.Background(), x.Node); !strings.Contains(res.Error, "i/o timeout") || !strings.Contains(res.Error, "no way to") {
+	if res := n.updateOne(context.Background(), x.Node); res.Error != "GitHub could not be reached" {
 		t.Errorf("neither of them reaches GitHub: %+v", res)
 	}
 }

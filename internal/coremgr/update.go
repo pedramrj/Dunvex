@@ -3,16 +3,19 @@ package coremgr
 import (
 	"archive/tar"
 	"bytes"
+	"cmp"
 	"compress/gzip"
 	"context"
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -34,16 +37,115 @@ type Update struct {
 	Version string
 	List    *release.List
 	from    *published // what GitHub says about it (nil: not asked yet)
+	passed  bool       // GitHub itself is out of reach: the signed list says it all
 }
 
 // Newest is the newest release, if this program may take it. One that is not
 // signed (release.ErrUnsigned) is not there yet, or not there any more.
-func Newest() (*Update, error) {
-	r, err := latest(Repo)
-	if err != nil {
+func Newest() (*Update, error) { return find("latest") }
+
+// find looks for a release of Dunvex: "latest", or "tags/<version>". What
+// GitHub says itself, directly or over WARP, is the answer. What a server
+// passes on is only that server's word: all of them are asked, each has to
+// bring the signed list along, and the highest version whose signature holds
+// counts. So one that was broken into can hide no release.
+func find(which string) (*Update, error) {
+	var own, others []Way
+	for _, w := range known() {
+		if w.Passes {
+			others = append(others, w)
+		} else {
+			own = append(own, w)
+		}
+	}
+	r, err := about(own, Repo, which)
+	if err == nil {
+		return offered(r)
+	}
+	if !errors.Is(err, ErrOutOfReach) {
 		return nil, err
 	}
-	return offered(r)
+	var errs several
+	errors.As(err, &errs)
+	errs = slices.Clone(errs)
+	var best *Update
+	var by Way
+	for _, w := range others {
+		u, err := w.vouched(which)
+		if err != nil {
+			errs = append(errs, w.failed(err))
+		} else if best == nil || release.Compare(u.Version, best.Version) > 0 {
+			best, by = u, w
+		}
+	}
+	if best != nil {
+		by.worked()
+		return best, best.keep()
+	}
+	for _, why := range []error{release.ErrForged, release.ErrUnsigned} {
+		for _, err := range errs {
+			if errors.Is(err, why) {
+				return nil, err
+			}
+		}
+	}
+	return nil, fmt.Errorf("%w: %w", ErrOutOfReach, errs)
+}
+
+// vouched is a release as a server passes it on, with the signed list that
+// comes the same way. Of what the server says, only that list counts.
+func (w Way) vouched(which string) (*Update, error) {
+	version, ok := strings.CutPrefix(which, "tags/")
+	if !ok {
+		r, err := about([]Way{w}, Repo, which)
+		if err != nil {
+			return nil, err
+		}
+		version = r.Tag
+	}
+	var parts [2][]byte
+	for i, name := range []string{release.ListName, release.SigName} {
+		what := site + version + "/" + name
+		if !takes(what) {
+			return nil, fmt.Errorf("%.40q is no version", version)
+		}
+		b, err := w.get(what, nil, nil, 0)
+		if a := (answered{}); err != nil && !(errors.As(err, &a) && a.code == http.StatusNotFound) {
+			return nil, fmt.Errorf("the signed list of %s: %w", version, err)
+		}
+		parts[i] = b
+	}
+	l, err := release.Open(parts[0], parts[1])
+	if err == nil && l.Version != version {
+		err = fmt.Errorf("it carries the signed list of %s", l.Version)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", version, err)
+	}
+	return &Update{Version: version, List: l, passed: true}, nil
+}
+
+// keep keeps the signed list, for the other servers.
+func (r *Update) keep() error {
+	if Home == "" {
+		return nil
+	}
+	if err := r.List.Keep(lists()); err != nil {
+		return fmt.Errorf("keeping the signed list of %s: %w", r.Version, err)
+	}
+	return nil
+}
+
+// asset is a file of the release, with its digest: as GitHub says it, or where
+// GitHub is out of reach as the signed list does.
+func (r *Update) asset(name string) (asset, bool) {
+	switch {
+	case r.from != nil:
+		return r.from.asset(name)
+	case r.passed && r.List != nil && r.List.Sum(name) != "":
+		return asset{Name: name, URL: site + r.Version + "/" + name, Digest: "sha256:" + r.List.Sum(name)}, true
+	}
+	return asset{}, false
 }
 
 // Tagged is the release of a version. The list of one that was here before is
@@ -54,11 +156,7 @@ func Tagged(version string) (*Update, error) {
 			return &Update{Version: version, List: l}, nil
 		}
 	}
-	r, err := about(Repo, "tags/"+version)
-	if err != nil {
-		return nil, err
-	}
-	return offered(r)
+	return find("tags/" + version)
 }
 
 // Offered says whether a release that runs here is still offered: one that lost
@@ -67,14 +165,8 @@ func Offered(version string) error {
 	if !release.IsRelease(version) {
 		return nil
 	}
-	r, err := about(Repo, "tags/"+version)
-	if err != nil {
-		return err
-	}
-	if _, ok := r.asset(release.SigName); !ok {
-		return fmt.Errorf("%s: %w", version, release.ErrUnsigned)
-	}
-	return nil
+	_, err := find("tags/" + version)
+	return err
 }
 
 // LatestDunvex is the version of the newest release that this program may take.
@@ -107,12 +199,8 @@ func offered(r *published) (*Update, error) {
 	case l.Version != r.Tag:
 		return nil, fmt.Errorf("%s carries the signed list of %s", r.Tag, l.Version)
 	}
-	if Home != "" {
-		if err := l.Keep(lists()); err != nil {
-			return nil, fmt.Errorf("keeping the signed list of %s: %w", r.Tag, err)
-		}
-	}
-	return &Update{Version: r.Tag, List: l, from: r}, nil
+	u := &Update{Version: r.Tag, List: l, from: r}
+	return u, u.keep()
 }
 
 // DunvexBinary downloads the program of a version for this server's system,
@@ -141,20 +229,26 @@ func (r *Update) Program(goos, goarch string) ([]byte, error) {
 }
 
 // file downloads a file of the release and checks it: against what GitHub says
-// about it, and against the signed list.
+// about it, and against the signed list. Where only servers bring it, nobody
+// but the list says what it has to be.
 func (r *Update) file(name string) ([]byte, error) {
-	if r.from == nil {
-		from, err := about(Repo, "tags/"+r.Version)
-		if err != nil {
+	if r.from == nil && !r.passed {
+		own := slices.DeleteFunc(known(), func(w Way) bool { return w.Passes })
+		from, err := about(own, Repo, "tags/"+r.Version)
+		switch {
+		case err == nil:
+			r.from = from
+		case r.List != nil && errors.Is(err, ErrOutOfReach):
+			r.passed = true
+		default:
 			return nil, err
 		}
-		r.from = from
 	}
-	a, ok := r.from.asset(name)
+	a, ok := r.asset(name)
 	if !ok {
 		return nil, fmt.Errorf("%s is not in Dunvex %s", name, r.Version)
 	}
-	data, err := verified(r.from, a)
+	data, err := verified(cmp.Or(r.from, &published{Tag: r.Version}), a)
 	if err != nil {
 		return nil, err
 	}
@@ -225,21 +319,26 @@ func (r *Update) prepare(exe string) (map[string]string, error) {
 	if err := r.fetch(exe); err != nil {
 		return nil, err
 	}
-	return ReadyBy(nextTo(exe))
+	return ReadyBy(context.Background(), nextTo(exe))
 }
 
 // ReadyBy has a program that waits to take over get its own cores ready: it
-// knows best which ones belong to it (MakeReady). It opens no database.
-func ReadyBy(program string) (left map[string]string, err error) {
-	ctx, cancel := context.WithTimeout(context.Background(), time.Hour)
+// knows best which ones belong to it (MakeReady). It opens no database. When it
+// runs out of time, it starts with those that are here.
+func ReadyBy(ctx context.Context, program string) (left map[string]string, err error) {
+	ctx, cancel := context.WithTimeout(ctx, time.Hour)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, program, "--home", Home, "core", "prepare")
+	cmd.WaitDelay = 10 * time.Second
 	lent, stop := lend()
 	defer stop()
 	if lent != "" {
 		cmd.Env = append(os.Environ(), lentWays+"="+lent)
 	}
 	out, err := cmd.CombinedOutput()
+	if ctx.Err() != nil { // what came so far lies ready the next time
+		return map[string]string{"set of cores": "there was no time left for others"}, nil
+	}
 	if err != nil {
 		if !release.IsRelease(Running) {
 			return nil, nil // a development build may go to a version that does not know this yet
@@ -280,26 +379,46 @@ func (r *Update) swap(exe string) error {
 		os.Remove(next)
 		return err
 	}
+	if r.here(exe) { // somebody else was faster
+		os.Remove(next)
+		return nil
+	}
 	if err := selfupdate.Prepare(exe, Running, r.Version); err != nil {
 		return err
 	}
-	if runtime.GOOS == "windows" {
-		os.Remove(exe + ".old")
-		os.Rename(exe, exe+".old") // a running program cannot be replaced there, but it can be moved aside
-	}
-	return os.Rename(next, exe)
+	return selfupdate.Put(next, exe)
 }
 
-// UpdateSelf puts the newest release in the place of this program.
+// here says that the program in place is the one of this release already.
+func (r *Update) here(exe string) bool {
+	b, err := os.ReadFile(exe)
+	return err == nil && r.List != nil && r.check(runtime.GOOS, runtime.GOARCH, b) == nil
+}
+
+// ErrHere: there is nothing to update.
+var ErrHere = errors.New("the newest version is here already")
+
+// UpdateSelf puts the newest release in the place of this program. While that
+// one is still on trial, it changes nothing.
 func UpdateSelf() (string, error) {
+	if err := selfupdate.Unproved(); err != nil {
+		return "", err
+	}
 	r, err := Newest()
 	if err != nil {
 		return "", err
 	}
-	if _, err := r.Prepare(); err != nil {
+	exe, err := selfupdate.Exe()
+	if err != nil {
 		return "", err
 	}
-	return r.Version, r.Swap()
+	if r.here(exe) {
+		return r.Version, ErrHere
+	}
+	if _, err := r.prepare(exe); err != nil {
+		return "", err
+	}
+	return r.Version, r.swap(exe)
 }
 
 // nextTo is where a new program waits, beside the running one.

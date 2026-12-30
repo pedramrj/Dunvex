@@ -89,6 +89,13 @@ const rules: Rule[] = [
   [/^it did not come up in (\d+) starts$/, (m) => ({ k: "errUpStarts", n: { n: m[1] } })],
   [/^(?:a restore|a backup|a point-in-time backup|an import) is (?:under way|being made)$/, () => ({ k: "errUpBusy" })],
   [/the signature is not Dunvex's/, () => ({ k: "errUpForged" })],
+  [/^GitHub could not be reached$/, () => ({ k: "errUpGitHub", fix: "errUpGitHubFix" })],
+  [/^the program did not arrive$/, () => ({ k: "errUpNotSent" })],
+  [/^the answer did not arrive$/, () => ({ k: "errUpLost" })],
+  [/^there was no time left for the change$/, () => ({ k: "errUpLate" })],
+  [/^this panel stopped before it knew$/, () => ({ k: "errUpOpen" })],
+  [/^Dunvex (\S+) is on trial here: /, (m) => ({ k: "errUpTrial", v: { v: m[1] } })],
+  [/^an update is under way already$/, () => ({ k: "errUpRunning" })],
   // bringing users from another panel
   [/this is a Dunvex backup/i, () => ({ k: "errDunvexBackup", fix: "errDunvexBackupFix" })],
   [/not a backup of a panel Dunvex can read/i, () => ({ k: "errNotBackup", fix: "errNotBackupFix" })],

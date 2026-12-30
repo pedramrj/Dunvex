@@ -986,6 +986,8 @@ export interface CoreStatus {
   idle?: boolean;
   /** part of Dunvex itself: nothing to install or update */
   builtIn?: boolean;
+  /** older than the one that belongs to the server's Dunvex: that one did not come yet */
+  old?: boolean;
 }
 
 export interface SystemInfo {

@@ -24,6 +24,22 @@ test("what failed, and why", () => {
     ["nightly update", ["evUpNot", "v1.48.0", "an import is under way"], ["evUpOn", "v1.47.0", ["Frankfurt"]]]);
 });
 
+test("what a night did not get to", () => {
+  assert.deepEqual(said("nightly update: Dunvex v1.48.0 is on Frankfurt; left for the next night: Helsinki, Tehran; not in reach: Vienna"),
+    ["nightly update", ["evUpOn", "v1.48.0", ["Frankfurt"]], ["evUpLeft", ["Helsinki", "Tehran"]], ["evUpAway", ["Vienna"]]]);
+  assert.deepEqual(said("nightly update: left for the next night: this server"), ["nightly update", ["evUpLeft", ["this server"]]]);
+});
+
+test("GitHub out of reach, and the cores of a night", () => {
+  assert.deepEqual(said("nightly update: GitHub could not be reached; the update of Berlin failed: the program did not arrive"),
+    ["nightly update", ["evUpGitHub"], ["evUpFailed", ["Berlin"], "the program did not arrive"]]);
+  assert.deepEqual(said("nightly update: this panel has not been able to get new versions from GitHub for a week; not in reach: Vienna"),
+    ["nightly update", ["evUpBlind"], ["evUpAway", ["Vienna"]]]);
+  assert.deepEqual(said("nightly update: Dunvex v1.48.0 is on this server; new cores here: sing-box 1.14.2, xray 26.11.9; not in reach: Vienna"),
+    ["nightly update", ["evUpOn", "v1.48.0", ["this server"]], ["evUpCores", ["sing-box 1.14.2", "xray 26.11.9"]], ["evUpAway", ["Vienna"]]]);
+  assert.deepEqual(said("new cores here: xray 26.11.9"), ["", ["evUpCores", ["xray 26.11.9"]]]);
+});
+
 test("a reason keeps its own semicolons", () => {
   assert.deepEqual(said("nightly update: Dunvex v1.48.0 did not work on Frankfurt, so v1.47.0 is back: no answer any more from Reality; Hysteria2; and 2 more; so it was not sent to Helsinki"),
     ["nightly update", ["evUpBack", "v1.48.0", ["Frankfurt"], "v1.47.0", "no answer any more from Reality; Hysteria2; and 2 more"], ["evUpKept", ["Helsinki"]]]);

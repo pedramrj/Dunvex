@@ -52,6 +52,17 @@ func TestWorksAsBefore(t *testing.T) {
 		t.Errorf("nothing was noted before, and it says %q", why)
 	}
 
+	// WARP's program goes when Cloudflare does not answer, which is nobody's fault here
+	coretest.Put(t, bin, "usque", "4.2.0", coretest.Dies)
+	m.Usque.Apply([]byte("{}"))
+	for i := 0; i < 50 && m.Usque.Running(); i++ {
+		time.Sleep(20 * time.Millisecond)
+	}
+	if why := m.Works(&Proof{Cores: []string{"usque", "xray"}}, fine); why != "" {
+		t.Errorf("WARP is out of reach: %q", why)
+	}
+	m.Usque.Stop()
+
 	m.Xray.Stop()
 	coretest.Put(t, bin, "xray", "26.12.22", coretest.Dies)
 	m.Apply()

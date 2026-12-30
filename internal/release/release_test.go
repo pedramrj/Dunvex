@@ -83,6 +83,42 @@ func TestEitherKeyOpensAList(t *testing.T) {
 	}
 }
 
+// While keys are being changed, the old one and the new one both sign: their
+// signatures stand one after another. A server that knows one of them can read
+// the list, and one that knows none cannot.
+func TestSeveralSignatures(t *testing.T) {
+	key := newKey(t)
+	raw := madeList("v1.48.0")
+	good := ed25519.Sign(key, raw)
+	others := make([]byte, 0, 4*ed25519.SignatureSize)
+	for range 4 {
+		_, k, _ := ed25519.GenerateKey(nil)
+		others = append(others, ed25519.Sign(k, raw)...)
+	}
+	for at := range 4 {
+		sigs := append(append(append([]byte{}, others[:at*64]...), good...), others[(at+1)*64:]...)
+		l, err := Open(raw, sigs)
+		if err != nil {
+			t.Errorf("the good one is number %d: %v", at+1, err)
+			continue
+		}
+		if _, sig := l.Raw(); string(sig) != string(sigs) {
+			t.Error("not all of them are handed on")
+		}
+	}
+	for name, sigs := range map[string][]byte{
+		"none of them is known":       others,
+		"five of them":                append(append([]byte{}, others...), good...),
+		"a good one with something":   append(append([]byte{}, good...), '\n'),
+		"half a one before it":        append(append([]byte{}, others[:32]...), good...),
+		"a good one across the seams": append(append(append([]byte{}, others[:32]...), good...), others[:32]...),
+	} {
+		if _, err := Open(raw, sigs); !errors.Is(err, ErrForged) {
+			t.Errorf("%s: %v, want ErrForged", name, err)
+		}
+	}
+}
+
 func TestForgedListStaysShut(t *testing.T) {
 	key := newKey(t)
 	_, other, _ := ed25519.GenerateKey(nil)

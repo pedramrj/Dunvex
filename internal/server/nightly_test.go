@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/tls"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -12,6 +13,8 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -24,6 +27,7 @@ import (
 	"github.com/pedramrj/dunvex/internal/engine"
 	"github.com/pedramrj/dunvex/internal/ghtest"
 	"github.com/pedramrj/dunvex/internal/i18n"
+	"github.com/pedramrj/dunvex/internal/jobs"
 	"github.com/pedramrj/dunvex/internal/node"
 	"github.com/pedramrj/dunvex/internal/pgtest"
 	"github.com/pedramrj/dunvex/internal/protocol"
@@ -102,9 +106,11 @@ type night struct {
 	restarts atomic.Int32
 
 	order   sync.Mutex
-	updated []string // the servers that took an update, in that order
+	asked   []string // the servers that an update was sent to, in that order
+	updated []string // those that took it, in that order
 	proving *aServer // the one that still has to prove itself
 	fetched []string // the servers that were asked to fetch something from GitHub
+	cores   []string // the servers that were asked to fetch their cores again
 }
 
 func newNight(t *testing.T) *night {
@@ -156,6 +162,137 @@ func (n *night) said(kind string) string {
 		}
 	}
 	return b.String()
+}
+
+// farHub is a GitHub that is filtered: the way there breaks off, each time at
+// another port. After opens is over, it answers.
+type farHub struct {
+	port  atomic.Int32
+	opens func(*http.Request) bool
+	hub   http.RoundTripper
+}
+
+func (f *farHub) RoundTrip(r *http.Request) (*http.Response, error) {
+	if f.opens != nil && f.opens(r) {
+		return f.hub.RoundTrip(r)
+	}
+	return nil, fmt.Errorf("read tcp 10.0.0.1:%d->140.82.121.%d:443: read: connection reset by peer", 40000+f.port.Add(1), f.port.Load()%9)
+}
+
+// A panel that cannot reach GitHub says so once, in one sentence without an
+// address, then after a week with the way out, and then every week. Which
+// address did not answer is another one every night, and stands in the log.
+func TestNightsWithoutGitHub(t *testing.T) {
+	const first, week = "nightly update: GitHub could not be reached\n", "nightly update: this panel has not been able to get new versions from GitHub for a week\n"
+	n := newNight(t)
+	n.out(t, "v1.47.0", "")
+	far := &farHub{hub: n.hub}
+	coremgr.Direct = far
+	night := func() string {
+		n.at = time.Date(n.at.Year(), n.at.Month(), n.at.Day()+1, nightAt, 0, 0, 0, n.at.Location())
+		before := n.said("update")
+		n.night(context.Background())
+		return strings.TrimSuffix(n.said("update"), before)
+	}
+	for i := 1; i <= 15; i++ {
+		want := map[int]string{1: first, 7: week, 14: week}[i]
+		if got := night(); got != want {
+			t.Errorf("night %d says %q, want %q", i, got, want)
+		}
+	}
+	far.opens = func(*http.Request) bool { return true }
+	if got := night(); got != "" { // and there is nothing new
+		t.Errorf("it is open again: %q", got)
+	}
+	far.opens = nil
+	if got := night(); got != first {
+		t.Errorf("closed again: %q", got)
+	}
+	if _, err := n.rollOut(context.Background(), "boss"); err == nil || err.Error() != "GitHub could not be reached" {
+		t.Errorf("the button hears %v", err)
+	}
+	if _, _, err := n.latestRelease(true); err != "GitHub could not be reached" {
+		t.Errorf("the page says %q", err)
+	}
+
+	// its pages open, and its files do not
+	far.opens = func(r *http.Request) bool { return !strings.Contains(r.URL.Path, ".tar.gz") }
+	night() // it counts from here on
+	n.out(t, "v1.48.0", "")
+	if got := night(); got != "nightly update: Dunvex v1.48.0 was not installed: GitHub could not be reached\n" {
+		t.Errorf("the files do not come: %q", got)
+	}
+	if got := night(); got != "" {
+		t.Errorf("the night after: %q", got)
+	}
+
+	// what else there is to say is not told twice either
+	berlin := []nodeUpdateResult{{Name: "Berlin", Error: "the program did not arrive"}}
+	n.St.SetSetting(blindSetting, "")
+	before := n.said("update")
+	for range 3 {
+		n.report(nightly, false, berlin, coremgr.ErrOutOfReach)
+	}
+	if got := strings.TrimSuffix(n.said("update"), before); got != "nightly update: GitHub could not be reached; the update of Berlin failed: the program did not arrive\n" {
+		t.Errorf("three nights with a server: %q", got)
+	}
+}
+
+// The cores that come with a version, or that a night still fetches, stand in
+// the one line of that night. They are no fault, so nobody is woken.
+func TestCoresOfTheNight(t *testing.T) {
+	n := newNight(t)
+	n.out(t, "v1.47.0", "")
+	took := []string{"sing-box 1.14.2", "xray 26.11.9"}
+	n.St.SetSettings(map[string]string{pendingNodesSetting: "v1.47.0", updateBySetting: nightly})
+	NewCores(n.St, "v1.47.0", took)
+	if got := n.said("update") + n.said("core"); got != "" {
+		t.Errorf("too early: %q", got)
+	}
+	n.report(nightly, true, nil, nil)
+	n.report("boss", true, nil, nil) // once
+	if got := n.said("update"); got != "boss: Dunvex v1.47.0 is on this server\nnightly update: Dunvex v1.47.0 is on this server; new cores here: sing-box 1.14.2, xray 26.11.9\n" {
+		t.Errorf("the cores of a version: %q", got)
+	}
+	n.St.SetSetting(pendingNodesSetting, "")
+	NewCores(n.St, "v1.47.0", took[:1]) // the version came by hand: no other line follows
+	if got := n.said("update"); !strings.HasPrefix(got, "new cores here: sing-box 1.14.2\n") {
+		t.Errorf("by hand: %q", got)
+	}
+
+	// one that did not come with the version comes the next night
+	is := coremgr.CoreVersion("xray")
+	xray := coretest.Put(t, n.Mgr.Xray.BinDir, "xray", "26.9.30", "")
+	coretest.Lay(t, n.Mgr.Xray.BinDir, "v1.47.0", "xray", is, "")
+	n.at = time.Date(2026, 12, 30, nightAt, 0, 0, 0, n.at.Location())
+	n.night(context.Background())
+	if got := n.said("update"); coretest.Version(xray) != is || !strings.HasPrefix(got, "nightly update: new cores here: xray "+is+"\n") || n.said("core") != "" {
+		t.Errorf("Xray %s is in use, and it says %q %q", coretest.Version(xray), got, n.said("core"))
+	}
+}
+
+// A server that could not fetch its cores is asked every night to try again.
+func TestServersFetchTheirCoresAgain(t *testing.T) {
+	n := newNight(t)
+	n.out(t, "v1.47.0", "")
+	for name, old := range map[string]bool{"Berlin": true, "Paris": false, "Vienna": true, "Tehran": true} {
+		role := store.RoleServer
+		if name == "Tehran" {
+			role = store.RoleRelay
+		}
+		x := n.server(t, name, role, "v1.47.0")
+		x.old, x.gone = old, name == "Vienna"
+	}
+	n.Server.hub().round()
+	for i := 1; i <= 2; i++ {
+		n.at = time.Date(2026, 12, 29+i, nightAt, 0, 0, 0, n.at.Location())
+		n.night(context.Background())
+		got := slices.Sorted(slices.Values(n.cores))
+		want := slices.Sorted(slices.Values(slices.Repeat([]string{"Berlin", "Tehran"}, i)))
+		if !slices.Equal(got, want) {
+			t.Errorf("after night %d the cores were asked of %v, want %v", i, got, want)
+		}
+	}
 }
 
 func updates(s *Server) (n int) {
@@ -230,6 +367,13 @@ type aServer struct {
 	blocked bool             // it cannot reach GitHub
 	arch    string           // its system ("": the panel's)
 	got     string           // the program that the panel sent
+	refuses string           // it does not take the program, because
+	breaks  bool             // the connection breaks off while the program is on its way
+	mute    bool             // it takes the program, and its answer gets lost
+	once    bool             // it refuses only once
+	stale   int              // how often it is still seen as it was before the update
+	next    string           // and then it runs this
+	old     bool             // it still has a core from before
 }
 
 func (n *night) server(t *testing.T, name, role, version string) *aServer {
@@ -248,7 +392,22 @@ func (n *night) server(t *testing.T, name, role, version string) *aServer {
 		}
 		switch r.URL.Path {
 		case "/update":
+			n.order.Lock()
+			n.asked = append(n.asked, name)
+			n.order.Unlock()
+			if x.breaks {
+				io.CopyN(io.Discard, r.Body, 1<<20)
+				panic(http.ErrAbortHandler)
+			}
 			body, _ := io.ReadAll(r.Body)
+			if x.refuses != "" {
+				w.WriteHeader(422)
+				json.NewEncoder(w).Encode(map[string]string{"error": x.refuses})
+				if x.once {
+					x.refuses = ""
+				}
+				return
+			}
 			version := r.Header.Get("X-Dunvex-Version")
 			if version != "" {
 				x.got = string(body)
@@ -261,7 +420,10 @@ func (n *night) server(t *testing.T, name, role, version string) *aServer {
 					return
 				}
 			}
-			x.version, x.gone = version, x.dies
+			if x.next = version; x.stale == 0 {
+				x.version, x.next, x.back = version, "", nil
+			}
+			x.gone = x.dies
 			if x.spoils != nil {
 				x.spoils.Store(always)
 			}
@@ -274,7 +436,15 @@ func (n *night) server(t *testing.T, name, role, version string) *aServer {
 				n.proving = x
 			}
 			n.order.Unlock()
-			json.NewEncoder(w).Encode(map[string]string{"version": x.version})
+			if x.mute {
+				panic(http.ErrAbortHandler)
+			}
+			json.NewEncoder(w).Encode(map[string]string{"version": version})
+		case "/cores":
+			n.order.Lock()
+			n.cores = append(n.cores, name)
+			n.order.Unlock()
+			io.WriteString(w, "{}")
 		case "/fetch":
 			n.order.Lock()
 			n.fetched = append(n.fetched, name)
@@ -291,17 +461,23 @@ func (n *night) server(t *testing.T, name, role, version string) *aServer {
 			x.spoils.Store(0)
 			io.WriteString(w, "{}")
 		case "/status", "/state":
+			if x.next != "" {
+				if x.stale--; x.stale <= 0 {
+					x.version, x.next, x.back = x.next, "", nil
+				}
+			}
 			if x.proves > 0 && x.version == "v1.48.0" {
 				if x.proves--; x.proves == 0 {
 					n.order.Lock()
 					n.proving = nil
 					n.order.Unlock()
 					if x.fails != "" {
-						x.version, x.back = "v1.47.0", &selfupdate.Back{Version: "v1.48.0", To: "v1.47.0", Why: x.fails}
+						x.version, x.back = "v1.47.0", &selfupdate.Back{Version: "v1.48.0", To: "v1.47.0", Why: x.fails, At: time.Now().Unix()}
 					}
 				}
 			}
-			json.NewEncoder(w).Encode(node.Status{Version: x.version, OS: runtime.GOOS, Arch: cmp.Or(x.arch, runtime.GOARCH), Time: time.Now().Unix(), Proving: x.proves > 0 && x.version == "v1.48.0", Back: x.back})
+			cores := []engine.Status{{Name: "xray", Installed: true, Version: "26.9.30", Old: x.old}, {Name: "sing-box", Installed: true, Version: "1.14.2"}}
+			json.NewEncoder(w).Encode(node.Status{Cores: cores, Version: x.version, OS: runtime.GOOS, Arch: cmp.Or(x.arch, runtime.GOARCH), Time: time.Now().Unix(), Proving: x.proves > 0 && x.version == "v1.48.0", Back: x.back})
 		default:
 			io.WriteString(w, "{}")
 		}
@@ -406,6 +582,182 @@ func TestOneDoesNotComeBack(t *testing.T) {
 	}
 }
 
+// A server that cannot take the program says nothing about the version: it is
+// named with its reason, and all the others get the version. With the next
+// version it is the last in line.
+func TestAServerThatCannotTakeIt(t *testing.T) {
+	const full = "cannot write the new binary: no space left on device"
+	for _, c := range []struct{ name, next string }{
+		{"Frankfurt", "Helsinki Frankfurt Tehran Shiraz"},
+		{"Tehran", "Frankfurt Helsinki Shiraz Tehran"},
+	} {
+		n, all := servers(t)
+		all[c.name].refuses = full
+		n.until(4, 0)
+		for name, x := range all {
+			if v := x.runs(); name != c.name && name != "Vienna" && v != "v1.48.0" {
+				t.Errorf("%s stays on %s, because %s cannot take the program", name, v, c.name)
+			}
+		}
+		if s := n.said("update"); !strings.Contains(s, "; the update of "+c.name+" failed: "+full+"; not in reach: Vienna\n") {
+			t.Errorf("said: %s", s)
+		}
+
+		n.Version, coremgr.Running, n.asked = "v1.49.0", "v1.49.0", nil
+		n.out(t, "v1.49.0", "")
+		n.until(4, 0)
+		if got := strings.Join(n.asked, " "); got != c.next {
+			t.Errorf("the next version was sent to %s, want %s", got, c.next)
+		}
+	}
+}
+
+// The same holds where the program does not arrive. Where only the answer got
+// lost, the server may have the new version, and it has to prove itself.
+func TestTheConnectionBreaksOff(t *testing.T) {
+	n, all := servers(t)
+	n.SelfBinary = func() ([]byte, error) { return make([]byte, 64<<20), nil }
+	all["Frankfurt"].breaks = true
+	n.until(4, 0)
+	if got := strings.Join(n.updated, " "); got != "Helsinki Tehran Shiraz" {
+		t.Errorf("without Frankfurt: %s", got)
+	}
+	if s := n.said("update"); !strings.Contains(s, "the update of Frankfurt failed: ") || strings.Contains(s, "127.0.0.1") {
+		t.Errorf("said: %s", s)
+	}
+
+	n, all = servers(t)
+	all["Frankfurt"].mute = true
+	n.until(4, 0)
+	if s := n.said("update"); !strings.Contains(s, "is on Frankfurt, Helsinki, Tehran, Shiraz") {
+		t.Errorf("Frankfurt runs %s, and it said: %s", all["Frankfurt"].runs(), s)
+	}
+
+	n, all = servers(t)
+	all["Frankfurt"].mute, all["Frankfurt"].dies = true, true
+	n.until(4, 0)
+	if s := n.said("update"); !strings.Contains(s, "it did not come back on v1.48.0 within 9m0s; so it was not sent to Helsinki, Tehran, Shiraz") {
+		t.Errorf("updated %v, and it said: %s", n.updated, s)
+	}
+}
+
+// The button tries a version again that did not work on a server. What the
+// server says about the time before is no answer to this one.
+func TestTheButtonTriesAgain(t *testing.T) {
+	before := &selfupdate.Back{Version: "v1.48.0", To: "v1.47.0", Why: "sing-box does not run", At: 100}
+	press := func(n *night) {
+		n.Server.hub().round()
+		n.report("boss", false, n.updateBehind(context.Background(), "boss"), nil)
+	}
+	n, all := servers(t)
+	all["Frankfurt"].back, all["Frankfurt"].stale = before, 20
+	press(n)
+	if s := n.said("update"); !strings.Contains(s, "is on Frankfurt, Helsinki, Tehran, Shiraz") {
+		t.Errorf("Frankfurt runs %s, and it said: %s", all["Frankfurt"].runs(), s)
+	}
+
+	n, all = servers(t) // and it fails again
+	all["Frankfurt"].back, all["Frankfurt"].stale, all["Frankfurt"].proves, all["Frankfurt"].fails = before, 20, 30, "xray does not run"
+	press(n)
+	if s := n.said("update"); !strings.Contains(s, "did not work on Frankfurt, so v1.47.0 is back: xray does not run") || len(n.asked) != 1 {
+		t.Errorf("sent to %v, and it said: %s", n.asked, s)
+	}
+}
+
+// After the button, the queue goes on where the version never got to, and
+// nowhere else. It says that a version is somewhere once it has proved itself.
+func TestTheQueueAfterTheButton(t *testing.T) {
+	press := func(prepare func(*aServer)) (n *night, helsinki *aServer, task jobs.Task) {
+		n, all := servers(t)
+		_, tasks := n.JobList(nil)
+		runner, err := jobs.Start(context.Background(), n.St.DSN(), n.St.DB, nil, tasks)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(runner.Stop)
+		n.Jobs = runner
+		for _, x := range tasks {
+			if x.Name == "node.update" {
+				task = x
+			}
+		}
+		prepare(all["Helsinki"])
+		n.updateBehind(context.Background(), "boss")
+		return n, all["Helsinki"], task
+	}
+
+	early := make(chan bool, 1)
+	n, helsinki, _ := press(func(x *aServer) {
+		x.refuses, x.once, x.proves = "the binary was damaged on the way (checksum mismatch)", true, 30
+		x.Node.Role = store.RoleServer
+	})
+	n.St.OnLog = func(kind, msg string) {
+		if kind == "update" && strings.Contains(msg, "boss: Dunvex v1.48.0 is on Helsinki") {
+			helsinki.mu.Lock()
+			early <- helsinki.proves > 0
+			helsinki.mu.Unlock()
+		}
+	}
+	select {
+	case e := <-early:
+		if e {
+			t.Error("it said that the version is on Helsinki before that was certain")
+		}
+	case <-time.After(time.Minute):
+		t.Errorf("Helsinki runs %s, and it said: %s", helsinki.runs(), n.said("update"))
+	}
+
+	n, helsinki, task := press(func(x *aServer) { x.proves, x.fails = 30, "sing-box does not run" })
+	var queued int
+	n.St.DB.QueryRow("SELECT count(*) FROM river_job WHERE kind = 'dunvex.task'").Scan(&queued)
+	payload, _ := json.Marshal(nodeUpdateJob{Node: helsinki.ID, Who: "boss"})
+	if err := task.Run(context.Background(), payload); err != nil || queued != 0 {
+		t.Errorf("a server that went back: %d in the queue, the task says %v", queued, err)
+	}
+	if asked := strings.Count(strings.Join(n.asked, " "), "Helsinki"); asked != 1 || n.said("update") != "" {
+		t.Errorf("it got the version %d times, and it said: %s", asked, n.said("update"))
+	}
+}
+
+// The button of one server answers as soon as that has the program. How it
+// went stands in the events, once that is certain.
+func TestTheButtonOfOneServer(t *testing.T) {
+	n, all := servers(t)
+	press := func(name string) int {
+		r, w := httptest.NewRequest("POST", "/", nil), httptest.NewRecorder()
+		r.SetPathValue("id", strconv.FormatInt(all[name].ID, 10))
+		n.updateNodeVersion(w, r.WithContext(context.WithValue(r.Context(), ctxKey{}, &store.Admin{Username: "boss"})))
+		return w.Code
+	}
+	hears := func(want string) {
+		t.Helper()
+		for i := 0; i < 600 && !strings.Contains(n.said("update"), want); i++ {
+			time.Sleep(50 * time.Millisecond)
+		}
+		if s := n.said("update"); !strings.Contains(s, want) {
+			t.Errorf("said: %q, want %q", s, want)
+		}
+	}
+	x := all["Frankfurt"]
+	x.proves, x.fails = 30, "sing-box does not run"
+	if code := press("Frankfurt"); code != 200 || n.said("update") != "" {
+		t.Errorf("answered %d, and it said already: %s", code, n.said("update"))
+	}
+	hears("boss: Dunvex v1.48.0 did not work on Frankfurt, so v1.47.0 is back: sing-box does not run")
+	if failedUpdates(n.St)[x.ID].Version != "v1.48.0" {
+		t.Error("the next night would try it there again")
+	}
+	if code := press("Helsinki"); code != 200 {
+		t.Errorf("answered %d", code)
+	}
+	hears("boss: Dunvex v1.48.0 is on Helsinki")
+	all["Tehran"].refuses = "no space left on device"
+	if code := press("Tehran"); code != 400 {
+		t.Errorf("a server that refuses it: answered %d", code)
+	}
+	hears("boss: the update of Tehran failed: no space left on device")
+}
+
 // A release that was taken back goes to no other server.
 func TestTakenBackVersionStaysHere(t *testing.T) {
 	n, _ := servers(t)
@@ -462,13 +814,82 @@ func TestOthersFollowThePanel(t *testing.T) {
 	if follow(nightly); len(n.updated) != 0 {
 		t.Errorf("by day: %v", n.updated)
 	}
+	if s := n.said("update"); !strings.Contains(s, "is on this server; left for the next night: Frankfurt, Helsinki, Tehran, Shiraz; not in reach: Vienna") {
+		t.Errorf("said: %s", s)
+	}
 	if follow("boss"); len(n.updated) != 4 {
 		t.Errorf("after the button: %v", n.updated)
+	}
+
+	n, all := servers(t) // it strikes seven while the first of them proves itself
+	n.at = time.Date(2026, 12, 30, 6, 55, 45, 0, i18n.Location("Asia/Tehran"))
+	all["Frankfurt"].proves = 30
+	if follow(nightly); strings.Join(n.updated, " ") != "Frankfurt" {
+		t.Errorf("after seven it was sent to %v", n.updated)
+	}
+	if s := n.said("update"); !strings.Contains(s, "is on this server, Frankfurt; left for the next night: Helsinki, Tehran, Shiraz; not in reach: Vienna") {
+		t.Errorf("said: %s", s)
 	}
 
 	n, _ = servers(t) // the button of a version before v1.47 leaves nobody's name
 	if follow(""); len(n.updated) != 4 || !strings.HasPrefix(n.said("update"), "Dunvex v1.48.0 is on this server, ") {
 		t.Errorf("after the button of an older version: %v, said: %s", n.updated, n.said("update"))
+	}
+}
+
+// What is not done by seven on the owner's clock waits for the next night, and
+// is named: this server's own change, however long it took to get there, and
+// that of the others.
+func TestTheNightEndsAtSeven(t *testing.T) {
+	n := newNight(t)
+	n.out(t, "v1.48.0", "")
+	n.until(3, 59)
+	n.restoring.Add(1)
+	wait := n.roll.wait
+	n.roll.wait = func(ctx context.Context, d time.Duration) bool {
+		if n.restoring.Swap(0) != 0 { // the machine was paused, and it is day when it goes on
+			n.at = n.at.Add(4 * time.Hour)
+		}
+		return wait(ctx, d)
+	}
+	n.until(4, 0)
+	if s := n.said("update"); n.restarts.Load() != 0 || coretest.Version(n.exe) != "v1.47.0" || s != "nightly update: left for the next night: this server\n" {
+		t.Errorf("at %s: %d restarts, the program is %s, and it said: %s", n.at.Format("15:04"), n.restarts.Load(), coretest.Version(n.exe), s)
+	}
+	n.until(4, 0)
+	if n.restarts.Load() != 1 || coretest.Version(n.exe) != "v1.48.0" {
+		t.Errorf("the next night: %d restarts, the program is %s", n.restarts.Load(), coretest.Version(n.exe))
+	}
+
+	n, all := servers(t)
+	var passed atomic.Bool
+	after := n.roll.wait
+	n.roll.wait = func(ctx context.Context, d time.Duration) bool {
+		if all["Frankfurt"].runs() == "v1.48.0" && !passed.Swap(true) { // it took so long to get there
+			n.at = n.at.Add(3 * time.Hour)
+		}
+		return after(ctx, d)
+	}
+	n.until(4, 0)
+	if got := strings.Join(n.updated, " "); got != "Frankfurt" {
+		t.Errorf("by day it was sent to %s", got)
+	}
+	if s := n.said("update"); s != "nightly update: Dunvex v1.48.0 is on Frankfurt; left for the next night: Helsinki, Tehran, Shiraz; not in reach: Vienna\n" {
+		t.Errorf("said: %s", s)
+	}
+	n.until(4, 0)
+	if got := strings.Join(n.updated, " "); got != "Frankfurt Helsinki Tehran Shiraz" {
+		t.Errorf("the next night: %s", got)
+	}
+
+	n, all = servers(t) // a server that was not done in time stays as it is, and says so
+	all["Frankfurt"].refuses, all["Frankfurt"].once = node.ErrLate.Error(), true
+	n.until(4, 0)
+	if s := n.said("update"); s != "nightly update: Dunvex v1.48.0 is on Helsinki, Tehran, Shiraz; left for the next night: Frankfurt; not in reach: Vienna\n" {
+		t.Errorf("said: %s", s)
+	}
+	if n.until(4, 0); all["Frankfurt"].runs() != "v1.48.0" {
+		t.Errorf("the next night Frankfurt runs %s", all["Frankfurt"].runs())
 	}
 }
 

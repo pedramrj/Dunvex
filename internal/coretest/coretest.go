@@ -24,6 +24,7 @@ const (
 	Refuses = "refuses" // it takes no config
 	Dies    = "dies"    // it takes the config and dies when it starts
 	NoPort  = "no port" // another program holds its port
+	Slow    = "slow"    // a Dunvex that does not come to an end with its cores
 )
 
 var standin = sync.OnceValues(func() ([]byte, error) {

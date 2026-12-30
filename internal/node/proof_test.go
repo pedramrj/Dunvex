@@ -2,6 +2,8 @@ package node
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"strings"
 	"sync/atomic"
@@ -23,7 +25,7 @@ func updated(t *testing.T) (a *Agent, tok Token, exe string, restarts *atomic.In
 	t.Cleanup(func() { coremgr.Running, selfupdate.Program = was, "" })
 	a, tok, _ = startNode(t)
 	a.Version = "v1.47.0"
-	if _, err := a.install(coretest.Program(t, "v1.48.0", ""), "v1.48.0"); err != nil {
+	if _, err := a.install(coretest.Program(t, "v1.48.0", ""), "v1.48.0", time.Time{}); err != nil {
 		t.Fatal(err)
 	}
 	restarts = &atomic.Int32{}
@@ -54,6 +56,29 @@ func TestAServerProvesItself(t *testing.T) {
 	a.Back = selfupdate.RolledBack() // as the version before it does at its start
 	if s := a.Status(); s.Back == nil || s.Back.Version != "v1.48.0" || !strings.Contains(s.Back.Why, "connection refused") {
 		t.Errorf("the panel is told %+v", s.Back)
+	}
+}
+
+// While a version is on trial, a server takes no other one: the program from
+// before stays the one that comes back.
+func TestAServerOnTrialTakesNothing(t *testing.T) {
+	a, tok, exe, _ := updated(t)
+	panel, _, err := LoadOrCreateCert(t.TempDir(), "panel", "dunvex-panel")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, ctx := NewClient(tok.Addr, tok.Fingerprint, panel), context.Background()
+	if err := c.Pair(ctx, tok.Secret); err != nil {
+		t.Fatal(err)
+	}
+	next := coretest.Program(t, "v1.49.0", "")
+	sum := sha256.Sum256(next)
+	if v, err := c.Update(ctx, next, hex.EncodeToString(sum[:]), "v1.49.0", nil); err == nil || !strings.Contains(err.Error(), "on trial") {
+		t.Errorf("it took %s: %v", v, err)
+	}
+	a.Prove(make(chan struct{}), func() error { return errors.New("connection refused") })
+	if got := coretest.Version(exe); got != "v1.47.0" {
+		t.Errorf("in place is %s", got)
 	}
 }
 
@@ -112,12 +137,58 @@ func TestAServerGetsTheCoresItLacks(t *testing.T) {
 		}
 		said := ""
 		for _, e := range a.St.Events(20) {
-			if e.Kind == "core" {
-				said += e.Message + "\n"
+			if e.Kind == "core" || strings.HasPrefix(e.Message, "new cores") {
+				said += e.Kind + ": " + e.Message + "\n"
 			}
 		}
-		if (said == "xray updated to "+is+"\n") != (c.want == is) {
+		if (said == "update: new cores here: xray "+is+"\n") != (c.want == is) {
 			t.Errorf("%s: the events say %q", c.name, said)
+		}
+	}
+
+	// it could not fetch one of them: its status says so, and the panel asks for it again, every night until seven
+	{
+		a, tok, _, _ := updated(t)
+		coremgr.Running = a.Version
+		panel, _, err := LoadOrCreateCert(t.TempDir(), "panel", "dunvex-panel")
+		if err != nil {
+			t.Fatal(err)
+		}
+		c, ctx := NewClient(tok.Addr, tok.Fingerprint, panel), context.Background()
+		if err := c.Pair(ctx, tok.Secret); err != nil {
+			t.Fatal(err)
+		}
+		bin := a.Mgr.Xray.BinDir
+		xray := coretest.Put(t, bin, "xray", "26.9.30", "")
+		old := func() bool {
+			for _, x := range a.Status().Cores {
+				if x.Name == "xray" {
+					return x.Old
+				}
+			}
+			return false
+		}
+		if !old() {
+			t.Error("the panel does not hear of the old core")
+		}
+		if err := c.Cores(ctx, time.Hour); err == nil {
+			t.Error("a version on trial changes nothing")
+		}
+		selfupdate.MarkGood()
+		coretest.Lay(t, bin, a.Version, "xray", is, "")
+		if err := c.Cores(ctx, 0); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(time.Second)
+		if got := coretest.Version(xray); got != "26.9.30" {
+			t.Errorf("the night is over, and Xray %s is in use", got)
+		}
+		for i := 0; i < 200 && coretest.Version(xray) != is; i++ {
+			c.Cores(ctx, time.Hour)
+			time.Sleep(100 * time.Millisecond)
+		}
+		if got := coretest.Version(xray); got != is || old() {
+			t.Errorf("asked again: Xray %s is in use", got)
 		}
 	}
 

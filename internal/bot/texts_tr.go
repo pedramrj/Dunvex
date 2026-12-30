@@ -179,6 +179,7 @@ func init() {
 		"up_back":        "{1} sürümü {2} üzerinde çalışmadı, {3} geri geldi: {4}",
 		"up_failed":      "{1} güncellenemedi: {2}",
 		"up_kept":        "Bu yüzden şunlara gönderilmedi: {1}",
+		"up_left":        "Sonraki geceye kaldı: {1}",
 		"up_away":        "Ulaşılamadı: {1}",
 		"up_here":        "bu sunucu",
 		"why_gone":       "yeni sürümle geri gelmedi",
@@ -187,5 +188,13 @@ func init() {
 		"why_starts":     "{1} başlatmada açılmadı",
 		"why_busy":       "yedekleme, geri yükleme veya içe aktarma sürüyordu",
 		"why_forged":     "yeni sürümde Dunvex imzası yok, bu yüzden kurulmadı",
+		"up_cores":       "Bu sunucudaki yeni çekirdekler: {1}",
+		"up_blind":       "Bu panel bir haftadır GitHub'dan yeni sürüm alamıyor. WARP'ı açın veya yurt dışında bir sunucu ekleyin; sürümler o yoldan gelir.",
+		"why_github":     "GitHub'a ulaşılamadı",
+		"why_sent":       "yeni sürüm oraya ulaşmadı",
+		"why_lost":       "yanıtı ulaşmadı",
+		"why_late":       "değişim için zaman kalmadı",
+		"why_open":       "panel sonucu öğrenemeden durdu",
+		"why_trial":      "{1} sürümü orada hâlâ deneniyor; birkaç dakika sonra yeniden deneyin",
 	}
 }

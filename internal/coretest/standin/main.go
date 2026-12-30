@@ -49,6 +49,8 @@ func dunvex(version, fault string, args []string) int {
 	switch {
 	case slices.Equal(args, []string{"version"}):
 		fmt.Println("Dunvex", version, "by Pedram")
+	case fault == "slow":
+		time.Sleep(10 * time.Minute)
 	case fault != "":
 		fmt.Println(fault)
 		return 1

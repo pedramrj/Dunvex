@@ -68,7 +68,7 @@ func TestCoresComeAndGoWithTheirVersion(t *testing.T) {
 	if v := coretest.Version(xray); v != "26.11.9" {
 		t.Errorf("in use: %s", v)
 	}
-	if !slices.ContainsFunc(st.Events(5), func(e store.Event) bool { return e.Kind == "core" && e.Message == "xray updated to 26.11.9" }) {
+	if !slices.ContainsFunc(st.Events(5), func(e store.Event) bool { return e.Kind == "update" && e.Message == "new cores here: xray 26.11.9" }) {
 		t.Errorf("the events: %+v", st.Events(5))
 	}
 	if back := coremgr.PutCoresBack(bin, "v1.48.0"); len(back) != 1 || coretest.Version(xray) != "26.9.30" {

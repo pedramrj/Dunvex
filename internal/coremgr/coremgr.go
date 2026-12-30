@@ -64,16 +64,23 @@ func (r *published) asset(name string) (asset, bool) {
 	return asset{}, false
 }
 
-func latest(repo string) (*published, error) { return about(repo, "latest") }
-
 // about asks GitHub about a release: "latest" or "tags/<tag>".
-func about(repo, which string) (*published, error) {
+func about(ways []Way, repo, which string) (*published, error) {
 	h := http.Header{"Accept": {"application/vnd.github+json"}}
 	if t := os.Getenv("GITHUB_TOKEN"); t != "" {
 		h.Set("Authorization", "Bearer "+t)
 	}
-	r := &published{}
-	_, err := get("https://api.github.com/repos/"+repo+"/releases/"+which, h, nil, func(b []byte) error { return json.Unmarshal(b, r) })
+	var r *published
+	_, err := get(ways, api+repo+"/releases/"+which, h, 0, nil, func(b []byte) error {
+		r = &published{}
+		if err := json.Unmarshal(b, r); err != nil {
+			return err
+		}
+		if tag, ok := strings.CutPrefix(which, "tags/"); r.Tag == "" || ok && r.Tag != tag {
+			return errors.New("this is no page about it")
+		}
+		return nil
+	})
 	if err != nil {
 		return nil, fmt.Errorf("GitHub API %s %s: %w", repo, which, err)
 	}
@@ -82,7 +89,7 @@ func about(repo, which string) (*published, error) {
 
 func download(a asset) ([]byte, error) {
 	show.Get(proxyURL(a.URL))
-	data, err := get(a.URL, nil, show.Body, func(b []byte) error {
+	data, err := get(known(), a.URL, nil, a.Size, show.Body, func(b []byte) error {
 		sum := sha256.Sum256(b)
 		if want, ok := strings.CutPrefix(a.Digest, "sha256:"); ok && hex.EncodeToString(sum[:]) != want {
 			return errors.New("checksum mismatch")
@@ -219,7 +226,7 @@ const GeoCityFile = "geoip-city.bin.gz"
 // installGeoCity downloads the city data when the release publishes it. It is
 // optional: older releases do not have it and the map then shows countries.
 func installGeoCity(u *Update, dir string) (string, error) {
-	if _, ok := u.from.asset(GeoCityFile); !ok {
+	if _, ok := u.asset(GeoCityFile); !ok {
 		return "", nil
 	}
 	data, err := u.file(GeoCityFile)

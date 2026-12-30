@@ -13,11 +13,13 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/pedramrj/dunvex/internal/coremgr"
 	"github.com/pedramrj/dunvex/internal/coretest"
 	"github.com/pedramrj/dunvex/internal/ghtest"
 	"github.com/pedramrj/dunvex/internal/release"
+	"github.com/pedramrj/dunvex/internal/selfupdate"
 )
 
 // Nobody can switch updates off on a server either, so a server that runs a
@@ -151,6 +153,40 @@ func TestAServerFetchesForItsPanel(t *testing.T) {
 	}
 }
 
+// The panel listens for so long, and a night ends: an update that is not done
+// by then changes nothing, and the panel hears that. A version that needs too
+// long for its cores starts with those that are there.
+func TestAnUpdateHasAnEnd(t *testing.T) {
+	was := coremgr.Running
+	coremgr.Running = "v1.47.0"
+	exe := coretest.Put(t, t.TempDir(), "dunvex", "v1.47.0", "")
+	selfupdate.Program = exe
+	t.Cleanup(func() { coremgr.Running, selfupdate.Program = was, "" })
+	a, tok, _ := startNode(t)
+	a.Executable = exe
+	panel, _, err := LoadOrCreateCert(t.TempDir(), "panel", "dunvex-panel")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := NewClient(tok.Addr, tok.Fingerprint, panel)
+	if err := c.Pair(context.Background(), tok.Secret); err != nil {
+		t.Fatal(err)
+	}
+	send := func(listens time.Duration, fault string) (string, error) {
+		ctx, cancel := context.WithTimeout(context.Background(), listens)
+		defer cancel()
+		next := coretest.Program(t, "v1.48.0", fault)
+		sum := sha256.Sum256(next)
+		return c.Update(ctx, next, hex.EncodeToString(sum[:]), "v1.48.0", nil)
+	}
+	if v, err := send(50*time.Second, ""); !errors.Is(err, ErrLate) || coretest.Version(exe) != "v1.47.0" {
+		t.Errorf("there was no time left: %q %v, in place is %s", v, err, coretest.Version(exe))
+	}
+	if v, err := send(2*time.Minute+2*time.Second, coretest.Slow); err != nil || v != "v1.48.0" || coretest.Version(exe) != "v1.48.0" {
+		t.Errorf("its cores take long: %q %v, in place is %s", v, err, coretest.Version(exe))
+	}
+}
+
 // The cores of a new version are fetched and tried by that version itself,
 // before it takes over. Where it cannot do that, the running one stays.
 func TestCoresComeBeforeTheProgram(t *testing.T) {
@@ -159,13 +195,13 @@ func TestCoresComeBeforeTheProgram(t *testing.T) {
 	t.Cleanup(func() { coremgr.Running = was })
 	exe := coretest.Put(t, t.TempDir(), "dunvex", "v1.47.0", "")
 	a := &Agent{Version: "v1.47.0", Executable: exe}
-	if _, err := a.install(coretest.Program(t, "v1.48.0", "the disk is full"), "v1.48.0"); err == nil || !strings.Contains(err.Error(), "the disk is full") {
+	if _, err := a.install(coretest.Program(t, "v1.48.0", "the disk is full"), "v1.48.0", time.Time{}); err == nil || !strings.Contains(err.Error(), "the disk is full") {
 		t.Errorf("no room for its cores: %v", err)
 	}
 	if v := coretest.Version(exe); v != "v1.47.0" {
 		t.Errorf("and yet %s is in place", v)
 	}
-	if v, err := a.install(coretest.Program(t, "v1.48.0", ""), "v1.48.0"); err != nil || v != "v1.48.0" || coretest.Version(exe) != "v1.48.0" {
+	if v, err := a.install(coretest.Program(t, "v1.48.0", ""), "v1.48.0", time.Time{}); err != nil || v != "v1.48.0" || coretest.Version(exe) != "v1.48.0" {
 		t.Errorf("%s %v, in place is %s", v, err, coretest.Version(exe))
 	}
 }

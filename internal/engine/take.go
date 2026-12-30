@@ -40,9 +40,10 @@ func (m *Manager) TakeCores() (took []string, back map[string]error) {
 }
 
 // CatchUp gets the cores of this release that this server could not get before,
-// and puts them into use. swap is held while cores change. It names the ones
-// that came.
-func (m *Manager) CatchUp(swap sync.Locker) (came []string) {
+// and puts them into use, unless the end has come (zero: there is none): then
+// they lie ready for the next time. swap is held while cores change. It names
+// the ones that came, each with its version.
+func (m *Manager) CatchUp(swap sync.Locker, end time.Time) (came []string) {
 	left, err := m.ReadyCores()
 	if err != nil {
 		log.Printf("update: the cores of this version: %v", err)
@@ -53,12 +54,11 @@ func (m *Manager) CatchUp(swap sync.Locker) (came []string) {
 	}
 	swap.Lock()
 	defer swap.Unlock()
-	took, back := m.TakeCores()
-	for _, c := range took {
-		name, v, _ := strings.Cut(c, " ")
-		m.Store.Log("core", "%s updated to %s", name, v)
-		came = append(came, name)
+	if !end.IsZero() && !time.Now().Round(0).Before(end) {
+		log.Printf("update: there was no time left for new cores")
+		return nil
 	}
+	came, back := m.TakeCores()
 	for name, why := range back {
 		m.Store.Log("core", "the new %s did not run here, so the previous one came back: %v", name, why)
 	}

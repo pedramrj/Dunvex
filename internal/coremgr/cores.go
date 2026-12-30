@@ -42,6 +42,9 @@ type core struct {
 	inside map[string]string
 }
 
+// upstreamSingBox is sing-box's own build, for development on another system.
+const upstreamSingBox = "SagerNet/sing-box"
+
 func linuxOnly(name func(tag, version, goarch string) string) func(tag, version, goos, goarch string) string {
 	return func(tag, version, goos, goarch string) string {
 		if goos != "linux" {
@@ -123,6 +126,13 @@ func CoreVersion(name string) string {
 	return ""
 }
 
+// Older says whether a core of that version comes before the one that belongs
+// to the release that runs here. A development build takes what it finds.
+func Older(name, version string) bool {
+	want := CoreVersion(name)
+	return release.IsRelease(Running) && version != "" && want != "" && compareCores(version, want) < 0
+}
+
 // pin is the one file that belongs to this release, for a core and a system.
 type pin struct {
 	*core
@@ -138,7 +148,7 @@ func pinned(name, goos, goarch string) (pin, error) {
 	c := cores[i]
 	if name == "sing-box" && goos != "linux" { // for development: upstream's own build
 		up := *c
-		up.repo = "SagerNet/sing-box"
+		up.repo = upstreamSingBox
 		up.file = func(_, version, goos, goarch string) string {
 			return "sing-box-" + version + "-" + goos + "-" + goarch + map[string]string{"windows": ".zip"}[goos] + map[string]string{"darwin": ".tar.gz"}[goos]
 		}
@@ -179,7 +189,7 @@ func (p pin) download() ([]byte, error) {
 		return download(asset{Name: p.file, URL: p.url(), Digest: "sha256:" + p.sum})
 	}
 	// no release is made for this system: the same version, with what GitHub says about it
-	r, err := about(p.repo, "tags/"+p.tag)
+	r, err := about(known(), p.repo, "tags/"+p.tag)
 	if err != nil {
 		return nil, err
 	}

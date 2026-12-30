@@ -78,10 +78,11 @@ type Agent struct {
 	now  func() time.Time
 	wait func(ctx context.Context, d time.Duration) bool
 
-	mu    sync.Mutex // one state push or stats batch at a time
-	upd   sync.Mutex // one update at a time
-	cert  certJob
-	fails int
+	mu       sync.Mutex // one state push or stats batch at a time
+	upd      sync.Mutex // one update at a time
+	fetching sync.Mutex // held while cores are fetched that did not come before
+	cert     certJob
+	fails    int
 }
 
 type counters struct {
@@ -148,6 +149,7 @@ func (a *Agent) Handler() http.Handler {
 	mux.HandleFunc("POST /release", a.paired(a.release))
 	mux.HandleFunc("POST /update", a.paired(a.update))
 	mux.HandleFunc("POST /back", a.paired(a.back))
+	mux.HandleFunc("POST /cores", a.paired(a.cores))
 	mux.HandleFunc("GET /fetch", a.paired(coremgr.Pass)) // for a panel that cannot reach GitHub
 	mux.HandleFunc("GET /join", a.paired(a.join))        // a server joining through its link: its code
 	return mux

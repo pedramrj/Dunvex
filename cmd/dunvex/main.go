@@ -12,6 +12,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"io/fs"
 	"log"
 	"maps"
@@ -39,6 +40,7 @@ import (
 	"github.com/pedramrj/dunvex/internal/pgbus"
 	"github.com/pedramrj/dunvex/internal/protocol"
 	"github.com/pedramrj/dunvex/internal/relay"
+	"github.com/pedramrj/dunvex/internal/release"
 	"github.com/pedramrj/dunvex/internal/resolver"
 	"github.com/pedramrj/dunvex/internal/selfupdate"
 	"github.com/pedramrj/dunvex/internal/server"
@@ -86,6 +88,7 @@ func main() {
 	}
 	var err error
 	coremgr.Running = Version // no update brings an older one
+	selfupdate.Running = Version
 	coremgr.Home = home
 	notice.Version = Version       // the blocked, plan-ended and warning pages sign with it
 	engine.SetCoreVersion(Version) // Dunvex Core's engines report the app version
@@ -128,7 +131,10 @@ func main() {
 	case "update":
 		var tag string
 		tag, err = coremgr.UpdateSelf()
-		if err == nil {
+		if errors.Is(err, coremgr.ErrHere) {
+			fmt.Println("Dunvex", tag, "is the newest version, and it is here already")
+			err = nil
+		} else if err == nil {
 			// the running service still has the old binary: restart it, as the
 			// menu's update does (a new file alone changes nothing until then)
 			if out, rerr := exec.Command("systemctl", "is-active", "dunvex").Output(); rerr == nil && strings.TrimSpace(string(out)) == "active" {
@@ -141,6 +147,8 @@ func main() {
 		}
 	case "version", "-v", "--version":
 		fmt.Println("Dunvex", Version, "by Pedram")
+	case "signed": // <version> <list> <signature>
+		os.Exit(signedCmd(args, os.Stdout))
 	case "help", "-h", "--help":
 		usage()
 	default:
@@ -159,7 +167,28 @@ func guard(home string) {
 	_, binDir, _ := paths(home)
 	undo := func(version string) { coremgr.PutCoresBack(binDir, version) }
 	selfupdate.Guard(undo)
+	if selfupdate.Pending() != nil {
+		asked := make(chan os.Signal, 1)
+		signal.Notify(asked, os.Interrupt, syscall.SIGTERM)
+		go heed(asked, os.Exit)
+	}
 	selfupdate.Overdue(15*time.Minute, func() bool { return setsUp(home) }, undo)
+}
+
+// signedCmd says for install.sh in one word whether the list of a release is
+// signed by Dunvex: it asks where the server's openssl is too old to read that.
+func signedCmd(args []string, out io.Writer) int {
+	if len(args) != 3 {
+		return 2
+	}
+	list, _ := os.ReadFile(args[1])
+	sig, _ := os.ReadFile(args[2])
+	if l, err := release.Open(list, sig); err != nil || l.Version != args[0] {
+		fmt.Fprintln(out, "not signed")
+		return 1
+	}
+	fmt.Fprintln(out, "signed")
+	return 0
 }
 
 func usage() {
@@ -301,9 +330,11 @@ func serve(home string) error {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	toStop.Store((*func())(&stop))
 	restartCode := 0
 	srv.Restart = func() {
 		restartCode = 3 // systemd restarts us (Restart=always)
+		selfupdate.Stopped()
 		stop()
 	}
 
@@ -728,10 +759,7 @@ func prepareCores(binDir, runDir string) error {
 
 // takeCores puts the cores that prepareCores fetched for this version into use.
 func takeCores(st *store.Store, binDir string) {
-	for _, c := range coremgr.TakeCores(binDir, Version) {
-		name, v, _ := strings.Cut(c, " ")
-		st.Log("core", "%s updated to %s", name, v)
-	}
+	server.NewCores(st, Version, coremgr.TakeCores(binDir, Version))
 }
 
 // geoipCmd shows the offline country data, or downloads it with "update".
