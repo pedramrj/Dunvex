@@ -327,7 +327,7 @@ func (s *Server) finishJoin(rep node.JoinReply, fp, remote string) (*store.Node,
 				return nil, err
 			}
 			n.Address, n.AgentPort = strings.TrimSpace(rep.Host), rep.Port
-			if n.Address == "" || strings.ContainsAny(n.Address, " /") {
+			if n.Address == "" || strings.ContainsAny(n.Address, " /") || localHost(n.Address) {
 				n.Address = remote
 			}
 			if n.AgentPort < 1 || n.AgentPort > 65535 {

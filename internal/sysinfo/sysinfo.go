@@ -2,12 +2,7 @@
 package sysinfo
 
 import (
-	"context"
-	"io"
-	"net"
-	"net/http"
 	"runtime"
-	"strings"
 	"sync"
 	"time"
 
@@ -49,6 +44,7 @@ type Sampler struct {
 	snap     Snapshot
 	history  []Point
 	publicIP string
+	asked    chan struct{} // closed once the question for the address is over
 }
 
 // Point is a CPU/RAM/network history sample.
@@ -60,7 +56,8 @@ type Point struct {
 	Down uint64  `json:"down"`
 }
 
-// NewSampler starts sampling in the background and looks up the public IP.
+// NewSampler starts sampling in the background. The public address is there at
+// once as far as it is known, and is asked for once, in the background too.
 func NewSampler() *Sampler { return newSampler(true) }
 
 // NewOfflineSampler samples like NewSampler but never asks the internet for
@@ -69,19 +66,39 @@ func NewSampler() *Sampler { return newSampler(true) }
 func NewOfflineSampler() *Sampler { return newSampler(false) }
 
 func newSampler(lookupIP bool) *Sampler {
-	s := &Sampler{}
-	go s.loop()
+	s := &Sampler{asked: make(chan struct{})}
 	if !lookupIP {
-		return s
+		close(s.asked)
+	} else {
+		if s.publicIP = KnownIP(); s.publicIP == "" {
+			s.publicIP = ownAddress()
+		}
+		go s.ask()
 	}
-	go func() {
-		ip := DetectPublicIP()
+	go s.loop()
+	return s
+}
+
+// ask asks for the address, once. Without an answer the known one stays, or
+// what the network card has, which may have come up since the start.
+func (s *Sampler) ask() {
+	ip := AskIP()
+	if ip == "" {
+		ip = KnownIP()
+	}
+	if ip == "" {
+		ip = ownAddress()
+	}
+	if ip != "" {
 		s.mu.Lock() // PublicIP reads it under the lock
 		s.publicIP = ip
 		s.mu.Unlock()
-	}()
-	return s
+	}
+	close(s.asked)
 }
+
+// Asked is closed once the question for the address is over, whatever came of it.
+func (s *Sampler) Asked() <-chan struct{} { return s.asked }
 
 func (s *Sampler) loop() {
 	var lastSent, lastRecv uint64
@@ -161,35 +178,10 @@ func (s *Sampler) History() []Point {
 	return append([]Point{}, s.history...) // a list even before the first sample (JSON [] not null)
 }
 
-// PublicIP returns the detected public IPv4 (may be empty).
+// PublicIP is the server's public IPv4. Where it is not known it is what the
+// network card has (see Public), or empty.
 func (s *Sampler) PublicIP() string {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return s.publicIP
-}
-
-// DetectPublicIP asks a few public services, falling back to the outbound interface address.
-func DetectPublicIP() string {
-	client := &http.Client{Timeout: 5 * time.Second, Transport: &http.Transport{
-		DialContext: func(ctx context.Context, _, addr string) (net.Conn, error) {
-			return (&net.Dialer{}).DialContext(ctx, "tcp4", addr)
-		},
-	}}
-	for _, u := range []string{"https://api.ipify.org", "https://ipv4.icanhazip.com", "https://ifconfig.me/ip", "https://checkip.amazonaws.com"} {
-		resp, err := client.Get(u)
-		if err != nil {
-			continue
-		}
-		b, _ := io.ReadAll(io.LimitReader(resp.Body, 64))
-		resp.Body.Close()
-		ip := strings.TrimSpace(string(b))
-		if net.ParseIP(ip) != nil {
-			return ip
-		}
-	}
-	if c, err := net.Dial("udp4", "1.1.1.1:53"); err == nil {
-		defer c.Close()
-		return c.LocalAddr().(*net.UDPAddr).IP.String()
-	}
-	return ""
 }

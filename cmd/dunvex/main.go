@@ -90,6 +90,7 @@ func main() {
 	coremgr.Running = Version // no update brings an older one
 	selfupdate.Running = Version
 	coremgr.Home = home
+	sysinfo.AddressFile = filepath.Join(home, "run", "public-ip")
 	notice.Version = Version       // the blocked, plan-ended and warning pages sign with it
 	engine.SetCoreVersion(Version) // Dunvex Core's engines report the app version
 	store.Release = Version        // a backup says which version made it
@@ -338,10 +339,7 @@ func serve(home string) error {
 		stop()
 	}
 
-	// wait briefly for the public IP so links are right on the first apply
-	for i := 0; i < 30 && sys.PublicIP() == "" && st.GetSetting("host", "") == "" && st.GetSetting("domain", "") == ""; i++ {
-		time.Sleep(200 * time.Millisecond)
-	}
+	go followAddress(sys.PublicIP(), sys, st, mgr.RequestApply)
 	bill := &billing.Service{St: st, NewUser: srv.NewUser, Apply: mgr.RequestApply, ReceiptDir: srv.ReceiptDir()}
 	srv.Bill = bill
 	go bill.Run(ctx)
@@ -478,6 +476,21 @@ func serve(home string) error {
 		os.Exit(restartCode)
 	}
 	return nil
+}
+
+// followAddress puts right what depends on the server's address when the
+// answer comes: the first one of a new server, or another one than before it. A
+// server that gets no answer works without it, and says what is missing.
+func followAddress(before string, sys *sysinfo.Sampler, st *store.Store, apply func()) {
+	<-sys.Asked()
+	ip := sys.PublicIP()
+	switch {
+	case st.GetSetting("host", "") != "" || st.GetSetting("domain", "") != "": // links carry that
+	case !sysinfo.Public(ip):
+		st.Log("settings", "the public address of this server is not known: the services that tell it do not answer from here. Links need it: enter it in Settings, under Server address")
+	case ip != before:
+		apply()
+	}
 }
 
 // goodSite tests a site for Reality's camouflage; tests stand in for it.
