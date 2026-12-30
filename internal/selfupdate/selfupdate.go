@@ -134,6 +134,7 @@ func guard(exe string, undo func(version string)) bool {
 		if err := m.write(exe); err != nil {
 			log.Printf("update: this start of %s is not counted: %v", m.To, err)
 		}
+		counted.Store(true)
 		return false
 	}
 	if err := m.putBack(exe, fmt.Sprintf("it did not come up in %d starts", MaxStarts), undo); err != nil {
@@ -142,6 +143,27 @@ func guard(exe string, undo func(version string)) bool {
 		return false
 	}
 	return true
+}
+
+// counted: Guard counted the start of this program.
+var counted atomic.Bool
+
+// Stopped takes the start that Guard counted back: somebody stops the program,
+// which says nothing about its version. A program that ends by itself says so
+// by not calling this.
+func Stopped() {
+	exe, err := Exe()
+	if err != nil || !counted.CompareAndSwap(true, false) {
+		return
+	}
+	note.Lock()
+	defer note.Unlock()
+	if m := read(exe + ".rollback"); m != nil && m.Starts > 0 {
+		m.Starts--
+		if err := m.write(exe); err != nil {
+			log.Printf("update: a start of %s counts although somebody stopped it: %v", m.To, err)
+		}
+	}
 }
 
 func read(path string) *Marker {

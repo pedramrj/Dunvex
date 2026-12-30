@@ -16,6 +16,7 @@ import (
 	"github.com/pedramrj/dunvex/internal/node"
 	"github.com/pedramrj/dunvex/internal/pglocal"
 	"github.com/pedramrj/dunvex/internal/pgtest"
+	"github.com/pedramrj/dunvex/internal/selfupdate"
 	"github.com/pedramrj/dunvex/internal/store"
 )
 
@@ -82,6 +83,37 @@ func TestALongStartIsNotCutOff(t *testing.T) {
 	os.WriteFile(pglocal.PendingFile(home), []byte("1800000000"), 0o600)
 	if !setsUp(home) {
 		t.Error("the database goes back to a moment")
+	}
+}
+
+// A restart that somebody asks for, or a shutdown of the server, is no failed
+// start of a new version: not while the service runs, and not while it still
+// waits for its database.
+func TestAskedToStop(t *testing.T) {
+	selfupdate.Program = filepath.Join(t.TempDir(), "dunvex")
+	t.Cleanup(func() { selfupdate.Program = ""; toStop.Store(nil) })
+	os.WriteFile(selfupdate.Program, []byte("v1.48.0"), 0o755)
+	if err := selfupdate.Prepare(selfupdate.Program, "v1.47.0", "v1.48.0"); err != nil {
+		t.Fatal(err)
+	}
+	for _, runs := range []bool{false, true} {
+		selfupdate.Guard(func(string) {})
+		if m := selfupdate.Pending(); m == nil || m.Starts != 1 {
+			t.Fatalf("the start is not counted: %+v", m)
+		}
+		stopped, left := false, false
+		if stop := func() { stopped = true }; runs {
+			toStop.Store(&stop)
+		}
+		asked := make(chan os.Signal, 1)
+		asked <- os.Interrupt
+		heed(asked, func(int) { left = true })
+		if m := selfupdate.Pending(); m == nil || m.Starts != 0 {
+			t.Errorf("the service runs: %v; the start still counts: %+v", runs, m)
+		}
+		if stopped != runs || left == runs {
+			t.Errorf("the service runs: %v; it puts things away: %v, it just leaves: %v", runs, stopped, left)
+		}
 	}
 }
 

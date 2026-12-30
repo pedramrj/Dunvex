@@ -8,10 +8,13 @@ import (
 	"crypto/tls"
 	"net"
 	"net/http"
+	"os"
+	"sync/atomic"
 	"time"
 
 	"github.com/pedramrj/dunvex/internal/backup"
 	"github.com/pedramrj/dunvex/internal/pglocal"
+	"github.com/pedramrj/dunvex/internal/selfupdate"
 )
 
 // local is an address this program listens on, as this server reaches it itself.
@@ -61,4 +64,19 @@ func agentAnswers(addr string) func() error {
 // is up: it makes the first database, or puts one back.
 func setsUp(home string) bool {
 	return dbTarget(home) == "" || pglocal.ReadPending(home) != nil || backup.Staged(home)
+}
+
+// toStop is how the service puts everything away (nil: there is nothing yet).
+var toStop atomic.Pointer[func()]
+
+// heed waits until somebody asks this program to stop while its version is on
+// trial: that start does not count against the version.
+func heed(asked <-chan os.Signal, leave func(code int)) {
+	<-asked
+	selfupdate.Stopped()
+	if stop := toStop.Load(); stop != nil {
+		(*stop)()
+	} else {
+		leave(0)
+	}
 }

@@ -194,6 +194,32 @@ func TestTheKeptProgramIsTheOldOne(t *testing.T) {
 	}
 }
 
+// Whoever restarts the service, or the server, while a version is on trial says
+// nothing about it. Only a start that ends by itself counts.
+func TestAStopThatWasAskedFor(t *testing.T) {
+	exe := onTrial(t)
+	for i := 0; i < 5*MaxStarts; i++ {
+		if fails(exe, 1) {
+			t.Fatalf("it went back after %d restarts by its owner", i)
+		}
+		Stopped()
+		Stopped() // the signal and the way out both say so
+	}
+	if m := Pending(); m == nil || m.Starts != 0 {
+		t.Errorf("counted: %+v", m)
+	}
+	if fails(exe, MaxStarts) || !fails(exe, 1) {
+		t.Error("starts that end by themselves count as before")
+	}
+
+	exe = onTrial(t) // a program that counted no start takes none back
+	counted.Store(false)
+	os.WriteFile(exe+".rollback", []byte(`{"from":"v1.0","to":"v1.1","starts":2}`), 0o600)
+	if Stopped(); Pending().Starts != 2 {
+		t.Errorf("counted: %+v", Pending())
+	}
+}
+
 // The power fails after the note about an update and before the change: the
 // version that still runs is on no trial, and none is marked as failed.
 func TestCutBeforeTheChange(t *testing.T) {

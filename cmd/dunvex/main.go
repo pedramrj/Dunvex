@@ -163,6 +163,11 @@ func guard(home string) {
 	_, binDir, _ := paths(home)
 	undo := func(version string) { coremgr.PutCoresBack(binDir, version) }
 	selfupdate.Guard(undo)
+	if selfupdate.Pending() != nil {
+		asked := make(chan os.Signal, 1)
+		signal.Notify(asked, os.Interrupt, syscall.SIGTERM)
+		go heed(asked, os.Exit)
+	}
 	selfupdate.Overdue(15*time.Minute, func() bool { return setsUp(home) }, undo)
 }
 
@@ -305,9 +310,11 @@ func serve(home string) error {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	toStop.Store((*func())(&stop))
 	restartCode := 0
 	srv.Restart = func() {
 		restartCode = 3 // systemd restarts us (Restart=always)
+		selfupdate.Stopped()
 		stop()
 	}
 
