@@ -68,7 +68,7 @@ func TestMasqueWhereItRuns(t *testing.T) {
 	id := func(out map[string]any) int64 { return int64(out["inbound"].(map[string]any)["id"].(float64)) }
 
 	// this server: its Xray is installed later, and the newest has MASQUE
-	code, out := add(0, 39443)
+	code, out := add(0, 29443)
 	if code != 200 {
 		t.Fatalf("MASQUE on this server: %d %v", code, out)
 	}
@@ -76,12 +76,12 @@ func TestMasqueWhereItRuns(t *testing.T) {
 	if in, _ := st.InboundByID(here); in.Str("protocol") != "h2" || !strings.HasPrefix(in.Str("path"), "/") {
 		t.Fatalf("choices: %v", in.Params)
 	}
-	code, out = add(fresh.ID, 39443)
+	code, out = add(fresh.ID, 29443)
 	if code != 200 {
 		t.Fatalf("MASQUE on a node that can run it: %d %v", code, out)
 	}
 	there := id(out)
-	if code, out = add(newer.ID, 39443); code != 200 {
+	if code, out = add(newer.ID, 29443); code != 200 {
 		t.Errorf("MASQUE on a newer node: %d %v", code, out)
 	}
 	for _, c := range []struct {
@@ -92,7 +92,7 @@ func TestMasqueWhereItRuns(t *testing.T) {
 		{oldXray, "Xray " + protocol.MasqueXray},
 		{quiet, "not reported"},
 	} {
-		if code, out = add(c.n.ID, 39443); code != 400 || !strings.Contains(out["error"].(string), c.why) {
+		if code, out = add(c.n.ID, 29443); code != 400 || !strings.Contains(out["error"].(string), c.why) {
 			t.Errorf("MASQUE on %s: %d %v", c.n.Name, code, out)
 		}
 	}
@@ -146,7 +146,7 @@ func TestMasqueWhereItRuns(t *testing.T) {
 			mq = append(mq, l)
 		}
 	}
-	if len(mq) < 2 || !strings.Contains(string(links), "masque://198.51.100.8:39443?") {
+	if len(mq) < 2 || !strings.Contains(string(links), "masque://198.51.100.8:29443?") {
 		t.Fatalf("plain links:\n%s", links)
 	}
 	// each link signs in as sara on its own inbound
@@ -216,7 +216,7 @@ func TestMasqueWhereItRuns(t *testing.T) {
 	}
 	// the page: which apps, and what v2rayN needs typed in
 	page := get("", "Mozilla/5.0")
-	for _, want := range []string{"یک سرور MASQUE بسازید", "Username: " + protocol.XrayEmail("sara", here), "ALPN: h2", "Port: 39443"} {
+	for _, want := range []string{"یک سرور MASQUE بسازید", "Username: " + protocol.XrayEmail("sara", here), "ALPN: h2", "Port: 29443"} {
 		if !strings.Contains(page, want) {
 			t.Errorf("the page lacks %q", want)
 		}
