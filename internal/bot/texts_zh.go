@@ -189,5 +189,13 @@ func init() {
 		"why_starts":     "启动 {1} 次都没有成功",
 		"why_busy":       "正在备份、恢复或导入",
 		"why_forged":     "新版本没有 Dunvex 的签名，因此没有安装",
+		"up_cores":       "本服务器的新内核：{1}",
+		"up_blind":       "一周以来，本面板一直无法从 GitHub 获取新版本。请开启 WARP，或添加一台境外服务器，新版本就会从那里获取。",
+		"why_github":     "无法连接 GitHub",
+		"why_sent":       "新版本没有送达",
+		"why_lost":       "没有收到它的回应",
+		"why_late":       "剩余时间不够完成更换",
+		"why_open":       "面板在得知结果前停止了",
+		"why_trial":      "{1} 仍在那里试运行，请过几分钟再试",
 	}
 }

@@ -137,12 +137,58 @@ func TestAServerGetsTheCoresItLacks(t *testing.T) {
 		}
 		said := ""
 		for _, e := range a.St.Events(20) {
-			if e.Kind == "core" {
-				said += e.Message + "\n"
+			if e.Kind == "core" || strings.HasPrefix(e.Message, "new cores") {
+				said += e.Kind + ": " + e.Message + "\n"
 			}
 		}
-		if (said == "xray updated to "+is+"\n") != (c.want == is) {
+		if (said == "update: new cores here: xray "+is+"\n") != (c.want == is) {
 			t.Errorf("%s: the events say %q", c.name, said)
+		}
+	}
+
+	// it could not fetch one of them: its status says so, and the panel asks for it again, every night until seven
+	{
+		a, tok, _, _ := updated(t)
+		coremgr.Running = a.Version
+		panel, _, err := LoadOrCreateCert(t.TempDir(), "panel", "dunvex-panel")
+		if err != nil {
+			t.Fatal(err)
+		}
+		c, ctx := NewClient(tok.Addr, tok.Fingerprint, panel), context.Background()
+		if err := c.Pair(ctx, tok.Secret); err != nil {
+			t.Fatal(err)
+		}
+		bin := a.Mgr.Xray.BinDir
+		xray := coretest.Put(t, bin, "xray", "26.9.30", "")
+		old := func() bool {
+			for _, x := range a.Status().Cores {
+				if x.Name == "xray" {
+					return x.Old
+				}
+			}
+			return false
+		}
+		if !old() {
+			t.Error("the panel does not hear of the old core")
+		}
+		if err := c.Cores(ctx, time.Hour); err == nil {
+			t.Error("a version on trial changes nothing")
+		}
+		selfupdate.MarkGood()
+		coretest.Lay(t, bin, a.Version, "xray", is, "")
+		if err := c.Cores(ctx, 0); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(time.Second)
+		if got := coretest.Version(xray); got != "26.9.30" {
+			t.Errorf("the night is over, and Xray %s is in use", got)
+		}
+		for i := 0; i < 200 && coretest.Version(xray) != is; i++ {
+			c.Cores(ctx, time.Hour)
+			time.Sleep(100 * time.Millisecond)
+		}
+		if got := coretest.Version(xray); got != is || old() {
+			t.Errorf("asked again: Xray %s is in use", got)
 		}
 	}
 

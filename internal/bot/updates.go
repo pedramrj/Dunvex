@@ -2,6 +2,7 @@ package bot
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/pedramrj/dunvex/internal/i18n"
@@ -24,7 +25,13 @@ var updateParts = []struct {
 	{regexp.MustCompile(`(?s)^so it was not sent to (.+)$`), "up_kept", 1, true},
 	{regexp.MustCompile(`(?s)^left for the next night: (.+)$`), "up_left", 1, true},
 	{regexp.MustCompile(`(?s)^not in reach: (.+)$`), "up_away", 1, true},
+	{regexp.MustCompile(`(?s)^new cores here: (.+)$`), "up_cores", 1, true},
+	{regexp.MustCompile(`^GitHub could not be reached$`), "why_github", 0, false},
+	{regexp.MustCompile(`^this panel has not been able to get new versions from GitHub for a week$`), "up_blind", 0, false},
 }
+
+// quietParts are the ones of a night in which nothing went wrong here.
+var quietParts = []string{"up_on", "up_left", "up_away", "up_cores", "why_github"}
 
 // Why an update did not go through. Another reason stays as it is.
 var updateWhys = []struct {
@@ -37,10 +44,16 @@ var updateWhys = []struct {
 	{regexp.MustCompile(`^it did not come up in (\d+) starts$`), "why_starts"},
 	{regexp.MustCompile(`^(?:a restore|a backup|a point-in-time backup|an import) is (?:under way|being made)$`), "why_busy"},
 	{regexp.MustCompile(`the signature is not Dunvex's`), "why_forged"},
+	{regexp.MustCompile(`^GitHub could not be reached$`), "why_github"},
+	{regexp.MustCompile(`^the program did not arrive$`), "why_sent"},
+	{regexp.MustCompile(`^the answer did not arrive$`), "why_lost"},
+	{regexp.MustCompile(`^there was no time left for the change$`), "why_late"},
+	{regexp.MustCompile(`^this panel stopped before it knew$`), "why_open"},
+	{regexp.MustCompile(`^Dunvex (\S+) is on trial here: `), "why_trial"},
 }
 
 // updateText is the line about an update in lang, as HTML: who, and under it
-// each part. quiet says that it is about a night in which nothing went wrong.
+// each part. quiet says that nobody has to be woken for it.
 func updateText(lang, line string) (html string, quiet bool) {
 	if texts[lang] == nil {
 		lang = "en"
@@ -115,6 +128,8 @@ func updateText(lang, line string) (html string, quiet bool) {
 	var out []string
 	switch who {
 	case "":
+		text, _ := part(rest)
+		quiet = text == "up_cores"
 	case "nightly update":
 		out, quiet = append(out, "<b>"+tl(lang, "up_night")+"</b>"), true
 	default:
@@ -122,7 +137,10 @@ func updateText(lang, line string) (html string, quiet bool) {
 	}
 	for _, s := range parts {
 		text, said := part(s)
-		quiet = quiet && (text == "up_on" || text == "up_left" || text == "up_away")
+		if text == "up_not" && strings.HasSuffix(s, ": GitHub could not be reached") {
+			text = "why_github"
+		}
+		quiet = quiet && slices.Contains(quietParts, text)
 		out = append(out, said)
 	}
 	return strings.Join(out, "\n"), quiet

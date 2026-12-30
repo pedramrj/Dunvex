@@ -17,9 +17,12 @@ const forms: [RegExp, Key, number, "s"?][] = [
   [/^so it was not sent to (.+)$/s, "evUpKept", 1, "s"],
   [/^left for the next night: (.+)$/s, "evUpLeft", 1, "s"],
   [/^not in reach: (.+)$/s, "evUpAway", 1, "s"],
+  [/^new cores here: (.+)$/s, "evUpCores", 1, "s"],
+  [/^GitHub could not be reached$/, "evUpGitHub", 0],
+  [/^this panel has not been able to get new versions from GitHub for a week$/, "evUpBlind", 0],
 ];
 // "; " between two parts. One inside a reason has no part after it.
-const between = /; (?=Dunvex \S+ (?:is on|was not installed:|did not work on) |the update of .+? failed: |so it was not sent to |left for the next night: |not in reach: )/s;
+const between = /; (?=Dunvex \S+ (?:is on|was not installed:|did not work on) |the update of .+? failed: |so it was not sent to |left for the next night: |not in reach: |new cores here: )/s;
 
 function part(s: string): UpdatePart {
   for (const [re, key, servers, many] of forms) {

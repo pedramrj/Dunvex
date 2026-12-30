@@ -128,7 +128,7 @@ func (s *Server) signedList() (*release.List, error) {
 	}
 	r, err := coremgr.Tagged(s.Version)
 	if err != nil {
-		return nil, fmt.Errorf("the signed list of %s could not be fetched: %w", s.Version, err)
+		return nil, fmt.Errorf("the signed list of %s could not be fetched: %w", s.Version, plain(err))
 	}
 	return r.List, nil
 }
@@ -223,7 +223,10 @@ func (s *Server) updateOne(ctx context.Context, n *store.Node) nodeUpdateResult 
 			res.Error += " (" + unsigned.Error() + ")"
 		}
 	} else if send(nil, "", nil); strings.Contains(res.Error, "could not download Dunvex") { // it cannot reach GitHub: this panel can, or knows a way
-		if bin, sum, list, err := s.binaryFor(v.Status.OS, v.Status.Arch); err != nil {
+		if bin, sum, list, err := s.binaryFor(v.Status.OS, v.Status.Arch); errors.Is(err, coremgr.ErrOutOfReach) {
+			log.Printf("update: %s: %s", n.Name, res.Error)
+			res.Error = plain(err).Error()
+		} else if err != nil {
 			res.Error += "; nor could this panel: " + err.Error()
 		} else {
 			send(bin, sum, list)

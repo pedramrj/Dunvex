@@ -50,6 +50,8 @@ func (s *Server) latestRelease(wait bool) (tag string, checked int64, errMsg str
 			switch {
 			case errors.Is(err, release.ErrUnsigned): // not there yet, or taken back
 				c.tag, c.err = s.Version, ""
+			case errors.Is(err, coremgr.ErrOutOfReach):
+				c.err = coremgr.ErrOutOfReach.Error()
 			case err != nil:
 				c.err = err.Error()
 			default:

@@ -126,6 +126,13 @@ func CoreVersion(name string) string {
 	return ""
 }
 
+// Older says whether a core of that version comes before the one that belongs
+// to the release that runs here. A development build takes what it finds.
+func Older(name, version string) bool {
+	want := CoreVersion(name)
+	return release.IsRelease(Running) && version != "" && want != "" && compareCores(version, want) < 0
+}
+
 // pin is the one file that belongs to this release, for a core and a system.
 type pin struct {
 	*core

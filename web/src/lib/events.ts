@@ -1,4 +1,4 @@
-import { fill, readable, readableTail } from "./errors";
+import { fill, readable, readableTail, whole } from "./errors";
 import { textIn, textOf, type Key } from "./i18n";
 import { isRTL, joinList, semicolon, type Lang } from "./langs";
 import { updateSaid } from "./updates";
@@ -129,6 +129,14 @@ function updateText(message: string, lang: Lang): { text: string; dir: "rtl" | "
   });
   const who = u.who === "nightly update" ? textOf(l, "evUpNight") : name(u.who);
   return { text: (u.who && who + (l === "zh" ? "：" : ": ")) + says.join(semicolon(l)), dir: isRTL(l) ? "rtl" : "ltr" };
+}
+
+/** Why an update's button did nothing: a reason with what to do about it, or a line as the events have it. */
+export function updateError(raw: string, lang: Lang): string {
+  const r = readable(raw, lang);
+  if (!r.known) return updateText(raw, lang)?.text ?? raw;
+  const text = whole(r, lang);
+  return text.charAt(0).toLocaleUpperCase(lang) + text.slice(1); // in an event it stands behind a colon
 }
 
 /** The event text for the current language, and the direction to show it in. */

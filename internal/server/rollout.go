@@ -16,12 +16,14 @@ import (
 	"log"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/pedramrj/dunvex/internal/backup"
 	"github.com/pedramrj/dunvex/internal/coremgr"
+	"github.com/pedramrj/dunvex/internal/engine"
 	"github.com/pedramrj/dunvex/internal/release"
 	"github.com/pedramrj/dunvex/internal/selfupdate"
 	"github.com/pedramrj/dunvex/internal/store"
@@ -32,6 +34,8 @@ const (
 	// proved itself, the other servers follow.
 	pendingNodesSetting = "update_nodes_after"
 	updateBySetting     = "update_by"
+	newCoresSetting     = "update_cores" // the cores that came with it
+	blindSetting        = "update_blind" // how many nights in a row GitHub was out of reach
 )
 
 // errUpdating: there is one way, and one at a time on it.
@@ -99,12 +103,15 @@ func (s *Server) rollOut(ctx context.Context, who string) (rolled, error) {
 		}
 	}
 	up, err := s.newer(inTime, who)
+	if err != nil {
+		err = plain(err)
+	}
 	if up != nil {
 		if err = s.updateThis(inTime, up, who); err == nil {
 			return rolled{Version: up.Version}, nil
 		}
 		if !errors.Is(err, errNightOver) {
-			err = fmt.Errorf("Dunvex %s was not installed: %w", up.Version, err)
+			err = fmt.Errorf("Dunvex %s was not installed: %w", up.Version, plain(err))
 		}
 	}
 	if err != nil && who != nightly {
@@ -113,7 +120,8 @@ func (s *Server) rollOut(ctx context.Context, who string) (rolled, error) {
 	}
 	// this server stays as it is, and the others can still come to its version
 	if s.goesOn(inTime, who) {
-		s.missingCores()
+		s.oldCores(inTime)
+		s.missingCores(inTime)
 	}
 	res := s.updateBehind(ctx, who)
 	s.report(who, false, res, err)
@@ -225,14 +233,58 @@ func (s *Server) finished(ctx context.Context, until time.Time) error {
 	}
 }
 
+// NewCores notes the cores that came into use here (each with its version):
+// the line about the update that brought them names them. One that came by hand
+// has no such line.
+func NewCores(st *store.Store, version string, came []string) {
+	switch {
+	case len(came) == 0:
+	case st.GetSetting(pendingNodesSetting, "") == version:
+		st.SetSetting(newCoresSetting, strings.Join(came, ", "))
+	default:
+		st.Log("update", "%s", newCoresLine+strings.Join(came, ", "))
+	}
+}
+
 // missingCores fetches the cores of this version that this server could not
 // get before, and puts them into use: only those start again.
-func (s *Server) missingCores() {
+func (s *Server) missingCores(ctx context.Context) {
 	if s.Mgr == nil || !release.IsRelease(s.Version) {
 		return
 	}
-	if slices.Contains(s.Mgr.CatchUp(new(sync.Mutex)), "cloudflared") {
+	end, _ := ctx.Deadline()
+	came := s.Mgr.CatchUp(new(sync.Mutex), end)
+	if slices.ContainsFunc(came, func(c string) bool { return strings.HasPrefix(c, "cloudflared ") }) {
 		s.tunnelCore().Restart()
+	}
+	if len(came) > 0 {
+		s.St.SetSetting(newCoresSetting, strings.Join(came, ", "))
+	}
+}
+
+// oldCores asks the servers that still have cores from before to fetch them
+// again. Each does it by itself, and its card shows what is still missing.
+func (s *Server) oldCores(ctx context.Context) {
+	end, _ := ctx.Deadline()
+	list, _ := s.St.Nodes()
+	var asked sync.WaitGroup
+	defer asked.Wait()
+	for _, n := range list {
+		v := s.viewNode(n, nil)
+		if !v.Online || v.Update != nil || v.Status.Proving || !slices.ContainsFunc(v.Status.Cores, func(c engine.Status) bool { return c.Old }) {
+			continue
+		}
+		asked.Go(func() {
+			c, err := s.hub().client(n)
+			if err == nil {
+				ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+				defer cancel()
+				err = c.Cores(ctx, time.Until(end))
+			}
+			if err != nil {
+				log.Printf("update: %s was not asked for its cores: %v", n.Name, err)
+			}
+		})
 	}
 }
 
@@ -397,7 +449,7 @@ func (s *Server) finishUpdate(stop <-chan struct{}) {
 	if want == "" {
 		return
 	}
-	done := func() { s.St.SetSetting(pendingNodesSetting, "") }
+	done := func() { s.St.SetSettings(map[string]string{pendingNodesSetting: "", newCoresSetting: ""}) }
 	if want != s.Version {
 		done() // the update did not land, or it went back; nothing to follow up
 		return
@@ -450,6 +502,12 @@ func (s *Server) finishUpdate(stop <-chan struct{}) {
 // know its parts, and say them in the reader's language.
 func (s *Server) report(who string, here bool, res []nodeUpdateResult, err error) {
 	var on, bad, kept, left, away, say []string
+	news := "" // about GitHub: how often that is told goes by the number of nights
+	if who == nightly {
+		if news = s.blind(err); errors.Is(err, coremgr.ErrOutOfReach) {
+			err = nil
+		}
+	}
 	if here {
 		on = append(on, "this server")
 	}
@@ -484,6 +542,10 @@ func (s *Server) report(who string, here bool, res []nodeUpdateResult, err error
 	if len(on) > 0 {
 		say = append(say, "Dunvex "+s.Version+" is on "+strings.Join(on, ", "))
 	}
+	if came := s.St.GetSetting(newCoresSetting, ""); came != "" {
+		say = append(say, newCoresLine+came)
+		s.St.SetSetting(newCoresSetting, "")
+	}
 	say = append(say, bad...)
 	if len(kept) > 0 {
 		say = append(say, "so it was not sent to "+strings.Join(kept, ", "))
@@ -497,11 +559,15 @@ func (s *Server) report(who string, here bool, res []nodeUpdateResult, err error
 	line := strings.Join(say, "; ")
 	if who == nightly {
 		if line == s.St.GetSetting(nightSaidSetting, "") {
-			return // nothing, or what it said the night before
+			line = "" // nothing, or what it said the night before
+		} else {
+			s.St.SetSetting(nightSaidSetting, line)
 		}
-		s.St.SetSetting(nightSaidSetting, line)
 	}
-	if line == "" {
+	if news != "" && line != "" {
+		news += "; "
+	}
+	if line = news + line; line == "" {
 		return
 	}
 	if who != "" { // the button of a version before v1.47 leaves nobody's name
@@ -509,6 +575,35 @@ func (s *Server) report(who string, here bool, res []nodeUpdateResult, err error
 	}
 	s.St.Log("update", "%s", line)
 }
+
+// blind counts the nights in a row in which GitHub was out of reach. The first
+// one says so, every seventh asks for a way there, and the others are quiet.
+func (s *Server) blind(err error) string {
+	nights, _ := strconv.Atoi(s.St.GetSetting(blindSetting, ""))
+	if nights++; !errors.Is(err, coremgr.ErrOutOfReach) {
+		nights = 0
+	}
+	s.St.SetSetting(blindSetting, strconv.Itoa(nights))
+	switch {
+	case nights == 1:
+		return err.Error()
+	case nights > 0 && nights%7 == 0:
+		return "this panel has not been able to get new versions from GitHub for a week"
+	}
+	return ""
+}
+
+// plain is an error as people hear it. Which of GitHub's addresses did not
+// answer, and at which port, is another one every time: that is for the log.
+func plain(err error) error {
+	if !errors.Is(err, coremgr.ErrOutOfReach) {
+		return err
+	}
+	log.Printf("update: %v", err)
+	return coremgr.ErrOutOfReach
+}
+
+const newCoresLine = "new cores here: "
 
 // didNotWorkLine: a version, a server, the version that is back there, and why.
 const didNotWorkLine = "Dunvex %s did not work on %s, so %s is back: %s"

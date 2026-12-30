@@ -401,6 +401,7 @@ type Status struct {
 	Error     string `json:"error"`
 	Idle      bool   `json:"idle,omitempty"`    // nothing to serve, so it is stopped on purpose
 	BuiltIn   bool   `json:"builtIn,omitempty"` // part of Dunvex itself (nothing to install)
+	Old       bool   `json:"old,omitempty"`     // older than the one that belongs to this Dunvex: that one did not come yet
 }
 
 // Status returns the current state.
@@ -414,6 +415,7 @@ func (c *Core) Status() Status {
 		s.Uptime = int64(time.Since(c.startedAt).Seconds())
 	}
 	s.Idle = !s.Running && !c.wanted && c.lastErr == ""
+	s.Old = coremgr.Older(c.Name, v)
 	return s
 }
 

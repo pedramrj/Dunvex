@@ -211,6 +211,12 @@ func (c *Client) Back(ctx context.Context, why string) error {
 	return c.call(ctx, http.MethodPost, "/back", map[string]string{"why": why}, nil, nil)
 }
 
+// Cores has the node fetch the cores again that it could not get before. It
+// puts them into use only within the time given.
+func (c *Client) Cores(ctx context.Context, within time.Duration) error {
+	return c.call(ctx, http.MethodPost, "/cores", nil, map[string]string{"X-Dunvex-Within": strconv.Itoa(int(within / time.Second))}, nil)
+}
+
 // Fetch has the node fetch something from GitHub and pass it on. The answer is
 // GitHub's.
 func (c *Client) Fetch(ctx context.Context, what string) (*http.Response, error) {

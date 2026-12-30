@@ -759,10 +759,7 @@ func prepareCores(binDir, runDir string) error {
 
 // takeCores puts the cores that prepareCores fetched for this version into use.
 func takeCores(st *store.Store, binDir string) {
-	for _, c := range coremgr.TakeCores(binDir, Version) {
-		name, v, _ := strings.Cut(c, " ")
-		st.Log("core", "%s updated to %s", name, v)
-	}
+	server.NewCores(st, Version, coremgr.TakeCores(binDir, Version))
 }
 
 // geoipCmd shows the offline country data, or downloads it with "update".

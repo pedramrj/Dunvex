@@ -13,7 +13,6 @@ import (
 	"net/http"
 	"os"
 	"runtime"
-	"strconv"
 	"strings"
 	"time"
 
@@ -36,10 +35,7 @@ const MaxBinary = 200 << 20
 // that it runs and is the version asked for, swaps it in, and restarts. The
 // panel says how many seconds there are for that; one from before v1.47 does not.
 func (a *Agent) update(w http.ResponseWriter, r *http.Request) {
-	var end time.Time
-	if within, err := strconv.Atoi(r.Header.Get("X-Dunvex-Within")); err == nil {
-		end = time.Now().Round(0).Add(time.Duration(within) * time.Second) // on the clock on the wall
-	}
+	end := endOf(r)
 	a.upd.Lock()
 	defer a.upd.Unlock()
 	if err := selfupdate.Unproved(); err != nil {
@@ -88,6 +84,10 @@ func (a *Agent) update(w http.ResponseWriter, r *http.Request) {
 			download = coremgr.DunvexBinary
 		}
 		b, l, err := download(want)
+		if errors.Is(err, coremgr.ErrOutOfReach) { // the addresses are for the log only
+			log.Printf("node: %v", err)
+			err = coremgr.ErrOutOfReach
+		}
 		if err != nil {
 			reply(w, http.StatusBadGateway, map[string]string{"error": "could not download Dunvex " + want + ": " + err.Error()})
 			return

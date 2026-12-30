@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/tls"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -12,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -108,6 +110,7 @@ type night struct {
 	updated []string // those that took it, in that order
 	proving *aServer // the one that still has to prove itself
 	fetched []string // the servers that were asked to fetch something from GitHub
+	cores   []string // the servers that were asked to fetch their cores again
 }
 
 func newNight(t *testing.T) *night {
@@ -159,6 +162,137 @@ func (n *night) said(kind string) string {
 		}
 	}
 	return b.String()
+}
+
+// farHub is a GitHub that is filtered: the way there breaks off, each time at
+// another port. After opens is over, it answers.
+type farHub struct {
+	port  atomic.Int32
+	opens func(*http.Request) bool
+	hub   http.RoundTripper
+}
+
+func (f *farHub) RoundTrip(r *http.Request) (*http.Response, error) {
+	if f.opens != nil && f.opens(r) {
+		return f.hub.RoundTrip(r)
+	}
+	return nil, fmt.Errorf("read tcp 10.0.0.1:%d->140.82.121.%d:443: read: connection reset by peer", 40000+f.port.Add(1), f.port.Load()%9)
+}
+
+// A panel that cannot reach GitHub says so once, in one sentence without an
+// address, then after a week with the way out, and then every week. Which
+// address did not answer is another one every night, and stands in the log.
+func TestNightsWithoutGitHub(t *testing.T) {
+	const first, week = "nightly update: GitHub could not be reached\n", "nightly update: this panel has not been able to get new versions from GitHub for a week\n"
+	n := newNight(t)
+	n.out(t, "v1.47.0", "")
+	far := &farHub{hub: n.hub}
+	coremgr.Direct = far
+	night := func() string {
+		n.at = time.Date(n.at.Year(), n.at.Month(), n.at.Day()+1, nightAt, 0, 0, 0, n.at.Location())
+		before := n.said("update")
+		n.night(context.Background())
+		return strings.TrimSuffix(n.said("update"), before)
+	}
+	for i := 1; i <= 15; i++ {
+		want := map[int]string{1: first, 7: week, 14: week}[i]
+		if got := night(); got != want {
+			t.Errorf("night %d says %q, want %q", i, got, want)
+		}
+	}
+	far.opens = func(*http.Request) bool { return true }
+	if got := night(); got != "" { // and there is nothing new
+		t.Errorf("it is open again: %q", got)
+	}
+	far.opens = nil
+	if got := night(); got != first {
+		t.Errorf("closed again: %q", got)
+	}
+	if _, err := n.rollOut(context.Background(), "boss"); err == nil || err.Error() != "GitHub could not be reached" {
+		t.Errorf("the button hears %v", err)
+	}
+	if _, _, err := n.latestRelease(true); err != "GitHub could not be reached" {
+		t.Errorf("the page says %q", err)
+	}
+
+	// its pages open, and its files do not
+	far.opens = func(r *http.Request) bool { return !strings.Contains(r.URL.Path, ".tar.gz") }
+	night() // it counts from here on
+	n.out(t, "v1.48.0", "")
+	if got := night(); got != "nightly update: Dunvex v1.48.0 was not installed: GitHub could not be reached\n" {
+		t.Errorf("the files do not come: %q", got)
+	}
+	if got := night(); got != "" {
+		t.Errorf("the night after: %q", got)
+	}
+
+	// what else there is to say is not told twice either
+	berlin := []nodeUpdateResult{{Name: "Berlin", Error: "the program did not arrive"}}
+	n.St.SetSetting(blindSetting, "")
+	before := n.said("update")
+	for range 3 {
+		n.report(nightly, false, berlin, coremgr.ErrOutOfReach)
+	}
+	if got := strings.TrimSuffix(n.said("update"), before); got != "nightly update: GitHub could not be reached; the update of Berlin failed: the program did not arrive\n" {
+		t.Errorf("three nights with a server: %q", got)
+	}
+}
+
+// The cores that come with a version, or that a night still fetches, stand in
+// the one line of that night. They are no fault, so nobody is woken.
+func TestCoresOfTheNight(t *testing.T) {
+	n := newNight(t)
+	n.out(t, "v1.47.0", "")
+	took := []string{"sing-box 1.14.2", "xray 26.11.9"}
+	n.St.SetSettings(map[string]string{pendingNodesSetting: "v1.47.0", updateBySetting: nightly})
+	NewCores(n.St, "v1.47.0", took)
+	if got := n.said("update") + n.said("core"); got != "" {
+		t.Errorf("too early: %q", got)
+	}
+	n.report(nightly, true, nil, nil)
+	n.report("boss", true, nil, nil) // once
+	if got := n.said("update"); got != "boss: Dunvex v1.47.0 is on this server\nnightly update: Dunvex v1.47.0 is on this server; new cores here: sing-box 1.14.2, xray 26.11.9\n" {
+		t.Errorf("the cores of a version: %q", got)
+	}
+	n.St.SetSetting(pendingNodesSetting, "")
+	NewCores(n.St, "v1.47.0", took[:1]) // the version came by hand: no other line follows
+	if got := n.said("update"); !strings.HasPrefix(got, "new cores here: sing-box 1.14.2\n") {
+		t.Errorf("by hand: %q", got)
+	}
+
+	// one that did not come with the version comes the next night
+	is := coremgr.CoreVersion("xray")
+	xray := coretest.Put(t, n.Mgr.Xray.BinDir, "xray", "26.9.30", "")
+	coretest.Lay(t, n.Mgr.Xray.BinDir, "v1.47.0", "xray", is, "")
+	n.at = time.Date(2026, 12, 30, nightAt, 0, 0, 0, n.at.Location())
+	n.night(context.Background())
+	if got := n.said("update"); coretest.Version(xray) != is || !strings.HasPrefix(got, "nightly update: new cores here: xray "+is+"\n") || n.said("core") != "" {
+		t.Errorf("Xray %s is in use, and it says %q %q", coretest.Version(xray), got, n.said("core"))
+	}
+}
+
+// A server that could not fetch its cores is asked every night to try again.
+func TestServersFetchTheirCoresAgain(t *testing.T) {
+	n := newNight(t)
+	n.out(t, "v1.47.0", "")
+	for name, old := range map[string]bool{"Berlin": true, "Paris": false, "Vienna": true, "Tehran": true} {
+		role := store.RoleServer
+		if name == "Tehran" {
+			role = store.RoleRelay
+		}
+		x := n.server(t, name, role, "v1.47.0")
+		x.old, x.gone = old, name == "Vienna"
+	}
+	n.Server.hub().round()
+	for i := 1; i <= 2; i++ {
+		n.at = time.Date(2026, 12, 29+i, nightAt, 0, 0, 0, n.at.Location())
+		n.night(context.Background())
+		got := slices.Sorted(slices.Values(n.cores))
+		want := slices.Sorted(slices.Values(slices.Repeat([]string{"Berlin", "Tehran"}, i)))
+		if !slices.Equal(got, want) {
+			t.Errorf("after night %d the cores were asked of %v, want %v", i, got, want)
+		}
+	}
 }
 
 func updates(s *Server) (n int) {
@@ -239,6 +373,7 @@ type aServer struct {
 	once    bool             // it refuses only once
 	stale   int              // how often it is still seen as it was before the update
 	next    string           // and then it runs this
+	old     bool             // it still has a core from before
 }
 
 func (n *night) server(t *testing.T, name, role, version string) *aServer {
@@ -305,6 +440,11 @@ func (n *night) server(t *testing.T, name, role, version string) *aServer {
 				panic(http.ErrAbortHandler)
 			}
 			json.NewEncoder(w).Encode(map[string]string{"version": version})
+		case "/cores":
+			n.order.Lock()
+			n.cores = append(n.cores, name)
+			n.order.Unlock()
+			io.WriteString(w, "{}")
 		case "/fetch":
 			n.order.Lock()
 			n.fetched = append(n.fetched, name)
@@ -336,7 +476,8 @@ func (n *night) server(t *testing.T, name, role, version string) *aServer {
 					}
 				}
 			}
-			json.NewEncoder(w).Encode(node.Status{Version: x.version, OS: runtime.GOOS, Arch: cmp.Or(x.arch, runtime.GOARCH), Time: time.Now().Unix(), Proving: x.proves > 0 && x.version == "v1.48.0", Back: x.back})
+			cores := []engine.Status{{Name: "xray", Installed: true, Version: "26.9.30", Old: x.old}, {Name: "sing-box", Installed: true, Version: "1.14.2"}}
+			json.NewEncoder(w).Encode(node.Status{Cores: cores, Version: x.version, OS: runtime.GOOS, Arch: cmp.Or(x.arch, runtime.GOARCH), Time: time.Now().Unix(), Proving: x.proves > 0 && x.version == "v1.48.0", Back: x.back})
 		default:
 			io.WriteString(w, "{}")
 		}
