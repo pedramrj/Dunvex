@@ -71,7 +71,7 @@ func about(ways []Way, repo, which string) (*published, error) {
 		h.Set("Authorization", "Bearer "+t)
 	}
 	var r *published
-	_, err := get(ways, "https://api.github.com/repos/"+repo+"/releases/"+which, h, 0, nil, func(b []byte) error {
+	_, err := get(ways, api+repo+"/releases/"+which, h, 0, nil, func(b []byte) error {
 		r = &published{}
 		if err := json.Unmarshal(b, r); err != nil {
 			return err

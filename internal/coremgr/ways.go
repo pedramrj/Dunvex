@@ -39,8 +39,14 @@ type Way struct {
 // ErrOutOfReach: no way brought an answer.
 var ErrOutOfReach = errors.New("GitHub could not be reached")
 
-// site is where the files of Dunvex's releases lie.
-const site = "https://github.com/" + Repo + "/releases/download/"
+// The two places at GitHub that Dunvex takes something from. The trial of an
+// update puts another one into its programs for the first.
+const (
+	api   = "https://api.github.com/repos/"
+	files = "https://github.com/"
+
+	site = files + Repo + "/releases/download/" // where the files of Dunvex's releases lie
+)
 
 // Ways are the ways besides the direct one, the best first (nil: there are none).
 var Ways func() []Way
@@ -262,7 +268,7 @@ func pass(w http.ResponseWriter, r *http.Request, via http.RoundTripper, address
 // own or of one of its cores.
 func takes(what string) bool {
 	u, err := url.Parse(what)
-	if err != nil || u.Scheme != "https" || u.User != nil || u.RawQuery != "" || u.RawPath != "" || path.Clean(u.Path) != u.Path {
+	if err != nil || u.User != nil || u.RawQuery != "" || u.RawPath != "" || path.Clean(u.Path) != u.Path {
 		return false
 	}
 	repos := []string{Repo, upstreamSingBox}
@@ -272,8 +278,7 @@ func takes(what string) bool {
 		}
 	}
 	return slices.ContainsFunc(repos, func(repo string) bool {
-		return u.Host == "api.github.com" && strings.HasPrefix(u.Path, "/repos/"+repo+"/releases/") ||
-			u.Host == "github.com" && strings.HasPrefix(u.Path, "/"+repo+"/releases/download/")
+		return strings.HasPrefix(what, api+repo+"/releases/") || strings.HasPrefix(what, files+repo+"/releases/download/")
 	})
 }
 
