@@ -19,8 +19,9 @@ pack() { # pack <folder> <archive> <file>...   who packs it and when leaves no t
 . "$ROOT/scripts/tools.lock"
 [ "$(node -p process.versions.node)" = "$NODE_VERSION" ] || {
   echo "the web pages need Node $NODE_VERSION (scripts/tools.lock), and this is $(node --version)" >&2; exit 1; }
+export GOTOOLCHAIN="go$GO_VERSION"
 GOPROXY=$(go env GOPROXY) GOMODCACHE=$(go env GOMODCACHE) GOCACHE=$(go env GOCACHE)
-export GOPROXY GOMODCACHE GOCACHE GOENV=off GOWORK=off GOTOOLCHAIN="go$GO_VERSION"
+export GOPROXY GOMODCACHE GOCACHE GOENV=off GOWORK=off
 unset GOFLAGS GOEXPERIMENT GOFIPS140 GOAMD64 GOARM64 NODE_ENV NODE_OPTIONS
 
 # 1. panel UI

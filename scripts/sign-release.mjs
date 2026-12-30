@@ -193,10 +193,12 @@ function compare(name, there, own) {
 }
 
 /** Go's proxies as this computer has them, without the ones that do not answer: Go would wait for those at every file. */
-async function proxies() {
-  const all = ask("go", "env", "GOPROXY").split(/[,|]/);
-  const up = await Promise.all(all.map((p) => !p.startsWith("http") || fetch(`${p}/golang.org/x/sys/@v/list`, { signal: AbortSignal.timeout(10_000) }).then((r) => r.ok, () => false)));
-  return (up.some(Boolean) ? all.filter((_, i) => up[i]) : all).join("|");
+async function proxies(set) {
+  const all = set.split(/[,|]/), servers = all.filter((p) => p.startsWith("http"));
+  const up = await Promise.all(servers.map((p) => fetch(`${p}/golang.org/x/sys/@v/list`, { signal: AbortSignal.timeout(10_000) }).then((r) => r.ok, () => false)));
+  if (up.includes(true) || !servers.length) return all.filter((p) => up[servers.indexOf(p)] ?? true).join("|");
+  say(`none of Go's servers answers (${servers.join(", ")}): only what is on this computer already can be used`);
+  return "off";
 }
 
 /** The folder of the exact Node, when another one runs this script. */
@@ -214,7 +216,7 @@ async function otherNode(lock) {
 /** The month of DB-IP's data in a published file. Only a wish: the same file has to come out of it here. */
 function month(name) {
   if (!built.has(name)) return "";
-  try { return gunzipSync(read(name)).toString("latin1", 0, 200).match(/ (20\d\d-\d\d) \(db-ip/)?.[1] ?? ""; } catch { return ""; }
+  try { return gunzipSync(read(name)).toString("latin1", 0, 200).match(/ (20\d\d-\d\d) /)?.[1] ?? ""; } catch { return ""; }
 }
 
 /** Builds the release of the tag and gives the folder with its files. */
@@ -223,12 +225,13 @@ async function build() {
   setPriority(constants.priority.PRIORITY_BELOW_NORMAL); // everything that it starts is as modest
   const source = join(work, "source"), its = join(work, "temp");
   mkdirSync(its);
+  const [GOPROXY, GOMODCACHE] = ask("go", "env", "-C", temp, "GOPROXY", "GOMODCACHE").split(/\r?\n/);
   const env = {
     ...process.env, VERSION: tag, TMPDIR: its, TMP: its, TEMP: its,
     // the source as it is in the repository, without the line ends of Windows
     GIT_CONFIG_COUNT: "2", GIT_CONFIG_KEY_0: "core.autocrlf", GIT_CONFIG_VALUE_0: "false", GIT_CONFIG_KEY_1: "core.eol", GIT_CONFIG_VALUE_1: "lf",
     // nothing from an earlier build, and what Go fetches has to be in its public list of sums
-    GOENV: "off", GOCACHE: join(work, "go"), GOMODCACHE: ask("go", "env", "GOMODCACHE"), GOPROXY: await proxies(),
+    GOENV: "off", GOCACHE: join(work, "go"), GOMODCACHE, GOPROXY: await proxies(GOPROXY),
     GOSUMDB: "sum.golang.org", GONOSUMDB: "", GOPRIVATE: "", GOINSECURE: "", GOFLAGS: "",
     GOMAXPROCS: "3", RAYON_NUM_THREADS: "3",
     DBIP_COUNTRY_MONTH: month("geoip-country.bin.gz"), DBIP_CITY_MONTH: month("geoip-city.bin.gz"),
@@ -253,6 +256,8 @@ async function build() {
   const file = [source, root].map((d) => join(d, "scripts/tools.lock")).find(existsSync);
   const lock = Object.fromEntries([...readFileSync(file, "utf8").matchAll(/^(\w+)=(\S+)/gm)].map(([, k, v]) => [k, v]));
   env.GOTOOLCHAIN = `go${lock.GO_VERSION}`;
+  const go = spawnSync("go", ["version"], { cwd: its, env, timeout: 20 * 60_000 }); // fetches it where it is not here yet
+  if (go.status !== 0) stop(`Go ${lock.GO_VERSION} is not on this computer and could not be fetched: ${go.error?.message ?? go.stderr.toString().trim().split("\n").pop()}`);
   const node = process.versions.node === lock.NODE_VERSION ? dirname(process.execPath) : await otherNode(lock);
   env.PATH = node + delimiter + process.env.PATH;
 

@@ -82,10 +82,12 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 echo "== the small build"
 [ ! -e made/broken ] || { echo "the compiler does not like line 7" >&2; exit 1; }
-cp -r made dist
+mkdir dist && cp made/*.gz dist
+cp "made/country-$DBIP_COUNTRY_MONTH" dist/geoip-country.bin.gz
+cp "made/city-$DBIP_CITY_MONTH" dist/geoip-city.bin.gz
 cd dist
 for f in *.gz; do echo "$(sha256sum < "$f" | cut -d' ' -f1)  $f" > "$f.sha256"; done
-{ echo "dunvex $VERSION ($(git rev-parse HEAD))"; echo "go go1.26.12"; echo "sing-box v1.14.4"; echo; cat *.sha256; } > BUILD-MANIFEST.txt
+{ echo "dunvex $VERSION ($(git rev-parse HEAD))"; echo "go $(go env GOVERSION)"; echo "sing-box v1.14.4"; echo; cat *.sha256; } > BUILD-MANIFEST.txt
 `
 
 // maker is a copy of the repository as far as the sign script needs it, with
@@ -103,6 +105,7 @@ type maker struct {
 	keyFile  string
 	otherKey string
 
+	node        string // the version of the Node that is installed
 	reserveFile string
 	goVersion   string // what the manifest says of the workflow's Go
 }
@@ -112,7 +115,7 @@ func newMaker(t *testing.T) *maker {
 	if _, err := exec.LookPath("node"); err != nil {
 		t.Skip("needs node")
 	}
-	m := &maker{t: t, root: t.TempDir(), temp: t.TempDir(), files: map[string][]byte{}, goVersion: "go1.26.12"}
+	m := &maker{t: t, root: t.TempDir(), temp: t.TempDir(), files: map[string][]byte{}, goVersion: runtime.Version()}
 	m.release = filepath.Join(m.root, "published")
 	for _, d := range []string{"scripts", "internal/release/keys", "published", "bin", "secret", "made", "app"} {
 		os.MkdirAll(filepath.Join(m.root, d), 0o755)
@@ -127,7 +130,8 @@ func newMaker(t *testing.T) *maker {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m.write("scripts/tools.lock", []byte("# the test's own\nGO_VERSION=1.26.12\nNODE_VERSION="+strings.TrimPrefix(string(node), "v")))
+	m.node = strings.TrimSpace(strings.TrimPrefix(string(node), "v"))
+	m.tools(strings.TrimPrefix(runtime.Version(), "go"))
 	key := func(name string) (ed25519.PrivateKey, string) {
 		pub, key, _ := ed25519.GenerateKey(nil)
 		if name != "" {
@@ -157,11 +161,36 @@ func newMaker(t *testing.T) *maker {
 			m.write("made/"+name+"-linux-"+arch+".tar.gz", tgz(file{name, program}))
 		}
 	}
-	m.write("made/geoip-country.bin.gz", []byte("which address is where"))
+	for _, month := range []string{"2026-10", "2026-11"} {
+		m.write("made/country-"+month, countryData(month))
+		m.write("made/city-"+month, cityData(month))
+	}
 	m.git("init", "-q")
 	m.tag()
 	m.asBuilt()
 	return m
+}
+
+// tools writes down which Go the release is built with; Node is the one that is installed.
+func (m *maker) tools(goVersion string) {
+	m.write("scripts/tools.lock", []byte("# the test's own\nGO_VERSION="+goVersion+"\nNODE_VERSION="+m.node+"\n"))
+}
+
+// The data of DB-IP begins with its month, in the words of scripts/geoipgen and scripts/geocitygen.
+func countryData(month string) []byte {
+	return zipped("DVXGEO1 DB-IP Country Lite " + month + " · db-ip.com · CC BY 4.0 which address is where")
+}
+
+func cityData(month string) []byte {
+	return zipped("DVXCITY DB-IP IP to City Lite and ASN Lite " + month + " (db-ip.com, CC BY 4.0) which address is where")
+}
+
+func zipped(text string) []byte {
+	var b bytes.Buffer
+	gz := gzip.NewWriter(&b)
+	io.WriteString(gz, text)
+	gz.Close()
+	return b.Bytes()
 }
 
 // tag commits the source and gives the commit the tag, here and on GitHub.
@@ -180,7 +209,7 @@ func (m *maker) asBuilt() {
 		m.files["dunvex-linux-"+arch+".tar.gz"] = tgzOf(packing{owner: 1001, at: time.Unix(1.8e9, 0), mode: 0o755}, file{"dunvex", "Dunvex for " + arch})
 		m.files["sing-box-linux-"+arch+".tar.gz"] = tgzOf(packing{owner: 1001, at: time.Unix(1.8e9, 0), mode: 0o755}, file{"sing-box", "sing-box for " + arch})
 	}
-	m.files["geoip-country.bin.gz"] = []byte("which address is where")
+	m.files["geoip-country.bin.gz"], m.files["geoip-city.bin.gz"] = countryData("2026-11"), cityData("2026-10")
 	m.publish("v1.48.0", m.commit)
 }
 
@@ -357,7 +386,7 @@ func TestSignScriptRefuses(t *testing.T) {
 		"a forged program, with a manifest that fits": {change: swap(amd, tgz(file{"dunvex", "the thief's program"})), why: amd},
 		"a forged program of the same size":           {change: swap(amd, tgz(file{"dunvex", strings.ToUpper(genuine.text)})), why: amd},
 		"a forged core, with a manifest that fits":    {change: swap(core, tgz(file{"sing-box", "the thief's core"})), why: core},
-		"forged data, with a manifest that fits":      {change: swap(data, []byte("every address is at home")), why: data},
+		"forged data, with a manifest that fits":      {change: swap(data, append(countryData("2026-11"), 0)), why: data},
 		"a second program under the same name":        {change: swap(amd, tgz(genuine, file{"dunvex", "the thief's program"})), why: amd},
 		"a file beside the program":                   {change: swap(amd, tgz(genuine, file{"../etc/cron.d/x", "* * * * * root x"})), why: amd},
 		"a program with more rights":                  {change: swap(amd, tgzOf(packing{mode: 0o4755}, genuine)), why: amd},
@@ -375,7 +404,8 @@ func TestSignScriptRefuses(t *testing.T) {
 		"another commit":                              {change: func() { m.publish("v1.48.0", strings.Repeat("0", 40)) }, why: "commit"},
 		"another commit behind the tag on GitHub":     {change: func() { m.write("github-tag", []byte(strings.Repeat("0", 40))) }, why: "GitHub"},
 		"a tag that this repository does not have":    {change: func() { m.git("tag", "-d", "v1.48.0") }, why: "no tag v1.48.0"},
-		"other tools than the tag names":              {change: func() { m.goVersion = "go1.26.1"; m.publish("v1.48.0", m.commit) }, why: "go1.26.1"},
+		"other tools than the tag names":              {change: func() { m.goVersion = "go1.25.1"; m.publish("v1.48.0", m.commit) }, why: "go1.25.1"},
+		"a Go that is neither here nor to be had":     {change: func() { m.tools("1.26.99"); m.tag(); m.asBuilt() }, why: "Go 1.26.99 is not on this computer"},
 		"a source that does not build": {change: func() {
 			m.write("made/broken", nil)
 			m.tag()
@@ -387,7 +417,8 @@ func TestSignScriptRefuses(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			os.Remove(filepath.Join(m.root, "made", "broken"))
-			m.goVersion = "go1.26.12"
+			m.goVersion = runtime.Version()
+			m.tools(strings.TrimPrefix(runtime.Version(), "go"))
 			m.tag()
 			m.asBuilt()
 			c.change()
