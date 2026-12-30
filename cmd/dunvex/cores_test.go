@@ -15,8 +15,8 @@ import (
 	"github.com/pedramrj/dunvex/internal/store"
 )
 
-// printed is what a command says.
-func printed(t *testing.T, do func() error) (string, error) {
+// saying is what a command says.
+func saying(t *testing.T, do func() error) (string, error) {
 	t.Helper()
 	r, w, err := os.Pipe()
 	if err != nil {
@@ -42,7 +42,7 @@ func TestPrepareCores(t *testing.T) {
 	hub.Down(true)
 	_, bin, _ := paths(home)
 	coretest.Put(t, bin, "xray", "1.0.0", "")
-	out, err := printed(t, func() error { return core(home, []string{"prepare"}) })
+	out, err := saying(t, func() error { return core(home, []string{"prepare"}) })
 	if err != nil || !strings.HasPrefix(out, "left xray ") || strings.Count(out, "\n") != 1 {
 		t.Errorf("it says %q, %v", out, err)
 	}
