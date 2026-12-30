@@ -158,7 +158,7 @@ func (rp *routePlan) xrayRouting(blockTorrent bool, mitaOrTT bool) (rules []obj,
 		w := rp.acct.XrayOutbound(warpTag)
 		if rp.acct.Masque() {
 			// usque carries WARP; Xray hands it the traffic over local SOCKS
-			w = obj{"protocol": "socks", "tag": warpTag, "settings": obj{"servers": []obj{{"address": "127.0.0.1", "port": rp.usque}}}}
+			w = obj{"protocol": "socks", "tag": warpTag, "settings": obj{"address": "127.0.0.1", "port": rp.usque}}
 		}
 		if rp.warp() && rp.set.Warp == routing.WarpAll {
 			outbounds = append([]obj{w, direct, block}, rp.xrayNoticeOutbounds()...) // the first outbound takes what no rule matched

@@ -580,13 +580,13 @@ func entryProxy(format, tag, kind, host string, port int, user, pass string) obj
 	case "xray":
 		srv := obj{"address": host, "port": port}
 		if user != "" {
-			srv["users"] = []obj{{"user": user, "pass": pass}}
+			srv["user"], srv["pass"] = user, pass
 		}
 		p := "socks"
 		if kind == "http" {
 			p = "http"
 		}
-		return obj{"tag": tag, "protocol": p, "settings": obj{"servers": []obj{srv}}}
+		return obj{"tag": tag, "protocol": p, "settings": srv}
 	}
 	return nil
 }

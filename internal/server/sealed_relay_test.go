@@ -253,7 +253,7 @@ func TestWhatTheRelaySeesInRealCores(t *testing.T) {
 	out := newExit(t)
 	access := filepath.Join(t.TempDir(), "access.log")
 	openWithCore(t, "xray", map[string]any{"log": map[string]any{"loglevel": "info", "access": access}, "inbounds": ins,
-		"outbounds": []any{map[string]any{"protocol": "socks", "settings": map[string]any{"servers": []any{map[string]any{"address": "127.0.0.1", "port": out.port}}}}}}, door)
+		"outbounds": []any{map[string]any{"protocol": "socks", "settings": map[string]any{"address": "127.0.0.1", "port": out.port}}}}, door)
 
 	crt, key, err := util.SelfSignedCert(filepath.Join(t.TempDir(), "certs"), "relay.example.ir")
 	if err != nil {

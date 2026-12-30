@@ -142,8 +142,8 @@ func TestRelayWithRealCores(t *testing.T) {
 				cfg, _ := json.Marshal(map[string]any{
 					"log":      map[string]any{"loglevel": "warning"},
 					"inbounds": []any{map[string]any{"listen": "127.0.0.1", "port": mixed, "protocol": "socks", "settings": map[string]any{"udp": false}}},
-					"outbounds": []any{map[string]any{"protocol": "vless", "settings": map[string]any{"vnext": []any{map[string]any{
-						"address": protocol.LinkHost(&via, env), "port": via.Port, "users": []any{map[string]any{"id": u.UUID, "encryption": "none", "flow": "xtls-rprx-vision"}}}}},
+					"outbounds": []any{map[string]any{"protocol": "vless", "settings": map[string]any{
+						"address": protocol.LinkHost(&via, env), "port": via.Port, "id": u.UUID, "encryption": "none", "flow": "xtls-rprx-vision"},
 						"streamSettings": map[string]any{"network": "raw", "security": "reality", "realitySettings": map[string]any{
 							"serverName": via.Str("sni"), "fingerprint": "chrome", "password": via.Str("publicKey"), "shortId": via.Str("shortId")}}}},
 				})

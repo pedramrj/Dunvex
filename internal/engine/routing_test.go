@@ -273,7 +273,7 @@ func TestWarpOverMasque(t *testing.T) {
 	st.CreateInbound(&store.Inbound{Preset: p.ID, Port: 2443, Enabled: true, Params: protocol.Defaults(p, nil, "")})
 	rp := m.routePlan()
 	_, outs, _, _ := rp.xrayRouting(true, false)
-	want := `{"protocol":"socks","settings":{"servers":[{"address":"127.0.0.1","port":` + js(m.Usque.APIPort) + `}]},"tag":"warp"}`
+	want := `{"protocol":"socks","settings":{"address":"127.0.0.1","port":` + js(m.Usque.APIPort) + `},"tag":"warp"}`
 	if js(outs[2]) != want {
 		t.Errorf("Xray's WARP outbound %s, want %s", js(outs[2]), want)
 	}

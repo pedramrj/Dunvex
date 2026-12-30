@@ -73,20 +73,29 @@ func TestXrayOutboundForEveryXrayPreset(t *testing.T) {
 				t.Errorf("%s: tls %v", p.ID, at(o, "streamSettings"))
 			}
 		}
+		if at(o, "settings", "vnext") != nil || at(o, "settings", "servers") != nil {
+			t.Errorf("%s: Xray 26.12.22 refuses %v", p.ID, at(o, "settings"))
+		}
+		switch p.proto {
+		case "vless", "vmess", "trojan", "shadowsocks", "socks", "http":
+			if at(o, "settings", "address") == nil || at(o, "settings", "port") == nil {
+				t.Errorf("%s: server %v", p.ID, at(o, "settings"))
+			}
+		}
 		switch p.proto {
 		case "vless":
-			if at(o, "settings", "vnext", 0, "users", 0, "id") != u.UUID {
+			if at(o, "settings", "id") != u.UUID {
 				t.Errorf("%s: user %v", p.ID, at(o, "settings"))
 			}
-			if p.flow != "" && at(o, "settings", "vnext", 0, "users", 0, "flow") != p.flow {
+			if p.flow != "" && at(o, "settings", "flow") != p.flow {
 				t.Errorf("%s: flow lost", p.ID)
 			}
 		case "trojan":
-			if at(o, "settings", "servers", 0, "password") != u.Password {
+			if at(o, "settings", "password") != u.Password {
 				t.Errorf("%s: password", p.ID)
 			}
 		case "vmess":
-			if at(o, "settings", "vnext", 0, "users", 0, "id") != u.UUID {
+			if at(o, "settings", "id") != u.UUID {
 				t.Errorf("%s: vmess id", p.ID)
 			}
 		}
@@ -127,14 +136,14 @@ func TestXrayOutboundDetails(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pw := at(o, "settings", "servers", 0, "password").(string)
-	if at(o, "settings", "servers", 0, "method") != ss.Str("method") || !strings.HasPrefix(pw, ss.Str("serverKey")+":") {
+	pw := at(o, "settings", "password").(string)
+	if at(o, "settings", "method") != ss.Str("method") || !strings.HasPrefix(pw, ss.Str("serverKey")+":") {
 		t.Fatalf("ss2022: %v", at(o, "settings"))
 	}
 	// classic Shadowsocks: base64 userinfo
 	p, ssc := in("shadowsocks")
 	o, err = XrayOutbound(Link(p, ssc, u, env, "s"), "x")
-	if err != nil || at(o, "settings", "servers", 0, "password") != u.Password {
+	if err != nil || at(o, "settings", "password") != u.Password {
 		t.Fatalf("ss: %v %v", err, o)
 	}
 
@@ -144,8 +153,8 @@ func TestXrayOutboundDetails(t *testing.T) {
 		t.Fatal("the test needs a / in the base64")
 	}
 	o, err = XrayOutbound("socks://"+cred+"@198.51.100.7:1080#x", "x")
-	if err != nil || at(o, "settings", "servers", 0, "users", 0, "user") != "??????" || at(o, "settings", "servers", 0, "users", 0, "pass") != "pa?ss>>" ||
-		at(o, "settings", "servers", 0, "port") != 1080 {
+	if err != nil || at(o, "settings", "user") != "??????" || at(o, "settings", "pass") != "pa?ss>>" ||
+		at(o, "settings", "port") != 1080 {
 		t.Fatalf("socks: %v %v", err, o)
 	}
 
@@ -175,6 +184,38 @@ func TestXrayOutboundDetails(t *testing.T) {
 	for _, bad := range []string{"tg://proxy?server=a", "mieru://x", "vless://id@host", "vless://id@h:1?type=quic", "ss://bm9wZQ@h:1"} {
 		if _, err := XrayOutbound(bad, "x"); err == nil {
 			t.Errorf("%s accepted", bad)
+		}
+	}
+}
+
+// Xray before 25.10.15 reads the server of an outbound only in a list, with its
+// user in another one.
+func TestXrayNested(t *testing.T) {
+	want := map[string]string{
+		"vless://id-1@203.0.113.10:443?encryption=none&flow=xtls-rprx-vision&security=reality&pbk=k": `{"vnext":[{"address":"203.0.113.10","port":443,"users":[{"encryption":"none","flow":"xtls-rprx-vision","id":"id-1"}]}]}`,
+		"vmess://eyJhZGQiOiIyMDMuMC4xMTMuMTAiLCJwb3J0IjoiODAiLCJpZCI6ImlkLTIiLCJuZXQiOiJ3cyJ9":       `{"vnext":[{"address":"203.0.113.10","port":80,"users":[{"id":"id-2","security":"auto"}]}]}`,
+		"trojan://pw@203.0.113.10:444?type=ws":                                                       `{"servers":[{"address":"203.0.113.10","password":"pw","port":444}]}`,
+		"ss://YWVzLTEyOC1nY206cHc@203.0.113.10:445":                                                  `{"servers":[{"address":"203.0.113.10","method":"aes-128-gcm","password":"pw","port":445}]}`,
+		"socks://me:pw@203.0.113.10:1080":                                                            `{"servers":[{"address":"203.0.113.10","port":1080,"users":[{"pass":"pw","user":"me"}]}]}`,
+		"socks://203.0.113.10:1080":                                                                  `{"servers":[{"address":"203.0.113.10","port":1080}]}`,
+		"http://me:pw@203.0.113.10:8080":                                                             `{"servers":[{"address":"203.0.113.10","port":8080,"users":[{"pass":"pw","user":"me"}]}]}`,
+		"hysteria2://pw@203.0.113.10:446?sni=a":                                                      `{"address":"203.0.113.10","port":446,"version":2}`, // it never had a list
+	}
+	for link, js := range want {
+		o, err := XrayOutbound(link, "proxy")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.HasPrefix(link, "vmess") {
+			WithMux(o, Get("vmess-ws"), &Mux{Streams: 6}) // what only a newer Xray reads goes away
+		}
+		cfg := XrayClientConfig("x", o, nil, nil)
+		XrayNested(cfg["outbounds"].([]map[string]any))
+		if got, _ := json.Marshal(o["settings"]); string(got) != js {
+			t.Errorf("%s\n got %s\nwant %s", link, got, js)
+		}
+		if at(cfg, "outbounds", 1, "settings") != nil {
+			t.Errorf("the direct way out got settings: %v", at(cfg, "outbounds", 1))
 		}
 	}
 }

@@ -332,6 +332,14 @@ func TestMuxInXrayJSON(t *testing.T) {
 		if o["mux"] != nil && (at(o, "mux", "concurrency") != 6 || at(o, "mux", "xudpProxyUDP443") != "reject") {
 			t.Errorf("%s: %v", p.ID, o["mux"])
 		}
+		// Xray 26.12.22 skips that one; it has its own, for VLESS and VMess
+		m := at(o, "settings", "multiplex")
+		if has := m != nil; has != (want[p.ID] && (p.proto == "vless" || p.proto == "vmess")) {
+			t.Errorf("%s: multiplex %v", p.ID, m)
+		}
+		if m != nil && (at(m, "maxInnerConns") != 6 || at(m, "xudpMaxInnerConns") != 6 || at(m, "xudpProxyUDP443") != "reject") {
+			t.Errorf("%s: %v", p.ID, m)
+		}
 	}
 }
 
