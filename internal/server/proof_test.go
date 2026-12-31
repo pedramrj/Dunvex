@@ -132,9 +132,9 @@ func TestThePanelProvesItself(t *testing.T) {
 			if c.after != nil {
 				c.after(p)
 			}
-			began := p.at
+			began := p.at.now()
 			p.Prove(make(chan struct{}), func() error {
-				if p.slow && p.at.Sub(began) < selfupdate.ProveWithin {
+				if p.slow && p.at.now().Sub(began) < selfupdate.ProveWithin {
 					return errors.New("not yet")
 				}
 				return p.port
@@ -148,7 +148,7 @@ func TestThePanelProvesItself(t *testing.T) {
 			case c.why != "" && (b == nil || !strings.Contains(b.Why, c.why) || p.restarts.Load() != 1 || coretest.Version(p.exe) != "v1.47.0"):
 				t.Errorf("went back: %+v, %d restarts, in place is %s", b, p.restarts.Load(), coretest.Version(p.exe))
 			}
-			if took := p.at.Sub(began); took < selfupdate.HealthyAfter || took > 8*time.Minute {
+			if took := p.at.now().Sub(began); took < selfupdate.HealthyAfter || took > 8*time.Minute {
 				t.Errorf("it took %s", took)
 			}
 		})
@@ -213,7 +213,7 @@ func TestAWayOverSomebodyElse(t *testing.T) {
 	}
 
 	// what the check of an older panel said about a CDN
-	b, _ := json.Marshal(healthReport{At: n.at.Unix(), Results: []health.Result{
+	b, _ := json.Marshal(healthReport{At: n.at.now().Unix(), Results: []health.Result{
 		{Config: health.Config{InboundID: 1, Name: "x"}, Status: health.StatusOK}, {Config: health.Config{InboundID: 2, Name: "y", Via: "cdn"}, Status: health.StatusOK}}})
 	n.St.SetSetting(healthLastSetting, string(b))
 	if got := n.lastProof().Configs; len(got) != 1 || got[0] != "1|" {
@@ -235,10 +235,10 @@ func TestProofOfAnOlderPanel(t *testing.T) {
 		n.Prove(make(chan struct{}), func() error { return nil })
 		return selfupdate.RolledBack() != nil
 	}
-	if !goesBack(n.at.Add(-time.Hour)) {
+	if !goesBack(n.at.now().Add(-time.Hour)) {
 		t.Error("a config that answered an hour ago does not answer any more, and the version was kept")
 	}
-	if goesBack(n.at.Add(-48 * time.Hour)) {
+	if goesBack(n.at.now().Add(-48 * time.Hour)) {
 		t.Error("what answered two days ago says nothing about the update")
 	}
 }
@@ -288,7 +288,7 @@ func TestNothingChangesWhileOnTrial(t *testing.T) {
 	}
 	wait, decided := n.roll.wait, false
 	n.roll.wait = func(ctx context.Context, d time.Duration) bool {
-		if n.at.Hour() == 4 && n.at.Minute() >= 5 && !decided {
+		if n.at.now().Hour() == 4 && n.at.now().Minute() >= 5 && !decided {
 			if decided = true; len(n.asked) != 0 {
 				t.Errorf("before it had proved itself: sent to %v", n.asked)
 			}
